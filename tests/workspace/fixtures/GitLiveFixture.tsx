@@ -22,7 +22,7 @@ mount(() => {
     appearance: "dark",
     interfaceFont: null,
     monoFont: null,
-    workingIndicator: "bars", tabDropAction: "group",
+    workingIndicator: "bars", tabDropAction: "group", systemNotifications: false,
   };
   const workspace = createWorkspace(undefined, { snapshot });
   workspace.openGitView("changes", "group-1");

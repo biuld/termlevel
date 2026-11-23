@@ -221,6 +221,20 @@ test("the working indicator is saved and restored through settings", async () =>
   }
 });
 
+test("system notification preference is saved and restored", async () => {
+  const app = await open("./fixtures/RestoreFixture.tsx", {
+    ...options,
+    storage: { workspace: JSON.stringify({ version: 1, systemNotifications: true }) },
+  });
+  try {
+    await app.waitUntil(() => JSON.parse(app.storage().workspace).systemNotifications === true);
+    await app.press("id:settings");
+    await app.press("id:settings-terminal");
+    await app.press("id:system-notifications");
+    await app.waitUntil(() => JSON.parse(app.storage().workspace).systemNotifications === false);
+  } finally { app.dispose(); }
+});
+
 test("a saved group overview migrates to a Changes tab and returns to its terminal", async () => {
   const stored = {
     version: 1,

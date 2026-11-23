@@ -1,5 +1,5 @@
 import { keymap, Scroll, setColorScheme, signal, Text, token, View, type ScrollRef, type Signal } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Switch } from "nsh/base";
 import { AppDialog } from "../shared/controls";
 import { applyFonts, interfaceFont, interfaceFonts, monoFont, monoFonts } from "../shared/fonts";
 import { Type } from "../shared/type";
@@ -52,6 +52,9 @@ export function SettingsDialog(props: {
   terminalIdentity: Signal<TerminalIdentity>;
   workingIndicator: Signal<WorkingIndicatorKind>;
   tabDropAction: Signal<TabDropAction>;
+  systemNotifications: Signal<boolean>;
+  systemNotificationStatus: Signal<string>;
+  setSystemNotifications: (on: boolean) => void;
   scrollback: Signal<number>;
   clipboardRead: Signal<boolean>;
   scrollbackMin: number;
@@ -163,6 +166,21 @@ export function SettingsDialog(props: {
                     }}>{mode() === "group" ? "Group" : "Split pane"}</Text>
                   </Button>
                 }</Each>
+              </View>
+            </View>
+            <View class="gap-1">
+              <View class="flex-row items-center gap-2">
+                <View class="min-w-0 flex-1 gap-0.5">
+                  <Type role="body">System notifications</Type>
+                  <Type role="caption">Show every terminal notification, bell alert, task failure and app error as a macOS notification, even while Termlevel is in front. macOS may ask for permission once.</Type>
+                  <If when={props.systemNotificationStatus() !== ""}>
+                    <Type role="caption" tone="destructive">{props.systemNotificationStatus()}</Type>
+                  </If>
+                </View>
+                <Switch testID="system-notifications" accessibilityLabel="System notifications"
+                  checked={props.systemNotifications()} onChange={({ checked }) => props.setSystemNotifications(checked)}
+                  class="shrink-0" trackClass="h-5 w-8 rounded-full bg-muted p-0.5 checked:bg-primary transition-colors"
+                  thumbClass="h-4 w-4 rounded-full bg-background checked:translate-x-3 transition-transform" />
               </View>
             </View>
             <View class="gap-3">

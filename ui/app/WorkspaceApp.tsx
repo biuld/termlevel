@@ -52,10 +52,30 @@ export function WorkspaceApp(props: {
   const query = signal("");
   const settings = signal(false);
   const notifying = signal(false);
+  const systemNotifications = signal(props.snapshot?.systemNotifications ?? false);
+  const systemNotificationStatus = signal("");
   const windowHeight = signal(420);
   const windowWidth = signal(640);
   let notificationAnchor: ViewRef | undefined;
-  const notifications = createNotificationCenter(preview, notifying);
+  const notifications = createNotificationCenter(preview, notifying, systemNotifications, (notice) => {
+    if (notice.sessionId && store.tab(notice.sessionId)) store.select(notice.sessionId);
+  });
+  async function toggleSystemNotifications(on: boolean) {
+    systemNotificationStatus.set("");
+    if (!on) {
+      systemNotifications.set(false);
+      notifications.closeSystemNotifications();
+      return;
+    }
+    const permission = await notifications.requestSystemPermission();
+    if (permission === "granted") { systemNotifications.set(true); return; }
+    systemNotifications.set(false);
+    systemNotificationStatus.set(permission === "unavailable"
+      ? "Unavailable in this build. Use a packaged Termlevel.app: the development host has no bundle identifier."
+      : permission === "denied"
+        ? "Denied in macOS System Settings. Allow Termlevel there, then turn this on again."
+        : "macOS did not grant notification permission.");
+  }
   const finding = signal(false);
   const findQuery = signal("");
   const appearance = signal<Appearance>(props.snapshot?.appearance ?? "system");
@@ -70,6 +90,7 @@ export function WorkspaceApp(props: {
   const serializedWorkspace = () => JSON.stringify(store.snapshot({
     terminalIdentity: terminalIdentity(), appearance: appearance(), interfaceFont: interfaceFont(), monoFont: monoFont(),
     workingIndicator: workingIndicator(), tabDropAction: tabDropAction(),
+    systemNotifications: systemNotifications(),
   }));
   async function flushWorkspace() {
     if (!props.persist) return;
@@ -398,6 +419,7 @@ export function WorkspaceApp(props: {
     <SettingsDialog open={settings()} dismiss={() => settings.set(false)} appearance={appearance}
       terminalIdentity={terminalIdentity} fontSize={store.fontSize} version={version} preview={preview} scrollback={store.scrollback} clipboardRead={store.clipboardRead}
       workingIndicator={workingIndicator} tabDropAction={tabDropAction}
+      systemNotifications={systemNotifications} systemNotificationStatus={systemNotificationStatus} setSystemNotifications={toggleSystemNotifications}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
   </TerminalEngine>;
 }

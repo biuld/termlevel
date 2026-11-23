@@ -270,4 +270,4 @@ Evidence lives in [../validation/osc-status.md](../validation/osc-status.md). Ol
 
 Validation commands follow [../development.md](../development.md): `./scripts/nsh check`, `./scripts/nsh test` and `./scripts/nsh build`; native runs use `./scripts/test-native status` and `./scripts/test-native osc` as needed and are not run in parallel with a full headless run. Results and logs belong in the validation record; manual acceptance cannot be replaced by automated passes.
 
-A complete task list, application icon, window-level task aggregation, system desktop push and OSC 99 are outside this scope. The protocol capability boundary is retained, and the UI does not claim that an underlying capability which is not exposed has been integrated.
+A complete task list, application icon, window-level task aggregation and OSC 99 are outside this scope. The protocol capability boundary is retained, and the UI does not claim that an underlying capability which is not exposed has been integrated.

@@ -14,7 +14,7 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `ui/git/` | Repository selection, Changes, History, branch and worktree views, and commit lanes. |
 | `ui/files/` | Group file tree, file previews and text editing, Git status overlays and directory-watch subscriptions. |
 | `ui/settings/` | Settings UI. |
-| `ui/notifications/` | Notification-history subscription, panel and rows. |
+| `ui/notifications/` | Notification-history subscription, macOS system banners, panel and rows. |
 | `ui/terminal/` | Native terminal display and find bar. |
 | `ui/shared/` | Stateless controls, icons, fonts, text roles and theme mapping. |
 | `src/` | Rust application crate: native exports, runtime, session ownership, terminal adaptation and platform integration. |

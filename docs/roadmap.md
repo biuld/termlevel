@@ -9,7 +9,7 @@ This document records unfinished work; it is not a changelog. Current behavior b
 - **Workspace:** vertical tabs with groups, colors, pinning, drag reordering, cross-group moves, per-group working directories, collapse, search, persisted sidebar width, fonts and appearance.
 - **Tiling:** split right or down, place an existing session, directional focus, session swap, divider and keyboard resize, equalize, panes hidden or closed explicitly, zoom, and a focused-pane projection for narrow windows.
 - **Terminal:** real PTY sessions with the login shell; the official Ghostty 1.0.1 core behind an independent Rust wrapper; Rust-owned parsing, grid, scrollback, search and session state; native AppKit fixed-cell rendering and IME composition.
-- **Status and notifications:** OSC 7501 program status, OSC 9;4 progress, OSC 7 live working directory, OSC 22 pointer shape, OSC 133 prompt state, OSC 9 / OSC 777 notifications, BEL alerts and an in-app notification history.
+- **Status and notifications:** OSC 7501 program status, OSC 9;4 progress, OSC 7 live working directory, OSC 22 pointer shape, OSC 133 prompt state, OSC 9 / OSC 777 notifications, BEL alerts, an in-app notification history and optional macOS system notifications for every source.
 - **Git:** per-group Changes and History, multi-repository discovery and selection, status and diffs, commit lanes, branches, remotes, tags and worktrees; fetch, fast-forward pull, push, checkout, branch creation and deletion, and worktree management.
 - **Files:** per-group directory tree rooted at the group directory, bounded UTF-8 text editing, Git status letters and relative-to-HEAD editor marks, file actions, and non-recursive macOS directory watching for expanded folders.
 - **Persistence:** workspace structure, layout, group and tab state, tool views, settings, fonts, scrollback limit and terminal identity survive restart. Restart opens new shells in saved directories; it does not restore old processes.
@@ -26,6 +26,7 @@ Native automation does not replace sustained human use. Record each item in the 
 - [ ] Performance under sustained load: many sessions, continuous output, large scrollback, memory growth and frame timing. Record measurements instead of impressions.
 - [ ] Accessibility: VoiceOver reading order and labels, Reduce Motion with static working indicators, long titles, multiple font sizes, and pinned / grouped combinations.
 - [ ] State and history: long notification histories, high-frequency agent status reports, unread/read transitions, closed-source navigation, and status behavior at prompt boundaries.
+- [ ] System notifications: the permission prompt, banners while Termlevel is in front and behind another app, pressing a banner to reach its source, dismissing and clearing banners, the disabled switch, and behavior from a packaged `.app` rather than the development host.
 
 See the [terminal design](design/terminal.md), [tiling design](design/tiling.md), [OSC and status design](design/osc-status.md) and [UI design](design/ui.md) for the intended behavior.
 

@@ -1,10 +1,37 @@
-import { cleanup, signal } from "nsh";
+import { cleanup, signal, type NotificationPermission } from "nsh";
 import { Notifications, type Notice } from "termlevel/native";
+import { createSystemNotifier } from "./system-notifications";
 
-/** One app-level subscription; preview never reads the real notification history. */
-export function createNotificationCenter(isPreview: boolean, isOpen: () => boolean) {
+/**
+ * One app-level subscription; preview never reads the real notification
+ * history. When `systemEnabled` is true, every new history entry also shows a
+ * macOS notification; the setting itself is owned and persisted by the app.
+ */
+export function createNotificationCenter(
+  isPreview: boolean,
+  isOpen: () => boolean,
+  systemEnabled: () => boolean = () => false,
+  onSystemPress?: (notice: Notice) => void,
+) {
   const entries = signal<Notice[]>([]);
   const toast = signal<{ title: string; body: string; level: "info" | "error" } | null>(null);
+  const system = createSystemNotifier(isPreview);
+  /** Prefix banner IDs with this launch, so a press from an older run matches nothing. */
+  const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}:`;
+  const systemId = (id: string) => `${run}${id}`;
+  let permission: NotificationPermission = "default";
+  let permissionKnown = false;
+  async function refreshPermission() {
+    permission = await system.permission();
+    permissionKnown = true;
+    return permission;
+  }
+  cleanup(system.onPress((id) => {
+    if (!id.startsWith(run)) return;
+    const notice = entries().find((entry) => entry.id === id.slice(run.length));
+    if (notice) onSystemPress?.(notice);
+  }));
+  if (!isPreview && systemEnabled()) void refreshPermission();
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   function dismissToast() {
     if (toastTimer !== undefined) clearTimeout(toastTimer);
@@ -13,6 +40,10 @@ export function createNotificationCenter(isPreview: boolean, isOpen: () => boole
   }
   cleanup(dismissToast);
   let revision = -1;
+  /** Counts already announced, so startup history and read changes stay silent. */
+  let announced = new Map<string, number>();
+  let seeded = false;
+  const canAnnounce = () => systemEnabled() && permissionKnown && permission === "granted";
   function refresh(force = false) {
     if (isPreview) return;
     let next = Notifications.revision();
@@ -21,6 +52,16 @@ export function createNotificationCenter(isPreview: boolean, isOpen: () => boole
     next = Notifications.revision();
     entries.set(Notifications.list());
     revision = next;
+    if (!seeded) {
+      seeded = true;
+      announced = new Map(entries().map((entry) => [entry.id, entry.count]));
+      return;
+    }
+    const fresh = entries().filter((entry) => (announced.get(entry.id) ?? 0) < entry.count);
+    announced = new Map(entries().map((entry) => [entry.id, entry.count]));
+    if (!canAnnounce()) return;
+    // Newest first in the history; banners go out oldest first.
+    for (const entry of [...fresh].reverse()) system.show(systemId(entry.id), entry);
   }
   if (!isPreview) {
     refresh();
@@ -33,14 +74,25 @@ export function createNotificationCenter(isPreview: boolean, isOpen: () => boole
     dismissToast,
     unread: () => entries().filter(entry => entry.unread).length,
     read: () => { if (!isPreview) Notifications.readAll(); refresh(true); },
-    clear: () => { if (!isPreview) Notifications.clear(); entries.set([]); },
+    clear: () => {
+      if (!isPreview) { Notifications.clear(); system.closeAll(); }
+      entries.set([]);
+    },
     dismiss: (id: string) => {
-      if (!isPreview) Notifications.dismiss(id);
+      if (!isPreview) { Notifications.dismiss(id); system.close(systemId(id)); }
       entries.update(all => all.filter(entry => entry.id !== id));
     },
     report: (title: string, body: string) => {
       if (!isPreview) { Notifications.report(title, body); refresh(true); }
     },
+    /** Asks macOS for permission; the Settings toggle calls this when turned on. */
+    requestSystemPermission: async (): Promise<NotificationPermission> => {
+      if (isPreview) return "unavailable";
+      permission = await system.request();
+      permissionKnown = true;
+      return permission;
+    },
+    closeSystemNotifications: () => system.closeAll(),
     publish: (level: "info" | "error", title: string, body: string) => {
       if (isPreview) return;
       if (level === "error") Notifications.report(title, body);

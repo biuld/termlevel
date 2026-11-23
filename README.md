@@ -44,7 +44,7 @@ Every session is a real PTY. Rust owns the process and the terminal state, using
 ### Sessions that tell you what they are doing
 
 - Titles and live working directories from OSC 0/2, OSC 7, ConEmu and iTerm2.
-- Desktop-style notifications from OSC 9 and OSC 777, plus BEL alerts, collected in an in-app notification history.
+- Desktop notifications from OSC 9 and OSC 777, plus BEL alerts, collected in an in-app notification history and mirrored to macOS system notifications when enabled in Settings.
 - Program status from OSC 7501 (working, blocked, done, error) and real progress from OSC 9;4, shown on the tab.
 - Shell prompt state from OSC 133.
 - Agent icons for idle Codex, Claude Code, Grok, Pi and OpenCode sessions.

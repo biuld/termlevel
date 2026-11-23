@@ -48,7 +48,7 @@ Tab switching, group collapsing, renaming, reordering, selection changes, view r
 
 ## Persistence and restore
 
-Workspace structure and settings are persisted through NSH Storage. The document carries a schema version and saves tab groups, tab order and pin state, the split tree, the selected tab, sidebar width and expansion state, font size, scrollback, font, appearance and tab-drop action. It also records which group tool views are open and which one is selected. On macOS the storage file is `~/Library/Application Support/app.termlevel.desktop/storage.json`; a corrupt document makes the application start with an empty workspace.
+Workspace structure and settings are persisted through NSH Storage. The document carries a schema version and saves tab groups, tab order and pin state, the split tree, the selected tab, sidebar width and expansion state, font size, scrollback, font, appearance, working indicator, tab-drop action and the system-notification preference. It also records which group tool views are open and which one is selected. On macOS the storage file is `~/Library/Application Support/app.termlevel.desktop/storage.json`; a corrupt document makes the application start with an empty workspace.
 
 Session IDs do not restore across processes. Old session IDs in the layout map to new sessions during restore, and process PIDs are never written. On application start, tabs reopen in their saved order, groups and splits are restored, and each tab starts a new shell in its saved directory; a first start with no document stays blank and does not create a shell automatically. Application restart still ends old sessions, so PID cannot be used as a recovery credential. Process opening and closing is described in [terminal.md](terminal.md).
 

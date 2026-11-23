@@ -59,6 +59,6 @@ Preview tests enter this mode by replacing `Runtime.previewMode`. Real-session t
 | [workspace.md](workspace.md) | TSX workspace and native UI, tiling, stable mounting, workspace persistence and restore |
 | [git.md](git.md) | Git view data path, read lifecycle, repository discovery and selection, History internals |
 | [files.md](files.md) | Group Files view and text editing |
-| [notifications.md](notifications.md) | In-app notification history and panel |
+| [notifications.md](notifications.md) | In-app notification history, panel and macOS system notifications |
 
 Design documents cover visual and interaction intent: [UI and theme](../design/ui.md), [terminal grid](../design/terminal.md), [OSC integration and terminal status](../design/osc-status.md) and [multi-terminal tiling](../design/tiling.md).

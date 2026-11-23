@@ -42,6 +42,8 @@ export interface SnapshotPreferences {
   monoFont: string;
   workingIndicator: WorkingIndicatorKind;
   tabDropAction: TabDropAction;
+  /** Show every notification as a macOS banner; the app still asks the system. */
+  systemNotifications: boolean;
 }
 
 export interface WorkspaceSnapshot {
@@ -69,6 +71,7 @@ export interface WorkspaceSnapshot {
   monoFont: string | null;
   workingIndicator: WorkingIndicatorKind;
   tabDropAction: TabDropAction;
+  systemNotifications: boolean;
 }
 
 export type GitView = "changes" | "history";
@@ -274,6 +277,7 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
     workingIndicator: typeof document.workingIndicator === "string" && workingIndicators.includes(document.workingIndicator)
       ? document.workingIndicator as WorkingIndicatorKind
       : "bars",
+    systemNotifications: document.systemNotifications === true,
   };
 }
 

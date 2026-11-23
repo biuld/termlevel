@@ -170,6 +170,19 @@ test("a long terminal title stays inside the row and the dismiss control remains
   } finally { await close(app); }
 });
 
+test("enabling system notifications explains an unavailable host and stays off", async () => {
+  const app = await open("./fixtures/NotificationFixture.tsx", options);
+  try {
+    await app.press("id:settings");
+    await app.press("id:settings-terminal");
+    await app.waitFor("id:system-notifications");
+    await app.press("id:system-notifications");
+    // The headless host has no bundle identifier, like the NSH development host.
+    await app.waitUntil(() => app.texts().some(text => text.includes("Unavailable in this build")));
+    expect(app.texts().some(text => text.includes("packaged Termlevel.app"))).toBe(true);
+  } finally { await close(app); }
+});
+
 test("long notification content expands in place and remains available after collapse", async () => {
   const app = await open("./fixtures/NotificationFixture.tsx", options);
   const message = "Diagnostic detail. ".repeat(80) + "DETAILS_END";

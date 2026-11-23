@@ -29,6 +29,7 @@
 | 2026-11-16 | Merge Appearance and Interface settings |
 | 2026-11-16 | Settings window test fixture |
 | 2026-11-16 | Collapsed sidebar selection background spacing |
+| 2026-11-24 | macOS system notifications |
 
 ## 2026-11-12 · Sidebar surface and hierarchy adjustment
 
@@ -295,3 +296,22 @@ Uncommitted changes based on `ca20830`, including the tab-drop changes in the pr
 
 - `./scripts/test-native tiling --filter 'native pane menu swaps with another terminal'` passed 1/1 with real PTY sessions. Log is `artifacts/swap-terminal-native.log` and capture is `artifacts/swap-terminal-native.png`.
 - Manual GUI acceptance and cross-group native interaction were not performed.
+
+## 2026-11-24 · macOS system notifications
+
+Uncommitted changes on `master` based on `a776ae3`. Adds an opt-in `systemNotifications` workspace preference in Settings → Terminal and mirrors every new notification-history record to macOS UserNotifications through NSH 0.6.0's `nsh` `Notifications` API. Banners use the record's title and body, BEL banners are silent, a repeated or merged record replaces its banner, dismissing a record or clearing the history closes the matching banners, and a pressed banner selects the source tab when it is still open. Preview and headless hosts never call the platform API. Behavior is described in the [notifications architecture](../architecture/notifications.md) and [UI design](../design/ui.md).
+
+### Commands
+
+- `./scripts/nsh check`, `cargo fmt --all -- --check` and `git diff --check` passed.
+- `./scripts/nsh test tests/terminal/Notifications.test.tsx`: 10/10 passed, including the new unavailable-host fallback case.
+- `./scripts/nsh test tests/workspace/Persistence.test.tsx`: 13/13 passed, including saving, restoring and turning off the new preference.
+- `./scripts/nsh test --junit artifacts/headless-tests.xml`: 342 tests, 341 passed, 1 failed. The only failure is the pre-existing `tests/workspace/Tiling.test.tsx:155` split / sidebar assertion already recorded in this file and `terminal.md`; it is outside this change.
+- `cargo clippy --workspace --all-targets -- -D warnings` still fails only on the four pre-existing lints already recorded in [terminal.md](terminal.md); this change adds no new Rust lint.
+- `./scripts/nsh package --target macos -o /tmp/termlevel-package .` succeeded and produced `/tmp/termlevel-package/Termlevel.app`.
+- `./scripts/test-native notifications`: 2/2 passed for the in-app panel content and semantic icons in dark and light. The development host cannot show system banners, so this run does not exercise the system surface.
+
+### Native automation and unverified items
+
+- A packaged probe confirmed the platform path: the NSH development host reported `permission=unavailable` and showed nothing, while the same probe packaged as a `.app` reported `permission=default`; its `show` call returned false because permission had not been granted yet.
+- No Termlevel banner, permission prompt, Notification Center persistence, press-to-source navigation, banner replacement while a notice merges, or behavior while Termlevel is in front was exercised through native automation or manual GUI acceptance. These remain roadmap items; the development host cannot show system notifications, so acceptance must use a packaged app.

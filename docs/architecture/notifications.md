@@ -13,7 +13,7 @@ The title-bar bell opens the in-app notification history and remains available w
 
 | Source | Behavior |
 | --- | --- |
-| OSC 9 / OSC 777 | The Ghostty safe wrapper registers the official desktop-notification callback, copies owned title and body text, and passes it through a terminal BackendEvent to the Session, which writes the history. These are the notification sequences covered by the libghostty-vt 1.0.1 callback; OSC 99 and system desktop notifications are not supported. |
+| OSC 9 / OSC 777 | The Ghostty safe wrapper registers the official desktop-notification callback, copies owned title and body text, and passes it through a terminal BackendEvent to the Session, which writes the history. These are the notification sequences covered by the libghostty-vt 1.0.1 callback; OSC 99 is not supported. |
 | OSC 7501 transitions | Each record entering a blocked / error transition writes an extra notification carrying the record identity and generation. Working, done and OSC 9;4 progress do not enter the history. Transitions are decided per record, not by whether the aggregated icon changes. |
 | BEL | The existing sidebar marker is retained, and the terminal bell is also recorded in the history. |
 | Application errors | Session start / I/O / encoding errors, input-rejection warnings, non-zero process exits and application folder-dialog errors enter the same history with an `app` source. |
@@ -21,9 +21,15 @@ The title-bar bell opens the in-app notification history and remains available w
 
 The terminal no longer shows a status bar at the bottom; detailed errors and input rejections appear only in the notification panel. Clearing the history does not clear session errors or end a process. Status semantics, including which transitions produce notifications and what acknowledgement means, belong to [OSC integration and terminal status](../design/osc-status.md).
 
+## System notifications
+
+The persisted `systemNotifications` setting (Settings → Terminal, off by default) mirrors every new history record to macOS through NSH's `Notifications` API (UserNotifications). Every source is included: OSC 9 / OSC 777, BEL, OSC 7501 blocked / error transitions, application errors and fetch / pull results. Banners show even while Termlevel is in front; BEL banners are silent so the terminal bell is not doubled. One record keeps one banner identifier, so a repeated or merged notice replaces its banner instead of stacking. Turning the setting on asks macOS for permission; `denied` and `unavailable` leave it off and explain why. Removing a record or clearing the history closes the matching banners.
+
+The development host (`./scripts/nsh dev` and `./scripts/nsh run`) has no bundle identifier, so macOS reports notifications as `unavailable` and shows nothing. System banners are verified with a packaged `.app` (`./scripts/nsh package --target macos`). Preview and headless hosts never call the system API. Pressing a banner brings Termlevel forward and selects the record's source tab when it is still open; a banner from an earlier launch has no live record and only brings the app forward.
+
 ## Polling
 
-`ui/notifications/notifications.ts` lives at the application root and checks the history revision every 250 ms. It reads bounded low-frequency data only when the revision changes and does not depend on any pane's refresh or event re-delivery, so hidden sessions can still notify.
+`ui/notifications/notifications.ts` lives at the application root and checks the history revision every 250 ms. It reads bounded low-frequency data only when the revision changes and does not depend on any pane's refresh or event re-delivery, so hidden sessions can still notify. The same refresh forwards records with a new ID or a higher repeat count to the system notifier; the history present at startup is seeded and is not replayed as banners.
 
 ## Panel behavior
 
@@ -37,4 +43,4 @@ The visual treatment of notification rows is described in [UI and theme](../desi
 
 ## Preview boundary
 
-Product preview does not read or modify the real notification history. Preview Git and terminal sessions show unavailable messages, and no background Git tasks or terminal sessions run, so no new operational notifications are produced.
+Product preview does not read or modify the real notification history and never asks for or shows system notifications. Preview Git and terminal sessions show unavailable messages, and no background Git tasks or terminal sessions run, so no new operational notifications are produced.
