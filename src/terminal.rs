@@ -682,13 +682,6 @@ impl GhosttyEmulator {
             .ok()
             .flatten()
     }
-    pub(crate) fn hyperlink(&mut self, col: u16, row: usize) -> Option<String> {
-        let s = self.state.get_mut();
-        s.terminal
-            .hyperlink(col, row + s.range.start)
-            .ok()
-            .flatten()
-    }
     pub(crate) fn encode_key(
         &mut self,
         event: &termlevel_ghostty_vt::KeyEvent<'_>,

@@ -285,6 +285,15 @@ impl Session {
         info.input_warning = self.input.warning();
         info.resolved()
     }
+
+    /// The shell's reported working directory, or the launch directory when
+    /// OSC 7 / ConEmu / iTerm2 has not reported one. Relative terminal links
+    /// resolve against this.
+    pub(crate) fn working_directory(&self) -> PathBuf {
+        let info = self.info.lock().unwrap();
+        let current = info.current_cwd.as_deref().filter(|cwd| !cwd.is_empty());
+        PathBuf::from(current.unwrap_or(&info.cwd))
+    }
 }
 
 pub(super) fn decode_pwd(raw: &str) -> Option<String> {

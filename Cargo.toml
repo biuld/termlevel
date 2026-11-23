@@ -17,6 +17,7 @@ notify = { version = "=8.2.0", default-features = false, features = ["macos_kque
 nsh-base = { version = "=0.6.0", default-features = false, features = ["term"] }
 nsh-core = "=0.6.0"
 portable-pty = "=0.9.0"
+unicode-width = "0.2"
 url = "2.5"
 
 # Native terminal surface and AppKit input integration.

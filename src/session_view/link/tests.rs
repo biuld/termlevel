@@ -1,0 +1,230 @@
+use super::*;
+use crate::session_view::window::Window;
+use nsh_base::{TerminalEmulator, TerminalRun, TerminalSize, TerminalStyle};
+use std::{
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use unicode_width::UnicodeWidthChar;
+
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new() -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path =
+            std::env::temp_dir().join(format!("termlevel-link-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn run(text: &str) -> GridRun {
+    run_with(text, None)
+}
+
+fn run_with(text: &str, hyperlink: Option<&str>) -> GridRun {
+    GridRun {
+        col: 0,
+        cells: text.chars().count(),
+        selected: false,
+        hyperlink: hyperlink.map(str::to_owned),
+        run: TerminalRun::new(text, TerminalStyle::default()),
+    }
+}
+
+fn at(text: &str, needle: &str) -> u16 {
+    text.find(needle).unwrap() as u16
+}
+
+fn resolve_at(text: &str, needle: &str, cwd: &Path) -> Option<Resolved> {
+    resolve_runs(
+        &[run(text)],
+        at(text, needle),
+        0,
+        text.chars().count() as u16 + 8,
+        cwd,
+    )
+}
+
+fn snapshot(bytes: &[u8]) -> Arc<WindowSnap> {
+    let mut emulator = crate::terminal::GhosttyEmulator::new(TerminalSize::new(80, 2), 100);
+    emulator.feed(bytes);
+    emulator
+        .begin_window(&mut Window::default(), false, None)
+        .unwrap()
+        .finish()
+}
+
+#[test]
+fn plain_url_is_resolved_and_trimmed() {
+    let text = "see (https://example.com/path). done";
+    let found = resolve_at(text, "example", Path::new("/")).unwrap();
+    assert_eq!(found.target, Target::Url("https://example.com/path".into()));
+    assert_eq!((found.start, found.end), (5, 29));
+    assert_eq!(found.at, (at(text, "example"), 0));
+    assert!(found.hint.contains("example.com"));
+}
+
+#[test]
+fn wrapped_url_keeps_balanced_inner_parentheses() {
+    let text = "(https://en.wikipedia.org/wiki/Function_(mathematics))";
+    let found = resolve_at(text, "Function", Path::new("/")).unwrap();
+    assert_eq!(
+        found.target,
+        Target::Url("https://en.wikipedia.org/wiki/Function_(mathematics)".into())
+    );
+}
+
+#[test]
+fn prose_with_a_colon_is_not_a_url() {
+    assert_eq!(resolve_at("Note: value", "value", Path::new("/")), None);
+    assert_eq!(resolve_at("hello world", "hello", Path::new("/")), None);
+}
+
+#[test]
+fn relative_path_uses_the_working_directory_and_suffix() {
+    let dir = TempDir::new();
+    std::fs::create_dir_all(dir.0.join("src")).unwrap();
+    std::fs::write(dir.0.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let text = "error at src/main.rs:12:3 here";
+    let found = resolve_at(text, "main.rs", &dir.0).unwrap();
+    assert_eq!(
+        found.target,
+        Target::File {
+            path: dir.0.join("src/main.rs"),
+            line: Some(12),
+            column: Some(3),
+        }
+    );
+    assert!(found.hint.ends_with("src/main.rs:12:3"));
+}
+
+#[test]
+fn absolute_path_is_resolved() {
+    let dir = TempDir::new();
+    std::fs::write(dir.0.join("main.rs"), "x").unwrap();
+    let text = format!("at {}/main.rs here", dir.0.display());
+    let found = resolve_at(&text, "main.rs", Path::new("/")).unwrap();
+    assert_eq!(
+        found.target,
+        Target::File {
+            path: dir.0.join("main.rs"),
+            line: None,
+            column: None,
+        }
+    );
+}
+
+#[test]
+fn missing_paths_are_not_links() {
+    let dir = TempDir::new();
+    assert_eq!(resolve_at("src/missing.rs", "missing", &dir.0), None);
+    assert_eq!(resolve_at("missing.rs:12", "missing", &dir.0), None);
+}
+
+#[test]
+fn osc8_wins_and_unsafe_targets_do_not_fall_back_to_labels() {
+    let runs = [run_with("https://example.com", Some("javascript:alert(1)"))];
+    assert_eq!(resolve_runs(&runs, 10, 0, 80, Path::new("/")), None);
+}
+
+#[test]
+fn osc8_file_url_and_uppercase_scheme_are_supported() {
+    let dir = TempDir::new();
+    let file = dir.0.join("main.rs");
+    std::fs::write(&file, "x").unwrap();
+    let uri = Url::from_file_path(&file).unwrap().to_string();
+    let runs = [run_with("open", Some(uri.as_str()))];
+    assert_eq!(
+        resolve_runs(&runs, 0, 0, 80, &dir.0).unwrap().target,
+        Target::File {
+            path: file,
+            line: None,
+            column: None,
+        }
+    );
+    let runs = [run_with("open", Some("HTTPS://EXAMPLE.COM"))];
+    assert_eq!(
+        resolve_runs(&runs, 0, 0, 80, Path::new("/"))
+            .unwrap()
+            .target,
+        Target::Url("HTTPS://EXAMPLE.COM".into())
+    );
+}
+
+#[test]
+fn file_uri_keeps_a_line_suffix() {
+    let dir = TempDir::new();
+    let file = dir.0.join("main.rs");
+    std::fs::write(&file, "x").unwrap();
+    let uri = format!("{}:12", Url::from_file_path(&file).unwrap());
+    let runs = [run_with("open", Some(uri.as_str()))];
+    assert_eq!(
+        resolve_runs(&runs, 0, 0, 80, &dir.0).unwrap().target,
+        Target::File {
+            path: file,
+            line: Some(12),
+            column: None,
+        }
+    );
+}
+
+#[test]
+fn published_rows_join_urls_split_by_style() {
+    let snap = snapshot(b"see \x1b[31mhttps://exa\x1b[0mmple.com\x1b[0m now");
+    let col = at(&snap.text, "mple");
+    let found = resolve(&snap, col, 0, Path::new("/")).unwrap();
+    assert_eq!(found.target, Target::Url("https://example.com".into()));
+}
+
+#[test]
+fn published_rows_carry_osc8_and_relative_paths() {
+    let snap = snapshot(b"\x1b]8;;https://example.com\x1b\\label\x1b]8;;\x1b\\");
+    let col = at(&snap.text, "label");
+    assert_eq!(
+        resolve(&snap, col, 0, Path::new("/")).unwrap().target,
+        Target::Url("https://example.com".into())
+    );
+
+    let dir = TempDir::new();
+    std::fs::create_dir_all(dir.0.join("src")).unwrap();
+    std::fs::write(dir.0.join("src/main.rs"), "x").unwrap();
+    let snap = snapshot(b"at src/main.rs:7:2 now");
+    let col = at(&snap.text, "main");
+    assert_eq!(
+        resolve(&snap, col, 0, &dir.0).unwrap().target,
+        Target::File {
+            path: dir.0.join("src/main.rs"),
+            line: Some(7),
+            column: Some(2),
+        }
+    );
+}
+
+#[test]
+fn published_rows_map_columns_after_wide_text() {
+    let dir = TempDir::new();
+    std::fs::write(dir.0.join("main.rs"), "x").unwrap();
+    let snap = snapshot("错误 main.rs:2".as_bytes());
+    let byte = snap.text.find("main").unwrap();
+    let col: usize = snap.text[..byte]
+        .chars()
+        .map(|ch| ch.width().unwrap_or(0))
+        .sum();
+    assert_eq!(
+        resolve(&snap, col as u16, 0, &dir.0).unwrap().target,
+        Target::File {
+            path: dir.0.join("main.rs"),
+            line: Some(2),
+            column: None,
+        }
+    );
+}

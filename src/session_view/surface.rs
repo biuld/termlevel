@@ -1,7 +1,7 @@
 //! Per-session display controller: viewport policy, invalidation and one capture
 //! per scheduling round. Input never waits on this layer; it only asks the next
 //! published window to follow output.
-use super::{scroll::SelectionDrag, window::Window};
+use super::{link, scroll::SelectionDrag, window::Window};
 use crate::{
     sessions::Session,
     terminal::{WindowCapture, WindowSnap},
@@ -18,6 +18,8 @@ struct Demand {
     user: bool,
     /// Latest pointer cell; only the newest value matters for hover.
     hover: Option<(u16, usize)>,
+    /// The pointer left the grid: drop the hover link this round.
+    hover_clear: bool,
     /// Latest host-selection endpoint and rectangle flag.
     drag: Option<(u16, usize, bool)>,
 }
@@ -161,7 +163,7 @@ pub(super) struct Tick {
     /// The published window changed in a way that invalidates search and hover.
     pub changed: bool,
     /// `Some(value)` when a queued pointer position resolved this round.
-    pub hover: Option<Option<String>>,
+    pub hover: Option<Option<link::Resolved>>,
 }
 
 impl SurfaceController {
@@ -219,7 +221,9 @@ impl SurfaceController {
 
     /// Latest pointer position in window cells. Resolved once per round.
     pub(super) fn queue_hover(&self, at: Option<(u16, usize)>) {
-        self.inner.borrow_mut().demand.hover = at;
+        let mut inner = self.inner.borrow_mut();
+        inner.demand.hover = at;
+        inner.demand.hover_clear = at.is_none();
     }
 
     /// Latest drag endpoint in window cells. Applying only the newest endpoint
@@ -293,7 +297,7 @@ impl SurfaceController {
         let held = selection_emulator
             .as_ref()
             .is_some_and(|emulator| emulator.render_held());
-        let (hover, drag, origin) = {
+        let (hover, hover_clear, drag, origin) = {
             let mut inner = self.inner.borrow_mut();
             let inner = &mut *inner;
             inner.stats.ticks += 1;
@@ -322,9 +326,17 @@ impl SurfaceController {
             let window = &mut inner.window;
             let demand = &mut inner.demand;
             demand.apply_follow(window);
-            (demand.hover.take(), demand.drag.take(), window.origin)
+            (
+                demand.hover.take(),
+                std::mem::take(&mut demand.hover_clear),
+                demand.drag.take(),
+                window.origin,
+            )
         };
-        let mut hover_uri = None;
+        let mut hover_link: Option<Option<link::Resolved>> = None;
+        if hover_clear {
+            hover_link = Some(None);
+        }
         if hover.is_some() || drag.is_some() {
             let mut emulator = selection_emulator
                 .take()
@@ -333,20 +345,24 @@ impl SurfaceController {
                 // Frozen frames ignore pointer work, matching the per-event
                 // path: a stale tooltip is cleared and the drag is dropped.
                 if hover.is_some() {
-                    hover_uri = Some(None);
+                    hover_link = Some(None);
                 }
-            } else {
-                if let Some((col, row)) = hover {
-                    hover_uri = Some(emulator.hyperlink(col, origin.saturating_add(row)));
-                }
-                if let Some((col, row, rectangle)) = drag {
-                    emulator.extend_selection((col, origin.saturating_add(row)), rectangle);
-                    self.inner.borrow_mut().demand.request_capture();
-                }
+            } else if let Some((col, row, rectangle)) = drag {
+                emulator.extend_selection((col, origin.saturating_add(row)), rectangle);
+                self.inner.borrow_mut().demand.request_capture();
             }
         }
         drop(selection_emulator);
         let changed = self.capture();
+        if let Some((col, row)) = hover
+            && hover_link.is_none()
+        {
+            // Resolve against the row that was actually published. OSC 8 is
+            // checked first and plain text only when the row has no link.
+            let cwd = self.session.working_directory();
+            let snap = self.snap.get_untracked();
+            hover_link = Some(link::resolve(&snap, col, row, &cwd));
+        }
         #[cfg(debug_assertions)]
         {
             let elapsed = started.elapsed();
@@ -378,7 +394,7 @@ impl SurfaceController {
         let _ = started;
         Tick {
             changed,
-            hover: hover_uri,
+            hover: hover_link,
         }
     }
     fn capture(&self) -> bool {

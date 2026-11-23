@@ -64,7 +64,7 @@ Only explicit session operations may create or close processes; a view remount, 
 - [ ] Session configuration for starting new shells and terminals.
 - [ ] Search history, distinct from the existing find-in-scrollback behavior.
 - [ ] Shell integration beyond the current OSC 133 prompt state.
-- [ ] Link handling beyond the current OSC 8 HTTP(S) / mailto targets.
+- [ ] Link affordances beyond hover and Cmd+click: pointer cursor, context-menu actions and keyboard link targets.
 
 ## Git acceptance and boundaries
 

@@ -1,6 +1,6 @@
 //! A fixed terminal grid. Rust owns snapshots and native drawing; NSH owns layout.
 use super::{
-    SessionTerminalProps, input::InputState, keys, paint, platform, scroll::Scrollbar,
+    SessionTerminalProps, input::InputState, keys, link, paint, platform, scroll::Scrollbar,
     surface::SurfaceController,
 };
 use crate::{
@@ -40,7 +40,7 @@ pub(super) struct Display {
     blink: Signal<bool>,
     synthetic_keys: Signal<bool>,
     wheel_delta: Rc<Cell<(f32, f32)>>,
-    hover: Signal<Option<String>>,
+    hover: Signal<Option<link::Resolved>>,
     surface: SurfaceController,
     pub search: Search,
     observed_revision: Cell<u64>,
@@ -474,14 +474,16 @@ impl Display {
             if self.session.emulator.lock().unwrap().render_held() {
                 return;
             }
-            let at = self.grid_point(e.position);
-            if let Some(uri) = self.session.emulator.lock().unwrap().hyperlink(at.0, at.1)
-                && (uri.starts_with("https://")
-                    || uri.starts_with("http://")
-                    || uri.starts_with("mailto:"))
-            {
+            let (cw, lh) = self.metrics();
+            let at = self
+                .surface
+                .local_hit(e.position.x.0, e.position.y.0, cw, lh);
+            let snap = self.surface.snap().get_untracked();
+            let cwd = self.session.working_directory();
+            if let Some(resolved) = link::resolve(&snap, at.0, at.1, &cwd) {
+                let target = resolved.target;
                 spawn(async move {
-                    let _ = open_url(uri).await;
+                    let _ = link::open(target).await;
                 });
             }
             return;
@@ -762,6 +764,7 @@ impl Display {
         let focus = self.focused;
         let blink = self.blink;
         let hover = self.hover;
+        let hover_leave = self.clone();
         let first_layout = Cell::new(true);
         view().overflow_hidden()
             .on_file_drop(move |event: &FileDropEvent| {
@@ -801,6 +804,7 @@ impl Display {
                     .on_responder_release(move |e: &ResponderEvent| selection_end.selection_release(e))
                     .on_responder_terminate(move |_: &ResponderEvent| selection_cancel.cancel_drag())
                     .on_mouse_move(move |e: &MouseEvent| movement.motion(e))
+                    .on_mouse_leave(move |_: &MouseEvent| hover_leave.surface.queue_hover(None))
                     .on_mouse_up(move |e: &MouseEvent| up.release(e))
                     .on_context_menu(move |e: &ContextMenuEvent| {
                         use termlevel_ghostty_vt::raw::*;
@@ -832,7 +836,14 @@ impl Display {
                             .pointer_events(PointerEvents::None).app_class(props.cursor_class)
                     }))
                     .child(dynamic(move || {
-                        hover.get().map(|uri| view().absolute().inset_0().tooltip(text(uri)).into_element())
+                        hover.get().map(|resolved| {
+                            link_overlay(
+                                &resolved,
+                                cw.get().0,
+                                props.line_height.get().0,
+                                default_color(props.default_foreground, theme().foreground),
+                            )
+                        })
                     }))
                     .child(self.sink(cx))))
             .child(self.scrollbar(cx))
@@ -1157,6 +1168,53 @@ fn default_color(prop: Prop<Option<SharedString>>, fallback: AdaptiveColor) -> A
         .and_then(|c| c.parse::<Hsla>().ok())
         .map(AdaptiveColor::from)
         .unwrap_or(fallback)
+}
+
+/// A hovered link's underline and its tooltip. The hint is anchored to the
+/// pointer cell, not to the whole grid, so it appears beside the pointer;
+/// both layers take no pointer so terminal input is unchanged.
+fn link_overlay(
+    resolved: &link::Resolved,
+    cw: f32,
+    lh: f32,
+    foreground: AdaptiveColor,
+) -> AnyElement {
+    let row = resolved.at.1 as f32;
+    let col = resolved.at.0 as f32;
+    let underline = view()
+        .absolute()
+        .left(px(resolved.start as f32 * cw))
+        .top(px((row + 1.0) * lh - 1.0))
+        .w(px(resolved.end.saturating_sub(resolved.start) as f32 * cw))
+        .h(px(1.0))
+        .bg(move || foreground)
+        .pointer_events(PointerEvents::None);
+    let hint = nsh_base::tooltip()
+        .open(move || Some(true))
+        .delay(0.0)
+        .bg(move || theme().popover)
+        .text_color(move || theme().popover_foreground)
+        .border(px(1.0))
+        .border_color(move || theme().border)
+        .rounded(move || px(theme().number("radius-overlay").unwrap_or(theme().radius.0)))
+        .px(px(8.0))
+        .py(px(2.0))
+        .child(text(resolved.hint.clone()));
+    let trigger = view()
+        .absolute()
+        .left(px(col * cw))
+        .top(px(row * lh))
+        .w(px(cw))
+        .h(px(lh))
+        .pointer_events(PointerEvents::None)
+        .tooltip(hint);
+    view()
+        .absolute()
+        .inset_0()
+        .pointer_events(PointerEvents::None)
+        .child(underline)
+        .child(trigger)
+        .into_element()
 }
 fn color(c: TerminalColor) -> AdaptiveColor {
     let (r, g, b) = match c {

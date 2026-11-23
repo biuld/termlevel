@@ -4,6 +4,7 @@ mod diag;
 mod file_drop;
 mod input;
 mod keys;
+mod link;
 mod paint;
 pub(crate) mod platform;
 mod presentation;

@@ -126,12 +126,14 @@ Complex emoji, ligatures crossing style or selection boundaries, bold-italic syn
 
 No encoder or second event bus is added. Keys, mouse, focus and paste still flow through the existing `encode_*` functions into the Rust PTY. Ghostty events are still handled by `Session::handle_events` and `SystemClipboard`.
 
-- Cell-local coordinates are divided by cell metrics for hits; selection and OSC 8 receive `origin + row_in_window`.
+- Cell-local coordinates are divided by cell metrics for hits; selection receives `origin + row_in_window`, while link hover and Cmd+click resolve the published window row.
 - In mouse-reporting mode without Shift, left, right and wheel input first request bottom-pinning when not already pinned; when already bottom-pinned they only encode and do not change origin. Middle and side buttons enter the same `Session` input-epoch mechanism from AppKit. Every successfully encoded mouse entry applies the bottom request before the next window publish.
 - With Shift or outside reporting mode, the main screen adjusts origin by whole rows; the alternate screen never scrolls history. Points are divided by `line_height` and `Lines` are used directly. Fractions truncate toward zero and remain in `wheel_frac`; positive `dy` moves toward newer rows. Horizontal history scrolling is ignored.
 - The report-wheel dual-axis accumulator is separate from the history accumulator. Integer displacement is encoded losslessly and chunked by the writer message limit, using the existing `mouse_repeat` encoding.
 - The wheel listener is the non-scrolling cell view, using NSH's existing hit rules, with no cancel.
-- Selection copy, double-click word, triple-click line, rectangular selection and Cmd+links with restricted protocols remain.
+- Selection copy, double-click word, triple-click line, rectangular selection and Cmd+click on OSC 8 or detected plain-text URL / path targets remain.
+
+Link resolution is OSC 8 first; a cell that carries a hyperlink never falls back to its printed label. Other cells are scanned only for the token under the pointer, against the published window, so detection adds no per-frame viewport scan. Detected targets are `scheme://` and `mailto:` / `tel:` URLs, `file://` URIs, and local paths with an explicit prefix, a `/`, or a `:line` suffix; a local target must exist before it becomes clickable. Cross-line tokens are not joined. Plain-text targets have no permanent underline; hovering underlines the token and shows a tooltip anchored to the pointer cell, while OSC 8 keeps its permanent underline. URL hints use NSH's escaped and truncated destination form. A local line / column suffix is shown in the hint but the system file handler receives only the file, so it need not jump to that position.
 
 The unique field editor is positioned by `input_cursor`, and the input anchor remains even when the output cursor is hidden. `y` is clamped inside the cells. Width is the current text measured in terminal-font columns plus one cursor cell, capped at the remaining columns in the row; empty text occupies one cell. The composition background uses the currently painted background of the cursor cell. The terminal cursor is hidden during composition; composition commit deltas, `after_answer` clearing and commit attribution to the original `Arc<Session>` are unchanged. Non-ASCII character keys still go to the input method. Replacing native painting does not mean focus and candidate windows have been accepted.
 
@@ -224,7 +226,7 @@ Registering the same invalidation repeatedly costs nothing; a round processes th
 | Mouse press / release (report mode) | engine | synchronous encode | same-source order with wheel and keys; request follow only |
 | Mouse press / release (host selection) | engine | synchronous selection-state change | pending drag endpoint must be applied before release |
 | Motion (report mode) | engine | synchronous encode, no merge | the 1002 / 1003 position sequence must not be silently dropped; the encoder decides output from the current mode |
-| Motion (hover link) | engine | take latest cell, at most one resolution per round | result affects the tooltip only; remap with the round's origin after scrolling |
+| Motion (hover link) | engine | take latest cell, at most one resolution per round | resolve against the published window row; a new capture invalidates the tooltip |
 | Motion (host drag selection) | engine | take latest endpoint, apply at most once per round | proof below |
 | Wheel (report mode) | engine | synchronous lossless encode; fractional remainder kept; chunk by writer limit, no integer discard | no "old event under a new mode": never insert a terminal-state observation between event and encode |
 | Wheel (history / Shift) | engine | update integer `Window` immediately, register `capture` only | sub-row input only accumulates gesture; direction reversal is processed in arrival order, not netted |
