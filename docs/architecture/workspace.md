@@ -30,7 +30,7 @@ A session title comes from low-frequency metadata. After the user renames a sess
 
 Dragging a tab vertically reorders it within the sidebar or puts it into a group. The saved tab-drop setting chooses whether the center of another tab groups the terminals or creates a split. Grouping joins the target group, or creates a group from the target directory. Splitting adds the source to the right of the target in its workspace. Dropping into a collapsed group expands that group. A group saves its own path, terminals created inside it start from that path, and the group name defaults to the path name. Cancelling a drag does not change grouping, and the session ID is unchanged.
 
-The toolbar directory uses the live cwd reported by OSC 7 / ConEmu / iTerm2, falling back to the startup directory when no live value exists; the tooltip states the current directory.
+The toolbar directory uses the live cwd reported by OSC 7 / ConEmu / iTerm2, falling back to the startup directory when no live value exists; the tooltip states the current directory. The pane toolbar's Open in Finder action passes that same directory to the system file manager and is disabled in preview.
 
 ## Tiling state and stable mounting
 

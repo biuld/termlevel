@@ -25,6 +25,7 @@ test("nested tiling geometry clamps sizes, normalizes removals and finds directi
 
 test("split panes retain output, replace only focused slots, maximize, hide and restore at narrow widths", async () => {
   const app = await open("./fixtures/PreviewApp.tsx", options);
+  expect(app.shows("id:open-in-finder")).toBe(true);
   await app.type("id:terminal-prototype", "echo LEFT_KEPT"); await app.keyboard.press("enter");
   await app.press("id:split-right");
   await app.waitFor("id:terminal-tab-1");

@@ -253,6 +253,17 @@ Based on uncommitted work on `7dd7c8c`. Ungrouped is distinguished from ordinary
 - `./scripts/nsh check`, `./scripts/nsh build` and the focused collapsed-sidebar Git navigation test 1/1 passed.
 - Native automation `./scripts/test-native gitlive` 2/2 passed, and the collapsed sidebar selection screenshot was checked; manual GUI operation acceptance and the complete headless suite were not performed.
 
+## 2026-11-23 · Open in Finder toolbar action
+
+Uncommitted changes on branch `unify-terminal-link-resolution`, based on `6a0e74c`. Adds a pane-toolbar Open in Finder button with a monochrome Finder-face glyph in the shared icon set. The button passes the same live cwd shown by the toolbar to `Runtime.openInFinder`, which validates an existing directory, expands `~` / `~/…`, and opens it with `nsh_core::element::open_path`; failures go to notification history. The button is disabled in preview. Behavior is described in the [UI design](../design/ui.md) and [workspace architecture](../architecture/workspace.md).
+
+- `./scripts/nsh build` passed and generated `openInFinder(path: string): Promise<void>` in `.nsh/types/termlevel/native.d.ts`; the generated type is local and is not committed.
+- `./scripts/nsh test --junit artifacts/open-in-finder-tests.xml`: 340 tests, 339 passed, 1 failed. The failure is the existing `tests/workspace/Tiling.test.tsx:155` split / sidebar assertion (the line moved from 154 by the new assertion); the new `id:open-in-finder` presence assertion in the split-panes case passed.
+- `cargo test --workspace`: termlevel-native 161/161; `termlevel-ghostty-vt` integration tests and doctests passed.
+- `./scripts/nsh check`, `cargo fmt --all -- --check` and `git diff --check` passed. Clippy passed with the four pre-existing lints allowed (`too_many_arguments`, `items_after_test_module`, `non_octal_unix_permissions`, `manual_div_ceil`).
+
+Native click automation and the real Finder launch were not exercised; manual GUI acceptance and the 14 pt glyph appearance remain unverified. The button uses the app's monochrome icon language rather than Apple's colored Finder application icon.
+
 Entries were translated from the consolidated validation log; failures above remain part of the record and must not be erased.
 
 

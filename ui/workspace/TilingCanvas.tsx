@@ -1,6 +1,6 @@
 import { cleanup, token, View, type GestureResponderEvent, type Signal, type ViewRef } from "nsh";
 import { Menu } from "nsh/desktop";
-import { ResizeKeys, TerminalMetrics } from "termlevel/native";
+import { ResizeKeys, Runtime, TerminalMetrics } from "termlevel/native";
 import { monoFont } from "../shared/fonts";
 import { TerminalSurface } from "../terminal/TerminalSurface";
 import type { PreviewSurface } from "../terminal/TerminalSurface";
@@ -139,6 +139,16 @@ export function TilingCanvas(props: {
             <IconButton icon={store.tiling().zoomed ? "restore" : "maximize"} label={store.tiling().zoomed ? "Restore layout" : "Maximize pane"}
               testID={focused() ? "zoom-pane" : `zoom-pane-${id}`} onPress={() => { store.select(id); store.toggleZoom(); }} />
           </If>
+          <IconButton icon="finder" label="Open in Finder"
+            testID={focused() ? "open-in-finder" : `open-in-finder-${id}`}
+            disabled={props.preview || !cwd()}
+            onPress={() => {
+              const path = cwd();
+              if (!path) return;
+              void Runtime.openInFinder(path).catch(error => {
+                props.notify("error", "Could not open Finder", error instanceof Error ? error.message : String(error));
+              });
+            }} />
           <IconButton icon="more" label="Terminal actions" testID={focused() ? "terminal-actions" : `terminal-actions-${id}`} onPress={() => menu(id)} />
         </View>
       </View>

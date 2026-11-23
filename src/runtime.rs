@@ -51,6 +51,16 @@ impl Runtime {
             .into_owned()
     }
 
+    /// Open a terminal directory in Finder. The path must be an existing
+    /// directory; `~` and `~/…` expand to the user's home.
+    pub async fn open_in_finder(path: String) -> Result<(), String> {
+        let path = expand_home(&path);
+        if !path.is_dir() {
+            return Err("The terminal directory is not available.".into());
+        }
+        nsh_core::element::open_path(path).await
+    }
+
     /// The system's folder dialog. `None` when the user cancels.
     pub async fn pick_folder(start: String) -> Result<Option<String>, String> {
         let mut dialog = nsh_core::file_dialog::OpenDialog::folders()
@@ -65,6 +75,16 @@ impl Runtime {
             Ok(None) => Ok(None),
             Err(error) => Err(error),
         }
+    }
+}
+
+fn expand_home(path: &str) -> std::path::PathBuf {
+    if path == "~" {
+        crate::sessions::home_directory()
+    } else if let Some(rest) = path.strip_prefix("~/") {
+        crate::sessions::home_directory().join(rest)
+    } else {
+        std::path::PathBuf::from(path)
     }
 }
 

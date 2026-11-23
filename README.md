@@ -36,6 +36,7 @@ Every session is a real PTY. Rust owns the process and the terminal state, using
 - Native AppKit input with IME composition, including Chinese text.
 - Terminal selection, double-click word selection, triple-click line selection, cross-screen drag selection and a history scrollbar.
 - Find in terminal with ⌘F, including Unicode search over scrollback.
+- Open the current terminal directory in Finder from the pane toolbar.
 - OSC 8 hyperlinks, detected plain-text links and local paths, Kitty inline images, and text clipboard integration through OSC 52.
 - Synchronized output (mode 2026) without showing partial frames.
 - Bundled JetBrains Mono with programming ligatures and Sarasa Term SC for CJK coverage, so no extra font installation is required.
