@@ -38,6 +38,10 @@ pub(in crate::session_view) fn synthetic_keys() -> bool {
     keyboard::synthetic_keys()
 }
 
+pub(in crate::session_view) fn command_down() -> bool {
+    keyboard::command_down()
+}
+
 #[cfg(debug_assertions)]
 pub(in crate::session_view) fn track(id: String, input: ElementRef, cursor: ElementRef) {
     probe::track(id, input, cursor);

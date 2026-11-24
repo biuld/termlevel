@@ -61,6 +61,11 @@ impl Runtime {
         nsh_core::element::open_path(path).await
     }
 
+    /// Open an absolute path with the system default handler.
+    pub async fn open_path(path: String) -> Result<(), String> {
+        nsh_core::element::open_path(path).await
+    }
+
     /// The system's folder dialog. `None` when the user cancels.
     pub async fn pick_folder(start: String) -> Result<Option<String>, String> {
         let mut dialog = nsh_core::file_dialog::OpenDialog::folders()

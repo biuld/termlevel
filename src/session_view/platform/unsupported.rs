@@ -33,5 +33,9 @@ pub(in crate::session_view) fn synthetic_keys() -> bool {
     true
 }
 
+pub(in crate::session_view) fn command_down() -> bool {
+    false
+}
+
 #[cfg(debug_assertions)]
 pub(in crate::session_view) fn track(_id: String, _input: ElementRef, _cursor: ElementRef) {}

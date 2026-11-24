@@ -8,6 +8,7 @@ use crate::{
     terminal::{GridRun, SearchHit},
 };
 use nsh_base::{TerminalColor, TerminalEmulator, TerminalSize, input, theme};
+use nsh_core::element::desktop::{MenuItem, popup_menu_at};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -42,6 +43,8 @@ pub(super) struct Display {
     wheel_delta: Rc<Cell<(f32, f32)>>,
     hover: Signal<Option<link::Resolved>>,
     rules: Memo<Arc<link::Rules>>,
+    cmd_hover: Rc<Cell<bool>>,
+    menu_gesture: Rc<Cell<bool>>,
     surface: SurfaceController,
     pub search: Search,
     observed_revision: Cell<u64>,
@@ -289,6 +292,8 @@ impl Display {
             wheel_delta: Rc::default(),
             hover: signal(None),
             rules,
+            cmd_hover: Rc::default(),
+            menu_gesture: Rc::default(),
             surface: surface.clone(),
             search: Search {
                 query: Rc::default(),
@@ -314,6 +319,11 @@ impl Display {
     /// The single per-session frame. Output, input follow, pointer work, the
     /// cursor overlay, image animation and search all advance here; the
     /// terminal is sampled at most once.
+    /// Whether a resolved link is currently under the pointer.
+    pub(super) fn link_hovered(&self) -> bool {
+        self.hover.get_untracked().is_some()
+    }
+
     pub(super) fn frame(&self) {
         use std::sync::atomic::Ordering;
         self.synthetic_keys.set(synthetic_keys());
@@ -344,6 +354,12 @@ impl Display {
             self.flash_scrollbar();
             self.search.invalidate();
             self.hover.set(None);
+            self.cmd_hover.set(false);
+        }
+        if self.cmd_hover.get() && !platform::command_down() && !platform::synthetic_keys() {
+            self.hover.set(None);
+            self.surface.queue_hover(None);
+            self.cmd_hover.set(false);
         }
         let active = self.scrollbar_hover.get()
             || self.scrollbar_grab.get().is_some()
@@ -471,7 +487,7 @@ impl Display {
             lh.round().max(1.0) as u32,
         )
     }
-    fn press(&self, e: &PressEvent) {
+    fn press(&self, e: &PressEvent, cx: Scope<super::SessionTerminalEvent>) {
         use termlevel_ghostty_vt::raw::*;
         self.cancel_drag();
         self.drag_mods.set(e.modifiers);
@@ -485,14 +501,9 @@ impl Display {
                 .local_hit(e.position.x.0, e.position.y.0, cw, lh);
             let snap = self.surface.snap().get_untracked();
             let cwd = self.session.working_directory();
-            if let Some(resolved) = {
-                let rules = self.rules.get_untracked();
-                link::resolve(&snap, at.0, at.1, &cwd, &rules)
-            } {
-                let target = resolved.target;
-                spawn(async move {
-                    let _ = link::open(target).await;
-                });
+            let rules = self.rules.get_untracked();
+            if let Some(resolved) = link::resolve(&snap, at.0, at.1, &cwd, &rules) {
+                self.activate(resolved.target, "open", cx);
             }
             return;
         }
@@ -532,6 +543,10 @@ impl Display {
     fn motion(&self, e: &MouseEvent) {
         use termlevel_ghostty_vt::raw::*;
         self.drag_mods.set(e.modifiers);
+        let (cw, lh) = self.metrics();
+        let at = self
+            .surface
+            .local_hit(e.position.x.0, e.position.y.0, cw, lh);
         // A host gesture keeps ownership even if Shift is released mid-drag.
         if self.drag.get().is_none() {
             let event = self.mouse_event(
@@ -542,16 +557,20 @@ impl Display {
                 e.pressed_button.is_some(),
             );
             if let MouseReport::Encoded = self.report_mouse(e.modifiers.shift, &[(event, 1)]) {
+                if e.modifiers.cmd {
+                    // Command is the local link-inspection gesture while the
+                    // program keeps receiving motion.
+                    self.cmd_hover.set(true);
+                    self.surface.queue_hover(Some(at));
+                } else {
+                    self.cmd_hover.set(false);
+                    self.surface.queue_hover(None);
+                }
                 return;
             }
         }
-        let (cw, lh) = self.metrics();
-        self.surface.queue_hover(Some(self.surface.local_hit(
-            e.position.x.0,
-            e.position.y.0,
-            cw,
-            lh,
-        )));
+        self.cmd_hover.set(false);
+        self.surface.queue_hover(Some(at));
     }
     fn cancel_drag(&self) {
         self.drag.set(None);
@@ -583,6 +602,12 @@ impl Display {
     }
     fn release(&self, e: &MouseEvent) {
         use termlevel_ghostty_vt::raw::*;
+        if self.menu_gesture.get() {
+            self.menu_gesture.set(false);
+            if e.button == Some(MouseButton::Right) {
+                return;
+            }
+        }
         let event = self.mouse_event(
             GHOSTTY_MOUSE_ACTION_RELEASE,
             e.button.map(button),
@@ -625,7 +650,111 @@ impl Display {
             set_clipboard(text);
         }
     }
-    fn bind_keys(&self) {
+
+    /// Open a resolved target through the right destination: URLs directly,
+    /// files through the workspace decision carried by `action`.
+    fn activate(&self, target: link::Target, action: &str, cx: Scope<super::SessionTerminalEvent>) {
+        match target {
+            link::Target::Url(url) => {
+                spawn(async move {
+                    let _ = link::open_url(url).await;
+                });
+            }
+            target @ link::Target::File { .. } => {
+                if let Some(link) = file_link(&target, action) {
+                    cx.emit(super::SessionTerminalEvent::FileLink(link));
+                }
+            }
+        }
+    }
+
+    /// The link at the terminal cursor, for keyboard activation with no hover.
+    fn link_at_cursor(&self) -> Option<link::Target> {
+        let snap = self.surface.snap().get_untracked();
+        let cursor = snap.frame.cursor;
+        if !cursor.visible {
+            return None;
+        }
+        let (col, row) = cursor.position?;
+        let cwd = self.session.working_directory();
+        let rules = self.rules.get_untracked();
+        link::resolve(&snap, col, row as usize, &cwd, &rules).map(|resolved| resolved.target)
+    }
+
+    /// A link menu replaces the right press; return false when the press should
+    /// still go to the program.
+    fn context_menu(&self, e: &ContextMenuEvent, cx: Scope<super::SessionTerminalEvent>) -> bool {
+        let reporting = !e.modifiers.shift && self.session.emulator.lock().unwrap().mouse_enabled();
+        if reporting && !e.modifiers.cmd {
+            return false;
+        }
+        let (cw, lh) = self.metrics();
+        let at = self
+            .surface
+            .local_hit(e.position.x.0, e.position.y.0, cw, lh);
+        let snap = self.surface.snap().get_untracked();
+        let cwd = self.session.working_directory();
+        let rules = self.rules.get_untracked();
+        let Some(resolved) = link::resolve(&snap, at.0, at.1, &cwd, &rules) else {
+            return false;
+        };
+        let target = resolved.target;
+        let mut items = Vec::new();
+        match &target {
+            link::Target::Url(_) => {
+                let open = target.clone();
+                items.push(MenuItem::new("Open Link").on_select(move || {
+                    if let link::Target::Url(url) = open.clone() {
+                        spawn(async move {
+                            let _ = link::open_url(url).await;
+                        });
+                    }
+                }));
+                let text = link::target_text(&target);
+                items.push(MenuItem::new("Copy Link Address").on_select(move || {
+                    set_clipboard(text.clone());
+                }));
+            }
+            link::Target::File { path, .. } => {
+                let open = target.clone();
+                items.push(MenuItem::new("Open Link").on_select(move || {
+                    if let Some(link) = file_link(&open, "open") {
+                        cx.emit(super::SessionTerminalEvent::FileLink(link));
+                    }
+                }));
+                if path.is_file() {
+                    let zed = target.clone();
+                    items.push(MenuItem::new("Open in Zed").on_select(move || {
+                        if let Some(link) = file_link(&zed, "zed") {
+                            cx.emit(super::SessionTerminalEvent::FileLink(link));
+                        }
+                    }));
+                    let files = target.clone();
+                    items.push(MenuItem::new("Open in Termlevel Files").on_select(move || {
+                        if let Some(link) = file_link(&files, "files") {
+                            cx.emit(super::SessionTerminalEvent::FileLink(link));
+                        }
+                    }));
+                    items.push(MenuItem::separator());
+                }
+                let text = link::target_text(&target);
+                items.push(MenuItem::new("Copy Link Address").on_select(move || {
+                    set_clipboard(text.clone());
+                }));
+                let reveal = path.clone();
+                items.push(MenuItem::new("Reveal in Finder").on_select(move || {
+                    let path = reveal.clone();
+                    spawn(async move {
+                        let _ = nsh_core::element::reveal_path(path).await;
+                    });
+                }));
+            }
+        }
+        self.menu_gesture.set(true);
+        drop(popup_menu_at(items, e.page_position));
+        true
+    }
+    fn bind_keys(&self, cx: Scope<super::SessionTerminalEvent>) {
         let display = self.clone();
         effect(move || {
             if !display.focused.get() || !display.props.active.get() || display.composing.get() {
@@ -655,6 +784,27 @@ impl Display {
                     emu.select_all();
                     drop(emu);
                     all.surface.request_capture();
+                },
+            );
+            let open = display.clone();
+            on_key_with(
+                "mod+shift+o",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    ..Default::default()
+                },
+                move |_| {
+                    if !open.props.active.get_untracked() || open.state.borrow().composing {
+                        return;
+                    }
+                    if let Some(target) = open
+                        .hover
+                        .get_untracked()
+                        .map(|resolved| resolved.target)
+                        .or_else(|| open.link_at_cursor())
+                    {
+                        open.activate(target, "open", cx);
+                    }
                 },
             );
             let synthetic = display.synthetic_keys.get();
@@ -687,7 +837,7 @@ impl Display {
     }
 
     pub fn element(&self, cx: Scope<super::SessionTerminalEvent>) -> impl IntoElement + use<> {
-        self.bind_keys();
+        self.bind_keys(cx);
         platform::install_input(
             self.session.clone(),
             self.props.active,
@@ -804,7 +954,7 @@ impl Display {
                     .on_press_down(move |e: &PressEvent| {
                         cx.emit(super::SessionTerminalEvent::FocusRequest(true));
                         input.focus();
-                        down.press(e);
+                        down.press(e, cx);
                     })
                     .claim_touches(TouchClaim::on_move().ask(move |request: &ClaimRequest| {
                         if selection_claim.drag.get().is_some() { request.claim(); }
@@ -816,6 +966,9 @@ impl Display {
                     .on_mouse_leave(move |_: &MouseEvent| hover_leave.surface.queue_hover(None))
                     .on_mouse_up(move |e: &MouseEvent| up.release(e))
                     .on_context_menu(move |e: &ContextMenuEvent| {
+                        if right.context_menu(e, cx) {
+                            return;
+                        }
                         use termlevel_ghostty_vt::raw::*;
                         let event = right.mouse_event(
                             GHOSTTY_MOUSE_ACTION_PRESS,
@@ -1163,6 +1316,19 @@ impl Display {
                 blur_session.focus_input(false);
             })
     }
+}
+
+fn file_link(target: &link::Target, action: &str) -> Option<super::FileLink> {
+    let link::Target::File { path, line, column } = target else {
+        return None;
+    };
+    Some(super::FileLink {
+        path: path.to_string_lossy().into_owned(),
+        line: *line,
+        column: *column,
+        directory: path.is_dir(),
+        action: action.to_owned(),
+    })
 }
 
 fn family(props: SessionTerminalProps) -> SharedString {

@@ -1,5 +1,5 @@
 import { effect, signal, token, View, type JSX, type Signal, type ViewStyle } from "nsh";
-import { SessionTerminal, type SessionTerminalRef } from "termlevel/native";
+import { SessionTerminal, Runtime, type SessionTerminalRef } from "termlevel/native";
 import { monoFont } from "../shared/fonts";
 import type { Workspace } from "../workspace/state";
 import { FindBar } from "./FindBar";
@@ -25,7 +25,8 @@ export function TerminalSurface(props: {
   const store = props.workspace;
   const id = props.id;
   const tab = () => store.tab(id);
-  const mouseCursor = () => (tab()?.mouseShape ?? "text") as ViewStyle["cursor"];
+  const linkHovered = signal(false);
+  const mouseCursor = () => (linkHovered() ? "pointer" : (tab()?.mouseShape ?? "text")) as ViewStyle["cursor"];
   let session: SessionTerminalRef | undefined;
   const matchCount = signal(0);
   const matchIndex = signal(0);
@@ -74,6 +75,8 @@ export function TerminalSurface(props: {
       accessibilityLabel={`Terminal ${tab()?.title ?? id}`}
       style={{ cursor: mouseCursor() }}
       linkSettings={store.linkSettingsJson()}
+      onLinkHover={({ hovered }) => linkHovered.set(hovered)}
+      onFileLink={({ link }) => { void Runtime.openPath(link.path).catch(() => {}); }}
       fontFamily={monoFont()} fontSize={store.fontSize()} scrollbarWidth={token("width-terminal-scrollbar")} scrollbarInset={token("inset-terminal-scrollbar")}
       lineHeight={store.fontSize() + token("line-gap-terminal")}
       cursorClass="bg-terminal-cursor/55"

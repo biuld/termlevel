@@ -19,6 +19,12 @@ use std::{
     },
 };
 use termlevel_ghostty_vt::{KeyEvent, raw::*};
+
+static COMMAND_DOWN: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn command_down() -> bool {
+    COMMAND_DOWN.load(Ordering::Relaxed)
+}
 /// NSH's scripted driver bypasses local monitors. Only test runs opt into
 /// shortcut fallback; production has a single owner for physical key events.
 pub(super) fn synthetic_keys() -> bool {
@@ -348,6 +354,12 @@ fn process(
     {
         return false;
     }
+    if changed && (code == 54 || code == 55) {
+        COMMAND_DOWN.store(
+            flags.contains(NSEventModifierFlags::Command),
+            Ordering::Relaxed,
+        );
+    }
     let action = if changed {
         let mask = match code {
             56 | 60 => NSEventModifierFlags::Shift,
@@ -444,6 +456,7 @@ fn reserved(code: u16, f: NSEventModifierFlags) -> bool {
         code,
         0 | 8 | 9 | 17 | 13 | 11 | 2 | 5 | 40 | 3 | 43 | 18..=23 | 25 | 26 | 28
     ) || (code == 36 && f.contains(NSEventModifierFlags::Shift))
+        || (code == 31 && f.contains(NSEventModifierFlags::Shift))
         || (matches!(code, 123..=126) && f.contains(NSEventModifierFlags::Option))
 }
 fn defer_character_to_ime(code: u16, flags: NSEventModifierFlags) -> bool {
@@ -599,5 +612,20 @@ fn physical_key(code: u16) -> GhosttyKey {
         125 => GHOSTTY_KEY_ARROW_DOWN,
         126 => GHOSTTY_KEY_ARROW_UP,
         _ => GHOSTTY_KEY_UNIDENTIFIED,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_shift_o_reaches_the_shortcut_layer() {
+        assert!(reserved(
+            31,
+            NSEventModifierFlags::Command | NSEventModifierFlags::Shift
+        ));
+        assert!(!reserved(31, NSEventModifierFlags::Command));
+        assert!(!reserved(31, NSEventModifierFlags::Shift));
     }
 }

@@ -45,12 +45,24 @@ impl Resolved {
     }
 }
 
-/// Opens a resolved target. URLs go through the host URL rules; local paths
-/// use the system file handler. A failed open stays silent, as before.
-pub(super) async fn open(target: Target) -> bool {
+pub(super) async fn open_url(url: String) -> bool {
+    nsh_core::element::open_url(url).await
+}
+
+/// The text Copy Link Address puts on the clipboard.
+pub(super) fn target_text(target: &Target) -> String {
     match target {
-        Target::Url(url) => nsh_core::element::open_url(url).await,
-        Target::File { path, .. } => nsh_core::element::open_path(path).await.is_ok(),
+        Target::Url(url) => url.clone(),
+        Target::File { path, line, column } => {
+            let mut text = path.display().to_string();
+            if let Some(line) = line {
+                text.push_str(&format!(":{line}"));
+                if let Some(column) = column {
+                    text.push_str(&format!(":{column}"));
+                }
+            }
+            text
+        }
     }
 }
 

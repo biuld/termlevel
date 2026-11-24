@@ -13,7 +13,7 @@ mod unsupported;
 #[cfg(not(target_os = "macos"))]
 use unsupported as backend;
 
-pub(super) use backend::{install_input, surface, synthetic_keys};
+pub(super) use backend::{command_down, install_input, surface, synthetic_keys};
 
 #[cfg(debug_assertions)]
 pub(super) use backend::track;

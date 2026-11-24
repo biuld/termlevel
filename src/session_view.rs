@@ -71,6 +71,19 @@ pub struct SearchStatus {
     pub searching: bool,
 }
 
+/// A file target resolved from the terminal, sent to the workspace so TSX can
+/// choose the Termlevel editor, an external editor or the system handler.
+/// `line` and `column` stay 1-based, as written in the terminal.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct FileLink {
+    pub path: String,
+    pub line: Option<u32>,
+    pub column: Option<u32>,
+    pub directory: bool,
+    /// `open`, `files`, `zed` or `system`.
+    pub action: String,
+}
+
 /// Low-frequency updates only; PTY output and keystrokes stay in Rust.
 // The status payload is owned metadata, not terminal output. Boxing it would
 // change the generated event argument shape, so the variant keeps it inline.
@@ -85,6 +98,12 @@ pub enum SessionTerminalEvent {
     SearchChange(SearchStatus),
     /// The program rang the terminal bell.
     Bell,
+    /// The pointer entered or left a resolved link.
+    #[args(hovered)]
+    LinkHover(bool),
+    /// A file link needs a destination decision from the workspace.
+    #[args(link)]
+    FileLink(FileLink),
     /// Pointer/drop actions may acknowledge; incidental native focus may not.
     #[args(acknowledge)]
     FocusRequest(bool),
@@ -154,11 +173,20 @@ pub fn SessionTerminal(
     let revision = Cell::new(0);
     let metadata = RefCell::new(None);
     let bells = Cell::new(session.bells.load(Ordering::Acquire));
+    let link_hovered = Cell::new(false);
     let refresh = display.clone();
     set_interval(Duration::from_millis(16), move || {
         // The only frame scheduler: capture, pointer work, blink, image
         // animation and search all advance here, at most one snapshot each.
         refresh.frame();
+        // Hover can change without output, so report it before the revision
+        // early-return. A hidden or blocked pane drops the hand cursor.
+        let hovered = props.visible.get_untracked()
+            && !props.input_blocked.get_untracked()
+            && refresh.link_hovered();
+        if link_hovered.replace(hovered) != hovered {
+            cx.emit(SessionTerminalEvent::LinkHover(hovered));
+        }
         let next = session.revision.load(Ordering::Acquire);
         if next == revision.get() {
             return;
