@@ -99,6 +99,8 @@ export function createNotificationCenter(
       else Notifications.reportInfo(title, body);
       refresh(true);
       dismissToast();
+      // The history record stays; the banner replaces the in-app toast.
+      if (canAnnounce()) return;
       toast.set({ title, body, level });
       toastTimer = setTimeout(dismissToast, 5000);
     },

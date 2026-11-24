@@ -92,7 +92,7 @@ Long content defaults to a bounded preview: 100 Unicode scalars for the main tex
 
 The panel is 420 pt wide, with a maximum width of window width minus 16 pt. History height is the minimum of the measured total height of the first three items, 384 pt and the available window height. Separators, the scrollbar and a more-content hint remain. Long-content expansion still obeys the history height cap. The empty state uses a centered bell base, a short title and a description.
 
-Settings → Terminal → System notifications mirrors each record to a macOS banner even while the window is in front. The banner uses the record's title and body as they appear in the panel; BEL banners are silent. The setting is off by default, and turning it on asks macOS for permission in place. When macOS denies the permission or the build cannot show notifications, the switch stays off and a short explanation appears under it rather than a prompt loop. The system surface does not add a second in-app badge or a separate history.
+Settings → Terminal → System notifications mirrors each record to a macOS banner even while the window is in front. The banner uses the record's title and body as they appear in the panel; BEL banners are silent. The setting is off by default, and turning it on asks macOS for permission in place. When macOS denies the permission or the build cannot show notifications, the switch stays off and a short explanation appears under it rather than a prompt loop. While system banners are active, the transient in-app toast for app operations is suppressed because the banner already shows it; the notification history and the bell's unread indicator remain. The system surface does not add a second in-app badge or a separate history.
 
 ## Group editor
 

@@ -68,7 +68,11 @@ export function WorkspaceApp(props: {
       return;
     }
     const permission = await notifications.requestSystemPermission();
-    if (permission === "granted") { systemNotifications.set(true); return; }
+    if (permission === "granted") {
+      systemNotifications.set(true);
+      notifications.dismissToast();
+      return;
+    }
     systemNotifications.set(false);
     systemNotificationStatus.set(permission === "unavailable"
       ? "Unavailable in this build. Use a packaged Termlevel.app: the development host has no bundle identifier."

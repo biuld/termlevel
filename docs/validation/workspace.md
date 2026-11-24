@@ -30,6 +30,7 @@
 | 2026-11-16 | Settings window test fixture |
 | 2026-11-16 | Collapsed sidebar selection background spacing |
 | 2026-11-24 | macOS system notifications |
+| 2026-11-24 | System banners replace the in-app toast |
 
 ## 2026-11-12 · Sidebar surface and hierarchy adjustment
 
@@ -315,3 +316,11 @@ Uncommitted changes on `master` based on `a776ae3`. Adds an opt-in `systemNotifi
 
 - A packaged probe confirmed the platform path: the NSH development host reported `permission=unavailable` and showed nothing, while the same probe packaged as a `.app` reported `permission=default`; its `show` call returned false because permission had not been granted yet.
 - No Termlevel banner, permission prompt, Notification Center persistence, press-to-source navigation, banner replacement while a notice merges, or behavior while Termlevel is in front was exercised through native automation or manual GUI acceptance. These remain roadmap items; the development host cannot show system notifications, so acceptance must use a packaged app.
+
+## 2026-11-24 · System banners replace the in-app toast
+
+Uncommitted follow-up on `1f46e6a`. When system notifications are active (the setting is on and macOS permission is granted), an app operation writes its history record and shows only the macOS banner; the transient top-right in-app toast is skipped. Turning the setting on dismisses any toast already on screen. The notification history panel and the bell unread indicator remain unchanged, and the toast still appears whenever the system surface is unavailable or denied.
+
+- `./scripts/nsh check`, `./scripts/nsh test tests/terminal/Notifications.test.tsx` (10/10), `cargo fmt --all -- --check` and `git diff --check` passed.
+- `./scripts/nsh test --junit artifacts/headless-tests.xml`: 342 tests, 341 passed, 1 failed. The failure is still the pre-existing `tests/workspace/Tiling.test.tsx:155` split / sidebar assertion.
+- The toast-suppression path needs a granted macOS permission, which the headless and development hosts cannot provide, so it was not exercised by automation. Verifying that a fetch/pull shows a banner without the toast remains a manual GUI item.
