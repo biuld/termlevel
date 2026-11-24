@@ -423,6 +423,8 @@ export function WorkspaceApp(props: {
     <SettingsDialog open={settings()} dismiss={() => settings.set(false)} appearance={appearance}
       terminalIdentity={terminalIdentity} fontSize={store.fontSize} version={version} preview={preview} scrollback={store.scrollback} clipboardRead={store.clipboardRead}
       workingIndicator={workingIndicator} tabDropAction={tabDropAction}
+      openLinkEditor={store.openLinkEditor} openLinkCommand={store.openLinkCommand}
+      linkSchemes={store.linkSchemes} linkUrls={store.linkUrls} linkPaths={store.linkPaths} linkRules={store.linkRules}
       systemNotifications={systemNotifications} systemNotificationStatus={systemNotificationStatus} setSystemNotifications={toggleSystemNotifications}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
   </TerminalEngine>;

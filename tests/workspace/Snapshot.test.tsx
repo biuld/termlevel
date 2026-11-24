@@ -159,3 +159,38 @@ test("repository choices restore only for existing groups and reject invalid pat
   const invalid = parseSnapshot(JSON.stringify({ ...snapshot, gitRepositories: { one: { selectedRoot: 7, manual: true, addedRoots: [] } } }));
   expect(invalid?.gitRepositories?.one.manual).toBe(false);
 });
+
+test("link settings default safely and reject invalid values", () => {
+  const empty = parseSnapshot('{"version":1}')!;
+  expect(empty.openLinkEditor).toBe("system");
+  expect(empty.openLinkCommand).toBe(null);
+  expect(empty.linkSchemes).toBe(null);
+  expect(empty.linkUrls).toBe(true);
+  expect(empty.linkPaths).toBe(true);
+  expect(empty.linkRules).toEqual([]);
+
+  const parsed = parseSnapshot(JSON.stringify({
+    version: 1,
+    openLinkEditor: "zed",
+    openLinkCommand: "code -g {path}:{line}:{column}",
+    linkSchemes: "https, ssh",
+    linkUrls: false,
+    linkPaths: false,
+    linkRules: [
+      { pattern: "JIRA-(\\d+)", template: "https://jira.example/browse/JIRA-$1" },
+      { pattern: "", template: "ignored" },
+    ],
+  }))!;
+  expect(parsed.openLinkEditor).toBe("zed");
+  expect(parsed.openLinkCommand).toBe("code -g {path}:{line}:{column}");
+  expect(parsed.linkSchemes).toBe("https, ssh");
+  expect(parsed.linkUrls).toBe(false);
+  expect(parsed.linkPaths).toBe(false);
+  expect(parsed.linkRules).toEqual([{ pattern: "JIRA-(\\d+)", template: "https://jira.example/browse/JIRA-$1" }]);
+
+  for (const openLinkEditor of ["", "cursor", 4, null]) {
+    expect(parseSnapshot(JSON.stringify({ version: 1, openLinkEditor }))!.openLinkEditor).toBe("system");
+  }
+  expect(parseSnapshot(JSON.stringify({ version: 1, openLinkCommand: "bad\u0000command" }))!.openLinkCommand).toBe(null);
+  expect(parseSnapshot(JSON.stringify({ version: 1, linkSchemes: "https\u0000" }))!.linkSchemes).toBe(null);
+});

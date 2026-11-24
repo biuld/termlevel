@@ -6,6 +6,7 @@ import { createRepositoryPreferences } from "../repository-preferences";
 import { swapTerminal } from "./swap-terminal";
 import { splitTabDrop } from "./tab-split";
 import { createFiles } from "./files";
+import { createLinkSettings } from "./links";
 import { initialWorkspace } from "./initial";
 import { groupOperations } from "./groups";
 import type { SessionTransport, Tab, TabGroup, WorkspaceOptions } from "./types";
@@ -48,6 +49,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   const recent: string[] = [];
   const nextPane = (sessionId: string): Pane => ({ kind: "pane", id: `pane-${++layoutSequence}`, sessionId });
   const expanded = signal(snapshot?.expanded ?? true);
+  const links = createLinkSettings(snapshot);
   const savedWidth = snapshot?.sidebarWidth;
   const sidebarWidth = signal(savedWidth != null ? Math.min(288, Math.max(176, savedWidth)) : token("width-sidebar"));
   const savedFont = snapshot?.fontSize;
@@ -461,6 +463,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       sidebarWidth: sidebarWidth(),
       fontSize: fontSize(),
       scrollback: scrollback(),
+      ...links.snapshotFields(),
       ...preferences,
     };
   }
@@ -481,6 +484,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
 
   return {
     tabs, groups, activeId, activeTab, expanded, sidebarWidth, fontSize, scrollback, clipboardRead, workspaceKey, snapshot: snapshotFile,
+    ...links,
     ...repositories, gitViews, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles,
     patchFiles: fileViews.patch, filesUnsaved: fileViews.unsaved, filesLeave: fileViews.leave, releaseFiles: fileViews.release,
     canvasBlocked, selectGroup, selectUngrouped, openGitView, closeGitView,

@@ -17,6 +17,16 @@ export type TabDropAction = "group" | "split";
 
 export type Appearance = "system" | "light" | "dark";
 
+export type LinkEditor = "system" | "files" | "zed" | "custom";
+
+/** A user regex and its replacement template; `$0`/`$1` follow Rust's regex crate. */
+export interface LinkRule {
+  pattern: string;
+  template: string;
+}
+
+export const linkEditors: readonly LinkEditor[] = ["system", "files", "zed", "custom"];
+
 export interface PersistedTab {
   id: string;
   title: string;
@@ -72,6 +82,18 @@ export interface WorkspaceSnapshot {
   workingIndicator: WorkingIndicatorKind;
   tabDropAction: TabDropAction;
   systemNotifications: boolean;
+  /** How local file links open. Absent means System default. */
+  openLinkEditor?: LinkEditor;
+  /** Argv template for the custom editor; `{path}`, `{line}`, `{column}`. */
+  openLinkCommand?: string | null;
+  /** Comma/space-separated URL schemes. Empty means NSH's safe defaults. */
+  linkSchemes?: string | null;
+  /** Detect plain-text URLs while hovering. */
+  linkUrls?: boolean;
+  /** Detect plain-text local paths and file:// targets while hovering. */
+  linkPaths?: boolean;
+  /** Extra token rules tried after built-in URL/path detection. */
+  linkRules?: LinkRule[];
 }
 
 export type GitView = "changes" | "history";
@@ -102,6 +124,27 @@ function filePath(value: unknown): string | null {
 
 function nonEmpty(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/** A bounded single-line setting; control characters and NUL are rejected. */
+function boundedText(value: unknown, max: number): string | null {
+  if (typeof value !== "string" || value.length > max) return null;
+  if (value.includes("\0") || /[\u0000-\u001f\u007f]/.test(value)) return null;
+  return value;
+}
+
+function linkRuleList(value: unknown): LinkRule[] {
+  const rules: LinkRule[] = [];
+  if (!Array.isArray(value)) return rules;
+  for (const entry of value) {
+    if (rules.length === 8) break;
+    const rule = object(entry);
+    if (!rule) continue;
+    const pattern = boundedText(rule.pattern, 256);
+    const template = boundedText(rule.template, 512);
+    if (pattern && template) rules.push({ pattern, template });
+  }
+  return rules;
 }
 
 function finite(value: unknown): number | null {
@@ -278,6 +321,14 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
       ? document.workingIndicator as WorkingIndicatorKind
       : "bars",
     systemNotifications: document.systemNotifications === true,
+    openLinkEditor: typeof document.openLinkEditor === "string" && (linkEditors as readonly string[]).includes(document.openLinkEditor)
+      ? document.openLinkEditor as LinkEditor
+      : "system",
+    openLinkCommand: boundedText(document.openLinkCommand, 1024) || null,
+    linkSchemes: boundedText(document.linkSchemes, 512) || null,
+    linkUrls: document.linkUrls !== false,
+    linkPaths: document.linkPaths !== false,
+    linkRules: linkRuleList(document.linkRules),
   };
 }
 

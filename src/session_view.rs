@@ -58,6 +58,8 @@ pub struct SessionTerminalProps {
     pub default_foreground: Prop<Option<SharedString>>,
     /// Theme default background for terminal color query replies.
     pub default_background: Prop<Option<SharedString>>,
+    /// Compact JSON detection settings for plain-text links.
+    pub link_settings: Prop<Option<SharedString>>,
 }
 
 /// Find-bar results arrive independently of frame updates.

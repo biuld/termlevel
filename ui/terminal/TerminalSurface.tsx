@@ -73,6 +73,7 @@ export function TerminalSurface(props: {
       onFocusRequest={({ acknowledge }) => { if (!store.inputBlocked() && store.frameForSession(id)) store.select(id, acknowledge); }}
       accessibilityLabel={`Terminal ${tab()?.title ?? id}`}
       style={{ cursor: mouseCursor() }}
+      linkSettings={store.linkSettingsJson()}
       fontFamily={monoFont()} fontSize={store.fontSize()} scrollbarWidth={token("width-terminal-scrollbar")} scrollbarInset={token("inset-terminal-scrollbar")}
       lineHeight={store.fontSize() + token("line-gap-terminal")}
       cursorClass="bg-terminal-cursor/55"

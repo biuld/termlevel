@@ -4,12 +4,14 @@ import { AppDialog } from "../shared/controls";
 import { applyFonts, interfaceFont, interfaceFonts, monoFont, monoFonts } from "../shared/fonts";
 import { Type } from "../shared/type";
 import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import { LinksSettings } from "./LinksSettings";
 
-import type { TabDropAction, TerminalIdentity } from "../workspace/workspace-snapshot";
+import type { LinkEditor, LinkRule, TabDropAction, TerminalIdentity } from "../workspace/workspace-snapshot";
 
 const pages = [
   { id: "appearance", label: "Appearance" },
   { id: "terminal", label: "Terminal" },
+  { id: "links", label: "Links" },
   { id: "shortcuts", label: "Shortcuts" },
   { id: "about", label: "About" },
 ] as const;
@@ -34,6 +36,7 @@ const shortcuts = [
   { label: "New group", keys: "mod+shift+g" },
   { label: "Find terminal", keys: "mod+k" },
   { label: "Find in terminal", keys: "mod+f" },
+  { label: "Open link under pointer", keys: "mod+shift+o" },
   { label: "Toggle sidebar", keys: "mod+b" },
   { label: "Next terminal", keys: "ctrl+tab" },
   { label: "Previous terminal", keys: "ctrl+shift+tab" },
@@ -55,6 +58,12 @@ export function SettingsDialog(props: {
   systemNotifications: Signal<boolean>;
   systemNotificationStatus: Signal<string>;
   setSystemNotifications: (on: boolean) => void;
+  openLinkEditor: Signal<LinkEditor>;
+  openLinkCommand: Signal<string>;
+  linkSchemes: Signal<string>;
+  linkUrls: Signal<boolean>;
+  linkPaths: Signal<boolean>;
+  linkRules: Signal<LinkRule[]>;
   scrollback: Signal<number>;
   clipboardRead: Signal<boolean>;
   scrollbackMin: number;
@@ -238,6 +247,10 @@ export function SettingsDialog(props: {
                 <Text style={{ fontFamily: monoFont(), fontSize: props.fontSize(), lineHeight: lineHeight(), color: token("terminal-foreground") }}>echo typography · 中文 ①②③</Text>
               </View>
             </View>
+          </If>
+          <If when={page() === "links"}>
+            <LinksSettings openLinkEditor={props.openLinkEditor} openLinkCommand={props.openLinkCommand}
+              linkSchemes={props.linkSchemes} linkUrls={props.linkUrls} linkPaths={props.linkPaths} linkRules={props.linkRules} />
           </If>
           <If when={page() === "shortcuts"}>
             <View>

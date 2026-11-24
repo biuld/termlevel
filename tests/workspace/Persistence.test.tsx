@@ -339,3 +339,21 @@ test("tab drop action is saved and restored", async () => {
     await restored.waitUntil(() => JSON.parse(restored.storage().workspace).tabDropAction === "split");
   } finally { restored.dispose(); }
 });
+
+test("link editor and detection settings are saved through the Links page", async () => {
+  const app = await open("./fixtures/RestoreFixture.tsx", {
+    ...options,
+    storage: { workspace: JSON.stringify({ version: 1 }) },
+  });
+  try {
+    await app.press("id:settings");
+    await app.press("id:settings-links");
+    await app.press("id:open-link-editor-zed");
+    await app.waitUntil(() => JSON.parse(app.storage().workspace).openLinkEditor === "zed");
+    await app.press("id:link-detect-urls");
+    await app.waitUntil(() => JSON.parse(app.storage().workspace).linkUrls === false);
+    await app.scroll("id:settings-content", 300);
+    await app.type("id:link-schemes", "https, ssh");
+    await app.waitUntil(() => JSON.parse(app.storage().workspace).linkSchemes === "https, ssh");
+  } finally { app.dispose(); }
+});
