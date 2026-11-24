@@ -1,7 +1,7 @@
 import { cleanup, Clipboard, computed, effect, signal, Text, token, untracked, View, type Signal } from "nsh";
-import { Editor, ResizablePanel, ResizablePanelGroup, Tree, type EditorDecoration, type TreeEntry } from "nsh/base";
+import { Editor, ResizablePanel, ResizablePanelGroup, Tree, type EditorDecoration, type EditorRef, type TreeEntry } from "nsh/base";
 import { Application, Menu } from "nsh/desktop";
-import type { FilesLeave } from "../workspace/state/files";
+import type { FilesLeave, FilesReveal } from "../workspace/state/files";
 import { Action, AppDialog, DialogActions, IconButton } from "../shared/controls";
 import { monoFont } from "../shared/fonts";
 import { Icon } from "../shared/icons";
@@ -25,6 +25,8 @@ export function FilesPanel(props: {
   showHidden: boolean;
   expanded: string[];
   selected: string | null;
+  reveal?: FilesReveal | null;
+  onRevealed?: () => void;
   transport: FilesTransport;
   git?: GitTransport;
   notify: (level: "info" | "error", title: string, body: string) => void;
@@ -51,6 +53,8 @@ export function FilesPanel(props: {
   const previewMode = signal(false);
   const readOnly = signal(true);
   const loadingFile = signal(false);
+  const editor = signal<EditorRef | null>(null);
+  let consumedReveal = 0;
   const saving = signal(false);
   const confirmDiscard = signal(false);
   const confirmTrash = signal(false);
@@ -258,6 +262,30 @@ export function FilesPanel(props: {
     untracked(() => { void openFile(root, path, entry); });
   });
 
+  // A terminal link reveals the loaded file after the editor mounts. The
+  // nonce makes opening the same path:line twice run again.
+  effect(() => {
+    const request = props.reveal;
+    if (!request || request.nonce === consumedReveal) return;
+    if (props.selected !== request.path || loadingFile()) return;
+    if (fileNote() || readOnly()) { consumedReveal = request.nonce; props.onRevealed?.(); return; }
+    if (previewMode()) {
+      previewMode.set(false);
+      return;
+    }
+    const current = editor();
+    if (!current) return;
+    const lines = text().split("\n");
+    const line = Math.min(Math.max((request.line ?? 1) - 1, 0), Math.max(lines.length - 1, 0));
+    const column = Math.min(Math.max((request.column ?? 1) - 1, 0), lines[line]?.length ?? 0);
+    const position = { line, column };
+    current.setSelections([{ anchor: position, head: position }]);
+    current.revealPosition(position, true);
+    current.focus();
+    consumedReveal = request.nonce;
+    props.onRevealed?.();
+  });
+
   function choose(id: string) {
     if (!id || isMarker(id) || id === props.selected) return;
     if (dirty()) {
@@ -418,6 +446,7 @@ export function FilesPanel(props: {
             </If>
             <If when={!loadingFile() && !fileNote() && !!props.selected && !readOnly() && !previewMode()}>
               <Editor testID="files-editor" class="min-h-0 flex-1" value={text()} language={props.selected}
+                ref={(ref) => editor.set(ref)}
                 readOnly={false} autoFocus={false} fontFamily={monoFont()} fontSize={token("text-body")}
                 lineHeight={token("leading-body") + 4} decorations={lineMarks()} gutterDecorationsWidth={4}
                 onChange={({ value }) => text.set(value)} />

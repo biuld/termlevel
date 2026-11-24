@@ -1,7 +1,9 @@
 import { effect, signal, token, View, type JSX, type Signal, type ViewStyle } from "nsh";
-import { SessionTerminal, Runtime, type SessionTerminalRef } from "termlevel/native";
+import { SessionTerminal, Runtime, type FileLink, type SessionTerminalRef } from "termlevel/native";
 import { monoFont } from "../shared/fonts";
 import type { Workspace } from "../workspace/state";
+import type { FilesTransport } from "../files/types";
+import { openFileAt } from "../files/open-at";
 import { FindBar } from "./FindBar";
 import { Type } from "../shared/type";
 
@@ -13,6 +15,8 @@ export function TerminalSurface(props: {
   preview: boolean;
   finding: Signal<boolean>;
   findQuery: Signal<string>;
+  files?: FilesTransport;
+  notify?: (level: "info" | "error", title: string, body: string) => void;
   previewSurface?: PreviewSurface;
 }) {
   if (props.preview) {
@@ -57,6 +61,27 @@ export function TerminalSurface(props: {
       if (next) matchIndex.set(next);
     })();
   };
+  const openFileLink = async (link: FileLink) => {
+    if (link.directory) {
+      void Runtime.openPath(link.path).catch(error => {
+        props.notify?.("error", "Could not open folder", error instanceof Error ? error.message : String(error));
+      });
+      return;
+    }
+    const useFiles = link.action === "files" || (link.action === "open" && store.openLinkEditor() === "files");
+    if (useFiles) {
+      if (await openFileAt(store, props.files, id, link)) return;
+      if (link.action === "files") {
+        props.notify?.("error", "Could not open in Files", "The file is outside the current group folder or its group is unavailable.");
+        return;
+      }
+    }
+    // External editor choices are wired in the editor step; system default
+    // keeps Cmd+click usable until then.
+    void Runtime.openPath(link.path).catch(error => {
+      props.notify?.("error", "Could not open file", error instanceof Error ? error.message : String(error));
+    });
+  };
   return <View testID={`surface-${id}`} class="flex-col"
     accessibilityElementsHidden={!store.frameForSession(id)}
     style={{
@@ -76,7 +101,7 @@ export function TerminalSurface(props: {
       style={{ cursor: mouseCursor() }}
       linkSettings={store.linkSettingsJson()}
       onLinkHover={({ hovered }) => linkHovered.set(hovered)}
-      onFileLink={({ link }) => { void Runtime.openPath(link.path).catch(() => {}); }}
+      onFileLink={({ link }) => { void openFileLink(link); }}
       fontFamily={monoFont()} fontSize={store.fontSize()} scrollbarWidth={token("width-terminal-scrollbar")} scrollbarInset={token("inset-terminal-scrollbar")}
       lineHeight={store.fontSize() + token("line-gap-terminal")}
       cursorClass="bg-terminal-cursor/55"

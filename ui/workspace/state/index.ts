@@ -486,7 +486,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     tabs, groups, activeId, activeTab, expanded, sidebarWidth, fontSize, scrollback, clipboardRead, workspaceKey, snapshot: snapshotFile,
     ...links,
     ...repositories, gitViews, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles,
-    patchFiles: fileViews.patch, filesUnsaved: fileViews.unsaved, filesLeave: fileViews.leave, releaseFiles: fileViews.release,
+    patchFiles: fileViews.patch, filesUnsaved: fileViews.unsaved, filesLeave: fileViews.leave, releaseFiles: fileViews.release, filesReveal: fileViews.revealFile, filesRevealState: fileViews.reveal, clearFilesReveal: fileViews.clearReveal,
     canvasBlocked, selectGroup, selectUngrouped, openGitView, closeGitView,
     tiling, paneList, inputBlocked, cellWidth, canvasSize, setCanvasSize, paneMinimum, fullGeometry, constrained, projected,
     paneForSession, frameForSession, focusPane, canSplit, splitTerminal, hidePane, toggleZoom, focusDirection,

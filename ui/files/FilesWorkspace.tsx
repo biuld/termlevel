@@ -12,10 +12,16 @@ export function FilesWorkspace(props: {
   const store = props.workspace;
   const groupId = () => store.workspaceKey();
   const state = () => store.files()[groupId()];
+  const reveal = () => {
+    const request = store.filesRevealState();
+    return request?.id === groupId() ? request : null;
+  };
   return <FilesPanel root={store.group(groupId())?.cwd ?? ""}
     showHidden={!!state()?.showHidden}
     expanded={state()?.expanded ?? []}
     selected={state()?.selected ?? null}
+    reveal={reveal()}
+    onRevealed={store.clearFilesReveal}
     transport={props.files}
     git={props.git}
     notify={props.notify}

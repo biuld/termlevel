@@ -13,6 +13,15 @@ export function emptyFiles(): FilesState {
   return { open: false, showing: false, showHidden: false, expanded: [], selected: null };
 }
 
+/** A one-shot request to reveal a file position in the Files editor. */
+export interface FilesReveal {
+  id: string;
+  path: string;
+  line?: number;
+  column?: number;
+  nonce: number;
+}
+
 /** A leave that waits until unsaved edits are saved or discarded. */
 export type FilesLeave = { id: string; action: "hide" | "close" };
 
@@ -20,6 +29,8 @@ export function createFiles(initial: Record<string, FilesState>) {
   const files = signal(initial);
   const unsaved = signal(false);
   const leave = signal<FilesLeave | null>(null);
+  const reveal = signal<FilesReveal | null>(null);
+  let revealNonce = 0;
   const write = (id: string, next: FilesState) => {
     files.update((all) => ({ ...all, [id]: next }));
   };
@@ -44,6 +55,14 @@ export function createFiles(initial: Record<string, FilesState>) {
     files: files as Signal<Record<string, FilesState>>,
     unsaved,
     leave,
+    reveal,
+    /** Requests one editor reveal; the nonce makes the same path retrigger. */
+    revealFile(id: string, path: string, line?: number, column?: number) {
+      reveal.set({ id, path, line, column, nonce: ++revealNonce });
+    },
+    clearReveal() {
+      reveal.set(null);
+    },
     /** Completes a blocked hide or close after the edits are saved or discarded. */
     release() {
       const request = leave();
@@ -74,6 +93,7 @@ export function createFiles(initial: Record<string, FilesState>) {
         delete copy[id];
         return copy;
       });
+      if (reveal()?.id === id) reveal.set(null);
     },
   };
 }

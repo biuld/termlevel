@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::content::{read_file, save_file};
 use super::list::list_dir;
-use super::path::{locate, terminal_directory};
+use super::path::{locate, relative, terminal_directory};
 use super::watch;
 
 static TEMP: AtomicU64 = AtomicU64::new(0);
@@ -293,4 +293,29 @@ fn preview_resolves_regular_files_and_rejects_escaping_links() {
     assert!(url.as_str().ends_with("safe%20image.png"));
     assert!(super::content::regular_file(root.path(), "escape.png").is_err());
     assert!(super::content::regular_file(root.path(), "../outside.png").is_err());
+}
+
+#[test]
+fn maps_an_absolute_path_into_the_group() {
+    let dir = TempDir::new();
+    fs::create_dir(dir.0.join("src")).unwrap();
+    let file = dir.0.join("src/main.rs");
+    fs::write(&file, "fn main() {}\n").unwrap();
+    assert_eq!(
+        relative(dir.path(), file.to_str().unwrap()).unwrap(),
+        "src/main.rs"
+    );
+    assert!(relative(dir.path(), dir.path()).is_err());
+    assert!(relative(dir.path(), "src/main.rs").is_err());
+}
+
+#[test]
+fn relative_paths_reject_symlinks_that_leave_the_group() {
+    let root = TempDir::new();
+    let outside = TempDir::new();
+    let file = outside.0.join("outside.rs");
+    fs::write(&file, "x").unwrap();
+    symlink(&file, root.0.join("escape.rs")).unwrap();
+    assert!(relative(root.path(), root.0.join("escape.rs").to_str().unwrap()).is_err());
+    assert!(relative(root.path(), file.to_str().unwrap()).is_err());
 }

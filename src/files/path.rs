@@ -129,3 +129,39 @@ pub(crate) fn display_path(root: &str, relative: &str) -> Result<String, String>
     let located = locate(root, relative)?;
     Ok(located.path.to_string_lossy().into_owned())
 }
+
+/// Map an existing absolute path into `root` as a `/`-joined relative path.
+/// Both sides are canonicalized so `/tmp` aliases and symlinks are resolved
+/// before containment is checked.
+pub(crate) fn relative(root: &str, absolute: &str) -> Result<String, String> {
+    if absolute.is_empty() || absolute.contains('\0') {
+        return Err("The path is not valid.".into());
+    }
+    let target = Path::new(absolute);
+    if !target.is_absolute() {
+        return Err("The path is not absolute.".into());
+    }
+    let root = user_path(root)
+        .canonicalize()
+        .map_err(|_| "The folder is unavailable.".to_owned())?;
+    if !root.is_dir() {
+        return Err("The folder is unavailable.".into());
+    }
+    let target = target
+        .canonicalize()
+        .map_err(|_| "The path is unavailable.".to_owned())?;
+    if !within(&root, &target) {
+        return Err("The path leaves this folder.".into());
+    }
+    let relative = target
+        .strip_prefix(&root)
+        .map_err(|_| "The path leaves this folder.".to_owned())?;
+    let names: Vec<_> = relative
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy())
+        .collect();
+    if names.is_empty() {
+        return Err("The folder itself is not a file.".into());
+    }
+    Ok(names.join("/"))
+}

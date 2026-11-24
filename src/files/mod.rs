@@ -139,6 +139,11 @@ impl Files {
         off_thread(move || path::display_path(&root, &path)).await
     }
 
+    /// Map an existing absolute path into the group directory.
+    pub async fn relative(root: String, absolute: String) -> Result<String, String> {
+        off_thread(move || path::relative(&root, &absolute)).await
+    }
+
     /// File URL for a regular file resolved within the group directory.
     pub async fn preview_url(root: String, path: String) -> Result<String, String> {
         off_thread(move || {

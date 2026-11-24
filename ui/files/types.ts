@@ -32,6 +32,8 @@ export interface FilesTransport {
   read: (root: string, path: string) => Promise<FileText>;
   save: (root: string, path: string, text: string, modifiedMs: number, bytes: number) => Promise<FileText>;
   absolute: (root: string, path: string) => Promise<string>;
+  /** Map an existing absolute path into the group directory. */
+  relative?: (root: string, absolute: string) => Promise<string>;
   previewUrl?: (root: string, path: string) => Promise<string>;
   terminalDirectory: (root: string, path: string) => Promise<string>;
   reveal: (root: string, path: string) => Promise<void>;
