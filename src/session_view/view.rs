@@ -1443,7 +1443,8 @@ fn release_action(start: Option<(u16, usize)>, at: (u16, usize)) -> Option<bool>
 
 #[cfg(test)]
 mod tests {
-    use super::{release_action, whole_rows};
+    use super::{file_link, release_action, whole_rows};
+    use crate::session_view::link;
 
     #[test]
     fn large_wheel_deltas_are_not_truncated() {
@@ -1458,5 +1459,31 @@ mod tests {
         assert_eq!(release_action(Some((3, 4)), (3, 4)), Some(false));
         assert_eq!(release_action(Some((3, 4)), (9, 4)), Some(true));
         assert_eq!(release_action(None, (3, 4)), None);
+    }
+
+    #[test]
+    fn file_links_carry_position_and_directory() {
+        let root = std::env::temp_dir().join(format!("termlevel-file-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("main.rs");
+        std::fs::write(&file, "x").unwrap();
+        let target = link::Target::File {
+            path: file,
+            line: Some(12),
+            column: Some(3),
+        };
+        let link = file_link(&target, "open").unwrap();
+        assert_eq!(link.line, Some(12));
+        assert_eq!(link.column, Some(3));
+        assert!(!link.directory);
+        let directory = link::Target::File {
+            path: root.clone(),
+            line: None,
+            column: None,
+        };
+        assert!(file_link(&directory, "files").unwrap().directory);
+        assert!(file_link(&link::Target::Url("https://example.com".into()), "open").is_none());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

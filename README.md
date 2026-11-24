@@ -37,7 +37,11 @@ Every session is a real PTY. Rust owns the process and the terminal state, using
 - Terminal selection, double-click word selection, triple-click line selection, cross-screen drag selection and a history scrollbar.
 - Find in terminal with ⌘F, including Unicode search over scrollback.
 - Open the current terminal directory in Finder from the pane toolbar.
-- OSC 8 hyperlinks, detected plain-text links and local paths, Kitty inline images, and text clipboard integration through OSC 52.
+- OSC 8 hyperlinks, detected plain-text links and local paths, hover underline and Cmd+click.
+- A link context menu with open, copy, Files and Finder actions, plus ⌘⇧O for the link under the pointer.
+- Configurable link detection: allowed schemes, URL/path switches and custom rules.
+- Open file links in Zed, the built-in Files editor or a custom command.
+- Kitty inline images and text clipboard integration through OSC 52.
 - Synchronized output (mode 2026) without showing partial frames.
 - Bundled JetBrains Mono with programming ligatures and Sarasa Term SC for CJK coverage, so no extra font installation is required.
 
@@ -69,7 +73,7 @@ Every session is a real PTY. Rust owns the process and the terminal state, using
 
 - A unified window bar with the sidebar and terminal as separate rounded panes.
 - Fleet-inspired light, dark and system themes, with semantic theme tokens and nine group colors.
-- Settings for appearance, terminal font and size, scrollback limit, working indicator and shortcuts.
+- Settings for appearance, terminal font and size, scrollback limit, working indicator, link detection, editor choice and shortcuts.
 - Solid surfaces, custom dialogs and a native menu bar. Switching appearance or moving tabs never recreates a terminal.
 
 ## Requirements
@@ -123,6 +127,7 @@ The application bundle is written to `.nsh/out` by default; pass `--out` to choo
 | New group | ⌘⇧G |
 | Find terminal | ⌘K |
 | Find in terminal contents | ⌘F |
+| Open link under pointer / at cursor | ⌘⇧O |
 | Collapse / expand sidebar | ⌘B |
 | Next / previous terminal | Ctrl+Tab / Ctrl+Shift+Tab |
 | Switch to terminal 1–9 | ⌘1 … ⌘9 |

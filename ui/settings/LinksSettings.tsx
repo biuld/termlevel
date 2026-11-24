@@ -8,7 +8,7 @@ const editors: { id: LinkEditor; label: string; detail: string }[] = [
   { id: "system", label: "System default", detail: "Open files with the default app for their type" },
   { id: "files", label: "Termlevel editor", detail: "Open inside the current group's Files view" },
   { id: "zed", label: "Zed", detail: "Open at the file's line and column" },
-  { id: "custom", label: "Custom command", detail: "Pass {path}, {line} and {column} as arguments" },
+  { id: "custom", label: "Custom command", detail: "Pass {path}, {line}, {column} or {target} as arguments" },
 ];
 
 /** The Links settings page: editor choice, detection rules and custom link rules. */
@@ -57,7 +57,7 @@ export function LinksSettings(props: {
           <Input testID="open-link-command" value={props.openLinkCommand()}
             onChange={({ value }) => props.openLinkCommand.set(value)}
             placeholder="code -g {path}:{line}:{column}" maxLength={1024} class={fieldClass} />
-          <Type role="caption">Arguments are passed without a shell. Missing line or column values become 1.</Type>
+          <Type role="caption">Arguments are passed without a shell. {"{target}"} expands to path[:line[:column]]; missing line or column values become 1.</Type>
         </View>
       </If>
     </View>

@@ -32,6 +32,8 @@ Dragging a tab vertically reorders it within the sidebar or puts it into a group
 
 The toolbar directory uses the live cwd reported by OSC 7 / ConEmu / iTerm2, falling back to the startup directory when no live value exists; the tooltip states the current directory. The pane toolbar's Open in Finder action passes that same directory to the system file manager and is disabled in preview.
 
+A terminal file link arrives as a `FileLink` request. The workspace maps the absolute path through `Files.relative`, expands its parents, turns on hidden files when needed, opens the group's Files view and selects the path. A transient reveal request (not persisted) carries the 1-based line and column; Files consumes it by nonce and positions the editor. Files outside the group, ungrouped sessions and dirty Files buffers do not replace the current selection. External editor choices are launched through `Runtime.openInEditor`; the Termlevel editor is used only for an in-group file.
+
 ## Tiling state and stable mounting
 
 Tiling uses a TSX-owned binary tree, pane IDs, ratios and `focusedPaneId`. Each tab group has its own tree, and ungrouped sessions share one tree; the canvas projects only the current group. When a tree has two or more panes, the sidebar collapses those sessions into one split unit whose members correspond one-to-one with panes. The unit can stay outside a group or move as a whole into a tab group.

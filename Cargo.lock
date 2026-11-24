@@ -2107,6 +2107,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "shell-words",
  "termlevel-ghostty-vt",
  "unicode-width",
  "url",

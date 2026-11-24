@@ -533,4 +533,17 @@ Based on uncommitted changes on `0018105`. The change replaces the OSC 8-only Cm
 
 Not covered: native AppKit hover / click acceptance and manual GUI acceptance were not run; the pointer-anchored tooltip and hover underline have no automated native test yet, the system open handlers for URLs and local files were not exercised end to end, and existence checks were tested only against local temporary files. Hover while a TUI reports mouse motion and the remaining pointer / context-menu / keyboard affordances remain open.
 
+## 2026-11-25 · Configurable terminal links and editor activation
+
+Based on uncommitted changes on `4249bcb`. The `linkSettings` prop is compiled into a scheme allowlist, plain-text URL/path switches and whole-row regex rules; custom rules are tried before built-in detection and `check_url` remains the floor. Hover now reports `LinkHover` for the pointer cursor, Cmd+hover stays active while a program receives mouse motion and clears on Command release, right-click opens a link menu, and `mod+shift+o` is reserved to open the hovered or cursor link. File targets emit `FileLink`, and `Runtime.openInEditor` launches the system handler, Zed with `path:line:column`, or a custom argv command without a shell.
+
+- `cargo test -p termlevel-native session_view::link`: 18/18, including scheme/toggle matrices, whole-row rule captures, OSC 8 precedence and the safe scheme floor.
+- `cargo test -p termlevel-native runtime::tests`: 3/3 for editor target construction and custom argv substitution.
+- `cargo test --workspace`: termlevel-native 174/174; `termlevel-ghostty-vt` 25 integration tests and doctests passed.
+- `./scripts/nsh check` and `./scripts/nsh build` passed; the build retains the existing Grok SVG `foreignObject` warning.
+- `./scripts/nsh test --junit artifacts/link-editor-tests.xml`: 360 tests, 359 passed, 1 failed. The failure is the existing `tests/workspace/Tiling.test.tsx:155` split / sidebar assertion.
+- `cargo fmt --all -- --check` and `git diff --check` passed. Clippy passed with the four pre-existing lints allowed.
+
+Not covered: native AppKit acceptance for the hand cursor, Cmd+hover in real vim / tmux, right-click menu placement, and `⌘⇧O` through the native key monitor; real Zed and custom-command launches; and manual GUI acceptance. These remain manual/native items.
+
 Entries were translated from the consolidated validation log; failures above remain part of the record and must not be erased.

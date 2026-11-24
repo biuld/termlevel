@@ -324,3 +324,14 @@ Uncommitted follow-up on `1f46e6a`. When system notifications are active (the se
 - `./scripts/nsh check`, `./scripts/nsh test tests/terminal/Notifications.test.tsx` (10/10), `cargo fmt --all -- --check` and `git diff --check` passed.
 - `./scripts/nsh test --junit artifacts/headless-tests.xml`: 342 tests, 341 passed, 1 failed. The failure is still the pre-existing `tests/workspace/Tiling.test.tsx:155` split / sidebar assertion.
 - The toast-suppression path needs a granted macOS permission, which the headless and development hosts cannot provide, so it was not exercised by automation. Verifying that a fetch/pull shows a banner without the toast remains a manual GUI item.
+
+## 2026-11-25 · Links settings and file-link navigation
+
+Based on uncommitted changes on `4249bcb`. The Settings dialog gains a Links page for editor choice (System default, Termlevel Files, Zed, custom command), allowed URL schemes, URL/path detection switches and custom link rules. The fields persist with the workspace document as additive preferences. A terminal `FileLink` maps through `Files.relative`, expands parents, enables hidden files when needed, opens the group's Files view and publishes a transient line/column reveal; outside-group paths, ungrouped sessions, deep paths past the expansion cap and dirty Files buffers do not replace the current selection.
+
+- `./scripts/nsh test tests/workspace/Snapshot.test.tsx`: 8/8, including link-setting defaults, invalid editor/command/scheme values and rule normalization.
+- `./scripts/nsh test tests/workspace/Persistence.test.tsx`: 14/14, including the Links page editor, URL toggle and scheme round-trip.
+- `./scripts/nsh test tests/files/OpenAt.test.tsx`: 4/4 for path mapping, reveal metadata, outside/transport failures, dirty guards and the expansion cap.
+- The full headless result is recorded in the [terminal entry](terminal.md) for 2026-11-25.
+
+Native Settings visuals, a click from a real terminal into Files, the dirty-buffer dialog path and manual GUI acceptance remain unverified.

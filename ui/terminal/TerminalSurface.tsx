@@ -76,11 +76,12 @@ export function TerminalSurface(props: {
         return;
       }
     }
-    // External editor choices are wired in the editor step; system default
-    // keeps Cmd+click usable until then.
-    void Runtime.openPath(link.path).catch(error => {
+    const editor = link.action === "zed" ? "zed" : store.openLinkEditor();
+    try {
+      await Runtime.openInEditor(link.path, link.line ?? null, link.column ?? null, editor, store.openLinkCommand() || null);
+    } catch (error) {
       props.notify?.("error", "Could not open file", error instanceof Error ? error.message : String(error));
-    });
+    }
   };
   return <View testID={`surface-${id}`} class="flex-col"
     accessibilityElementsHidden={!store.frameForSession(id)}

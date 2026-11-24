@@ -37,6 +37,7 @@ TSX FilesPanel
 
   reveal / openWithDefaultApp / trash
       ── nsh_core::element::{reveal_path, open_path, move_to_trash}
+  absolute → relative ── Rust Files ── canonical root containment for links
   Open terminal here
       ── workspace addTab → Sessions.open
 ```
@@ -80,6 +81,8 @@ Every API takes `root` plus a path relative to it. Rust reconstructs the absolut
 Listing a symlink resolves its target. If the target leaves the root, that level reports "The link leaves this folder."; if it is not a directory, "The link cannot be opened."; otherwise the target is listed while the tree keeps the link's own path as its ID. A read or save through a symlink requires the target to stay inside the root and to be a regular file. Broken links are reported as unavailable.
 
 `terminal_directory` returns the entry's own directory, the parent for a file, the link path for an in-root directory symlink, and otherwise the parent clamped to the root. A root of `~` or `~/...` expands to the home directory before canonicalization.
+
+`Files.relative(root, absolute)` is the inverse mapping used by terminal links. It expands `~`, canonicalizes the root and target (`/tmp` aliases included), requires the canonical target to stay inside the root, rejects the root itself, and returns a `/`-joined relative path. It is the only API that accepts an absolute path and never grants a read outside the root. The link path is then opened through the normal `openFiles` / `patchFiles` selection, with a transient reveal request carrying the 1-based line and column; `FilesPanel` waits for the text load, then clamps to 0-based rows and UTF-16 columns and calls the `Editor` ref's `setSelections` and `revealPosition`.
 
 ## File previews
 

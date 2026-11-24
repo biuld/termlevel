@@ -47,3 +47,13 @@ Uncommitted changes based on `0f4d8bd`, including the file preview changes above
 
 - The Files preview native acceptance passed 1/1 using the setup and temporary runner described above. Reviewed `artifacts/files-markdown-preview-native.png`. The log is `artifacts/files-toolbar-native.log`.
 - Manual GUI and accessibility acceptance remain unverified.
+
+## 2026-11-25 · Files.relative and editor reveal
+
+Based on uncommitted changes on `4249bcb`. `Files.relative(root, absolute)` canonicalizes both sides, expands `~`, rejects the root itself and any target or symlink outside the root, and returns a `/`-joined relative path. Terminal file links use it to open the Files view and publish a transient reveal request; `FilesPanel` waits for the load, switches out of preview when needed, clamps 1-based line/column values to 0-based rows and UTF-16 columns, then calls the `Editor` ref's `setSelections` and `revealPosition`.
+
+- `cargo test -p termlevel-native files::tests`: 16/16, including the new in-root mapping and symlink-escape rejection.
+- `./scripts/nsh test tests/files/OpenAt.test.tsx`: 4/4 for selection, expanded parents, reveal metadata, dirty guard and the 64-expansion cap.
+- The editor caret/scroll position has no headless query; native acceptance is still required. Binary, oversized and media targets clear the reveal and keep the existing note or default-app action.
+
+Manual GUI acceptance of the caret position, scroll animation and dirty-buffer behavior remains unverified.
