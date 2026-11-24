@@ -51,6 +51,18 @@ fn resolve_at(text: &str, needle: &str, cwd: &Path) -> Option<Resolved> {
         0,
         text.chars().count() as u16 + 8,
         cwd,
+        &Rules::default(),
+    )
+}
+
+fn resolve_with(text: &str, needle: &str, cwd: &Path, rules: &Rules) -> Option<Resolved> {
+    resolve_runs(
+        &[run(text)],
+        at(text, needle),
+        0,
+        text.chars().count() as u16 + 8,
+        cwd,
+        rules,
     )
 }
 
@@ -133,7 +145,10 @@ fn missing_paths_are_not_links() {
 #[test]
 fn osc8_wins_and_unsafe_targets_do_not_fall_back_to_labels() {
     let runs = [run_with("https://example.com", Some("javascript:alert(1)"))];
-    assert_eq!(resolve_runs(&runs, 10, 0, 80, Path::new("/")), None);
+    assert_eq!(
+        resolve_runs(&runs, 10, 0, 80, Path::new("/"), &Rules::default()),
+        None
+    );
 }
 
 #[test]
@@ -144,7 +159,9 @@ fn osc8_file_url_and_uppercase_scheme_are_supported() {
     let uri = Url::from_file_path(&file).unwrap().to_string();
     let runs = [run_with("open", Some(uri.as_str()))];
     assert_eq!(
-        resolve_runs(&runs, 0, 0, 80, &dir.0).unwrap().target,
+        resolve_runs(&runs, 0, 0, 80, &dir.0, &Rules::default())
+            .unwrap()
+            .target,
         Target::File {
             path: file,
             line: None,
@@ -153,7 +170,7 @@ fn osc8_file_url_and_uppercase_scheme_are_supported() {
     );
     let runs = [run_with("open", Some("HTTPS://EXAMPLE.COM"))];
     assert_eq!(
-        resolve_runs(&runs, 0, 0, 80, Path::new("/"))
+        resolve_runs(&runs, 0, 0, 80, Path::new("/"), &Rules::default())
             .unwrap()
             .target,
         Target::Url("HTTPS://EXAMPLE.COM".into())
@@ -168,7 +185,9 @@ fn file_uri_keeps_a_line_suffix() {
     let uri = format!("{}:12", Url::from_file_path(&file).unwrap());
     let runs = [run_with("open", Some(uri.as_str()))];
     assert_eq!(
-        resolve_runs(&runs, 0, 0, 80, &dir.0).unwrap().target,
+        resolve_runs(&runs, 0, 0, 80, &dir.0, &Rules::default())
+            .unwrap()
+            .target,
         Target::File {
             path: file,
             line: Some(12),
@@ -181,7 +200,7 @@ fn file_uri_keeps_a_line_suffix() {
 fn published_rows_join_urls_split_by_style() {
     let snap = snapshot(b"see \x1b[31mhttps://exa\x1b[0mmple.com\x1b[0m now");
     let col = at(&snap.text, "mple");
-    let found = resolve(&snap, col, 0, Path::new("/")).unwrap();
+    let found = resolve(&snap, col, 0, Path::new("/"), &Rules::default()).unwrap();
     assert_eq!(found.target, Target::Url("https://example.com".into()));
 }
 
@@ -190,7 +209,9 @@ fn published_rows_carry_osc8_and_relative_paths() {
     let snap = snapshot(b"\x1b]8;;https://example.com\x1b\\label\x1b]8;;\x1b\\");
     let col = at(&snap.text, "label");
     assert_eq!(
-        resolve(&snap, col, 0, Path::new("/")).unwrap().target,
+        resolve(&snap, col, 0, Path::new("/"), &Rules::default())
+            .unwrap()
+            .target,
         Target::Url("https://example.com".into())
     );
 
@@ -200,7 +221,9 @@ fn published_rows_carry_osc8_and_relative_paths() {
     let snap = snapshot(b"at src/main.rs:7:2 now");
     let col = at(&snap.text, "main");
     assert_eq!(
-        resolve(&snap, col, 0, &dir.0).unwrap().target,
+        resolve(&snap, col, 0, &dir.0, &Rules::default())
+            .unwrap()
+            .target,
         Target::File {
             path: dir.0.join("src/main.rs"),
             line: Some(7),
@@ -220,11 +243,108 @@ fn published_rows_map_columns_after_wide_text() {
         .map(|ch| ch.width().unwrap_or(0))
         .sum();
     assert_eq!(
-        resolve(&snap, col as u16, 0, &dir.0).unwrap().target,
+        resolve(&snap, col as u16, 0, &dir.0, &Rules::default())
+            .unwrap()
+            .target,
         Target::File {
             path: dir.0.join("main.rs"),
             line: Some(2),
             column: None,
         }
     );
+}
+
+#[test]
+fn toggles_disable_plain_text_but_not_osc8() {
+    let rules = Rules::from_json(Some(r#"{"urls":false,"paths":false}"#));
+    assert_eq!(
+        resolve_with("https://example.com", "example", Path::new("/"), &rules),
+        None
+    );
+    assert_eq!(
+        resolve_with("src/main.rs", "main", Path::new("/"), &rules),
+        None
+    );
+    let runs = [run_with("open", Some("https://example.com"))];
+    assert_eq!(
+        resolve_runs(&runs, 0, 0, 80, Path::new("/"), &rules)
+            .unwrap()
+            .target,
+        Target::Url("https://example.com".into())
+    );
+
+    let dir = TempDir::new();
+    let file = dir.0.join("main.rs");
+    std::fs::write(&file, "x").unwrap();
+    let text = format!("at {}:12 here", Url::from_file_path(&file).unwrap());
+    let paths = Rules::from_json(Some(r#"{"urls":false,"paths":true}"#));
+    assert_eq!(
+        resolve_with(&text, "main.rs", &dir.0, &paths)
+            .unwrap()
+            .target,
+        Target::File {
+            path: file,
+            line: Some(12),
+            column: None,
+        }
+    );
+    // URL-like tokens stay off when URL detection is disabled.
+    assert_eq!(
+        resolve_with("https://example.com", "example", Path::new("/"), &paths),
+        None
+    );
+}
+
+#[test]
+fn scheme_allowlist_narrows_urls_and_keeps_the_safe_floor() {
+    let rules = Rules::from_json(Some(r#"{"schemes":"https"}"#));
+    let https = [run_with("open", Some("https://example.com"))];
+    assert_eq!(
+        resolve_runs(&https, 0, 0, 80, Path::new("/"), &rules)
+            .unwrap()
+            .target,
+        Target::Url("https://example.com".into())
+    );
+    let http = [run_with("open", Some("http://example.com"))];
+    assert_eq!(resolve_runs(&http, 0, 0, 80, Path::new("/"), &rules), None);
+    assert_eq!(
+        resolve_with("http://example.com", "example", Path::new("/"), &rules),
+        None
+    );
+    assert_eq!(
+        resolve_with("mailto:a@b.c", "a@b", Path::new("/"), &rules),
+        None
+    );
+    let dangerous = [run_with("open", Some("javascript:alert(1)"))];
+    assert_eq!(
+        resolve_runs(&dangerous, 0, 0, 80, Path::new("/"), &rules),
+        None
+    );
+}
+
+#[test]
+fn custom_rules_apply_to_whole_row_matches_and_use_captures() {
+    let rules = Rules::from_json(Some(
+        r#"{"urls":false,"rules":[{"pattern":"JIRA-(\\d+)","template":"https://jira.example/browse/JIRA-$1"},{"pattern":"my file","template":"https://example.com/file"}]}"#,
+    ));
+    let found = resolve_with("see JIRA-42 now", "JIRA", Path::new("/"), &rules).unwrap();
+    assert_eq!(
+        found.target,
+        Target::Url("https://jira.example/browse/JIRA-42".into())
+    );
+    assert_eq!((found.start, found.end), (4, 11));
+
+    let found = resolve_with("see my file now", "file", Path::new("/"), &rules).unwrap();
+    assert_eq!(found.target, Target::Url("https://example.com/file".into()));
+    // The rule sees the whole row, so its match includes the space.
+    assert_eq!((found.start, found.end), (4, 11));
+}
+
+#[test]
+fn custom_rules_override_built_in_detection() {
+    let rules = Rules::from_json(Some(
+        r#"{"rules":[{"pattern":"https://old\\.example","template":"https://new.example"}]}"#,
+    ));
+    let found = resolve_with("see https://old.example", "old", Path::new("/"), &rules).unwrap();
+    assert_eq!(found.target, Target::Url("https://new.example".into()));
 }

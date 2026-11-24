@@ -41,6 +41,7 @@ pub(super) struct Display {
     synthetic_keys: Signal<bool>,
     wheel_delta: Rc<Cell<(f32, f32)>>,
     hover: Signal<Option<link::Resolved>>,
+    rules: Memo<Arc<link::Rules>>,
     surface: SurfaceController,
     pub search: Search,
     observed_revision: Cell<u64>,
@@ -263,6 +264,8 @@ impl Display {
             ))
         });
         let surface = SurfaceController::new(session.clone())?;
+        let link_settings = props.link_settings;
+        let rules = computed(move || link::Rules::from_json(link_settings.get().as_deref()));
         let display = Self {
             session: session.clone(),
             props,
@@ -285,6 +288,7 @@ impl Display {
             synthetic_keys: signal(synthetic_keys()),
             wheel_delta: Rc::default(),
             hover: signal(None),
+            rules,
             surface: surface.clone(),
             search: Search {
                 query: Rc::default(),
@@ -331,7 +335,8 @@ impl Display {
             self.surface.request_follow();
             self.reset.set(now);
         }
-        let tick = self.surface.tick();
+        let rules = self.rules.get_untracked();
+        let tick = self.surface.tick(&rules);
         if let Some(hover) = tick.hover {
             self.hover.set(hover);
         }
@@ -480,7 +485,10 @@ impl Display {
                 .local_hit(e.position.x.0, e.position.y.0, cw, lh);
             let snap = self.surface.snap().get_untracked();
             let cwd = self.session.working_directory();
-            if let Some(resolved) = link::resolve(&snap, at.0, at.1, &cwd) {
+            if let Some(resolved) = {
+                let rules = self.rules.get_untracked();
+                link::resolve(&snap, at.0, at.1, &cwd, &rules)
+            } {
                 let target = resolved.target;
                 spawn(async move {
                     let _ = link::open(target).await;
@@ -701,7 +709,8 @@ impl Display {
                 // Showing a pane must not wait for the next tick to see the
                 // current window. This is the one capture outside the frame.
                 resumed.surface.request_capture();
-                resumed.surface.tick();
+                let rules = resumed.rules.get_untracked();
+                resumed.surface.tick(&rules);
             }
         });
         let layout = self.clone();

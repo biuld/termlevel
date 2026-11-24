@@ -284,7 +284,7 @@ impl SurfaceController {
     /// The only place that samples the terminal for display. Pointer updates,
     /// follow requests and window changes are all folded into at most one
     /// capture and publish per call.
-    pub(super) fn tick(&self) -> Tick {
+    pub(super) fn tick(&self, rules: &link::Rules) -> Tick {
         let started = Instant::now();
         let revision = self
             .session
@@ -361,7 +361,7 @@ impl SurfaceController {
             // checked first and plain text only when the row has no link.
             let cwd = self.session.working_directory();
             let snap = self.snap.get_untracked();
-            hover_link = Some(link::resolve(&snap, col, row, &cwd));
+            hover_link = Some(link::resolve(&snap, col, row, &cwd, rules));
         }
         #[cfg(debug_assertions)]
         {

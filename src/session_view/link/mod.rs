@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 use unicode_width::UnicodeWidthChar;
 use url::Url;
 
+mod rules;
+pub(crate) use rules::Rules;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Target {
     Url(String),
@@ -51,21 +54,39 @@ pub(super) async fn open(target: Target) -> bool {
     }
 }
 
-pub(super) fn resolve(snap: &WindowSnap, col: u16, row: usize, cwd: &Path) -> Option<Resolved> {
+pub(super) fn resolve(
+    snap: &WindowSnap,
+    col: u16,
+    row: usize,
+    cwd: &Path,
+    rules: &Rules,
+) -> Option<Resolved> {
     let runs = snap.rows.get(row)?;
-    resolve_runs(runs, col, row, snap.frame.cols, cwd)
+    resolve_runs(runs, col, row, snap.frame.cols, cwd, rules)
 }
 
-fn resolve_runs(runs: &[GridRun], col: u16, row: usize, cols: u16, cwd: &Path) -> Option<Resolved> {
+fn resolve_runs(
+    runs: &[GridRun],
+    col: u16,
+    row: usize,
+    cols: u16,
+    cwd: &Path,
+    rules: &Rules,
+) -> Option<Resolved> {
     if let Some((uri, start, end)) = hyperlink_at(runs, col) {
         // An OSC 8 target is still a target when this resolver refuses it.
         // Falling through would let the printed label open something else.
-        let mut resolved = from_uri(uri, cwd)?;
+        let mut resolved = from_uri(uri, cwd, rules, true)?;
         (resolved.start, resolved.end, resolved.at) = (start, end, (col, row));
         return Some(resolved);
     }
     let text = RowText::new(runs, cols as usize);
-    let (raw_start, raw_end) = text.token_range_at(text.byte_at(col as usize)?)?;
+    let byte = text.byte_at(col as usize)?;
+    if let Some(mut resolved) = text.rule_at(byte, cwd, rules) {
+        resolved.at = (col, row);
+        return Some(resolved);
+    }
+    let (raw_start, raw_end) = text.token_range_at(byte)?;
     let (trim_start, trim_end) = trim_span(&text.text[raw_start..raw_end]);
     let start = raw_start + trim_start;
     let end = raw_start + trim_end;
@@ -74,10 +95,12 @@ fn resolve_runs(runs: &[GridRun], col: u16, row: usize, cols: u16, cwd: &Path) -
     }
     let token = &text.text[start..end];
     let (link_start, link_end) = text.span(start, end)?;
-    let mut resolved = if looks_like_text_url(token) {
-        from_uri(token, cwd)?
-    } else {
+    let mut resolved = if looks_like_text_url(token, rules) {
+        from_uri(token, cwd, rules, rules.paths)?
+    } else if rules.paths && !token.contains("://") {
         path_target(token, cwd)?
+    } else {
+        return None;
     };
     (resolved.start, resolved.end, resolved.at) = (link_start, link_end, (col, row));
     Some(resolved)
@@ -106,16 +129,16 @@ fn hyperlink_at(runs: &[GridRun], col: u16) -> Option<(&str, u16, u16)> {
     Some((uri, start as u16, end as u16))
 }
 
-fn from_uri(uri: &str, cwd: &Path) -> Option<Resolved> {
+fn from_uri(uri: &str, cwd: &Path, rules: &Rules, allow_file: bool) -> Option<Resolved> {
     let uri = uri.trim();
     if uri.is_empty() {
         return None;
     }
     if let Ok(url) = Url::parse(uri) {
         if url.scheme().eq_ignore_ascii_case("file") {
-            return file_target(&url);
+            return allow_file.then(|| file_target(&url)).flatten();
         }
-        if nsh_core::open_url::check_url(uri).is_ok() {
+        if nsh_core::open_url::check_url(uri).is_ok() && rules.allows_scheme(url.scheme()) {
             return Some(Resolved::new(Target::Url(uri.to_owned()), url_hint(uri)));
         }
         return None;
@@ -229,7 +252,7 @@ fn finish_path(path: PathBuf, line: Option<u32>, column: Option<u32>) -> Option<
 /// Only tokens that spell a scheme and either use `scheme://` or the two
 /// address-like schemes are eligible for plain-text URL detection. This keeps
 /// prose such as `Note: value` from becoming a link.
-fn looks_like_text_url(token: &str) -> bool {
+fn looks_like_text_url(token: &str, rules: &Rules) -> bool {
     let Some((scheme, rest)) = token.split_once(':') else {
         return false;
     };
@@ -239,6 +262,12 @@ fn looks_like_text_url(token: &str) -> bool {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
     {
+        return false;
+    }
+    if scheme.eq_ignore_ascii_case("file") {
+        return rules.paths && rest.starts_with("//");
+    }
+    if !rules.urls || !rules.allows_scheme(&scheme.to_ascii_lowercase()) {
         return false;
     }
     rest.starts_with("//")
@@ -414,6 +443,36 @@ impl RowText {
             u16::try_from(first?).ok()?,
             u16::try_from(last?.checked_add(1)?).ok()?,
         ))
+    }
+
+    /// A custom rule whose match contains `byte`. Rules see the whole row, so a
+    /// pattern can include spaces that token detection would split.
+    fn rule_at(&self, byte: usize, cwd: &Path, rules: &Rules) -> Option<Resolved> {
+        for rule in &rules.rules {
+            for captures in rule.regex.captures_iter(&self.text) {
+                let Some(matched) = captures.get(0) else {
+                    continue;
+                };
+                if matched.start() > byte || byte >= matched.end() {
+                    continue;
+                }
+                let mut expanded = String::new();
+                captures.expand(&rule.template, &mut expanded);
+                if expanded.is_empty() {
+                    expanded.push_str(matched.as_str());
+                }
+                if expanded.len() > 16 * 1024 {
+                    continue;
+                }
+                let Some(mut resolved) = from_uri(&expanded, cwd, rules, true) else {
+                    continue;
+                };
+                let (start, end) = self.span(matched.start(), matched.end())?;
+                (resolved.start, resolved.end) = (start, end);
+                return Some(resolved);
+            }
+        }
+        None
     }
 }
 
