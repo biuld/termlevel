@@ -8,7 +8,7 @@ This document records unfinished work; it is not a changelog. Current behavior b
 
 - **Workspace:** vertical tabs with groups, colors, pinning, drag reordering, cross-group moves, per-group working directories, collapse, search, persisted sidebar width, fonts and appearance.
 - **Tiling:** split right or down, place an existing session, directional focus, session swap, divider and keyboard resize, equalize, panes hidden or closed explicitly, zoom, and a focused-pane projection for narrow windows.
-- **Terminal:** real PTY sessions with the login shell; the official Ghostty 1.0.1 core behind an independent Rust wrapper; Rust-owned parsing, grid, scrollback, search and session state; native AppKit fixed-cell rendering and IME composition.
+- **Terminal:** real PTY sessions with the login shell; the official Ghostty 1.0.2 core behind an independent Rust wrapper; Rust-owned parsing, grid, scrollback, search and session state; native AppKit fixed-cell rendering and IME composition.
 - **Status and notifications:** OSC 7501 program status, OSC 9;4 progress, OSC 7 live working directory, OSC 22 pointer shape, OSC 133 prompt state, OSC 9 / OSC 777 notifications, BEL alerts, an in-app notification history and optional macOS system notifications for every source.
 - **Git:** per-group Changes and History, multi-repository discovery and selection, status and diffs, commit lanes, branches, remotes, tags and worktrees; fetch, fast-forward pull, push, checkout, branch creation and deletion, and worktree management.
 - **Files:** per-group directory tree rooted at the group directory, bounded UTF-8 text editing, Git status letters and relative-to-HEAD editor marks, file actions, and non-recursive macOS directory watching for expanded folders.
@@ -41,6 +41,7 @@ Protocol support is not the same as daily compatibility. Verify each application
 - [ ] Chinese, combining characters, emoji sequences, wide cells, fallback fonts and cross-style shaping.
 - [ ] Kitty image animation, multiple image layers, large transfers and sustained image output.
 - [ ] Long-running output, synchronized output boundaries, history limits, search over large scrollback, and multi-session responsiveness.
+- [ ] OSC 66 text sizing once the terminal core exposes scaled block metrics; the pinned 1.0.2 library discards the sequence.
 
 ## Windows and Linux
 

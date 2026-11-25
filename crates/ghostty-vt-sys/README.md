@@ -1,6 +1,6 @@
 # termlevel-ghostty-vt-sys
 
-Raw FFI generated from official **libghostty-vt 1.0.1** headers, linked to its
+Raw FFI generated from official **libghostty-vt 1.0.2** headers, linked to its
 official precompiled macOS static library. Consumers do not need Zig,
 bindgen, libclang or a Ghostty source checkout.
 
@@ -28,7 +28,7 @@ build scripts. Set one of the offline environment variables for a strict
 offline build. With an existing archive:
 
 ```sh
-GHOSTTY_VT_ARCHIVE=/path/to/ghostty-vt-1.0.1.xcframework.zip \
+GHOSTTY_VT_ARCHIVE=/path/to/ghostty-vt-1.0.2.xcframework.zip \
 GHOSTTY_VT_OFFLINE=1 cargo build -p termlevel-ghostty-vt
 ```
 
@@ -38,11 +38,11 @@ No environment override bypasses artifact integrity verification.
 ## Provenance
 
 - [Official installation instructions](https://lib.ghostty.org/vt/installing.html)
-- Artifact: `https://release.files.ghostty.org/libghostty-vt/1.0.1/ghostty-vt-1.0.1.xcframework.zip`
-- SHA256: `c0f9631277f726154c8f521954d17cdc41aac4626fc0df8cf925a19ee58e829b`
+- Artifact: `https://release.files.ghostty.org/libghostty-vt/1.0.2/ghostty-vt-1.0.2.xcframework.zip`
+- SHA256: `15477209ce86ad1c944f217e925c84acf796ecc51aba7a935aaa1a7769890bd6`
 - Headers: copied unchanged from the artifact's
   `ghostty-vt.xcframework/macos-arm64_x86_64/Headers/ghostty/`.
-- [Official checksum manifest](https://release.files.ghostty.org/libghostty-vt/1.0.1/SHA256SUMS)
+- [Official checksum manifest](https://release.files.ghostty.org/libghostty-vt/1.0.2/SHA256SUMS)
 - Ghostty's MIT license is included as `LICENSE-GHOSTTY`.
 
 `src/bindings.rs` is generated with **bindgen-cli 0.72.1**. `src/helpers.rs`

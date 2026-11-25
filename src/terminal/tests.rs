@@ -570,7 +570,7 @@ fn held_window_freezes_screen_identity_until_native_resize_commits() {
     term.resize(TerminalSize::new(30, 8));
     assert!(
         !term.render_held(),
-        "libghostty-vt 1.0.1 resize commits the hold"
+        "libghostty-vt 1.0.2 resize commits the hold"
     );
     let released = term.capture_window(&mut w, false, Some(&held)).unwrap();
     assert_eq!(

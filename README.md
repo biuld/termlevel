@@ -4,7 +4,7 @@
 
 Termlevel keeps shells, development servers, test runs and coding-agent sessions in one window. Firefox-inspired vertical tabs make a long session list readable; groups keep related work together; split panes let you watch several terminals at once without losing track of where the keyboard goes.
 
-Every session is a real PTY. Rust owns the process and the terminal state, using the official Ghostty 1.0.1 terminal core through a small, memory-safe wrapper. The interface is TSX on NSH's native AppKit backend — no WebView and no browser engine.
+Every session is a real PTY. Rust owns the process and the terminal state, using the official Ghostty 1.0.2 terminal core through a small, memory-safe wrapper. The interface is TSX on NSH's native AppKit backend — no WebView and no browser engine.
 
 ![Termlevel with UNGROUPED split panes running vim, less and cmatrix, and an Agents tab group showing Claude, Codex and Pi icons](docs/assets/screenshots/08-tiling-cli.png)
 

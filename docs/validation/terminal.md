@@ -547,3 +547,21 @@ Based on uncommitted changes on `4249bcb`. The `linkSettings` prop is compiled i
 Not covered: native AppKit acceptance for the hand cursor, Cmd+hover in real vim / tmux, right-click menu placement, and `⌘⇧O` through the native key monitor; real Zed and custom-command launches; and manual GUI acceptance. These remain manual/native items.
 
 Entries were translated from the consolidated validation log; failures above remain part of the record and must not be erased.
+
+## 2026-11-26 · libghostty-vt 1.0.1 → 1.0.2 upgrade
+
+Uncommitted changes on top of `f5fae0d`. The official `ghostty-vt-1.0.2.xcframework.zip` was downloaded from `release.files.ghostty.org`, checked against the published SHA256 `15477209ce86ad1c944f217e925c84acf796ecc51aba7a935aaa1a7769890bd6`, and its three changed headers (mouse encoder, unicode width, version) were copied. `regenerate.py` with bindgen-cli 0.72.1 reproduced the bindings; only the version constants changed.
+
+### Commands and tests
+
+- `cargo test -p termlevel-ghostty-vt` passed: 29 integration tests, unit tests and doctests. The linked library reports `1.0.2`. Log is `artifacts/ghostty102-vt-tests.log`.
+- `./scripts/nsh check` passed. Log is `artifacts/ghostty102-check.log`.
+- `cargo test -p termlevel-native --lib` passed 214/214. Log is `artifacts/ghostty102-rust-tests.log`.
+- `./scripts/nsh test --junit artifacts/ghostty102-headless.xml` reported 413/414. The only failure is the previously recorded `tests/workspace/Tiling.test.tsx` split/sidebar assertion, unrelated to the library version. Log is `artifacts/ghostty102-headless.log`.
+- Native `./scripts/test-native osc` passed 1/1 and `./scripts/test-native status` passed 2/2. Logs are `artifacts/ghostty102-native-osc.log` and `artifacts/ghostty102-native-status.log`.
+- Native `./scripts/test-native ghostty` failed 0/2 because `App.tsx` opened on the first-run onboarding page with no `id:session-panel`; the failure occurs before any terminal is created and is independent of the library version. Log is `artifacts/ghostty102-native-ghostty-rerun.log`.
+- A first full headless run exposed a regression from the preceding OSC 72 batch: a drop was sent as a drag event when no program had enabled the protocol. The missing `enabled` flag was fixed; `tests/terminal/FileDrop.test.tsx` then passed 2/2 and the full rerun had only the Tiling failure.
+
+### Unverified
+
+Manual GUI acceptance was not rerun for the new library. The unicode width change for emoji modifiers has no dedicated new fixture; existing glyph tests pass. OSC 66 text sizing is still discarded by 1.0.2 and upstream `main` (Ghostty issue #10333 remains open), so the upgrade does not close that item.

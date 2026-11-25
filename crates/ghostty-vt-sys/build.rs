@@ -6,10 +6,10 @@ use std::{
     process::Command,
 };
 
-const ARCHIVE: &str = "ghostty-vt-1.0.1.xcframework.zip";
+const ARCHIVE: &str = "ghostty-vt-1.0.2.xcframework.zip";
 const URL: &str =
-    "https://release.files.ghostty.org/libghostty-vt/1.0.1/ghostty-vt-1.0.1.xcframework.zip";
-const SHA256: &str = "c0f9631277f726154c8f521954d17cdc41aac4626fc0df8cf925a19ee58e829b";
+    "https://release.files.ghostty.org/libghostty-vt/1.0.2/ghostty-vt-1.0.2.xcframework.zip";
+const SHA256: &str = "15477209ce86ad1c944f217e925c84acf796ecc51aba7a935aaa1a7769890bd6";
 const MEMBER: &str = "ghostty-vt.xcframework/macos-arm64_x86_64/libghostty-vt.a";
 
 fn run(command: &mut Command) {
@@ -125,5 +125,5 @@ fn main() {
         "cargo:include={}/include",
         env::var("CARGO_MANIFEST_DIR").unwrap()
     );
-    println!("cargo:version=1.0.1");
+    println!("cargo:version=1.0.2");
 }

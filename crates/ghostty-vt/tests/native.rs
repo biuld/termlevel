@@ -105,7 +105,7 @@ fn terminal_and_renderer_can_move_between_serialized_threads() -> Result<()> {
 
 #[test]
 fn pinned_version_split_utf8_and_split_escape_sequences() -> Result<()> {
-    assert_eq!(library_version(), "1.0.1");
+    assert_eq!(library_version(), "1.0.2");
     let mut terminal = Terminal::new(80, 24)?;
     // Feed every byte separately, as a PTY reader is allowed to do.
     for byte in "hello 中文 e\u{301} \x1b[31mred\x1b[0m".as_bytes() {
@@ -885,5 +885,13 @@ fn osc21_color_operations_reach_the_rendered_frame() -> Result<()> {
             .iter()
             .any(|event| matches!(event, Event::WritePty(bytes) if !bytes.is_empty()))
     );
+    Ok(())
+}
+
+#[test]
+fn osc66_text_sizing_is_discarded_by_the_pinned_terminal() -> Result<()> {
+    let mut terminal = Terminal::new(20, 3)?;
+    terminal.write(b"\x1b]66;s=2;Scaled text\x07")?;
+    assert!(!terminal.text()?.contains("Scaled text"));
     Ok(())
 }

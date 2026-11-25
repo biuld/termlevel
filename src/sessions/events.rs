@@ -84,10 +84,13 @@ impl Session {
                     self.revision.fetch_add(1, Ordering::Release);
                 }
                 super::osc::Effect::DndAccept(mimes) => {
-                    self.dnd.lock().unwrap().mimes = mimes;
+                    let mut dnd = self.dnd.lock().unwrap();
+                    dnd.enabled = true;
+                    dnd.mimes = mimes;
                 }
                 super::osc::Effect::DndDisable => {
                     let mut dnd = self.dnd.lock().unwrap();
+                    dnd.enabled = false;
                     dnd.mimes.clear();
                     dnd.drop = None;
                 }
@@ -203,6 +206,9 @@ impl Session {
     /// back to the shell paste path.
     pub(crate) fn drag_drop(&self, uris: &[String]) -> bool {
         let mut dnd = self.dnd.lock().unwrap();
+        if !dnd.enabled {
+            return false;
+        }
         if !dnd.mimes.is_empty()
             && !dnd
                 .mimes

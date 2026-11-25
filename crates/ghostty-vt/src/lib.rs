@@ -1,4 +1,4 @@
-//! Session-independent terminal emulation using the official libghostty-vt 1.0.1.
+//! Session-independent terminal emulation using the official libghostty-vt 1.0.2.
 //!
 //! This crate owns no PTY, process or UI. Native handles stay on the thread that
 //! accesses them exclusively (`Send`, not `Sync`); copied frames contain no borrowed

@@ -36,6 +36,7 @@ pub(crate) enum MouseReport {
 
 #[derive(Default)]
 struct DndState {
+    enabled: bool,
     mimes: Vec<String>,
     drop: Option<Vec<String>>,
 }

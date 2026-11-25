@@ -39,7 +39,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 | 21 | Kitty color protocol | Applies set, reset and query internally; no C API exposes the stack | Integrated at render: the renderer reads the resulting foreground, background and palette; the application does not expose the stack itself |
 | 22 | Mouse shape | Stores `GhosttyMouseShape`; `DATA_MOUSE_SHAPE`, no change callback | Integrated: polled and mapped to `mouseShape`, applied to the terminal grid's pointer cursor |
 | 52 | Clipboard | Write/read callback; standard locations, text MIME | Integrated: text-only, 1 MiB, reads controlled by the global setting |
-| 66 | Kitty text sizing | Parser recognizes, terminal discards | Not integrated: no data or callback |
+| 66 | Kitty text sizing | Parser recognizes, terminal discards | Unsupported: scaled blocks need parser and renderer text metrics outside the fixed-cell grid; the pinned library discards the sequence, and a normal-size fallback would misplace text |
 | 72 | Kitty drag-and-drop | The pure Zig terminal handles it internally, but it has no effect through the C API | Partially integrated through Termlevel observation: local drops are accepted, queried and served for `text/uri-list`; drag-out, remote transfers, image data and directory handles are not mapped |
 | 99 | Kitty desktop notification | Parser recognizes, terminal discards; the notification callback declares only OSC 9 / 777 | Integrated through Termlevel observation: title/body chunks, base64, identifier replacement, close and support query; icons, sounds, buttons, click and close reports are not mapped |
 | 133 | Semantic prompt | Updates cell/row semantics and `CURSOR_AT_PROMPT`; `SEMANTIC_PROMPT` callback | Integrated: prompt start clears 7501 working / blocked; `atPrompt`, `shellPhase`, the reported command line and the D exit code enter `SessionInfo` |
@@ -50,7 +50,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 | 3008 | Hierarchical context | Parser recognizes, terminal discards | Integrated through Termlevel observation: a bounded start/end stack with escaped metadata; the current context supplies the tab tooltip detail |
 | 5522 | Kitty clipboard | Full read/write callback, MIME, authorization, state; write defaults to a 64 MiB limit | Integrated for text: MIME availability listing, granted reads after a user paste, and paste events (mode 5522); no interactive remember prompt and no non-text MIME |
 | 7501 | Program status | `PROGRAM_STATUS` callback; once set, answers `OSC 7501;?` | Integrated: status icon, progress fallback, notifications |
-| Unknown number | Any | `UNKNOWN_SEQUENCE` + `UNKNOWN_MAX_BYTES`; reports only numbers the parser does not implement | Not integrated: the callback stays off; recognized-but-discarded numbers do not appear here |
+| Unknown number | Any | `UNKNOWN_SEQUENCE` + `UNKNOWN_MAX_BYTES`; reports only numbers the parser does not implement | Not integrated by policy: the callback stays off so programs cannot use Termlevel as an escape-code oracle; recognized-but-discarded numbers do not appear here |
 
 ## PWD, OSC 22 and OSC 133 mapping
 

@@ -1,4 +1,4 @@
-# Native handle threading audit (libghostty-vt 1.0.1)
+# Native handle threading audit (libghostty-vt 1.0.2)
 
 `Terminal` and `RenderState` implement **Send**, and deliberately do not
 implement **Sync**. Termlevel keeps both inside `Session.emulator: Mutex<_>`.

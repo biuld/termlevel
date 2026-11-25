@@ -13,7 +13,7 @@ The title-bar bell opens the in-app notification history and remains available w
 
 | Source | Behavior |
 | --- | --- |
-| OSC 9 / OSC 777 | The Ghostty safe wrapper registers the official desktop-notification callback, copies owned title and body text, and passes it through a terminal BackendEvent to the Session, which writes the history. These are the notification sequences covered by the libghostty-vt 1.0.1 callback; OSC 99 is not supported. |
+| OSC 9 / OSC 777 | The Ghostty safe wrapper registers the official desktop-notification callback, copies owned title and body text, and passes it through a terminal BackendEvent to the Session, which writes the history. These are the notification sequences covered by the libghostty-vt 1.0.2 callback; OSC 99 is assembled by Termlevel's bounded OSC observer and also enters this history. |
 | OSC 7501 transitions | Each record entering a blocked / error transition writes an extra notification carrying the record identity and generation. Working, done and OSC 9;4 progress do not enter the history. Transitions are decided per record, not by whether the aggregated icon changes. |
 | BEL | The existing sidebar marker is retained, and the terminal bell is also recorded in the history. |
 | Application errors | Session start / I/O / encoding errors, input-rejection warnings, non-zero process exits and application folder-dialog errors enter the same history with an `app` source. |

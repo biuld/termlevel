@@ -1,6 +1,6 @@
 //! Bounded OSC observation for sequences the pinned terminal library discards.
 //!
-//! libghostty-vt 1.0.1 recognizes OSC 99 but exposes no callback for it. This
+//! libghostty-vt 1.0.2 recognizes OSC 99 but exposes no callback for it. This
 //! scanner sees the same PTY bytes without changing what the terminal parses.
 //! It is incremental across reads, bounded per sequence and never replies except
 //! to an explicit protocol query.
