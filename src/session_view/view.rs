@@ -932,10 +932,14 @@ impl Display {
                     || dropped.session.info().state != "running" {
                     return;
                 }
-                let Some(text) = super::file_drop::paste_paths(&event.uris) else { return; };
+                let Some(uris) = super::file_drop::drop_uris(&event.uris) else { return; };
                 cx.emit(super::SessionTerminalEvent::FocusRequest(true));
                 input.focus();
                 dropped.surface.request_follow();
+                if dropped.session.drag_drop(&uris) {
+                    return;
+                }
+                let Some(text) = super::file_drop::paste_paths(&event.uris) else { return; };
                 dropped.session.paste_text(&text);
             })
             .font_family(move || family(props))

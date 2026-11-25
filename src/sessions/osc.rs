@@ -29,6 +29,17 @@ pub(crate) enum Effect {
         name: String,
         value: String,
     },
+    DndAccept(Vec<String>),
+    DndDisable,
+    DndQuery {
+        id: Option<String>,
+        terminator: u8,
+    },
+    DndRequest {
+        index: u32,
+        terminator: u8,
+    },
+    DndComplete,
     Context(Option<SessionContext>),
     Reply(Vec<u8>),
 }
@@ -154,6 +165,7 @@ impl Scanner {
             b"3008" => parse_context(&raw[end + 1..], self, effects),
             b"9" => parse_conemu(&raw[end + 1..], effects),
             b"1337" => parse_iterm2(&raw[end + 1..], effects),
+            b"72" => parse_dnd(&raw[end + 1..], terminator, effects),
             _ => {}
         }
     }
@@ -297,6 +309,65 @@ fn parse_conemu(rest: &[u8], effects: &mut Vec<Effect>) {
         }),
         b"3" => effects.push(Effect::Title(text.chars().take(160).collect())),
         b"11" => effects.push(Effect::Comment(text.chars().take(256).collect())),
+        _ => {}
+    }
+}
+
+/// Kitty OSC 72 drag-and-drop requests. Local drops are accepted, queried and
+/// served for `text/uri-list`; drag-out, remote and image paths are not mapped.
+fn parse_dnd(rest: &[u8], terminator: u8, effects: &mut Vec<Effect>) {
+    let (metadata, payload) = match rest.iter().position(|byte| *byte == b';') {
+        Some(end) => (&rest[..end], &rest[end + 1..]),
+        None => (rest, &[][..]),
+    };
+    let mut kind = None;
+    let mut id = None;
+    let mut x = None;
+    let mut operation = None;
+    for field in metadata.split(|byte| *byte == b':') {
+        let Some(eq) = field.iter().position(|byte| *byte == b'=') else {
+            continue;
+        };
+        let value = &field[eq + 1..];
+        match &field[..eq] {
+            b"t" => kind = std::str::from_utf8(value).ok(),
+            b"i" => {
+                id = std::str::from_utf8(value)
+                    .ok()
+                    .filter(|id| valid_id(id))
+                    .map(str::to_owned);
+            }
+            b"x" => {
+                x = std::str::from_utf8(value)
+                    .ok()
+                    .and_then(|value| value.parse().ok())
+            }
+            b"o" => operation = Some(value),
+            _ => {}
+        }
+    }
+    match kind {
+        Some("a") => {
+            let mimes: Vec<String> = std::str::from_utf8(payload)
+                .unwrap_or("")
+                .split_whitespace()
+                .take(16)
+                .filter(|mime| {
+                    mime.len() <= 128 && mime.bytes().all(|b| (0x21..=0x7e).contains(&b))
+                })
+                .map(str::to_owned)
+                .collect();
+            effects.push(Effect::DndAccept(mimes));
+        }
+        Some("A") => effects.push(Effect::DndDisable),
+        Some("q") => effects.push(Effect::DndQuery { id, terminator }),
+        Some("r") => {
+            if operation.is_some() {
+                effects.push(Effect::DndComplete);
+            } else if let Some(index) = x.filter(|index| *index > 0) {
+                effects.push(Effect::DndRequest { index, terminator });
+            }
+        }
         _ => {}
     }
 }
@@ -519,6 +590,40 @@ mod tests {
         let effects = scanner.observe(b"\x1b]1;vi\x1b\\");
         assert_eq!(effects, vec![Effect::IconName("vi".into())]);
         assert!(scanner.observe(b"\x1b]1;bad\x01name\x07").is_empty());
+    }
+
+    #[test]
+    fn dnd_accept_query_request_and_completion_are_classified() {
+        let mut scanner = Scanner::default();
+        assert_eq!(
+            scanner.observe(b"\x1b]72;t=a;text/uri-list text/plain\x07"),
+            vec![Effect::DndAccept(vec![
+                "text/uri-list".into(),
+                "text/plain".into()
+            ])]
+        );
+        assert_eq!(
+            scanner.observe(b"\x1b]72;t=q:i=q1;\x07"),
+            vec![Effect::DndQuery {
+                id: Some("q1".into()),
+                terminator: 0x07
+            }]
+        );
+        assert_eq!(
+            scanner.observe(b"\x1b]72;t=r:x=1\x07"),
+            vec![Effect::DndRequest {
+                index: 1,
+                terminator: 0x07
+            }]
+        );
+        assert_eq!(
+            scanner.observe(b"\x1b]72;t=r:o=1\x07"),
+            vec![Effect::DndComplete]
+        );
+        assert_eq!(
+            scanner.observe(b"\x1b]72;t=A\x07"),
+            vec![Effect::DndDisable]
+        );
     }
 
     #[test]

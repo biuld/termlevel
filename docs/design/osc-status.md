@@ -40,7 +40,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 | 22 | Mouse shape | Stores `GhosttyMouseShape`; `DATA_MOUSE_SHAPE`, no change callback | Integrated: polled and mapped to `mouseShape`, applied to the terminal grid's pointer cursor |
 | 52 | Clipboard | Write/read callback; standard locations, text MIME | Integrated: text-only, 1 MiB, reads controlled by the global setting |
 | 66 | Kitty text sizing | Parser recognizes, terminal discards | Not integrated: no data or callback |
-| 72 | Kitty drag-and-drop | The pure Zig terminal handles it internally, but it has no effect through the C API | Not integrated: the app cannot see it |
+| 72 | Kitty drag-and-drop | The pure Zig terminal handles it internally, but it has no effect through the C API | Partially integrated through Termlevel observation: local drops are accepted, queried and served for `text/uri-list`; drag-out, remote transfers, image data and directory handles are not mapped |
 | 99 | Kitty desktop notification | Parser recognizes, terminal discards; the notification callback declares only OSC 9 / 777 | Integrated through Termlevel observation: title/body chunks, base64, identifier replacement, close and support query; icons, sounds, buttons, click and close reports are not mapped |
 | 133 | Semantic prompt | Updates cell/row semantics and `CURSOR_AT_PROMPT`; `SEMANTIC_PROMPT` callback | Integrated: prompt start clears 7501 working / blocked; `atPrompt`, `shellPhase`, the reported command line and the D exit code enter `SessionInfo` |
 | 777 | Desktop notification | `DESKTOP_NOTIFICATION` callback | Integrated: notification history |

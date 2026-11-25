@@ -275,3 +275,17 @@ Uncommitted changes on top of `f62878a`.
 ### Unverified
 
 The tooltip command line and exit code were not inspected visually or with VoiceOver. Multi-line or very long commands are truncated for the tooltip and were not exercised in a real shell. Bundled shell integration scripts remain a separate roadmap item.
+
+## 2026-11-26 · OSC 72 local file drops
+
+Uncommitted changes on top of `577e637`.
+
+### Commands and tests
+
+- `./scripts/nsh check` passed. Log is `artifacts/osc72-check.log`.
+- `cargo test -p termlevel-native --lib` passed 214/214. Scanner tests classify accept, disable, query, request and completion. The real-PTY `osc72_local_drop_is_served_to_the_program` enables drops from a Python probe, offers two file URIs, and confirms the program receives the `t=M` drop event and the chunked base64 URI list. Log is `artifacts/osc72-rust-tests.log`.
+- The existing file-drop validation tests still pass 2/2.
+
+### Unverified
+
+Drag-out, remote drops, image data, directory handles and a real Kitty-aware program were not tested. Coordinates in the `t=M` event are fixed at zero because the native drop path does not pass a cell position. A program that disables OSC 72 mid-drop and the fallback to shell paste after a refusal are covered by code inspection only.

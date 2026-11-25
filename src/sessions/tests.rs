@@ -538,6 +538,48 @@ fn terminal_identity_is_per_session_and_does_not_claim_a_ghostty_version() {
 }
 
 #[test]
+fn osc72_local_drop_is_served_to_the_program() {
+    use base64::Engine;
+    let mut manager = SessionManager::default();
+    let mut command = CommandBuilder::new("/usr/bin/python3");
+    command.arg(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/probes/dnd_probe.py"
+    ));
+    let info = manager.open("/tmp".into(), command);
+    let session = manager.get(&info.id).unwrap();
+    wait_for(|| output(&session).contains("DND_READY"));
+    let uris = ["file:///tmp/one".to_string(), "file:///tmp/two".to_string()];
+    assert!(session.drag_drop(&uris));
+    wait_for(|| output(&session).contains("DND_DONE"));
+    let text = output(&session);
+    let mut hex = String::new();
+    let mut collecting = false;
+    for line in text.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("DND_DATA_HEX=") {
+            collecting = true;
+            hex.push_str(rest);
+        } else if collecting && line == "DND_DONE" {
+            break;
+        } else if collecting {
+            hex.push_str(line);
+        }
+    }
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    let event = String::from_utf8_lossy(&bytes);
+    assert!(event.contains("t=r:x=1:m=1;"), "{event:?}");
+    assert!(event.contains("t=r:x=1:m=0;"), "{event:?}");
+    let expected =
+        base64::engine::general_purpose::STANDARD.encode("file:///tmp/one\r\nfile:///tmp/two");
+    assert!(event.contains(&expected), "{event:?}");
+    manager.shutdown();
+    wait_for(|| finished(&session));
+}
+
+#[test]
 fn osc133_command_and_exit_code_reach_session_info() {
     let mut manager = SessionManager::default();
     let session = shell(&mut manager);

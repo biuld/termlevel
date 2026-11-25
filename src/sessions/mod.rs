@@ -34,6 +34,12 @@ pub(crate) enum MouseReport {
     NotReporting { held: bool },
 }
 
+#[derive(Default)]
+struct DndState {
+    mimes: Vec<String>,
+    drop: Option<Vec<String>>,
+}
+
 struct Control {
     master: Option<Box<dyn MasterPty + Send>>,
     child: Box<dyn Child + Send + Sync>,
@@ -49,6 +55,7 @@ pub(crate) struct Session {
     input_count: AtomicU64,
     input: InputQueue,
     osc: Mutex<osc::Scanner>,
+    dnd: Mutex<DndState>,
     info: Mutex<SessionInfo>,
     status: Mutex<StatusState>,
     control: Mutex<Control>,

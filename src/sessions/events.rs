@@ -1,5 +1,13 @@
 use super::*;
 
+fn osc72_end(terminator: u8) -> &'static [u8] {
+    if terminator == 0x07 {
+        b"\x07"
+    } else {
+        b"\x1b\\"
+    }
+}
+
 impl Session {
     pub(super) fn output(&self, bytes: &[u8]) {
         let effects = self.osc.lock().unwrap().observe(bytes);
@@ -75,6 +83,24 @@ impl Session {
                     self.info.lock().unwrap().comment = comment;
                     self.revision.fetch_add(1, Ordering::Release);
                 }
+                super::osc::Effect::DndAccept(mimes) => {
+                    self.dnd.lock().unwrap().mimes = mimes;
+                }
+                super::osc::Effect::DndDisable => {
+                    let mut dnd = self.dnd.lock().unwrap();
+                    dnd.mimes.clear();
+                    dnd.drop = None;
+                }
+                super::osc::Effect::DndQuery { id, terminator } => {
+                    let id = id.map(|id| format!(":i={id}")).unwrap_or_default();
+                    let mut reply = format!("\x1b]72;t=q{id};").into_bytes();
+                    reply.extend(osc72_end(terminator));
+                    self.input(&reply);
+                }
+                super::osc::Effect::DndRequest { index, terminator } => {
+                    self.answer_dnd(index, terminator);
+                }
+                super::osc::Effect::DndComplete => self.dnd.lock().unwrap().drop = None,
                 super::osc::Effect::UserVar { name, value } => {
                     let mut info = self.info.lock().unwrap();
                     if let Some(existing) = info.user_vars.iter_mut().find(|item| item.name == name)
@@ -170,6 +196,49 @@ impl Session {
                 BackendEvent::Error(error) => self.fail(format!("Ghostty: {error}")),
             }
         }
+    }
+
+    /// Offer a local file drop to a program that enabled OSC 72. Returns false
+    /// when the program did not request text/uri-list, so the caller can fall
+    /// back to the shell paste path.
+    pub(crate) fn drag_drop(&self, uris: &[String]) -> bool {
+        let mut dnd = self.dnd.lock().unwrap();
+        if !dnd.mimes.is_empty()
+            && !dnd
+                .mimes
+                .iter()
+                .any(|mime| mime.eq_ignore_ascii_case("text/uri-list"))
+        {
+            return false;
+        }
+        dnd.drop = Some(uris.to_vec());
+        drop(dnd);
+        let mut message = b"\x1b]72;t=M:x=0:y=0:X=0:Y=0:o=1;text/uri-list".to_vec();
+        message.extend(osc72_end(0x1b));
+        self.input(&message);
+        true
+    }
+
+    fn answer_dnd(&self, index: u32, terminator: u8) {
+        use base64::Engine;
+        let drop = self.dnd.lock().unwrap().drop.clone();
+        let mut reply = Vec::new();
+        if index != 1 || drop.is_none() {
+            reply.extend(format!("\x1b]72;t=R:x={index};ENOENT:no data").into_bytes());
+            reply.extend(osc72_end(terminator));
+            self.input(&reply);
+            return;
+        }
+        let data = drop.unwrap().join("\r\n");
+        let encoded = base64::engine::general_purpose::STANDARD.encode(data);
+        for chunk in encoded.as_bytes().chunks(4096) {
+            reply.extend(format!("\x1b]72;t=r:x={index}:m=1;").into_bytes());
+            reply.extend_from_slice(chunk);
+            reply.extend(osc72_end(terminator));
+        }
+        reply.extend(format!("\x1b]72;t=r:x={index}:m=0;").into_bytes());
+        reply.extend(osc72_end(terminator));
+        self.input(&reply);
     }
 
     pub(super) fn apply_progress(&self, report: ProgressReport) {
