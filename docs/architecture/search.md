@@ -70,7 +70,7 @@ struct SearchResults {
 - Columns and ranges are converted from match byte offsets to UTF-16 units. The Files editor's reveal path uses JS string units, so CJK and emoji before a match stay aligned.
 - Long lines keep a 240-unit window around the first match and mark the cut with `…`; ranges are relative to the returned text.
 
-A terminal hit is `{ id, title, detail }`, where `detail` is `group · live cwd`. Hits are filtered case-insensitively and capped at 20. An empty query shows no terminal rows.
+A terminal hit is `{ id, title, detail }`, where `detail` is `group · live cwd`. Hits are filtered case-insensitively and capped at 20; an empty query lists up to 8 open terminals so the panel opens with content.
 
 ## Bounds and cancellation
 
@@ -84,7 +84,7 @@ A terminal hit is `{ id, title, detail }`, where `detail` is `group · live cwd`
 | Query length | 1,024 characters |
 | Concurrent file scans | 2 |
 | File-search debounce | 150 ms |
-| Terminal hits | 20 |
+| Terminal hits | 20 (8 with an empty query) |
 
 A process-wide generation token marks the newest file query; older walks stop at their next file or match and their results are ignored by the panel. The panel also ignores a file response whose request is no longer the newest. Reaching a match, file or time bound sets `truncated` or `timed_out`; the status line reports the partial result. Terminal filtering is synchronous and has no cancellation.
 

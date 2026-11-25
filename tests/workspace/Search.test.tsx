@@ -17,7 +17,7 @@ test("search opens from the title bar and a result opens Files at its line", asy
   const app = await open("./fixtures/SearchApp.tsx", options);
   await openSearch(app);
   await app.type("id:search-files-query", "needle");
-  await app.waitFor("text:2 matches in 2 files");
+  await app.waitFor("text:2 matches in 2 files · termlevel");
   await app.waitFor("id:search-result-0");
   expect(app.texts()).toContain("main.ts");
   await app.keyboard.press("enter");
@@ -32,18 +32,18 @@ test("the case toggle reaches the search and updates the results", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
   await openSearch(app);
   await app.type("id:search-files-query", "needle");
-  await app.waitFor("text:2 matches in 2 files");
+  await app.waitFor("text:2 matches in 2 files · termlevel");
   await app.press("id:search-case");
-  await app.waitFor("text:1 match in 1 file");
+  await app.waitFor("text:1 match in 1 file · termlevel");
   app.dispose();
 });
 
 test("an empty query and no matches have their own states", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
   await openSearch(app);
-  await app.waitFor("text:Search terminals and file contents.");
+  await app.waitFor("text:Search terminals and file contents. · termlevel");
   await app.type("id:search-files-query", "zzz");
-  await app.waitFor("text:No matches.");
+  await app.waitFor("text:No matches. · termlevel");
   app.dispose();
 });
 

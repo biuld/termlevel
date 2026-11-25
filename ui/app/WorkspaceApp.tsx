@@ -281,8 +281,7 @@ export function WorkspaceApp(props: {
   const searchResults = () => terminalMatches(query());
   function searchTerminals(needle: string): TerminalHit[] {
     const trimmed = needle.trim();
-    if (!trimmed) return [];
-    return terminalMatches(trimmed).slice(0, 20).map((tab) => ({
+    return terminalMatches(trimmed).slice(0, trimmed ? 20 : 8).map((tab) => ({
       id: tab.id,
       title: tab.title,
       detail: `${store.groupTitle(tab.groupId)} · ${tab.liveCwd ?? tab.cwd}`,

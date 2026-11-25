@@ -8,7 +8,7 @@ import type { SearchMatch, SearchOptions, SearchResults, SearchTransport, Termin
 
 const ROW_HEIGHT = 40;
 const HEADER_HEIGHT = 26;
-const EMPTY_HEIGHT = 120;
+const EMPTY_HEIGHT = 112;
 const DEBOUNCE_MS = 150;
 
 type Scope = "all" | "terminals" | "files";
@@ -165,22 +165,24 @@ export function SearchPanel(props: {
     if (scope() === "files") return fileSearch() ? "Search file contents in this group." : fileNote();
     return fileSearch() ? "Search terminals and file contents." : `Search terminals. ${fileNote()}`;
   };
+  const groupSuffix = () => fileSearch() && scope() !== "terminals" ? ` · ${props.groupTitle}` : "";
 
   const status = () => {
     if (error()) return error();
     const terminals = terminalHits().length;
     const found = results();
     const files = matches().length;
-    if (!query().trim()) return emptyHint();
+    if (!query().trim()) return `${emptyHint()}${groupSuffix()}`;
     if (searching()) {
-      return terminals
+      const base = terminals
         ? `${terminals} ${terminals === 1 ? "terminal" : "terminals"} · searching…`
         : "Searching…";
+      return `${base}${groupSuffix()}`;
     }
     if (!terminals && !files) {
       if (scope() === "terminals") return "No terminals.";
-      if (scope() === "files") return fileSearch() ? "No matches." : fileNote();
-      return fileSearch() ? "No matches." : `No terminals. ${fileNote()}`;
+      if (scope() === "files") return fileSearch() ? `No matches.${groupSuffix()}` : fileNote();
+      return fileSearch() ? `No matches.${groupSuffix()}` : `No terminals. ${fileNote()}`;
     }
     const parts: string[] = [];
     if (terminals) parts.push(`${terminals} ${terminals === 1 ? "terminal" : "terminals"}`);
@@ -192,8 +194,10 @@ export function SearchPanel(props: {
     if (scope() !== "terminals" && !fileSearch()) text += ` · ${fileNote()}`;
     else if (found?.timedOut) text += " · stopped after 3 s";
     else if (found?.truncated) text += " · showing the first results";
-    return text;
+    return `${text}${groupSuffix()}`;
   };
+
+  const emptyTitle = () => error() ? "Search failed" : searching() ? "Searching" : "Search everywhere";
 
   const maxListHeight = Math.max(120, Math.min(420, props.windowHeight - token("height-titlebar") - 180));
   const contentHeight = () => rows().reduce((sum, row) => sum + (row.kind === "header" ? HEADER_HEIGHT : ROW_HEIGHT), 0) + 8;
@@ -272,21 +276,22 @@ export function SearchPanel(props: {
     class="overflow-hidden rounded-(--radius-overlay) border border-border bg-popover"
     style={{ width, boxShadow: [{ x: 0, y: 8, blur: 24, color: token("panel-shadow") }] }}>
     <DialogKeys dismiss={props.close} />
-    <View class="h-[48px] flex-row items-center gap-3 px-4">
+    <View class="h-[52px] flex-row items-center gap-3 border-b border-border px-4">
       <Icon name="search" size={16} color={token("icon")} />
       <Input testID="search-files-query" accessibilityLabel="Search terminals and file contents"
         value={query()} autoFocus placeholder="Search everywhere" submitBehavior="submit"
         onChange={({ value }) => { query.set(value); selected.set(0); }}
         onSubmit={() => open()}
-        class="h-(--height-control) min-w-0 flex-1 rounded-(--radius-control) border border-sidebar-border bg-sidebar px-3 text-(length:--text-body) text-foreground" />
+        class="h-(--height-control) min-w-0 flex-1 bg-transparent px-1 text-(length:--text-body) text-foreground" />
       <IconButton icon="close" label="Close search" testID="search-close" onPress={props.close} />
     </View>
-    <View class="h-8 flex-row items-center gap-1 border-y border-border px-3">
+    <View class="h-8 flex-row items-center gap-1 border-b border-border px-3">
       {scopeTab("all", "All")}
       {scopeTab("terminals", "Terminals")}
       {scopeTab("files", "Files")}
       <View class="flex-1" />
       <If when={scope() !== "terminals"}>
+        <View class="mx-1 h-4 w-px" style={{ backgroundColor: token("border") }} />
         {toggle(options().caseSensitive, "Match case", "search-case",
           () => options.update((value) => ({ ...value, caseSensitive: !value.caseSensitive })), "Aa")}
         {toggle(options().regex, "Use regular expression", "search-regex",
@@ -307,18 +312,20 @@ export function SearchPanel(props: {
     </If>
     <If when={rows().length === 0}>
       <View class="items-center justify-center gap-2 px-6" style={{ height: EMPTY_HEIGHT }}>
-        <View class="h-9 w-9 items-center justify-center rounded-full bg-muted">
-          <Icon name="search" size={18} color={token("muted-foreground")} />
+        <View class="h-10 w-10 items-center justify-center rounded-full bg-muted">
+          <Icon name="search" size={20} color={token("muted-foreground")} />
         </View>
-        <Text testID="search-empty" class="text-center text-(length:--text-body)"
-          style={{ color: token(error() ? "destructive" : "muted-foreground") }}>{status()}</Text>
+        <Text class="text-(length:--text-body) text-foreground">{emptyTitle()}</Text>
+        <Text testID="search-empty" class="text-center text-(length:--text-caption)"
+          style={{ color: token(error() ? "destructive" : "muted-foreground") }}>{searching() && !error() ? "" : status()}</Text>
       </View>
     </If>
     <View class="h-8 flex-row items-center gap-3 border-t border-border px-4">
       <Text testID="search-status" class="min-w-0 flex-1 text-(length:--text-caption) text-muted-foreground"
         style={{ color: token(error() ? "destructive" : "muted-foreground") }}>{rows().length > 0 ? status() : ""}</Text>
-      <Text class="shrink-0 text-(length:--text-caption) text-subtle-foreground"
-        style={{ numberOfLines: 1 }}>{props.groupTitle}</Text>
+      <If when={props.windowWidth >= 520}>
+        <Type role="caption" tone="subtle-foreground" class="shrink-0">↑↓ Navigate · ↵ Open · Esc Close</Type>
+      </If>
     </View>
   </Overlay>;
 }
