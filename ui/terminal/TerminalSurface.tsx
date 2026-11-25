@@ -129,6 +129,7 @@ export function TerminalSurface(props: {
           state: info.state, exitCode: info.exitCode, error: info.error, inputWarning: info.inputWarning,
           progress: info.progress ?? undefined, activity: info.activity ?? undefined,
           status: info.status, statusRevision: info.statusRevision, shellPhase: info.shellPhase,
+          lastCommand: info.lastCommand ?? undefined, lastExitCode: info.lastExitCode ?? undefined,
           liveCwd: info.currentCwd ?? undefined, iconName: info.iconName, context: info.context, comment: info.comment, userVars: info.userVars, mouseShape: info.mouseShape, atPrompt: info.atPrompt,
           ...(!tab()?.customTitle && (info.title || info.iconName) ? { title: info.title || info.iconName } : {}),
         });

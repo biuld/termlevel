@@ -136,6 +136,8 @@ impl Session {
                     info.mouse_shape = "text".into();
                     info.at_prompt = false;
                     info.shell_phase = "unknown".into();
+                    info.last_command = None;
+                    info.last_exit_code = None;
                 }
                 BackendEvent::Bell => {
                     self.bells.fetch_add(1, Ordering::Release);
@@ -324,6 +326,12 @@ impl Session {
             SemanticPromptKind::InputStart => report.cursor_at_prompt,
             SemanticPromptKind::OutputStart | SemanticPromptKind::CommandEnd => false,
         };
+        if !report.command.is_empty() {
+            info.last_command = Some(clean_status_text(&report.command, 512));
+        }
+        if report.kind == SemanticPromptKind::CommandEnd {
+            info.last_exit_code = report.has_exit_code.then_some(report.exit_code);
+        }
         info.shell_phase = match report.kind {
             SemanticPromptKind::PromptStart => "prompt",
             SemanticPromptKind::InputStart => "input",

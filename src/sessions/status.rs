@@ -121,6 +121,10 @@ pub struct SessionInfo {
     pub at_prompt: bool,
     /// unknown, prompt, input, output, or commandEnd. Never inferred from silence.
     pub shell_phase: String,
+    /// Command line reported by OSC 133 cmdline / cmdline_url.
+    pub last_command: Option<String>,
+    /// Exit code reported by OSC 133 D.
+    pub last_exit_code: Option<i32>,
     /// Monotonic report sequence, never reset within a session (avoids ABA).
     pub status_revision: u64,
     pub status: TerminalStatusInfo,

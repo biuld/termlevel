@@ -25,6 +25,10 @@ export interface Tab {
   status?: TabStatus;
   statusRevision?: number;
   shellPhase?: string;
+  /** Last command line reported by OSC 133. Runtime-only. */
+  lastCommand?: string;
+  /** Last exit code reported by OSC 133 D. Runtime-only. */
+  lastExitCode?: number;
   /** Latest OSC 7 / ConEmu / iTerm2 working directory. Runtime-only. */
   liveCwd?: string;
   /** OSC 1 icon name, distinct from the title. Runtime-only. */
@@ -47,7 +51,7 @@ export interface SessionTransport {
     id: string; cwd: string; title: string; state: string; exitCode?: number | null;
     error?: string | null; progress?: TabProgress | null; activity?: TabActivity | null;
     currentCwd?: string | null; iconName?: string; context?: TabContext | null; comment?: string; userVars?: TabUserVar[]; mouseShape?: string; atPrompt?: boolean;
-    status?: TabStatus; statusRevision?: number; shellPhase?: string;
+    status?: TabStatus; statusRevision?: number; shellPhase?: string; lastCommand?: string | null; lastExitCode?: number | null;
   }>;
   open(cwd: string): ReturnType<SessionTransport["list"]>[number];
   close(id: string): void;

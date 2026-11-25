@@ -261,3 +261,17 @@ Uncommitted changes on top of `77bc257`.
 ### Unverified
 
 The preview card is a native tooltip and was not inspected visually: target-name truncation, long URLs, dark and light themes, and VoiceOver behavior remain manual checks. No network metadata is fetched by design, and no automated test covers the rendered card.
+
+## 2026-11-26 · OSC 133 command and exit code metadata
+
+Uncommitted changes on top of `f62878a`.
+
+### Commands and tests
+
+- `./scripts/nsh check` passed. Log is `artifacts/osc133meta-check.log`.
+- `cargo test -p termlevel-native --lib` passed 212/212. The real-PTY `osc133_command_and_exit_code_reach_session_info` sends `cmdline=echo hello` and `D;7` through `/bin/sh` and confirms both fields. Log is `artifacts/osc133meta-rust-tests.log`.
+- `./scripts/nsh test tests/terminal/Osc.test.tsx` passed 3/3 as a regression check. Log is `artifacts/osc133meta-headless.log`.
+
+### Unverified
+
+The tooltip command line and exit code were not inspected visually or with VoiceOver. Multi-line or very long commands are truncated for the tooltip and were not exercised in a real shell. Bundled shell integration scripts remain a separate roadmap item.

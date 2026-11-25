@@ -259,7 +259,14 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
       const values = tab()?.userVars ?? [];
       return values.length ? values.slice(0, 3).map((item) => `${item.name}=${item.value}`).join(" ") : undefined;
     };
-    const detail = () => [iconName(), contextLabel(), tab()?.comment, vars(), agent()?.name ?? status()?.app, status()?.detail,
+    const command = () => {
+      const value = tab()?.lastCommand;
+      if (!value) return undefined;
+      const exit = tab()?.lastExitCode;
+      const text = value.length > 80 ? `${value.slice(0, 79)}…` : value;
+      return `$ ${text}${exit != null ? ` (exit ${exit})` : ""}`;
+    };
+    const detail = () => [iconName(), contextLabel(), tab()?.comment, vars(), command(), agent()?.name ?? status()?.app, status()?.detail,
       status()?.pendingCount ? `${status()!.pendingCount} more need attention` : ""].filter(Boolean).join(" · ");
     const tabLabel = () => [summary(), detail(), tab()?.bell ? "terminal bell" : ""].filter(Boolean).join(", ");
     const lineColor = () => progress()?.state === "error" ? token("destructive")

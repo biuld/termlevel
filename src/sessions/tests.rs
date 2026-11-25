@@ -538,6 +538,18 @@ fn terminal_identity_is_per_session_and_does_not_claim_a_ghostty_version() {
 }
 
 #[test]
+fn osc133_command_and_exit_code_reach_session_info() {
+    let mut manager = SessionManager::default();
+    let session = shell(&mut manager);
+    session.input(b"printf '\\033]133;C;cmdline=echo hello\\007'\n");
+    wait_for(|| session.info().last_command.as_deref() == Some("echo hello"));
+    session.input(b"printf '\\033]133;D;7\\007'\n");
+    wait_for(|| session.info().last_exit_code == Some(7));
+    manager.shutdown();
+    wait_for(|| finished(&session));
+}
+
+#[test]
 fn iterm2_user_vars_replace_by_name_and_ignore_other_keys() {
     let mut manager = SessionManager::default();
     let session = shell(&mut manager);

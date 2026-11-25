@@ -75,6 +75,7 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
         progress: session?.progress,
         activity: session?.activity,
         status: session?.status, statusRevision: session?.statusRevision, shellPhase: session?.shellPhase,
+        lastCommand: session?.lastCommand ?? undefined, lastExitCode: session?.lastExitCode ?? undefined,
         liveCwd: session?.currentCwd ?? undefined,
         iconName: session?.iconName,
         context: session?.context ?? undefined,
@@ -92,7 +93,7 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
   for (const session of live) {
     if (known.has(session.id)) continue;
     known.add(session.id);
-    initialTabs.push({ ...session, liveCwd: session.currentCwd ?? undefined, title: session.title || `Terminal ${initialTabs.length + 1}`, groupId: null, pinned: false });
+    initialTabs.push({ ...session, liveCwd: session.currentCwd ?? undefined, lastCommand: session.lastCommand ?? undefined, lastExitCode: session.lastExitCode ?? undefined, title: session.title || `Terminal ${initialTabs.length + 1}`, groupId: null, pinned: false });
   }
   // IDs, not tab objects or their positions, own the terminal surfaces.
   const tabs = signal<Tab[]>(initialTabs);

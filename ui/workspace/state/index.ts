@@ -231,6 +231,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
         cwd: session?.cwd ?? cwd, liveCwd: session?.currentCwd ?? undefined,
         iconName: session?.iconName, context: session?.context ?? undefined, comment: session?.comment, userVars: session?.userVars, mouseShape: session?.mouseShape, atPrompt: session?.atPrompt,
         status: session?.status, statusRevision: session?.statusRevision, shellPhase: session?.shellPhase,
+        lastCommand: session?.lastCommand ?? undefined, lastExitCode: session?.lastExitCode ?? undefined,
       }]);
       if (focus) select(id);
     });

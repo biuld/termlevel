@@ -42,7 +42,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 | 66 | Kitty text sizing | Parser recognizes, terminal discards | Not integrated: no data or callback |
 | 72 | Kitty drag-and-drop | The pure Zig terminal handles it internally, but it has no effect through the C API | Not integrated: the app cannot see it |
 | 99 | Kitty desktop notification | Parser recognizes, terminal discards; the notification callback declares only OSC 9 / 777 | Integrated through Termlevel observation: title/body chunks, base64, identifier replacement, close and support query; icons, sounds, buttons, click and close reports are not mapped |
-| 133 | Semantic prompt | Updates cell/row semantics and `CURSOR_AT_PROMPT`; `SEMANTIC_PROMPT` callback | Integrated: prompt start clears 7501 working / blocked, and `atPrompt` enters `SessionInfo` |
+| 133 | Semantic prompt | Updates cell/row semantics and `CURSOR_AT_PROMPT`; `SEMANTIC_PROMPT` callback | Integrated: prompt start clears 7501 working / blocked; `atPrompt`, `shellPhase`, the reported command line and the D exit code enter `SessionInfo` |
 | 777 | Desktop notification | `DESKTOP_NOTIFICATION` callback | Integrated: notification history |
 | 1337 `Copy` | iTerm2 clipboard write | Normalized to the clipboard write callback | Integrated: standard locations, text-only |
 | 1337 `CurrentDir` | iTerm2 PWD | Routes through `PWD_CHANGED` | Integrated: same as OSC 7 |

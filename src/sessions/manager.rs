@@ -67,6 +67,8 @@ impl SessionManager {
                 mouse_shape: "text".into(),
                 at_prompt: false,
                 shell_phase: "unknown".into(),
+                last_command: None,
+                last_exit_code: None,
                 status_revision: 0,
                 status: TerminalStatusInfo::default(),
             })),
