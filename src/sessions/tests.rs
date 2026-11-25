@@ -538,6 +538,34 @@ fn terminal_identity_is_per_session_and_does_not_claim_a_ghostty_version() {
 }
 
 #[test]
+fn osc99_notification_reaches_history_and_close_removes_it() {
+    let mut manager = SessionManager::default();
+    let session = shell(&mut manager);
+    let id = session.info().id.clone();
+    session.input(b"printf '\\033]99;i=osc99-test:d=0;OSC99_TITLE\\007'\n");
+    session.input(b"printf '\\033]99;i=osc99-test:p=body;OSC99_BODY\\007'\n");
+    wait_for(|| {
+        crate::notifications::Notifications::list()
+            .iter()
+            .any(|notice| {
+                notice.session_id.as_deref() == Some(&id)
+                    && notice.title == "OSC99_TITLE"
+                    && notice.body == "OSC99_BODY"
+            })
+    });
+    session.input(b"printf '\\033]99;i=osc99-test:p=close;\\007'\n");
+    wait_for(|| {
+        !crate::notifications::Notifications::list()
+            .iter()
+            .any(|notice| {
+                notice.session_id.as_deref() == Some(&id) && notice.title == "OSC99_TITLE"
+            })
+    });
+    manager.shutdown();
+    wait_for(|| finished(&session));
+}
+
+#[test]
 fn kitty_clipboard_paste_event_reaches_the_real_pty() {
     let mut manager = SessionManager::default();
     let mut command = CommandBuilder::new("/usr/bin/python3");

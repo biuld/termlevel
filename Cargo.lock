@@ -2138,6 +2138,7 @@ dependencies = [
 name = "termlevel-native"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "block2",
  "grep-matcher",
  "grep-regex",

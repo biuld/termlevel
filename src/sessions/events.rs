@@ -2,6 +2,8 @@ use super::*;
 
 impl Session {
     pub(super) fn output(&self, bytes: &[u8]) {
+        let effects = self.osc.lock().unwrap().observe(bytes);
+        self.handle_osc(effects);
         let events = {
             let mut emulator = self.emulator.lock().unwrap();
             emulator.feed(bytes);
@@ -32,6 +34,49 @@ impl Session {
         };
         self.handle_events(events);
         self.revision.fetch_add(1, Ordering::Release);
+    }
+
+    fn handle_osc(&self, effects: Vec<super::osc::Effect>) {
+        for effect in effects {
+            match effect {
+                super::osc::Effect::Notification {
+                    external_id,
+                    title,
+                    body,
+                    level,
+                } => {
+                    let info = self.info.lock().unwrap();
+                    let title = if title.is_empty() {
+                        "Terminal notification".to_string()
+                    } else {
+                        title
+                    };
+                    match external_id {
+                        Some(external_id) => crate::notifications::record_external(
+                            &info.id,
+                            &external_id,
+                            level,
+                            &title,
+                            &body,
+                            &info.title,
+                        ),
+                        None => crate::notifications::record(
+                            "terminal",
+                            level,
+                            Some(&info.id),
+                            &title,
+                            &body,
+                            &info.title,
+                        ),
+                    }
+                }
+                super::osc::Effect::Close { external_id } => {
+                    let info = self.info.lock().unwrap();
+                    crate::notifications::dismiss_external(&info.id, &external_id);
+                }
+                super::osc::Effect::Reply(bytes) => self.input(&bytes),
+            }
+        }
     }
 
     pub(super) fn handle_events(&self, events: Vec<BackendEvent>) {

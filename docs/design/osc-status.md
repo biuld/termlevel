@@ -21,6 +21,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 - **Callback**: the application must register the option for the effect to occur.
 - **Recognized only**: the parser knows the command, but the terminal discards it or exposes no C API.
 - **Not integrated**: Termlevel intentionally does not map it, usually because there is no data, there is a security risk, or it has no UI semantics.
+- **Termlevel observation**: for commands the pinned library parses but discards, Rust observes the same PTY bytes with a bounded incremental scanner. It never changes terminal parsing, does not duplicate a command the library already handles, and drops an oversized sequence whole.
 
 ## OSC capability inventory
 
@@ -40,7 +41,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 | 52 | Clipboard | Write/read callback; standard locations, text MIME | Integrated: text-only, 1 MiB, reads controlled by the global setting |
 | 66 | Kitty text sizing | Parser recognizes, terminal discards | Not integrated: no data or callback |
 | 72 | Kitty drag-and-drop | The pure Zig terminal handles it internally, but it has no effect through the C API | Not integrated: the app cannot see it |
-| 99 | Kitty desktop notification | Parser recognizes, terminal discards; the notification callback declares only OSC 9 / 777 | Not integrated: no callback |
+| 99 | Kitty desktop notification | Parser recognizes, terminal discards; the notification callback declares only OSC 9 / 777 | Integrated through Termlevel observation: title/body chunks, base64, identifier replacement, close and support query; icons, sounds, buttons, click and close reports are not mapped |
 | 133 | Semantic prompt | Updates cell/row semantics and `CURSOR_AT_PROMPT`; `SEMANTIC_PROMPT` callback | Integrated: prompt start clears 7501 working / blocked, and `atPrompt` enters `SessionInfo` |
 | 777 | Desktop notification | `DESKTOP_NOTIFICATION` callback | Integrated: notification history |
 | 1337 `Copy` | iTerm2 clipboard write | Normalized to the clipboard write callback | Integrated: standard locations, text-only |

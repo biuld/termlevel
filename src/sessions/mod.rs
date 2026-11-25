@@ -23,6 +23,7 @@ use termlevel_ghostty_vt::{
 use crate::terminal::{BackendEvent, GhosttyEmulator, Rgb};
 
 mod input_queue;
+mod osc;
 use input_queue::InputQueue;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +48,7 @@ pub(crate) struct Session {
     input_total_ns: AtomicU64,
     input_count: AtomicU64,
     input: InputQueue,
+    osc: Mutex<osc::Scanner>,
     info: Mutex<SessionInfo>,
     status: Mutex<StatusState>,
     control: Mutex<Control>,

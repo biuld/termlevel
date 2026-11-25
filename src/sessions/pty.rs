@@ -106,6 +106,7 @@ impl Session {
             input_total_ns: AtomicU64::new(0),
             input_count: AtomicU64::new(0),
             input: InputQueue::default(),
+            osc: Mutex::new(Default::default()),
             info: Mutex::new(SessionInfo {
                 id,
                 cwd,

@@ -1,7 +1,7 @@
 //! Process-local notification history, independent of terminal view lifetime.
 use nsh_core::prelude::*;
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     sync::{Mutex, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -58,7 +58,7 @@ impl History {
         body: &str,
         source_title: &str,
         now: u64,
-    ) {
+    ) -> Option<String> {
         self.push_with_program(
             (source, level, session_id),
             title,
@@ -66,7 +66,7 @@ impl History {
             now,
             None,
             source_title,
-        );
+        )
     }
 
     fn push_with_program(
@@ -77,13 +77,13 @@ impl History {
         now: u64,
         program: Option<ProgramNotice>,
         source_title: &str,
-    ) {
+    ) -> Option<String> {
         let (source, level, session_id) = origin;
         let title = bounded(title, 160);
         let body = bounded(body, 4096);
         let source_title = bounded(source_title, 160);
         if title.is_empty() && body.is_empty() {
-            return;
+            return None;
         }
         self.revision += 1;
         if let Some(last) = self.entries.front_mut()
@@ -101,7 +101,7 @@ impl History {
             if !source_title.is_empty() {
                 last.source_title = source_title;
             }
-            return;
+            return Some(last.id.clone());
         }
         self.sequence += 1;
         self.entries.push_front(Notice {
@@ -118,6 +118,17 @@ impl History {
             source_title,
         });
         self.entries.truncate(HISTORY_LIMIT);
+        self.entries.front().map(|entry| entry.id.clone())
+    }
+    fn remove(&mut self, id: &str) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|entry| entry.id != id);
+        if self.entries.len() != before {
+            self.revision += 1;
+            true
+        } else {
+            false
+        }
     }
     fn read_all(&mut self) {
         if self.entries.iter().any(|entry| entry.unread) {
@@ -132,6 +143,55 @@ impl History {
 fn history() -> &'static Mutex<History> {
     static HISTORY: OnceLock<Mutex<History>> = OnceLock::new();
     HISTORY.get_or_init(Default::default)
+}
+
+fn external() -> &'static Mutex<HashMap<(String, String), String>> {
+    static EXTERNAL: OnceLock<Mutex<HashMap<(String, String), String>>> = OnceLock::new();
+    EXTERNAL.get_or_init(Default::default)
+}
+
+/// Record an OSC 99 notification keyed by its program identifier. A repeated
+/// identifier replaces the earlier history entry instead of adding a duplicate.
+pub(crate) fn record_external(
+    session_id: &str,
+    external_id: &str,
+    level: &str,
+    title: &str,
+    body: &str,
+    source_title: &str,
+) {
+    let key = (session_id.to_owned(), external_id.to_owned());
+    let previous = external().lock().unwrap().remove(&key);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let mut history = history().lock().unwrap();
+    if let Some(previous) = previous {
+        history.remove(&previous);
+    }
+    let recorded = history.push(
+        "terminal",
+        level,
+        Some(session_id),
+        title,
+        body,
+        source_title,
+        now,
+    );
+    drop(history);
+    if let Some(recorded) = recorded {
+        external().lock().unwrap().insert(key, recorded);
+    }
+}
+
+/// Close an OSC 99 notification by its program identifier.
+pub(crate) fn dismiss_external(session_id: &str, external_id: &str) {
+    let key = (session_id.to_owned(), external_id.to_owned());
+    let Some(recorded) = external().lock().unwrap().remove(&key) else {
+        return;
+    };
+    history().lock().unwrap().remove(&recorded);
 }
 
 pub(crate) fn record(
@@ -200,6 +260,7 @@ impl Notifications {
             history.entries.clear();
             history.revision += 1;
         }
+        external().lock().unwrap().clear();
     }
     /// Remove one entry; its source session is unaffected.
     pub fn dismiss(id: String) {

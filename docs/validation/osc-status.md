@@ -166,3 +166,17 @@ Uncommitted changes on top of `79ca7fd`. This entry covers only the stationary-p
 ### Unverified
 
 The actual NSCursor image cannot appear in a screenshot, so the stationary-pointer change and the independence of the scrollbar and pane-toolbar cursors still need manual GUI acceptance: run `printf '\033]22;pointer\007'` without moving the pointer and confirm the cursor changes immediately.
+
+## 2026-11-26 · OSC 99 notifications through a bounded observer
+
+Uncommitted changes on top of `e6230fb`. This entry covers only interface-level OSC 99 support; later OSC batches are separate.
+
+### Commands and tests
+
+- `./scripts/nsh check` passed. Log is `artifacts/osc99-check.log`.
+- `cargo test -p termlevel-native --lib` passed 203/203. New scanner tests cover split escapes, BEL and ST termination, title/body chunks, base64, identifier replacement, close, query and oversized-sequence rejection. The real-PTY test `osc99_notification_reaches_history_and_close_removes_it` sends an OSC 99 notification through `/bin/sh` and confirms the history entry and its removal. Log is `artifacts/osc99-rust-tests.log`.
+- Native automation `./scripts/test-native notifications` passed 2/2. Log is `artifacts/osc99-native.log`.
+
+### Unverified
+
+Icon and sound names, button payloads, click and close reports back to the program, and real applications that emit OSC 99 remain unverified. The support-query reply is covered only by a scanner unit test. The scanner runs on every output chunk; sustained-output cost was not measured separately.
