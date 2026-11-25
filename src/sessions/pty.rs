@@ -112,6 +112,7 @@ impl Session {
                 cwd,
                 title: String::new(),
                 icon_name: String::new(),
+                context: None,
                 state: "running".into(),
                 exit_code: None,
                 error: None,

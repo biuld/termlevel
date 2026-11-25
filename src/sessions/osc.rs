@@ -4,6 +4,7 @@
 //! scanner sees the same PTY bytes without changing what the terminal parses.
 //! It is incremental across reads, bounded per sequence and never replies except
 //! to an explicit protocol query.
+use super::status::SessionContext;
 use base64::Engine;
 use std::collections::HashMap;
 
@@ -22,6 +23,7 @@ pub(crate) enum Effect {
         external_id: String,
     },
     IconName(String),
+    Context(Option<SessionContext>),
     Reply(Vec<u8>),
 }
 
@@ -32,6 +34,7 @@ pub(crate) struct Scanner {
     overflow: bool,
     pending: HashMap<String, Partial>,
     anonymous: Option<Partial>,
+    contexts: Vec<SessionContext>,
 }
 
 #[derive(Default)]
@@ -142,6 +145,7 @@ impl Scanner {
                     effects.push(Effect::IconName(name));
                 }
             }
+            b"3008" => parse_context(&raw[end + 1..], self, effects),
             _ => {}
         }
     }
@@ -265,6 +269,82 @@ fn metadata_of(bytes: &[u8]) -> Meta {
     meta
 }
 
+fn parse_context(rest: &[u8], scanner: &mut Scanner, effects: &mut Vec<Effect>) {
+    let (head, metadata) = match rest.iter().position(|byte| *byte == b';') {
+        Some(end) => (&rest[..end], &rest[end + 1..]),
+        None => (rest, &[][..]),
+    };
+    let Some(eq) = head.iter().position(|byte| *byte == b'=') else {
+        return;
+    };
+    let action = &head[..eq];
+    let id = std::str::from_utf8(&head[eq + 1..]).ok().unwrap_or("");
+    if id.is_empty() || id.len() > 64 || !id.bytes().all(|byte| (0x20..=0x7e).contains(&byte)) {
+        return;
+    }
+    let mut context = SessionContext {
+        id: id.to_owned(),
+        ..Default::default()
+    };
+    for field in metadata.split(|byte| *byte == b';') {
+        let Some(eq) = field.iter().position(|byte| *byte == b'=') else {
+            continue;
+        };
+        let key = &field[..eq];
+        let Some(value) = unescape(&field[eq + 1..]) else {
+            continue;
+        };
+        let field_value = || (!value.is_empty()).then(|| value.clone());
+        match key {
+            b"type" => context.kind = field_value().unwrap_or_default(),
+            b"user" => context.user = field_value(),
+            b"hostname" => context.hostname = field_value(),
+            b"cwd" => context.cwd = field_value(),
+            b"comm" => context.comm = field_value(),
+            b"cmdline" => context.cmdline = field_value(),
+            b"sessionid" => context.session = field_value(),
+            b"container" => context.container = field_value(),
+            b"vm" => context.vm = field_value(),
+            b"pid" => context.pid = field_value().and_then(|value| value.parse().ok()),
+            b"exit" => context.exit = field_value(),
+            b"status" => context.status = field_value().and_then(|value| value.parse().ok()),
+            b"signal" => context.signal = field_value(),
+            _ => {}
+        }
+    }
+    match action {
+        b"start" => {
+            if let Some(index) = scanner
+                .contexts
+                .iter()
+                .position(|item| item.id == context.id)
+            {
+                scanner.contexts.truncate(index + 1);
+                scanner.contexts[index] = context;
+            } else {
+                scanner.contexts.push(context);
+            }
+            effects.push(Effect::Context(scanner.contexts.last().cloned()));
+        }
+        b"end" => {
+            if let Some(index) = scanner.contexts.iter().position(|item| item.id == id) {
+                scanner.contexts.truncate(index);
+                effects.push(Effect::Context(scanner.contexts.last().cloned()));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn unescape(bytes: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let text = text.replace("\\x3b", ";").replace("\\x5c", "\\");
+    if text.chars().any(|ch| ch.is_control()) {
+        return None;
+    }
+    Some(text.chars().take(256).collect())
+}
+
 fn clean_icon_name(bytes: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(bytes).ok()?;
     if text.chars().any(char::is_control) {
@@ -359,6 +439,31 @@ mod tests {
         let effects = scanner.observe(b"\x1b]1;vi\x1b\\");
         assert_eq!(effects, vec![Effect::IconName("vi".into())]);
         assert!(scanner.observe(b"\x1b]1;bad\x01name\x07").is_empty());
+    }
+
+    #[test]
+    fn hierarchical_context_starts_nests_and_ends() {
+        let mut scanner = Scanner::default();
+        let effects = scanner
+            .observe(b"\x1b]3008;start=a;type=container;hostname=zeta;user=me;cwd=\\x5csrv\x07");
+        let Some(Effect::Context(Some(context))) = effects.first() else {
+            panic!("expected context, got {effects:?}");
+        };
+        assert_eq!(context.kind, "container");
+        assert_eq!(context.hostname.as_deref(), Some("zeta"));
+        assert_eq!(context.cwd.as_deref(), Some("\\srv"));
+        let effects = scanner.observe(b"\x1b]3008;start=b;type=shell;comm=zsh\x07");
+        let Some(Effect::Context(Some(context))) = effects.first() else {
+            panic!("expected nested context");
+        };
+        assert_eq!(context.id, "b");
+        let effects = scanner.observe(b"\x1b]3008;end=b;exit=success;status=0\x07");
+        let Some(Effect::Context(Some(context))) = effects.first() else {
+            panic!("expected outer context");
+        };
+        assert_eq!(context.id, "a");
+        let effects = scanner.observe(b"\x1b]3008;end=a\x07");
+        assert_eq!(effects, vec![Effect::Context(None)]);
     }
 
     #[test]

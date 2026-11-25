@@ -194,3 +194,17 @@ Uncommitted changes on top of `31a7b11`. This entry covers only the icon-name ba
 ### Unverified
 
 The tab tooltip line was checked only through the headless accessibility tree; VoiceOver reading order and the visual tooltip in a native window remain unverified. A program that sends OSC 1 without OSC 0 and then renames itself was not tested in a real GUI session.
+
+## 2026-11-26 · OSC 3008 hierarchical context
+
+Uncommitted changes on top of `dd4509a`.
+
+### Commands and tests
+
+- `./scripts/nsh check` passed. Log is `artifacts/osc3008-check.log`.
+- `cargo test -p termlevel-native --lib` passed 207/207. Scanner tests cover start, nesting, escaped `cwd` metadata and end; the real-PTY `osc3008_context_stack_reaches_session_info` drives outer and inner contexts and confirms the current context after each end. Log is `artifacts/osc3008-rust-tests.log`.
+- `./scripts/nsh test tests/terminal/Osc.test.tsx` passed 3/3 and native `./scripts/test-native osc` passed 1/1 as regression checks. Logs are `artifacts/osc3008-headless.log` and `artifacts/osc3008-native.log`.
+
+### Unverified
+
+The tab tooltip detail was not inspected in a native window or with VoiceOver. End-only `exit`, `status` and `signal` fields are parsed and stored but not displayed. A parent `end` truncating nested contexts is covered only by the scanner and real-PTY tests, not by a real SSH or container integration.

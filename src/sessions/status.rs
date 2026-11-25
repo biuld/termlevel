@@ -54,6 +54,27 @@ pub struct ResolvedProgress {
     pub label: String,
 }
 
+/// One OSC 3008 hierarchical context. The last started context is current.
+#[derive(Debug, Clone, PartialEq, Eq, Default, JsObject)]
+pub struct SessionContext {
+    pub id: String,
+    /// Protocol type such as shell, container, remote or app.
+    pub kind: String,
+    pub user: Option<String>,
+    pub hostname: Option<String>,
+    pub cwd: Option<String>,
+    pub comm: Option<String>,
+    pub cmdline: Option<String>,
+    pub session: Option<String>,
+    pub container: Option<String>,
+    pub vm: Option<String>,
+    pub pid: Option<u64>,
+    /// End-only fields.
+    pub exit: Option<String>,
+    pub status: Option<u64>,
+    pub signal: Option<String>,
+}
+
 /// Low-frequency session metadata. No terminal output crosses this interface.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SessionInfo {
@@ -81,6 +102,8 @@ pub struct SessionInfo {
     pub progress: Option<ProgressInfo>,
     /// Aggregate OSC 7501 state, or None when the program has no records.
     pub activity: Option<ActivityInfo>,
+    /// Current OSC 3008 hierarchical context, if the program reported one.
+    pub context: Option<SessionContext>,
     /// OSC 22 pointer shape requested by the running program.
     pub mouse_shape: String,
     /// Whether OSC 133 says the cursor is on a shell prompt.

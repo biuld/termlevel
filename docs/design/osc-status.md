@@ -47,7 +47,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 | 1337 `Copy` | iTerm2 clipboard write | Normalized to the clipboard write callback | Integrated: standard locations, text-only |
 | 1337 `CurrentDir` | iTerm2 PWD | Routes through `PWD_CHANGED` | Integrated: same as OSC 7 |
 | 1337 other keys | SetMark / StealFocus / SetProfile / SetUserVar / OpenURL etc. | Upstream recognizes and returns invalid command; no unknown sequence is produced | Not integrated: no C API, and not reported as unknown |
-| 3008 | Hierarchical context | Parser recognizes, terminal discards | Not integrated: no data or callback |
+| 3008 | Hierarchical context | Parser recognizes, terminal discards | Integrated through Termlevel observation: a bounded start/end stack with escaped metadata; the current context supplies the tab tooltip detail |
 | 5522 | Kitty clipboard | Full read/write callback, MIME, authorization, state; write defaults to a 64 MiB limit | Integrated for text: MIME availability listing, granted reads after a user paste, and paste events (mode 5522); no interactive remember prompt and no non-text MIME |
 | 7501 | Program status | `PROGRAM_STATUS` callback; once set, answers `OSC 7501;?` | Integrated: status icon, progress fallback, notifications |
 | Unknown number | Any | `UNKNOWN_SEQUENCE` + `UNKNOWN_MAX_BYTES`; reports only numbers the parser does not implement | Not integrated: the callback stays off; recognized-but-discarded numbers do not appear here |

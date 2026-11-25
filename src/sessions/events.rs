@@ -70,6 +70,10 @@ impl Session {
                         ),
                     }
                 }
+                super::osc::Effect::Context(context) => {
+                    self.info.lock().unwrap().context = context;
+                    self.revision.fetch_add(1, Ordering::Release);
+                }
                 super::osc::Effect::IconName(name) => {
                     self.info.lock().unwrap().icon_name = name;
                     self.revision.fetch_add(1, Ordering::Release);
@@ -104,6 +108,7 @@ impl Session {
                     let mut info = self.info.lock().unwrap();
                     info.title.clear();
                     info.icon_name.clear();
+                    info.context = None;
                     info.progress = None;
                     info.activity = None;
                     info.status.agent_app = None;

@@ -538,6 +538,39 @@ fn terminal_identity_is_per_session_and_does_not_claim_a_ghostty_version() {
 }
 
 #[test]
+fn osc3008_context_stack_reaches_session_info() {
+    let mut manager = SessionManager::default();
+    let session = shell(&mut manager);
+    session.input(b"printf '\\033]3008;start=outer;type=container;hostname=zeta;user=me\\007'\n");
+    wait_for(|| {
+        let context = session.info().context;
+        context.is_some_and(|context| {
+            context.id == "outer"
+                && context.kind == "container"
+                && context.hostname.as_deref() == Some("zeta")
+        })
+    });
+    session.input(b"printf '\\033]3008;start=inner;type=shell;comm=zsh\\007'\n");
+    wait_for(|| {
+        session
+            .info()
+            .context
+            .is_some_and(|context| context.id == "inner")
+    });
+    session.input(b"printf '\\033]3008;end=inner\\007'\n");
+    wait_for(|| {
+        session
+            .info()
+            .context
+            .is_some_and(|context| context.id == "outer")
+    });
+    session.input(b"printf '\\033]3008;end=outer\\007'\n");
+    wait_for(|| session.info().context.is_none());
+    manager.shutdown();
+    wait_for(|| finished(&session));
+}
+
+#[test]
 fn osc1_icon_name_is_separate_from_the_title() {
     let mut manager = SessionManager::default();
     let session = shell(&mut manager);
