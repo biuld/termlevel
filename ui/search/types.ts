@@ -13,4 +13,8 @@ export interface TerminalHit {
   title: string;
   /** Group and working directory, as one line. */
   detail: string;
+  /** working, blocked, done, error or the session state behind the dot. */
+  state: string;
+  /** Presence-dot color from the theme. */
+  color: string;
 }

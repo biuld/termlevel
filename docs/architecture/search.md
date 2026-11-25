@@ -70,7 +70,7 @@ struct SearchResults {
 - Columns and ranges are converted from match byte offsets to UTF-16 units. The Files editor's reveal path uses JS string units, so CJK and emoji before a match stay aligned.
 - Long lines keep a 240-unit window around the first match and mark the cut with `…`; ranges are relative to the returned text.
 
-A terminal hit is `{ id, title, detail }`, where `detail` is `group · live cwd`. Hits are filtered case-insensitively and capped at 20; an empty query lists up to 8 open terminals so the panel opens with content.
+A terminal hit is `{ id, title, detail, state, color }`, where `detail` is `group · live cwd`, `state` is the resolved OSC 7501 or session state, and `color` is the presence-dot color from the theme. Hits are filtered case-insensitively and capped at 20; an empty query lists up to 8 open terminals under a `Recent terminals` label so the panel opens with content. File rows use the match ranges for the `search-match` highlight after trimming leading indentation.
 
 ## Bounds and cancellation
 

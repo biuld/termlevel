@@ -19,9 +19,10 @@ import { NotificationPanel } from "../notifications/NotificationPanel";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import { Sidebar, type SidebarActions } from "../workspace/Sidebar";
 import { Type } from "../shared/type";
+import { groupColor } from "../shared/theme";
 import { applyFonts, interfaceFont, monoFont } from "../shared/fonts";
 import { writeWorkspaceSnapshot } from "../workspace/persistence";
-import { createWorkspace, type Workspace } from "../workspace/state";
+import { createWorkspace, type Tab, type Workspace } from "../workspace/state";
 import type { Appearance, TabDropAction, TerminalIdentity, WorkspaceSnapshot } from "../workspace/workspace-snapshot";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import type { PreviewSurface } from "../terminal/TerminalSurface";
@@ -279,13 +280,31 @@ export function WorkspaceApp(props: {
   const terminalMatches = (needle: string) => store.tabs().filter((tab) =>
     `${tab.title} ${tab.liveCwd ?? tab.cwd} ${store.groupTitle(tab.groupId)}`.toLowerCase().includes(needle.toLowerCase()));
   const searchResults = () => terminalMatches(query());
+  function terminalState(tab: Tab): { state: string; color: string } {
+    const state = tab.status?.state;
+    const group = tab.groupId ? groupColor(store.group(tab.groupId)?.color) : token("primary");
+    if (state === "blocked") return { state, color: token("notification-warning") };
+    if (state === "done") return { state, color: token("notification-success") };
+    if (state === "error" || state === "hostError" || state === "exited" || tab.state === "error") {
+      return { state: state ?? "error", color: token("destructive") };
+    }
+    if (state === "working" || state === "idle" || tab.state === "running") {
+      return { state: state ?? tab.state ?? "running", color: group };
+    }
+    return { state: state ?? tab.state ?? "idle", color: token("subtle-foreground") };
+  }
   function searchTerminals(needle: string): TerminalHit[] {
     const trimmed = needle.trim();
-    return terminalMatches(trimmed).slice(0, trimmed ? 20 : 8).map((tab) => ({
-      id: tab.id,
-      title: tab.title,
-      detail: `${store.groupTitle(tab.groupId)} · ${tab.liveCwd ?? tab.cwd}`,
-    }));
+    return terminalMatches(trimmed).slice(0, trimmed ? 20 : 8).map((tab) => {
+      const { state, color } = terminalState(tab);
+      return {
+        id: tab.id,
+        title: tab.title,
+        detail: `${store.groupTitle(tab.groupId)} · ${tab.liveCwd ?? tab.cwd}`,
+        state,
+        color,
+      };
+    });
   }
   function openTerminal(id: string) {
     if (!store.tab(id)) return;

@@ -1,10 +1,10 @@
-import { cleanup, effect, keymap, List, Overlay, signal, Text, token, View, type ListRef, type ViewRef } from "nsh";
+import { cleanup, effect, keymap, List, Overlay, signal, Text, token, View, type JSX, type ListRef, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { DialogKeys, IconButton } from "../shared/controls";
 import { monoFont } from "../shared/fonts";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
-import type { SearchMatch, SearchOptions, SearchResults, SearchTransport, TerminalHit } from "./types";
+import type { SearchMatch, SearchOptions, SearchRange, SearchResults, SearchTransport, TerminalHit } from "./types";
 
 const ROW_HEIGHT = 40;
 const HEADER_HEIGHT = 26;
@@ -61,7 +61,11 @@ export function SearchPanel(props: {
     const files = matches();
     const all: Row[] = [];
     if (terminals.length) {
-      all.push({ kind: "header", label: "Terminals", count: terminals.length });
+      all.push({
+        kind: "header",
+        label: query().trim() ? "Terminals" : "Recent terminals",
+        count: terminals.length,
+      });
       for (const hit of terminals) all.push({ kind: "terminal", hit });
     }
     if (files.length) {
@@ -199,6 +203,23 @@ export function SearchPanel(props: {
 
   const emptyTitle = () => error() ? "Search failed" : searching() ? "Searching" : "Search everywhere";
 
+  const highlight = (text: string, ranges: SearchRange[]) => {
+    if (!ranges.length) return text;
+    const parts: JSX.Element[] = [];
+    let at = 0;
+    ranges.forEach((range, index) => {
+      const start = Math.max(0, Math.min(range.start, text.length));
+      const end = Math.max(start, Math.min(range.end, text.length));
+      if (start > at) parts.push(<Text>{text.slice(at, start)}</Text>);
+      if (end > start) {
+        parts.push(<Text style={{ backgroundColor: token("search-match") }}>{text.slice(start, end)}</Text>);
+      }
+      at = Math.max(at, end);
+    });
+    if (at < text.length) parts.push(<Text>{text.slice(at)}</Text>);
+    return parts.length ? parts : text;
+  };
+
   const maxListHeight = Math.max(120, Math.min(420, props.windowHeight - token("height-titlebar") - 180));
   const contentHeight = () => rows().reduce((sum, row) => sum + (row.kind === "header" ? HEADER_HEIGHT : ROW_HEIGHT), 0) + 8;
   const listHeight = () => Math.min(maxListHeight, Math.max(ROW_HEIGHT, contentHeight()));
@@ -234,16 +255,28 @@ export function SearchPanel(props: {
     if (item.kind === "terminal") {
       return <View class="px-1">
         <Button testID={`search-terminal-${item.hit.id}`} onPress={() => open(index)}
+          accessibilityLabel={`${item.hit.title}, ${item.hit.state}, ${item.hit.detail}`}
           class="h-[40px] w-full flex-row items-center gap-3 rounded-(--radius-control) px-2"
           classList={{ "bg-tab-selected": active, "hover:bg-control-hover": !active }}>
           <View class="w-[210px] shrink-0 flex-row items-center gap-2">
-            <Icon name="terminal" size={14} color={iconColor} />
+            <View class="relative">
+              <Icon name="terminal" size={14} color={iconColor} />
+              <View style={{
+                position: "absolute", right: -1, bottom: -1, width: 6, height: 6, borderRadius: 3,
+                backgroundColor: item.hit.color, borderWidth: 1,
+                borderColor: token(active ? "tab-selected" : "popover"),
+              }} />
+            </View>
             <View class="min-w-0 flex-1 flex-col">
               <Type role="body" lines={1}>{item.hit.title}</Type>
               <Type role="caption" tone="muted-foreground" lines={1}>{item.hit.detail}</Type>
             </View>
           </View>
-          <Type role="caption" tone="subtle-foreground" class="flex-1">Terminal</Type>
+          <If when={item.hit.state !== "running" && item.hit.state !== "idle"}>
+            <Type role="caption" tone="subtle-foreground" class="shrink-0" lines={1}>
+              {item.hit.state === "hostError" ? "host error" : item.hit.state}
+            </Type>
+          </If>
         </Button>
       </View>;
     }
@@ -251,6 +284,12 @@ export function SearchPanel(props: {
     const cut = hit.path.lastIndexOf("/");
     const name = cut < 0 ? hit.path : hit.path.slice(cut + 1);
     const directory = cut < 0 ? "." : hit.path.slice(0, cut);
+    // Keep the row on the code and shift the ranges with the trimmed prefix.
+    const lead = hit.text.length - hit.text.trimStart().length;
+    const text = hit.text.slice(lead).trimEnd();
+    const ranges = hit.ranges
+      .map((range) => ({ start: Math.max(0, range.start - lead), end: Math.max(0, range.end - lead) }))
+      .filter((range) => range.end > 0 && range.start < text.length);
     return <View class="px-1">
       <Button testID={`search-result-${item.index}`} onPress={() => open(index)}
         class="h-[40px] w-full flex-row items-center gap-3 rounded-(--radius-control) px-2"
@@ -263,7 +302,7 @@ export function SearchPanel(props: {
           </View>
         </View>
         <Text class="min-w-0 flex-1 text-(length:--text-body) text-foreground"
-          style={{ fontFamily: monoFont(), numberOfLines: 1 }}>{hit.text.trim()}</Text>
+          style={{ fontFamily: monoFont(), numberOfLines: 1 }}>{highlight(text, ranges)}</Text>
         <Text class="shrink-0 text-(length:--text-caption) text-muted-foreground"
           style={{ fontFamily: monoFont() }}>{hit.line}</Text>
       </Button>

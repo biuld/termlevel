@@ -20,6 +20,7 @@ test("search opens from the title bar and a result opens Files at its line", asy
   await app.waitFor("text:2 matches in 2 files · termlevel");
   await app.waitFor("id:search-result-0");
   expect(app.texts()).toContain("main.ts");
+  expect(app.texts().join("")).toContain("const needle = 2;");
   await app.keyboard.press("enter");
   await app.waitFor("id:files-view");
   await app.waitFor("id:files-editor");

@@ -127,3 +127,33 @@ The one failure is the same pre-existing `tests/workspace/Tiling.test.tsx` case 
 
 - No screenshot or manual visual acceptance of the refined panel in light and dark appearances, at narrow widths, or with VoiceOver.
 - Real Double Shift with a terminal focused and with a Chinese input method remains unverified, as the previous entry records.
+
+## 2026-11-25 · Search Everywhere result polish
+
+### State
+
+`master` at `990fd4c` with the result polish uncommitted when the commands ran.
+
+### Change
+
+- File rows fill every match range with the new `search-match` theme token in light and dark appearances. Leading indentation is trimmed and the ranges shift with it.
+- An empty query labels the terminal group `Recent terminals`; a typed query labels it `Terminals`.
+- Terminal rows carry a 6 pt presence dot: the group color while running or working, `notification-success` for done, `notification-warning` for blocked, `destructive` for error, and a subtle gray for idle. States other than running and idle also show a caption.
+- The search test asserts that the highlighted line still renders as text.
+
+### Commands
+
+| Command | Result |
+|---|---|
+| `./scripts/nsh check` | passed |
+| `./scripts/nsh build` | passed; `App.tsx` bundled |
+| `./scripts/nsh test tests/workspace/Search.test.tsx` | 7 passed, 0 failed |
+| `./scripts/nsh test --junit artifacts/headless-tests.xml` | 393 tests, 392 passed, 1 failed |
+
+The one failure is the same pre-existing `tests/workspace/Tiling.test.tsx` case at line 155. `cargo test --lib` was 198 passed before this TSX and theme change, and clippy still reports only the four pre-existing findings.
+
+### Not covered
+
+- No screenshot or manual visual acceptance of the highlight fill and presence dots in light and dark appearances.
+- The demo fixture terminals have no OSC 7501 or session state, so their dots are the idle/subtle case in headless tests. Working, blocked, done and error dot colors are not exercised automatically.
+- Real Double Shift with a terminal focused and with a Chinese input method remains unverified, as earlier entries record.
