@@ -25,7 +25,7 @@ const workingIndicators: { id: WorkingIndicatorKind; label: string; detail: stri
   { id: "beat", label: "Beat", detail: "Pulse ring" },
 ];
 
-const shortcuts = [
+const shortcuts: { label: string; keys?: string; literal?: string }[] = [
   { label: "New terminal", keys: "mod+t" },
   { label: "Close terminal", keys: "mod+w" },
   { label: "Split right", keys: "mod+d" },
@@ -36,6 +36,7 @@ const shortcuts = [
   { label: "New group", keys: "mod+shift+g" },
   { label: "Find terminal", keys: "mod+k" },
   { label: "Find in terminal", keys: "mod+f" },
+  { label: "Search files", literal: "Double Shift" },
   { label: "Open link under pointer", keys: "mod+shift+o" },
   { label: "Toggle sidebar", keys: "mod+b" },
   { label: "Next terminal", keys: "ctrl+tab" },
@@ -250,10 +251,13 @@ export function SettingsDialog(props: {
           </If>
           <If when={page() === "shortcuts"}>
             <View>
-              <Each of={shortcuts}>{(shortcut) => <View class="h-(--height-tab) flex-row items-center justify-between gap-3">
-                <Type role="body">{shortcut().label}</Type>
-                <Type role="mono">{keymap.label(shortcut().keys)}</Type>
-              </View>}</Each>
+              <Each of={shortcuts}>{(shortcut) => {
+                const item = shortcut();
+                return <View class="h-(--height-tab) flex-row items-center justify-between gap-3">
+                  <Type role="body">{item.label}</Type>
+                  <Type role="mono">{item.keys ? keymap.label(item.keys) : item.literal}</Type>
+                </View>;
+              }}</Each>
             </View>
           </If>
           <If when={page() === "about"}>

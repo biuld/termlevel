@@ -94,6 +94,14 @@ The panel is 420 pt wide, with a maximum width of window width minus 16 pt. Hist
 
 Settings → Terminal → System notifications mirrors each record to a macOS banner even while the window is in front. The banner uses the record's title and body as they appear in the panel; BEL banners are silent. The setting is off by default, and turning it on asks macOS for permission in place. When macOS denies the permission or the build cannot show notifications, the switch stays off and a short explanation appears under it rather than a prompt loop. While system banners are active, the transient in-app toast for app operations is suppressed because the banner already shows it; the notification history and the bell's unread indicator remain. The system surface does not add a second in-app badge or a separate history.
 
+## Search files
+
+Double Shift opens file-content search over the selected group; the View menu and the title-bar search menu offer the same entry, and Settings → Shortcuts names the gesture. Two clean Shift taps within 300 ms open it; another key, another modifier or losing the window focus cancels it, and the Shift events still reach the terminal or editor. The panel is a window-level `Overlay` anchored under the centered window title, 640 pt wide (the window less 16 pt), on the `popover` surface with the overlay radius, a 1 pt border and a light shadow. There is no scrim and no glass, so the workspace stays visible.
+
+The input takes focus and searches 150 ms after typing stops. `Aa` and `.*` toggle case-sensitive and regular-expression matching and show their state with `control-selected`; the close button ends the panel. The status row reports the match and file counts, truncation or the 3 s timeout, and names the group; an invalid expression appears there instead. Results are 44 pt rows: the file name and its directory on the left, the matching line in the monospace font, and the line number on the right. The selected row uses `tab-selected`, other rows use `control-hover`, and the list follows the selection. Up/Down and Page Up/Page Down move, Return opens the selected row, and Escape or a press outside closes.
+
+The scope is the selected group's directory. Without a group the panel asks for one; preview without a transport says search is unavailable. Opening a match replaces the canvas with that group's Files view at the line and column and shares the terminal-link reveal path. If another file has unsaved edits the jump is refused and the panel stays open with a notification. The panel is not drawn over another dialog, and it blocks terminal input while open. Search does not keep a history and does not yet search file names, terminals or actions.
+
 ## Group editor
 
 The group editor follows Firefox's group-edit overlay. Right-clicking a group header or clicking the more button opens `GroupEditor` next to the group header; there is no native submenu for color selection and no separate rename dialog.

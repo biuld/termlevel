@@ -13,6 +13,7 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `ui/workspace/` | Workspace state, snapshot and persistence, sidebar, groups, tiling and native window UI. |
 | `ui/git/` | Repository selection, Changes, History, branch and worktree views, and commit lanes. |
 | `ui/files/` | Group file tree, file previews and text editing, Git status overlays and directory-watch subscriptions. |
+| `ui/search/` | Floating file-content search, its transport and result list. |
 | `ui/settings/` | Settings UI. |
 | `ui/notifications/` | Notification-history subscription, macOS system banners, panel and rows. |
 | `ui/terminal/` | Native terminal display and find bar. |
@@ -39,9 +40,10 @@ TSX application wiring lives in `app`; workspace state and operations live in `w
 
 TSX:
 
-- `app` may compose `workspace`, `settings`, `notifications`, `terminal` and `shared`.
+- `app` may compose `workspace`, `settings`, `notifications`, `terminal`, `search` and `shared`.
 - `workspace` state modules do not import `app` or terminal presentation components. `TilingCanvas` is the composition point from workspace to the terminal surface.
 - `terminal` may consume workspace state contracts, but it does not create application windows or take over process lifecycle.
+- `search` receives the group root and a transport as props; it does not import workspace state.
 - `shared` does not import any business module.
 - Workspace state uses NSH signals and native services; it is not a pure functional domain layer. Tiling tree transforms and snapshot parsing keep separate entry points.
 

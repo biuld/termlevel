@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { FileLink } from "termlevel/native";
-import { openFileAt } from "../../ui/files/open-at";
+import { openFileAt, revealInFiles } from "../../ui/files/open-at";
 import type { FilesTransport } from "../../ui/files/types";
 import { createWorkspace } from "../../ui/workspace/state";
 
@@ -60,4 +60,18 @@ test("a path whose ancestors exceed the expansion cap is rejected", async () => 
   const store = createWorkspace();
   const deep = Array.from({ length: 66 }, (_, index) => `d${index}`).join("/");
   expect(await openFileAt(store, transport(async () => deep), "prototype", fileLink("/proj/deep"))).toBe(false);
+});
+
+test("a search result reveals a relative path without a transport", () => {
+  const store = createWorkspace();
+  expect(revealInFiles(store, "termlevel", "src/main.ts", 7, 2)).toBe(true);
+  const files = store.files()["termlevel"];
+  expect(files.showing).toBe(true);
+  expect(files.selected).toBe("src/main.ts");
+  expect(files.expanded).toContain("src");
+  const reveal = store.filesRevealState();
+  expect(reveal?.path).toBe("src/main.ts");
+  expect(reveal?.line).toBe(7);
+  expect(reveal?.column).toBe(2);
+  expect(revealInFiles(store, "", "src/main.ts")).toBe(false);
 });
