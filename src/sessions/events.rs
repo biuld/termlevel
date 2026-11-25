@@ -70,6 +70,10 @@ impl Session {
                         ),
                     }
                 }
+                super::osc::Effect::IconName(name) => {
+                    self.info.lock().unwrap().icon_name = name;
+                    self.revision.fetch_add(1, Ordering::Release);
+                }
                 super::osc::Effect::Close { external_id } => {
                     let info = self.info.lock().unwrap();
                     crate::notifications::dismiss_external(&info.id, &external_id);
@@ -99,6 +103,7 @@ impl Session {
                     status.agent = None;
                     let mut info = self.info.lock().unwrap();
                     info.title.clear();
+                    info.icon_name.clear();
                     info.progress = None;
                     info.activity = None;
                     info.status.agent_app = None;

@@ -52,6 +52,7 @@ impl SessionManager {
                 id: id.clone(),
                 cwd,
                 title: String::new(),
+                icon_name: String::new(),
                 state: "error".into(),
                 exit_code: None,
                 error: Some(error),

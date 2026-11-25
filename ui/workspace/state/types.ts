@@ -25,6 +25,8 @@ export interface Tab {
   shellPhase?: string;
   /** Latest OSC 7 / ConEmu / iTerm2 working directory. Runtime-only. */
   liveCwd?: string;
+  /** OSC 1 icon name, distinct from the title. Runtime-only. */
+  iconName?: string;
   /** OSC 22 pointer shape. Runtime-only. */
   mouseShape?: string;
   /** OSC 133 semantic-prompt state. Runtime-only. */
@@ -36,7 +38,7 @@ export interface SessionTransport {
   list(): Array<{
     id: string; cwd: string; title: string; state: string; exitCode?: number | null;
     error?: string | null; progress?: TabProgress | null; activity?: TabActivity | null;
-    currentCwd?: string | null; mouseShape?: string; atPrompt?: boolean;
+    currentCwd?: string | null; iconName?: string; mouseShape?: string; atPrompt?: boolean;
     status?: TabStatus; statusRevision?: number; shellPhase?: string;
   }>;
   open(cwd: string): ReturnType<SessionTransport["list"]>[number];

@@ -65,6 +65,8 @@ pub struct SessionInfo {
     pub current_cwd: Option<String>,
     /// Most recently reported terminal title.
     pub title: String,
+    /// Most recently reported OSC 1 icon name, distinct from the title.
+    pub icon_name: String,
     /// running, exited, error, or closed.
     pub state: String,
     /// Exit code, after the process has been reaped.

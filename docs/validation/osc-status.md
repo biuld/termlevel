@@ -180,3 +180,17 @@ Uncommitted changes on top of `e6230fb`. This entry covers only interface-level 
 ### Unverified
 
 Icon and sound names, button payloads, click and close reports back to the program, and real applications that emit OSC 99 remain unverified. The support-query reply is covered only by a scanner unit test. The scanner runs on every output chunk; sustained-output cost was not measured separately.
+
+## 2026-11-26 · OSC 1 icon name
+
+Uncommitted changes on top of `31a7b11`. This entry covers only the icon-name batch.
+
+### Commands and tests
+
+- `./scripts/nsh check` passed. Log is `artifacts/osc1-check.log`.
+- `cargo test -p termlevel-native --lib` passed 205/205. The real-PTY `osc1_icon_name_is_separate_from_the_title` sends OSC 1 and OSC 0 through `/bin/sh` and confirms both fields. Log is `artifacts/osc1-rust-tests.log`.
+- `./scripts/nsh test tests/terminal/Osc.test.tsx` passed 3/3, including the new headless check that an OSC 1 name is a title fallback and yields to a later OSC 0 title. Log is `artifacts/osc1-headless.log`.
+
+### Unverified
+
+The tab tooltip line was checked only through the headless accessibility tree; VoiceOver reading order and the visual tooltip in a native window remain unverified. A program that sends OSC 1 without OSC 0 and then renames itself was not tested in a real GUI session.

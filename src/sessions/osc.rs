@@ -21,6 +21,7 @@ pub(crate) enum Effect {
     Close {
         external_id: String,
     },
+    IconName(String),
     Reply(Vec<u8>),
 }
 
@@ -134,10 +135,15 @@ impl Scanner {
         let Some(end) = raw.iter().position(|byte| *byte == b';') else {
             return;
         };
-        if &raw[..end] != b"99" {
-            return;
+        match &raw[..end] {
+            b"99" => parse(&raw[end + 1..], terminator, self, effects),
+            b"1" => {
+                if let Some(name) = clean_icon_name(&raw[end + 1..]) {
+                    effects.push(Effect::IconName(name));
+                }
+            }
+            _ => {}
         }
-        parse(&raw[end + 1..], terminator, self, effects);
     }
 }
 
@@ -259,6 +265,15 @@ fn metadata_of(bytes: &[u8]) -> Meta {
     meta
 }
 
+fn clean_icon_name(bytes: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    if text.chars().any(char::is_control) {
+        return None;
+    }
+    let text: String = text.chars().take(160).collect();
+    (!text.trim().is_empty()).then(|| text.trim().to_owned())
+}
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id
@@ -336,6 +351,14 @@ mod tests {
             matches!(effects.as_slice(), [Effect::Reply(reply)] if reply == b"\x1b]99;i=q:p=?\x07")
         );
         assert!(scanner.observe(b"\x1b]99;i=bad id;text\x07").is_empty());
+    }
+
+    #[test]
+    fn icon_name_is_bounded_and_control_free() {
+        let mut scanner = Scanner::default();
+        let effects = scanner.observe(b"\x1b]1;vi\x1b\\");
+        assert_eq!(effects, vec![Effect::IconName("vi".into())]);
+        assert!(scanner.observe(b"\x1b]1;bad\x01name\x07").is_empty());
     }
 
     #[test]

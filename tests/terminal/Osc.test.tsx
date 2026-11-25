@@ -42,3 +42,14 @@ test("OSC 133 clears working status and exposes prompt state; OSC 22 exposes sha
     await app.waitFor("label:prompt:no");
   } finally { await close(app); }
 });
+
+test("OSC 1 icon name is a title fallback and OSC 0 wins", async () => {
+  const app = await open("./fixtures/OscFixture.tsx", options);
+  try {
+    await emit(app, "id:session-panel", "printf '\\033]1;ICON_OSC1\\007'");
+    await app.waitFor("text:ICON_OSC1");
+    await emit(app, "id:session-panel", "printf '\\033]0;TITLE_OSC0\\007'");
+    await app.waitFor("text:TITLE_OSC0");
+    expect(app.texts()).not.toContain("ICON_OSC1");
+  } finally { await close(app); }
+});

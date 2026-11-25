@@ -28,7 +28,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 | OSC | Protocol | libghostty-vt behavior | Termlevel mapping |
 |---|---|---|---|
 | 0 / 2 | Window title | Stores the title; `TITLE_CHANGED` / `DATA_TITLE` | Integrated: `SessionInfo.title` → tab title |
-| 1 | Window icon name | Parser recognizes, terminal ignores; no data key | Not integrated: no readable value, and the macOS sidebar does not need it |
+| 1 | Window icon name | Parser recognizes, terminal ignores; no data key | Integrated through Termlevel observation: stored as `SessionInfo.iconName`, used as a title fallback and as a tab tooltip detail |
 | 4 / 5 / 10–19 / 104 / 105 / 110–119 | Colors and dynamic colors | Applies overrides, answers queries and handles resets; fg/bg/cursor/palette have data keys, while most special colors are not queryable | Used: theme defaults plus program overrides are painted directly by the renderer; query replies go through `WRITE_PTY` |
 | 7 | PWD (`file://` URI) | Stores raw PWD; `PWD_CHANGED` / `DATA_PWD` | Integrated: decoded into `currentCwd`, updating toolbar, search, new terminal and save |
 | 8 | Hyperlink | Writes the cell hyperlink; query API is on the grid ref | Used: hover tooltip; Cmd+click opens http/https/mailto |

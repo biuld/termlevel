@@ -538,6 +538,19 @@ fn terminal_identity_is_per_session_and_does_not_claim_a_ghostty_version() {
 }
 
 #[test]
+fn osc1_icon_name_is_separate_from_the_title() {
+    let mut manager = SessionManager::default();
+    let session = shell(&mut manager);
+    session.input(b"printf '\\033]1;ICON_OSC1\\007\\033]0;TITLE_OSC1\\007'\n");
+    wait_for(|| {
+        let info = session.info();
+        info.icon_name == "ICON_OSC1" && info.title == "TITLE_OSC1"
+    });
+    manager.shutdown();
+    wait_for(|| finished(&session));
+}
+
+#[test]
 fn osc99_notification_reaches_history_and_close_removes_it() {
     let mut manager = SessionManager::default();
     let session = shell(&mut manager);

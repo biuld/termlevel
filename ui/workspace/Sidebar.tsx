@@ -245,7 +245,11 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
       }
     };
     const summary = () => [tab()?.title ?? "Terminal", agent() ? "Idle" : status()?.label, progress()?.label].filter(Boolean).join(", ");
-    const detail = () => [agent()?.name ?? status()?.app, status()?.detail,
+    const iconName = () => {
+      const name = tab()?.iconName;
+      return name && name !== tab()?.title ? name : undefined;
+    };
+    const detail = () => [iconName(), agent()?.name ?? status()?.app, status()?.detail,
       status()?.pendingCount ? `${status()!.pendingCount} more need attention` : ""].filter(Boolean).join(" · ");
     const tabLabel = () => [summary(), detail(), tab()?.bell ? "terminal bell" : ""].filter(Boolean).join(", ");
     const lineColor = () => progress()?.state === "error" ? token("destructive")
