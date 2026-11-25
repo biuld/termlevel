@@ -144,11 +144,21 @@ impl Session {
         self.observe_input(started, waited);
         MouseReport::Encoded
     }
+    /// Clipboard paste. With mode 5522 active this becomes a Kitty paste event.
     pub(crate) fn paste(&self, text: &str) {
+        self.paste_source(text, termlevel_ghostty_vt::PasteSource::Clipboard);
+    }
+
+    /// Dropped paths and other host text. Never becomes a Kitty paste event.
+    pub(crate) fn paste_text(&self, text: &str) {
+        self.paste_source(text, termlevel_ghostty_vt::PasteSource::Text);
+    }
+
+    fn paste_source(&self, text: &str, source: termlevel_ghostty_vt::PasteSource) {
         let started = Instant::now();
         self.input_epoch.fetch_add(1, Ordering::Release);
         let lock_at = Instant::now();
-        let encoded = self.emulator.lock().unwrap().encode_paste(text);
+        let encoded = self.emulator.lock().unwrap().paste(text, source);
         let waited = lock_at.elapsed();
         self.encoded_input(encoded);
         self.observe_input(started, waited);

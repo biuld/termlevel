@@ -124,7 +124,7 @@ Complex emoji, ligatures crossing style or selection boundaries, bold-italic syn
 
 ## Input and hit testing
 
-No encoder or second event bus is added. Keys, mouse, focus and paste still flow through the existing `encode_*` functions into the Rust PTY. Ghostty events are still handled by `Session::handle_events` and `SystemClipboard`.
+No encoder or second event bus is added. Keys, mouse and focus still flow through the existing `encode_*` functions, while paste uses the terminal's state-aware paste path so Kitty mode 5522 can produce a paste event. Both end in the Rust PTY. Ghostty events are still handled by `Session::handle_events` and `SystemClipboard`.
 
 - Cell-local coordinates are divided by cell metrics for hits; selection receives `origin + row_in_window`, while link hover and Cmd+click resolve the published window row.
 - In mouse-reporting mode without Shift, left, right and wheel input first request bottom-pinning when not already pinned; when already bottom-pinned they only encode and do not change origin. Middle and side buttons enter the same `Session` input-epoch mechanism from AppKit. Every successfully encoded mouse entry applies the bottom request before the next window publish.

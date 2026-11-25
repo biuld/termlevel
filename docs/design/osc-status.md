@@ -47,7 +47,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 | 1337 `CurrentDir` | iTerm2 PWD | Routes through `PWD_CHANGED` | Integrated: same as OSC 7 |
 | 1337 other keys | SetMark / StealFocus / SetProfile / SetUserVar / OpenURL etc. | Upstream recognizes and returns invalid command; no unknown sequence is produced | Not integrated: no C API, and not reported as unknown |
 | 3008 | Hierarchical context | Parser recognizes, terminal discards | Not integrated: no data or callback |
-| 5522 | Kitty clipboard | Full read/write callback, MIME, authorization, state; write defaults to a 64 MiB limit | Partially integrated: text-only adapter retained; authorization, MIME list and paste events are not implemented |
+| 5522 | Kitty clipboard | Full read/write callback, MIME, authorization, state; write defaults to a 64 MiB limit | Integrated for text: MIME availability listing, granted reads after a user paste, and paste events (mode 5522); no interactive remember prompt and no non-text MIME |
 | 7501 | Program status | `PROGRAM_STATUS` callback; once set, answers `OSC 7501;?` | Integrated: status icon, progress fallback, notifications |
 | Unknown number | Any | `UNKNOWN_SEQUENCE` + `UNKNOWN_MAX_BYTES`; reports only numbers the parser does not implement | Not integrated: the callback stays off; recognized-but-discarded numbers do not appear here |
 
@@ -77,7 +77,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 
 ## Security boundary
 
-- OSC 52 / 5522 / 1337 reads remain denied by default and are readable only when the setting explicitly allows them. Writes are always allowed but are text-only and size-limited.
+- OSC 52 / 5522 / 1337 reads remain denied by default and are readable only when the setting explicitly allows them. The exception is a 5522 read carrying a session grant created by the user's own Kitty paste; availability listing is answered without reading data. Writes are always allowed but are text-only and size-limited.
 - Title reporting (CSI 21 t) stays off, preventing a program from injecting the title back into the PTY.
 - Unknown-sequence reporting stays off.
 - ConEmu GUI macros, process execution and environment variables are only recognized by the parser; the terminal does not execute them, and the application exposes no entry point.

@@ -13,8 +13,8 @@ use std::{
 };
 pub(crate) use termlevel_ghostty_vt::Color as Rgb;
 use termlevel_ghostty_vt::{
-    Cell as GridCell, Colors, Frame, MouseShape, ProgramStatusReport, ProgressReport, RenderState,
-    SemanticPromptReport, StyleColor, Terminal, raw,
+    Cell as GridCell, Colors, Frame, MouseShape, PasteSource, ProgramStatusReport, ProgressReport,
+    RenderState, SemanticPromptReport, StyleColor, Terminal, raw,
 };
 
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -715,12 +715,19 @@ impl GhosttyEmulator {
         }
         Ok(out)
     }
-    pub(crate) fn encode_paste(&self, text: &str) -> Result<Vec<u8>, String> {
-        self.state
-            .borrow()
-            .terminal
-            .encode_paste(text)
-            .map_err(|e| e.to_string())
+    /// Route a paste through the terminal so mode 5522 can turn a clipboard
+    /// paste into a Kitty paste event. Unsafe text falls back to the existing
+    /// sanitizing encoder instead of being refused outright.
+    pub(crate) fn paste(&mut self, text: &str, source: PasteSource) -> Result<Vec<u8>, String> {
+        let state = self.state.get_mut();
+        match state.terminal.paste(text, source, false) {
+            Ok(outcome) => Ok(outcome.bytes),
+            Err(error) if error.0 == raw::GHOSTTY_REJECTED => state
+                .terminal
+                .encode_paste(text)
+                .map_err(|error| error.to_string()),
+            Err(error) => Err(error.to_string()),
+        }
     }
     pub(crate) fn encode_focus(&self, focused: bool) -> Result<Vec<u8>, String> {
         self.state

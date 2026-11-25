@@ -752,3 +752,110 @@ fn osc133_semantic_prompt_events_are_owned() -> Result<()> {
     ));
     Ok(())
 }
+
+#[test]
+fn osc5522_writes_text_lists_mimes_and_reads_only_requested_data() -> Result<()> {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    };
+    #[derive(Default)]
+    struct Host {
+        text: Mutex<String>,
+        reads: AtomicUsize,
+    }
+    impl Clipboard for Host {
+        fn read(&self) -> Result<String> {
+            self.reads.fetch_add(1, Ordering::AcqRel);
+            Ok(self.text.lock().unwrap().clone())
+        }
+        fn write(&self, text: &str) -> Result<()> {
+            *self.text.lock().unwrap() = text.to_owned();
+            Ok(())
+        }
+    }
+    fn replies(terminal: &mut Terminal) -> String {
+        terminal
+            .take_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::WritePty(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+                _ => None,
+            })
+            .collect()
+    }
+    let host = Arc::new(Host::default());
+    *host.text.lock().unwrap() = "existing".into();
+    let mut terminal = Terminal::new(20, 3)?;
+    terminal.set_clipboard(host.clone())?;
+
+    let mime = STANDARD.encode("text/plain");
+    let data = STANDARD.encode("copied text");
+    terminal.write(b"\x1b]5522;type=write\x1b\\")?;
+    terminal.write(format!("\x1b]5522;type=wdata:mime={mime};{data}\x1b\\").as_bytes())?;
+    terminal.write(b"\x1b]5522;type=wdata\x1b\\")?;
+    assert_eq!(*host.text.lock().unwrap(), "copied text");
+    assert!(replies(&mut terminal).contains("status=DONE"));
+
+    // A listing request is answered from the advertised MIME types and must
+    // not read clipboard data or consume a grant.
+    let before = host.reads.load(Ordering::Acquire);
+    terminal.write(format!("\x1b]5522;type=read;{}\x1b\\", STANDARD.encode(".")).as_bytes())?;
+    let reply = replies(&mut terminal);
+    assert_eq!(host.reads.load(Ordering::Acquire), before);
+    assert!(reply.contains("status=OK"), "{reply}");
+    assert!(reply.contains(&STANDARD.encode("text/plain\n")), "{reply}");
+
+    terminal.write(
+        format!(
+            "\x1b]5522;type=read;{}\x1b\\",
+            STANDARD.encode("text/plain")
+        )
+        .as_bytes(),
+    )?;
+    let reply = replies(&mut terminal);
+    assert_eq!(host.reads.load(Ordering::Acquire), before + 1);
+    assert!(reply.contains("status=OK"));
+    assert!(reply.contains(&STANDARD.encode("copied text")), "{reply}");
+    Ok(())
+}
+
+#[test]
+fn clipboard_paste_becomes_a_kitty_event_and_text_paste_never_does() -> Result<()> {
+    use std::sync::Arc;
+    struct Host;
+    impl Clipboard for Host {
+        fn read(&self) -> Result<String> {
+            Ok("x".into())
+        }
+        fn write(&self, _: &str) -> Result<()> {
+            Ok(())
+        }
+    }
+    let mut terminal = Terminal::new(20, 3)?;
+    terminal.set_clipboard(Arc::new(Host))?;
+    assert_eq!(
+        terminal.paste("ab", PasteSource::Clipboard, false)?.bytes,
+        b"ab"
+    );
+    let unsafe_result = terminal.paste("a\nb", PasteSource::Clipboard, false);
+    assert!(matches!(unsafe_result, Err(Error(code)) if code == ffi::GHOSTTY_REJECTED));
+    terminal.write(b"\x1b[?2004h")?;
+    assert_eq!(
+        terminal.paste("a\nb", PasteSource::Clipboard, false)?.bytes,
+        b"\x1b[200~a\nb\x1b[201~"
+    );
+    terminal.write(b"\x1b[?5522h")?;
+    let event = terminal.paste("hello", PasteSource::Clipboard, false)?;
+    assert!(event.pasted);
+    assert!(event.bytes.starts_with(b"\x1b]5522;"));
+    assert!(
+        !terminal
+            .paste("hello", PasteSource::Text, false)?
+            .bytes
+            .starts_with(b"\x1b]5522;")
+    );
+    Ok(())
+}

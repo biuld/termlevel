@@ -82,6 +82,26 @@ fn run_helper(mut command: Command, read: bool, text: &str) -> Result<String> {
     }
     String::from_utf8(bytes).map_err(|_| rejected())
 }
+impl Clipboard for SystemClipboard {
+    fn read(&self) -> Result<String> {
+        if !ALLOW_READ.load(Ordering::Acquire) {
+            return Err(rejected());
+        }
+        helper(true, "")
+    }
+    fn read_granted(&self) -> Result<String> {
+        // A Kitty paste event carries a grant for the program's follow-up
+        // read, so the user's own paste action already authorized it.
+        helper(true, "")
+    }
+    fn mimes(&self) -> Vec<String> {
+        vec!["text/plain".into()]
+    }
+    fn write(&self, text: &str) -> Result<()> {
+        helper(false, text).map(|_| ())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{path::PathBuf, process::Command};
@@ -130,17 +150,5 @@ mod tests {
         let mut invalid = Command::new("/bin/sh");
         invalid.args(["-c", "printf '\\377'"]);
         assert!(super::run_helper(invalid, true, "").is_err());
-    }
-}
-
-impl Clipboard for SystemClipboard {
-    fn read(&self) -> Result<String> {
-        if !ALLOW_READ.load(Ordering::Acquire) {
-            return Err(rejected());
-        }
-        helper(true, "")
-    }
-    fn write(&self, text: &str) -> Result<()> {
-        helper(false, text).map(|_| ())
     }
 }

@@ -538,6 +538,44 @@ fn terminal_identity_is_per_session_and_does_not_claim_a_ghostty_version() {
 }
 
 #[test]
+fn kitty_clipboard_paste_event_reaches_the_real_pty() {
+    let mut manager = SessionManager::default();
+    let mut command = CommandBuilder::new("/usr/bin/python3");
+    command.arg(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/probes/clipboard_paste_probe.py"
+    ));
+    let info = manager.open("/tmp".into(), command);
+    let session = manager.get(&info.id).unwrap();
+    wait_for(|| output(&session).contains("PASTE_READY"));
+    session.paste("hello");
+    wait_for(|| output(&session).contains("PASTE_EVENT_END"));
+    let text = output(&session);
+    let mut hex = String::new();
+    let mut collecting = false;
+    for line in text.lines().map(str::trim) {
+        if line == "PASTE_EVENT_HEX=" {
+            collecting = true;
+        } else if line == "PASTE_EVENT_END" {
+            break;
+        } else if collecting {
+            hex.push_str(line);
+        }
+    }
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    let event = String::from_utf8_lossy(&bytes);
+    assert!(bytes.starts_with(b"\x1b]5522;"), "{event:?}");
+    assert!(event.contains("type=read:status=OK"), "{event:?}");
+    assert!(event.contains("pw="), "{event:?}");
+    assert!(event.contains("type=read:status=DONE"), "{event:?}");
+    manager.shutdown();
+    wait_for(|| finished(&session));
+}
+
+#[test]
 fn reply_storm_survives_a_client_that_reads_only_after_writing_all_queries() {
     let mut manager = SessionManager::default();
     let mut command = CommandBuilder::new("/usr/bin/python3");

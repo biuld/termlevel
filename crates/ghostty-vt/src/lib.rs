@@ -286,6 +286,23 @@ pub struct SemanticPromptReport {
     pub cursor_at_prompt: bool,
 }
 
+/// Why text is being inserted. A clipboard paste may become a Kitty paste
+/// event when the program enabled mode 5522; dropped paths and scripted text
+/// are always written as text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasteSource {
+    Clipboard,
+    Text,
+}
+
+/// Result of [`Terminal::paste`]. Bytes are ready for the PTY, never borrowed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasteOutcome {
+    /// False when there was no non-empty text representation.
+    pub pasted: bool,
+    pub bytes: Vec<u8>,
+}
+
 /// Owned effects. The caller decides how to deliver replies to its PTY.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {

@@ -1,4 +1,7 @@
-use super::{Error, Result, Terminal, buffer, check, handle, ptr, sys};
+use super::{
+    Error, Event, PasteOutcome, PasteSource, Result, Terminal, buffer, check, handle, ptr, sys,
+};
+use std::{ffi::c_void, mem::size_of};
 
 handle!(
     KeyEncoder,
@@ -236,6 +239,74 @@ impl Terminal {
         };
         // SAFETY: valid event and buffer storage supplied by buffer().
         buffer(|data, len, written| unsafe { sys::ghostty_focus_encode(event, data, len, written) })
+    }
+
+    /// Paste text through the terminal's state-aware path.
+    ///
+    /// A `Clipboard` source becomes a Kitty paste event when mode 5522 is
+    /// enabled and a clipboard read callback is installed; otherwise it is
+    /// framed per mode 2004. `Text` never becomes a paste event. Unsafe text
+    /// is refused unless `allow_unsafe` is set.
+    pub fn paste(
+        &mut self,
+        text: &str,
+        source: PasteSource,
+        allow_unsafe: bool,
+    ) -> Result<PasteOutcome> {
+        #[repr(C)]
+        struct MimeData {
+            ptr: *const u8,
+            len: usize,
+        }
+        unsafe extern "C" fn read_mime(
+            userdata: *mut c_void,
+            _: sys::GhosttyString,
+            writer: sys::GhosttyWriter,
+        ) -> bool {
+            // SAFETY: userdata points at the MimeData alive for this call.
+            let data = unsafe { &*userdata.cast::<MimeData>() };
+            match writer.write {
+                // SAFETY: the writer borrows its output for the call only.
+                Some(write) => unsafe { write(writer.userdata, data.ptr, data.len) },
+                None => false,
+            }
+        }
+        let mut data = MimeData {
+            ptr: text.as_ptr(),
+            len: text.len(),
+        };
+        let mimes = [sys::GhosttyString {
+            ptr: b"text/plain".as_ptr(),
+            len: 10,
+        }];
+        let paste = sys::GhosttyPaste {
+            size: size_of::<sys::GhosttyPaste>(),
+            location: sys::GHOSTTY_CLIPBOARD_LOCATION_STANDARD,
+            source: match source {
+                PasteSource::Clipboard => sys::GHOSTTY_PASTE_SOURCE_CLIPBOARD,
+                PasteSource::Text => sys::GHOSTTY_PASTE_SOURCE_TEXT,
+            },
+            mimes: mimes.as_ptr(),
+            mimes_len: mimes.len(),
+            reader: sys::GhosttyMimeReader {
+                read: Some(read_mime),
+                userdata: (&mut data as *mut MimeData).cast(),
+            },
+            allow_unsafe,
+        };
+        let before = self.events.get_mut().queue.len();
+        let mut pasted = false;
+        // SAFETY: a live terminal; the request and reader outlive the call.
+        check(unsafe { sys::ghostty_terminal_paste(self.handle.0, &paste, &mut pasted) })?;
+        let queue = &mut self.events.get_mut().queue;
+        let mut bytes = Vec::new();
+        for event in queue.split_off(before) {
+            match event {
+                Event::WritePty(written) => bytes.extend(written),
+                other => queue.push(other),
+            }
+        }
+        Ok(PasteOutcome { pasted, bytes })
     }
 
     /// Sanitize and frame a plain-text paste according to mode 2004. This does

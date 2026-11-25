@@ -131,3 +131,23 @@ Uncommitted changes based on `8a60213`. See [agent icon behavior](../design/osc-
 ### Unverified
 
 Interactive agent binaries, SSH and multiplexer forwarding, and manual GUI acceptance were outside these controlled tests.
+
+## 2026-11-26 · OSC 5522 clipboard, MIME listing and paste events
+
+Uncommitted changes based on `c014424`. This entry covers the Kitty clipboard protocol; unrelated terminal and workspace files were untouched.
+
+### Commands and tests
+
+- `./scripts/nsh check` passed (exit 0). Log is `artifacts/osc5522-check.log`.
+- `cargo test -p termlevel-ghostty-vt` passed all unit, integration and doc tests, including new `osc5522_writes_text_lists_mimes_and_reads_only_requested_data` and `clipboard_paste_becomes_a_kitty_event_and_text_paste_never_does`. Log is `artifacts/osc5522-vt-tests.log`.
+- `cargo test -p termlevel-native --lib paste` passed 4/4, including the new real-PTY `kitty_clipboard_paste_event_reaches_the_real_pty`. The probe enables mode 5522 with `CSI ? 5522 h` and captures the one-time password, MIME list and DONE reply. Log is `artifacts/osc5522-paste-tests.log`.
+- `cargo clippy -p termlevel-ghostty-vt --all-targets -- -D warnings` passed. Log is `artifacts/osc5522-clippy-vt.log`.
+- `./scripts/nsh test --junit artifacts/headless-tests.xml` reported 395/396. The only failure is the previously recorded `tests/workspace/Tiling.test.tsx` split/sidebar assertion at line 155, reproduced alone in `artifacts/osc5522-tiling-rerun.log`; it is unrelated to this change and remains open. Log is `artifacts/osc5522-headless.log`.
+
+### Native automation
+
+Not run for this entry. The protocol behavior is covered by the real-PTY Rust test and the wrapper integration tests.
+
+### Unverified
+
+Interactive authorization and a remembered grant were not exercised: the host still uses the global read setting and never answers `remember`. Non-text MIME, primary / selection clipboards, a program split across a multiplexer, and manual paste in a real Kitty-aware application remain unverified. Cargo clippy for the full application still reports pre-existing errors in `src/notifications.rs`, `src/files/tests.rs` and the builtin-font tests.

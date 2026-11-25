@@ -936,7 +936,7 @@ impl Display {
                 cx.emit(super::SessionTerminalEvent::FocusRequest(true));
                 input.focus();
                 dropped.surface.request_follow();
-                dropped.session.paste(&text);
+                dropped.session.paste_text(&text);
             })
             .font_family(move || family(props))
             .text_size(move || Length::from(props.font_size.get()))
