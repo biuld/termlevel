@@ -151,3 +151,18 @@ Not run for this entry. The protocol behavior is covered by the real-PTY Rust te
 ### Unverified
 
 Interactive authorization and a remembered grant were not exercised: the host still uses the global read setting and never answers `remember`. Non-text MIME, primary / selection clipboards, a program split across a multiplexer, and manual paste in a real Kitty-aware application remain unverified. Cargo clippy for the full application still reports pre-existing errors in `src/notifications.rs`, `src/files/tests.rs` and the builtin-font tests.
+
+## 2026-11-26 · OSC 22 immediate pointer shape refresh
+
+Uncommitted changes on top of `79ca7fd`. This entry covers only the stationary-pointer refresh; the clipboard batch is separate.
+
+### Commands and tests
+
+- `./scripts/nsh check` passed. Log is `artifacts/osc22-check.log`.
+- `cargo test -p termlevel-native --lib` passed 199/199. Log is `artifacts/osc22-rust-tests.log`.
+- `./scripts/nsh test tests/terminal/Osc.test.tsx` passed 2/2. Log is `artifacts/osc22-headless.log`.
+- Native automation `./scripts/test-native osc` passed 1/1 (OSC 7 and OSC 133 lifecycle). Log is `artifacts/osc22-native.log`.
+
+### Unverified
+
+The actual NSCursor image cannot appear in a screenshot, so the stationary-pointer change and the independence of the scrollbar and pane-toolbar cursors still need manual GUI acceptance: run `printf '\033]22;pointer\007'` without moving the pointer and confirm the cursor changes immediately.

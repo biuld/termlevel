@@ -1,6 +1,7 @@
 //! AppKit backend. All terminal NSView, CoreText and local-event-monitor code
 //! lives here; none of these objects may cross the scene channel or own a PTY.
 
+mod cursor;
 mod gestures;
 mod keyboard;
 #[cfg(debug_assertions)]
@@ -17,6 +18,8 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU8},
 };
+
+pub(crate) use cursor::refresh_pointer;
 
 pub(crate) fn register_components(components: &nsh_platform_macos::Components) {
     view::register(components);

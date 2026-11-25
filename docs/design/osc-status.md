@@ -66,7 +66,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 - The safe wrapper reads `GHOSTTY_TERMINAL_DATA_MOUSE_SHAPE` and maps 34 `GhosttyMouseShape` values; the initial value and an empty OSC 22 are both `text`.
 - There is no change callback, so `GhosttyEmulator` reads the value after every `backend_events` and publishes only when it changes.
 - `SessionInfo.mouseShape` → `Tab.mouseShape` → the host `style.cursor` of `SessionTerminal`. NSH cursor resolution walks the ancestor chain, so the terminal grid and its scrollbar keep independent cursors.
-- Known limitation: `nsh-platform-macos` may apply a new cursor only on the next pointer move. Immediate switching for a stationary pointer needs a follow-up native NSCursor refresh.
+- `nsh-platform-macos` normally applies a new cursor on the next pointer move. When the shape changes while the pointer rests over the terminal, `TerminalSurface` calls `Runtime.refreshPointer`; the macOS backend checks the terminal grid under the pointer and sets the matching `NSCursor` immediately. The scrollbar and pane toolbar keep their own cursors.
 
 ### OSC 133
 

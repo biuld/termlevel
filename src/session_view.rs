@@ -15,6 +15,7 @@ mod view;
 pub(crate) mod window;
 
 pub(crate) use gestures::ModifierGestures;
+pub(crate) use platform::refresh_pointer;
 
 use crate::sessions::{SessionInfo, manager};
 use nsh_core::prelude::*;
