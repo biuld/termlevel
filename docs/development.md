@@ -19,6 +19,7 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `ui/shared/` | Stateless controls, icons, fonts, text roles and theme mapping. |
 | `src/` | Rust application crate: native exports, runtime, session ownership, terminal adaptation and platform integration. |
 | `src/files/` | Single-level listings, bounded text reads and saves, expanded-directory watches and file actions. |
+| `src/search/` | Bounded full-text search over a group directory using ripgrep's libraries. |
 | `src/git_discovery/` | Shared repository directories, context discovery and directory watches. |
 | `src/git/` | Read-only Git CLI, read leases and per-view read state. |
 | `src/git_ops/` | Explicit Git operations: fetch, pull, push, checkout, branch and worktree management. |

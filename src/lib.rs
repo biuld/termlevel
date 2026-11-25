@@ -7,7 +7,9 @@ mod git;
 mod git_discovery;
 mod git_ops;
 mod notifications;
+mod paths;
 mod runtime;
+mod search;
 mod session_view;
 mod sessions;
 mod terminal;
@@ -25,6 +27,7 @@ fn native(registry: &mut Registry) {
         .module::<runtime::Runtime>()
         .module::<notifications::Notifications>()
         .module::<files::Files>()
+        .module::<search::Search>()
         .module::<git::Git>()
         .module::<git::requests::GitQueries>()
         .module::<git_discovery::GitDiscovery>()

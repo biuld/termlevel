@@ -3,6 +3,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use crate::paths::expand_home;
+
 /// A path the view already named, resolved against its group directory.
 pub(crate) struct Located {
     pub root: PathBuf,
@@ -12,17 +14,6 @@ pub(crate) struct Located {
 
 pub(crate) fn within(root: &Path, path: &Path) -> bool {
     path == root || path.starts_with(root)
-}
-
-fn user_path(root: &str) -> PathBuf {
-    let home = crate::sessions::home_directory();
-    if root == "~" {
-        return home;
-    }
-    if let Some(rest) = root.strip_prefix("~/") {
-        return home.join(rest);
-    }
-    PathBuf::from(root)
 }
 
 fn parts(relative: &str) -> Result<Vec<String>, String> {
@@ -49,7 +40,7 @@ fn parts(relative: &str) -> Result<Vec<String>, String> {
 
 /// Canonical group directory, then the relative path beneath it.
 pub(crate) fn locate(root: &str, relative: &str) -> Result<Located, String> {
-    let root = user_path(root)
+    let root = expand_home(root)
         .canonicalize()
         .map_err(|_| "The folder is unavailable.".to_owned())?;
     if !root.is_dir() {
@@ -141,7 +132,7 @@ pub(crate) fn relative(root: &str, absolute: &str) -> Result<String, String> {
     if !target.is_absolute() {
         return Err("The path is not absolute.".into());
     }
-    let root = user_path(root)
+    let root = expand_home(root)
         .canonicalize()
         .map_err(|_| "The folder is unavailable.".to_owned())?;
     if !root.is_dir() {
