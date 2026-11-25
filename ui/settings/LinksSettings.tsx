@@ -1,5 +1,5 @@
 import { token, View, Text, type Signal } from "nsh";
-import { Button, Input, Switch } from "nsh/base";
+import { Input, Radio, RadioGroup, Switch } from "nsh/base";
 import { fieldClass, Action, IconButton } from "../shared/controls";
 import { Type } from "../shared/type";
 import type { LinkEditor, LinkRule } from "../workspace/workspace-snapshot";
@@ -36,22 +36,29 @@ export function LinksSettings(props: {
         <Type role="caption">Links to files use this editor; URLs still open in the browser.</Type>
       </View>
       <View class="gap-1">
-        <Each of={editors}>{(item) =>
-          <Button testID={`open-link-editor-${item().id}`}
-            accessibilityLabel={`${item().label} for file links`}
-            selected={props.openLinkEditor() === item().id}
-            onPress={() => props.openLinkEditor.set(item().id)}
-            class="min-h-[44px] flex-row items-center gap-2 rounded-(--radius-tab) px-2 py-1.5 hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring"
-            classList={{ "bg-tab-selected hover:bg-tab-selected": props.openLinkEditor() === item().id }}>
-            <View class="min-w-0 flex-1 gap-0.5">
-              <Text class="font-medium" style={{
-                fontSize: token("text-body"), lineHeight: token("leading-body"),
-                color: token(props.openLinkEditor() === item().id ? "tab-selected-foreground" : "sidebar-foreground"),
-              }}>{item().label}</Text>
-              <Type role="caption" tone="muted-foreground">{item().detail}</Type>
-            </View>
-          </Button>
-        }</Each>
+        <RadioGroup class="gap-1" accessibilityLabel="Open files with">
+          <Each of={editors}>{(item) =>
+            <Radio testID={`open-link-editor-${item().id}`}
+              accessibilityLabel={`${item().label} for file links`}
+              checked={props.openLinkEditor() === item().id}
+              onChange={({ checked }) => { if (checked) props.openLinkEditor.set(item().id); }}
+              class="min-h-[44px] flex-row items-center gap-2 rounded-(--radius-tab) px-2 py-1.5 checked:bg-tab-selected hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring">
+              <View class="h-4 w-4 shrink-0 items-center justify-center rounded-full border"
+                style={{ borderColor: token(props.openLinkEditor() === item().id ? "primary" : "sidebar-border") }}>
+                <If when={props.openLinkEditor() === item().id}>
+                  <View class="h-2 w-2 rounded-full bg-primary" />
+                </If>
+              </View>
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Text class="font-medium" style={{
+                  fontSize: token("text-body"), lineHeight: token("leading-body"),
+                  color: token(props.openLinkEditor() === item().id ? "tab-selected-foreground" : "sidebar-foreground"),
+                }}>{item().label}</Text>
+                <Type role="caption" tone="muted-foreground">{item().detail}</Type>
+              </View>
+            </Radio>
+          }</Each>
+        </RadioGroup>
       </View>
       <If when={props.openLinkEditor() === "custom"}>
         <View class="gap-1.5 pt-1">

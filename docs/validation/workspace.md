@@ -335,3 +335,16 @@ Based on uncommitted changes on `4249bcb`. The Settings dialog gains a Links pag
 - The full headless result is recorded in the [terminal entry](terminal.md) for 2026-11-25.
 
 Native Settings visuals, a click from a real terminal into Files, the dirty-buffer dialog path and manual GUI acceptance remain unverified.
+
+## 2026-11-25 · Settings controls and layout
+
+Based on uncommitted changes on `05399c9`. The Settings dialog's section list is now NSH `Tabs` / `Tab`, segmented choices use `ToggleGroup` / `Toggle`, the working indicator and both font lists use `RadioGroup` / `Radio`, clipboard access uses `Switch`, and the Links editor choice uses a radio list with descriptions. Existing testIDs and persistence behavior are unchanged.
+
+- `./scripts/nsh test tests/workspace/App.test.tsx`: 25/25, covering theme switching, group drags and preview notifications.
+- `./scripts/nsh test tests/workspace/Persistence.test.tsx`: 14/14, including Settings round-trips.
+- `./scripts/nsh test tests/terminal/Find.test.tsx`: 2/2, including scrollback settings and the Shortcuts list.
+- `./scripts/nsh test tests/terminal/Notifications.test.tsx`: 10/10, including the system-notification switch.
+- `./scripts/nsh test --junit artifacts/settings-redesign-tests.xml`: 361 tests, 360 passed, 1 failed; the failure is the existing `tests/workspace/Tiling.test.tsx:155` split / sidebar assertion.
+- `./scripts/nsh check` and `./scripts/nsh build` passed.
+
+Native Settings screenshots and manual keyboard / VoiceOver acceptance for the new native controls remain unverified.

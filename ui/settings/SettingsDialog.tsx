@@ -1,5 +1,5 @@
-import { keymap, Scroll, setColorScheme, signal, Text, token, View, type ScrollRef, type Signal } from "nsh";
-import { Button, Switch } from "nsh/base";
+import { keymap, Scroll, setColorScheme, signal, Text, token, View, type JSX, type ScrollRef, type Signal } from "nsh";
+import { Button, Radio, RadioGroup, Switch, Tab, Tabs, Toggle, ToggleGroup } from "nsh/base";
 import { AppDialog } from "../shared/controls";
 import { applyFonts, interfaceFont, interfaceFonts, monoFont, monoFonts } from "../shared/fonts";
 import { Type } from "../shared/type";
@@ -76,62 +76,58 @@ export function SettingsDialog(props: {
   return <AppDialog testID="settings-dialog" open={props.open} label="Settings" title="Settings"
     frame="w-[760px]" dismiss={props.dismiss} closeLabel="Close settings" padded={false}>
     <View class="h-[480px] flex-row px-2 pb-2">
-      <View class="w-[148px] py-1" role="tablist" accessibilityLabel="Settings sections">
+      <Tabs class="w-[148px] flex-col gap-0.5 py-1" accessibilityLabel="Settings sections">
         <Each of={pages}>{(item) =>
-          <Button
+          <Tab
             testID={`settings-${item().id}`}
-            role="tab"
             selected={page() === item().id}
             accessibilityLabel={`${item().label} settings`}
             onPress={() => { if (page() !== item().id) { page.set(item().id); content()?.scrollTo({ y: 0, animated: false }); } }}
-            class="mx-1 h-(--height-tab) items-start justify-center rounded-(--radius-tab) px-2 hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring"
-            classList={{ "bg-tab-selected hover:bg-tab-selected": page() === item().id }}
+            class="group h-(--height-tab) flex-row items-center rounded-(--radius-tab) px-2.5 hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring selected:bg-tab-selected"
           >
             <Text class="font-medium" style={{
               fontSize: token("text-body"),
               lineHeight: token("leading-body"),
               color: token(page() === item().id ? "tab-selected-foreground" : "sidebar-foreground"),
             }}>{item().label}</Text>
-          </Button>
+          </Tab>
         }</Each>
-      </View>
+      </Tabs>
       <Scroll ref={(ref) => content.set(ref)} testID="settings-content" class="min-h-0 min-w-0 flex-1 rounded-(--radius-panel) bg-sidebar" scrollbar={true}>
         <View class="gap-4 p-3">
           <If when={page() === "appearance"}>
             <View class="gap-2">
               <Type role="body">Color theme</Type>
-              <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
+              <ToggleGroup class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
                 <Each of={["system", "light", "dark"] as const}>{(mode) =>
-                  <Button
+                  <Toggle
                     testID={`appearance-${mode()}`}
                     accessibilityLabel={`${mode()} appearance`}
-                    selected={props.appearance() === mode()}
-                    onPress={() => { props.appearance.set(mode()); setColorScheme(mode()); }}
-                    class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control) focus-visible:ring-2 ring-sidebar-ring"
-                    classList={{ "bg-sidebar": props.appearance() === mode() }}
+                    pressed={props.appearance() === mode()}
+                    onChange={({ pressed }) => { if (pressed) { props.appearance.set(mode()); setColorScheme(mode()); } }}
+                    class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control) aria-pressed:bg-sidebar focus-visible:ring-2 ring-sidebar-ring"
                   >
                     <Text class="font-medium" style={{
                       fontSize: token("text-label"),
                       lineHeight: token("leading-label"),
                       color: token(props.appearance() === mode() ? "sidebar-foreground" : "muted-foreground"),
                     }}>{mode() === "system" ? "System" : mode() === "light" ? "Light" : "Dark"}</Text>
-                  </Button>
+                  </Toggle>
                 }</Each>
-              </View>
+              </ToggleGroup>
               <Type role="caption">Applies immediately. Open terminals stay mounted.</Type>
             </View>
             <View class="gap-3">
               <View class="gap-1">
                 <Type role="body">Working indicator</Type>
                 <Type role="caption">Shown whenever a program reports working, including while a progress line is visible. The preview uses the default color; in the sidebar it follows the tab's group color. Reduce Motion shows a still version.</Type>
-                <View class="gap-0.5">
+                <RadioGroup class="gap-0.5" accessibilityLabel="Working indicator">
                   <Each of={workingIndicators}>{(item) =>
-                    <Button testID={`working-indicator-${item().id}`}
+                    <Radio testID={`working-indicator-${item().id}`}
                       accessibilityLabel={`${item().label} working indicator`}
-                      selected={props.workingIndicator() === item().id}
-                      onPress={() => props.workingIndicator.set(item().id)}
-                      class="h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-tab) px-2 hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring"
-                      classList={{ "bg-tab-selected hover:bg-tab-selected": props.workingIndicator() === item().id }}>
+                      checked={props.workingIndicator() === item().id}
+                      onChange={({ checked }) => { if (checked) props.workingIndicator.set(item().id); }}
+                      class="group h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-tab) px-2 checked:bg-tab-selected hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring">
                       <WorkingIndicator kind={item().id} size={16} active={props.open} />
                       <Text class="font-medium" style={{
                         fontSize: token("text-body"), lineHeight: token("leading-body"),
@@ -141,9 +137,9 @@ export function SettingsDialog(props: {
                         fontSize: token("text-caption"), lineHeight: token("leading-caption"),
                         color: token("muted-foreground"),
                       }}>{item().detail}</Text>
-                    </Button>
+                    </Radio>
                   }</Each>
-                </View>
+                </RadioGroup>
               </View>
               <View class="gap-1">
                 <Type role="body">Interface font</Type>
@@ -163,19 +159,18 @@ export function SettingsDialog(props: {
             <View class="gap-1">
               <Type role="body">Drop a terminal onto another terminal</Type>
               <Type role="caption">Choose what happens when a tab is dropped onto the middle of another tab.</Type>
-              <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
+              <ToggleGroup class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
                 <Each of={["group", "split"] as const}>{mode =>
-                  <Button testID={`tab-drop-${mode()}`} accessibilityLabel={mode() === "group" ? "Group terminals" : "Split terminals"}
-                    selected={props.tabDropAction() === mode()} onPress={() => props.tabDropAction.set(mode())}
-                    class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control)"
-                    classList={{ "bg-sidebar": props.tabDropAction() === mode() }}>
+                  <Toggle testID={`tab-drop-${mode()}`} accessibilityLabel={mode() === "group" ? "Group terminals" : "Split terminals"}
+                    pressed={props.tabDropAction() === mode()} onChange={({ pressed }) => { if (pressed) props.tabDropAction.set(mode()); }}
+                    class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control) aria-pressed:bg-sidebar focus-visible:ring-2 ring-sidebar-ring">
                     <Text class="font-medium" style={{
                       fontSize: token("text-label"), lineHeight: token("leading-label"),
                       color: token(props.tabDropAction() === mode() ? "sidebar-foreground" : "muted-foreground"),
                     }}>{mode() === "group" ? "Group" : "Split pane"}</Text>
-                  </Button>
+                  </Toggle>
                 }</Each>
-              </View>
+              </ToggleGroup>
             </View>
             <View class="gap-1">
               <View class="flex-row items-center gap-2">
@@ -214,21 +209,20 @@ export function SettingsDialog(props: {
               <View class="gap-1">
                 <Type role="body">Terminal identity</Type>
                 <Type role="caption">Choose how new terminals identify themselves to programs. Saved for the next launch; existing sessions keep their identity.</Type>
-                <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
+                <ToggleGroup class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
                   <Each of={["termlevel", "ghostty"] as const}>{(identity) =>
-                    <Button testID={`terminal-identity-${identity()}`}
+                    <Toggle testID={`terminal-identity-${identity()}`}
                       accessibilityLabel={identity() === "termlevel" ? "Termlevel default identity" : "Ghostty compatibility identity"}
-                      selected={props.terminalIdentity() === identity()}
-                      onPress={() => props.terminalIdentity.set(identity())}
-                      class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control) focus-visible:ring-2 ring-sidebar-ring"
-                      classList={{ "bg-sidebar": props.terminalIdentity() === identity() }}>
+                      pressed={props.terminalIdentity() === identity()}
+                      onChange={({ pressed }) => { if (pressed) props.terminalIdentity.set(identity()); }}
+                      class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control) aria-pressed:bg-sidebar focus-visible:ring-2 ring-sidebar-ring">
                       <Text class="font-medium" style={{
                         fontSize: token("text-label"), lineHeight: token("leading-label"),
                         color: token(props.terminalIdentity() === identity() ? "sidebar-foreground" : "muted-foreground"),
                       }}>{identity() === "termlevel" ? "Termlevel (default)" : "Ghostty compatibility"}</Text>
-                    </Button>
+                    </Toggle>
                   }</Each>
-                </View>
+                </ToggleGroup>
                 <Type role="mono">TERM_PROGRAM={props.terminalIdentity()}</Type>
                 <Type role="caption">Compatibility mode changes the reported identity. Available terminal features are provided by Termlevel.</Type>
               </View>
@@ -236,10 +230,12 @@ export function SettingsDialog(props: {
                 <View class="min-w-0 flex-1 gap-0.5">
                   <Type role="body">Clipboard access</Type>
                   <Type role="caption">Terminal programs can copy text. Allow reading to support remote clipboard queries. Resets on restart.</Type>
+                  <Type role="caption" tone="muted-foreground">{props.clipboardRead() ? "Read and write" : "Copy only"}</Type>
                 </View>
-                <Button testID="clipboard-read" selected={props.clipboardRead()} onPress={() => props.clipboardRead.update((v) => !v)}>
-                  <Type role="label">{props.clipboardRead() ? "Read and write" : "Copy only"}</Type>
-                </Button>
+                <Switch testID="clipboard-read" accessibilityLabel="Allow terminal clipboard reads"
+                  checked={props.clipboardRead()} onChange={({ checked }) => props.clipboardRead.set(checked)}
+                  class="shrink-0" trackClass="h-5 w-8 rounded-full bg-muted p-0.5 checked:bg-primary transition-colors"
+                  thumbClass="h-4 w-4 rounded-full bg-background checked:translate-x-3 transition-transform" />
               </View>
               <FontChoices fonts={monoFonts} selected={monoFont} testID="mono-font" onSelect={(id) => { monoFont.set(id); applyFonts(); }} />
               <View class="rounded-(--radius-tab) bg-chrome px-3 py-2">
@@ -292,15 +288,14 @@ function FontChoices(props: {
   testID: string;
   onSelect: (id: string) => void;
 }) {
-  return <View class="gap-0.5">
+  return <RadioGroup class="gap-0.5" accessibilityLabel={props.testID === "ui-font" ? "Interface font" : "Terminal font"}>
     <Each of={props.fonts}>{(font) =>
-      <Button
+      <Radio
         testID={`${props.testID}-${font().id}`}
         accessibilityLabel={`${font().label} font`}
-        selected={props.selected() === font().id}
-        onPress={() => props.onSelect(font().id)}
-        class="h-(--height-tab) items-start justify-center rounded-(--radius-tab) px-2 hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring"
-        classList={{ "bg-tab-selected hover:bg-tab-selected": props.selected() === font().id }}
+        checked={props.selected() === font().id}
+        onChange={({ checked }) => { if (checked) props.onSelect(font().id); }}
+        class="h-(--height-tab) items-start justify-center rounded-(--radius-tab) px-2 checked:bg-tab-selected hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring"
       >
         <Text style={{
           fontFamily: font().id,
@@ -308,7 +303,7 @@ function FontChoices(props: {
           lineHeight: token("leading-body"),
           color: token(props.selected() === font().id ? "tab-selected-foreground" : "sidebar-foreground"),
         }}>{font().label}</Text>
-      </Button>
+      </Radio>
     }</Each>
-  </View>;
+  </RadioGroup>;
 }
