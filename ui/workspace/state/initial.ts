@@ -79,6 +79,7 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
         iconName: session?.iconName,
         context: session?.context ?? undefined,
         comment: session?.comment,
+        userVars: session?.userVars,
         mouseShape: session?.mouseShape,
         atPrompt: session?.atPrompt,
       });

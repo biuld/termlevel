@@ -75,6 +75,19 @@ impl Session {
                     self.info.lock().unwrap().comment = comment;
                     self.revision.fetch_add(1, Ordering::Release);
                 }
+                super::osc::Effect::UserVar { name, value } => {
+                    let mut info = self.info.lock().unwrap();
+                    if let Some(existing) = info.user_vars.iter_mut().find(|item| item.name == name)
+                    {
+                        existing.value = value;
+                    } else {
+                        info.user_vars.push(super::status::UserVar { name, value });
+                        if info.user_vars.len() > 32 {
+                            info.user_vars.remove(0);
+                        }
+                    }
+                    self.revision.fetch_add(1, Ordering::Release);
+                }
                 super::osc::Effect::Context(context) => {
                     self.info.lock().unwrap().context = context;
                     self.revision.fetch_add(1, Ordering::Release);
@@ -115,6 +128,7 @@ impl Session {
                     info.icon_name.clear();
                     info.context = None;
                     info.comment.clear();
+                    info.user_vars.clear();
                     info.progress = None;
                     info.activity = None;
                     info.status.agent_app = None;

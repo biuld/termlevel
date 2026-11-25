@@ -234,3 +234,17 @@ Uncommitted changes on top of `c626d24`.
 ### Unverified
 
 ConEmu itself was not run. The 9;11 comment appears only in the tooltip detail and was not inspected visually or with VoiceOver. Sleep and wait-input are ignored rather than emulated, and GUI macro, process execution, environment output and xterm emulation are refused by policy.
+
+## 2026-11-26 · OSC 1337 SetUserVar
+
+Uncommitted changes on top of `2ade157`.
+
+### Commands and tests
+
+- `./scripts/nsh check` passed. Log is `artifacts/osc1337-check.log`.
+- `cargo test -p termlevel-native --lib` passed 211/211. Scanner tests cover base64 decoding and refused keys; the real-PTY `iterm2_user_vars_replace_by_name_and_ignore_other_keys` sends two values for one name and confirms replacement. Log is `artifacts/osc1337-rust-tests.log`.
+- `./scripts/nsh test tests/terminal/Osc.test.tsx` passed 3/3 as a regression check. Log is `artifacts/osc1337-headless.log`.
+
+### Unverified
+
+iTerm2 itself was not run. The tooltip detail, including the three-variable cap, was not inspected visually or with VoiceOver. SetMark, StealFocus, SetProfile and OpenURL remain refused by policy.

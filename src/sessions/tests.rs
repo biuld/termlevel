@@ -538,6 +538,26 @@ fn terminal_identity_is_per_session_and_does_not_claim_a_ghostty_version() {
 }
 
 #[test]
+fn iterm2_user_vars_replace_by_name_and_ignore_other_keys() {
+    let mut manager = SessionManager::default();
+    let session = shell(&mut manager);
+    session.input(b"printf '\\033]1337;SetUserVar=agent=YnVzeQ==\\007'\n");
+    wait_for(|| {
+        let vars = session.info().user_vars;
+        vars.len() == 1 && vars[0].name == "agent" && vars[0].value == "busy"
+    });
+    session.input(b"printf '\\033]1337;SetUserVar=agent=ZG9uZQ==\\007'\n");
+    wait_for(|| {
+        let vars = session.info().user_vars;
+        vars.len() == 1 && vars[0].value == "done"
+    });
+    session.input(b"printf '\\033]1337;SetMark\\007\\033]1337;StealFocus\\007'\n");
+    wait_for(|| session.info().user_vars.len() == 1);
+    manager.shutdown();
+    wait_for(|| finished(&session));
+}
+
+#[test]
 fn conemu_title_message_and_comment_reach_the_session() {
     let mut manager = SessionManager::default();
     let session = shell(&mut manager);

@@ -6,6 +6,7 @@ export type TabProgress = import("termlevel/native").ProgressInfo;
 export type TabActivity = import("termlevel/native").ActivityInfo;
 export type TabStatus = import("termlevel/native").TerminalStatusInfo;
 export type TabContext = import("termlevel/native").SessionContext;
+export type TabUserVar = import("termlevel/native").UserVar;
 
 export interface Tab {
   id: string;
@@ -32,6 +33,8 @@ export interface Tab {
   context?: TabContext | null;
   /** Latest ConEmu OSC 9;11 task comment. Runtime-only. */
   comment?: string;
+  /** OSC 1337 SetUserVar values. Runtime-only. */
+  userVars?: TabUserVar[];
   /** OSC 22 pointer shape. Runtime-only. */
   mouseShape?: string;
   /** OSC 133 semantic-prompt state. Runtime-only. */
@@ -43,7 +46,7 @@ export interface SessionTransport {
   list(): Array<{
     id: string; cwd: string; title: string; state: string; exitCode?: number | null;
     error?: string | null; progress?: TabProgress | null; activity?: TabActivity | null;
-    currentCwd?: string | null; iconName?: string; context?: TabContext | null; comment?: string; mouseShape?: string; atPrompt?: boolean;
+    currentCwd?: string | null; iconName?: string; context?: TabContext | null; comment?: string; userVars?: TabUserVar[]; mouseShape?: string; atPrompt?: boolean;
     status?: TabStatus; statusRevision?: number; shellPhase?: string;
   }>;
   open(cwd: string): ReturnType<SessionTransport["list"]>[number];

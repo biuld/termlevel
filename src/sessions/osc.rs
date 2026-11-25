@@ -25,6 +25,10 @@ pub(crate) enum Effect {
     IconName(String),
     Title(String),
     Comment(String),
+    UserVar {
+        name: String,
+        value: String,
+    },
     Context(Option<SessionContext>),
     Reply(Vec<u8>),
 }
@@ -149,6 +153,7 @@ impl Scanner {
             }
             b"3008" => parse_context(&raw[end + 1..], self, effects),
             b"9" => parse_conemu(&raw[end + 1..], effects),
+            b"1337" => parse_iterm2(&raw[end + 1..], effects),
             _ => {}
         }
     }
@@ -294,6 +299,46 @@ fn parse_conemu(rest: &[u8], effects: &mut Vec<Effect>) {
         b"11" => effects.push(Effect::Comment(text.chars().take(256).collect())),
         _ => {}
     }
+}
+
+/// iTerm2 OSC 1337 keys. Only SetUserVar is display-safe; SetMark has no
+/// navigation surface and StealFocus, SetProfile and OpenURL are refused.
+fn parse_iterm2(rest: &[u8], effects: &mut Vec<Effect>) {
+    let Some(rest) = rest.strip_prefix(b"SetUserVar") else {
+        return;
+    };
+    let payload = rest
+        .strip_prefix(b"=")
+        .or_else(|| rest.strip_prefix(b";"))
+        .unwrap_or(rest);
+    let Some(eq) = payload.iter().position(|byte| *byte == b'=') else {
+        return;
+    };
+    let Some(name) = std::str::from_utf8(&payload[..eq]).ok() else {
+        return;
+    };
+    if name.is_empty()
+        || name.len() > 64
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
+    {
+        return;
+    }
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(&payload[eq + 1..])
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(&payload[eq + 1..]));
+    let Ok(value) = decoded else { return };
+    let Ok(value) = String::from_utf8(value) else {
+        return;
+    };
+    if value.chars().any(char::is_control) {
+        return;
+    }
+    effects.push(Effect::UserVar {
+        name: name.into(),
+        value: value.chars().take(1024).collect(),
+    });
 }
 
 fn clean_text(bytes: &[u8], limit: usize) -> Option<String> {
@@ -474,6 +519,25 @@ mod tests {
         let effects = scanner.observe(b"\x1b]1;vi\x1b\\");
         assert_eq!(effects, vec![Effect::IconName("vi".into())]);
         assert!(scanner.observe(b"\x1b]1;bad\x01name\x07").is_empty());
+    }
+
+    #[test]
+    fn iterm2_user_vars_decode_and_other_keys_are_refused() {
+        let mut scanner = Scanner::default();
+        let value = base64::engine::general_purpose::STANDARD.encode("busy");
+        let effects = scanner.observe(format!("\x1b]1337;SetUserVar=agent={value}\x07").as_bytes());
+        assert_eq!(
+            effects,
+            vec![Effect::UserVar {
+                name: "agent".into(),
+                value: "busy".into()
+            }]
+        );
+        assert!(
+            scanner
+                .observe(b"\x1b]1337;SetMark\x07\x1b]1337;StealFocus\x07\x1b]1337;OpenURL;https://example.com\x07")
+                .is_empty()
+        );
     }
 
     #[test]

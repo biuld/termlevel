@@ -114,6 +114,7 @@ impl Session {
                 icon_name: String::new(),
                 context: None,
                 comment: String::new(),
+                user_vars: Vec::new(),
                 state: "running".into(),
                 exit_code: None,
                 error: None,

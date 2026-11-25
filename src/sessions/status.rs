@@ -75,6 +75,13 @@ pub struct SessionContext {
     pub signal: Option<String>,
 }
 
+/// One OSC 1337 SetUserVar value.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct UserVar {
+    pub name: String,
+    pub value: String,
+}
+
 /// Low-frequency session metadata. No terminal output crosses this interface.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SessionInfo {
@@ -106,6 +113,8 @@ pub struct SessionInfo {
     pub context: Option<SessionContext>,
     /// Latest ConEmu OSC 9;11 comment, shown as task metadata.
     pub comment: String,
+    /// OSC 1337 SetUserVar values, newest write per name, capped at 32.
+    pub user_vars: Vec<UserVar>,
     /// OSC 22 pointer shape requested by the running program.
     pub mouse_shape: String,
     /// Whether OSC 133 says the cursor is on a shell prompt.

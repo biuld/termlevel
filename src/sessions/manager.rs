@@ -55,6 +55,7 @@ impl SessionManager {
                 icon_name: String::new(),
                 context: None,
                 comment: String::new(),
+                user_vars: Vec::new(),
                 state: "error".into(),
                 exit_code: None,
                 error: Some(error),

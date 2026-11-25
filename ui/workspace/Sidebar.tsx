@@ -255,7 +255,11 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
       const where = context.hostname ?? context.container ?? context.vm;
       return [context.kind || "context", context.user, where, context.comm].filter(Boolean).join(" ");
     };
-    const detail = () => [iconName(), contextLabel(), tab()?.comment, agent()?.name ?? status()?.app, status()?.detail,
+    const vars = () => {
+      const values = tab()?.userVars ?? [];
+      return values.length ? values.slice(0, 3).map((item) => `${item.name}=${item.value}`).join(" ") : undefined;
+    };
+    const detail = () => [iconName(), contextLabel(), tab()?.comment, vars(), agent()?.name ?? status()?.app, status()?.detail,
       status()?.pendingCount ? `${status()!.pendingCount} more need attention` : ""].filter(Boolean).join(" · ");
     const tabLabel = () => [summary(), detail(), tab()?.bell ? "terminal bell" : ""].filter(Boolean).join(", ");
     const lineColor = () => progress()?.state === "error" ? token("destructive")
