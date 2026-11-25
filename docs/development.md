@@ -13,7 +13,7 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `ui/workspace/` | Workspace state, snapshot and persistence, sidebar, groups, tiling and native window UI. |
 | `ui/git/` | Repository selection, Changes, History, branch and worktree views, and commit lanes. |
 | `ui/files/` | Group file tree, file previews and text editing, Git status overlays and directory-watch subscriptions. |
-| `ui/search/` | Floating file-content search, its transport and result list. |
+| `ui/search/` | Floating Search Everywhere panel, its transports and result list. |
 | `ui/settings/` | Settings UI. |
 | `ui/notifications/` | Notification-history subscription, macOS system banners, panel and rows. |
 | `ui/terminal/` | Native terminal display and find bar. |
@@ -21,6 +21,7 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `src/` | Rust application crate: native exports, runtime, session ownership, terminal adaptation and platform integration. |
 | `src/files/` | Single-level listings, bounded text reads and saves, expanded-directory watches and file actions. |
 | `src/search/` | Bounded full-text search over a group directory using ripgrep's libraries. |
+| `src/gestures/` | Platform-independent modifier double-tap detection. |
 | `src/git_discovery/` | Shared repository directories, context discovery and directory watches. |
 | `src/git/` | Read-only Git CLI, read leases and per-view read state. |
 | `src/git_ops/` | Explicit Git operations: fetch, pull, push, checkout, branch and worktree management. |
@@ -43,7 +44,7 @@ TSX:
 - `app` may compose `workspace`, `settings`, `notifications`, `terminal`, `search` and `shared`.
 - `workspace` state modules do not import `app` or terminal presentation components. `TilingCanvas` is the composition point from workspace to the terminal surface.
 - `terminal` may consume workspace state contracts, but it does not create application windows or take over process lifecycle.
-- `search` receives the group root and a transport as props; it does not import workspace state.
+- `search` receives the group root, terminal hits and a transport as props; it does not import workspace state.
 - `shared` does not import any business module.
 - Workspace state uses NSH signals and native services; it is not a pure functional domain layer. Tiling tree transforms and snapshot parsing keep separate entry points.
 
@@ -51,7 +52,7 @@ Rust:
 
 - `src/lib.rs` only registers exports and native components.
 - `SessionManager` in `src/sessions/manager.rs` owns the PTY, child process and worker threads. Only explicit session operations create or close processes.
-- `src/terminal.rs` adapts Ghostty state to the application. `src/session_view/` owns display and interaction. Platform objects live only under `session_view/platform/`.
+- `src/terminal.rs` adapts Ghostty state to the application. `src/session_view/` owns display and interaction. Platform objects live only under `session_view/platform/`. `src/gestures/` holds only the platform-independent detector; the AppKit monitor lives under `session_view/platform/macos/`.
 - `crates/ghostty-vt` and `crates/ghostty-vt-sys` do not depend on NSH, the PTY layer or the application. Pass owned data across threads; handle synchronization and callback rules are in [crates/ghostty-vt/THREADING.md](../crates/ghostty-vt/THREADING.md).
 - Add a module where its responsibility belongs; a shared mechanism has one owner. Do not add a crate per component.
 

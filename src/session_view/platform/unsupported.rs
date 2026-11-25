@@ -2,7 +2,10 @@
 //! placeholder, not a renderer or a claim of working non-macOS PTY support.
 use crate::{session_view::paint::Scene, sessions::Session};
 use nsh_core::prelude::*;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU8},
+};
 
 pub(in crate::session_view) fn surface(
     _scene: impl Fn() -> Scene + 'static,
@@ -27,6 +30,14 @@ pub(in crate::session_view) fn install_input(
     _lh: Prop<Points>,
 ) {
     // NSH shortcut and field-editor input remains the portable fallback.
+}
+
+pub(in crate::session_view) fn install_modifier_gestures(
+    _fired: Arc<AtomicU8>,
+    _gate: Arc<AtomicBool>,
+    _target: Arc<AtomicU8>,
+) -> Box<dyn FnOnce()> {
+    Box::new(|| {})
 }
 
 pub(in crate::session_view) fn synthetic_keys() -> bool {

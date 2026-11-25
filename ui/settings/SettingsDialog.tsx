@@ -36,7 +36,7 @@ const shortcuts: { label: string; keys?: string; literal?: string }[] = [
   { label: "New group", keys: "mod+shift+g" },
   { label: "Find terminal", keys: "mod+k" },
   { label: "Find in terminal", keys: "mod+f" },
-  { label: "Search files", literal: "Double Shift" },
+  { label: "Search everywhere", literal: "Double Shift" },
   { label: "Open link under pointer", keys: "mod+shift+o" },
   { label: "Toggle sidebar", keys: "mod+b" },
   { label: "Next terminal", keys: "ctrl+tab" },

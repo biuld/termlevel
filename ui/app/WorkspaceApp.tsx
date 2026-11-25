@@ -1,19 +1,18 @@
-import { effect, keymap, platform, Scroll, setColorScheme, signal, Text, token, View, type KeyEvent, type ViewRef } from "nsh";
+import { effect, keymap, platform, Scroll, setColorScheme, signal, Text, token, View, type ViewRef } from "nsh";
 import { Button, Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, currentWindow, Menu, titleBar } from "nsh/desktop";
-import { Runtime, Sessions, TerminalEngine } from "termlevel/native";
+import { ModifierGestures, Runtime, Sessions, TerminalEngine } from "termlevel/native";
 import { TilingCanvas } from "../workspace/TilingCanvas";
 import { nativeGit } from "../git/native-git";
 import { nativeFileTransport } from "../files/native-files";
 import { revealInFiles } from "../files/open-at";
 import { nativeSearch } from "../search/native-search";
 import { SearchPanel } from "../search/SearchPanel";
-import type { SearchTransport } from "../search/types";
+import type { SearchTransport, TerminalHit } from "../search/types";
 import type { GitTransport } from "../git/git-types";
 import type { FilesTransport } from "../files/types";
 import { Action, AppDialog, DialogActions, fieldClass, IconButton } from "../shared/controls";
 import { Icon } from "../shared/icons";
-import { ModifierDoubleTap, modifierName } from "./modifier-double-tap";
 import { GroupPathDialog } from "../workspace/GroupPathDialog";
 import { createNotificationCenter } from "../notifications/notifications";
 import { NotificationPanel } from "../notifications/NotificationPanel";
@@ -91,7 +90,6 @@ export function WorkspaceApp(props: {
   const finding = signal(false);
   const findQuery = signal("");
   const searchOpen = signal(false);
-  const doubleShift = new ModifierDoubleTap({ modifier: "shift" });
   let searchAnchor: ViewRef | undefined;
   const appearance = signal<Appearance>(props.snapshot?.appearance ?? "system");
   const tabDropAction = signal<TabDropAction>(props.snapshot?.tabDropAction ?? "group");
@@ -128,9 +126,6 @@ export function WorkspaceApp(props: {
     void flushWorkspace();
     if (!preview) Sessions.shutdown();
   });
-  win.on("focusChange", ({ focused }) => {
-    if (!focused) doubleShift.feed({ kind: "focusLost" });
-  });
   Application.on("quit", async () => {
     await flushWorkspace();
     if (preview) return;
@@ -159,19 +154,6 @@ export function WorkspaceApp(props: {
   }
   function openSearch() {
     if (canOpenSearch()) searchOpen.set(true);
-  }
-  function onKeyDown(event: KeyEvent) {
-    const name = modifierName(event.key);
-    if (!name) {
-      doubleShift.feed({ kind: "other", at: Date.now() });
-      return;
-    }
-    if (doubleShift.feed({ kind: "down", modifier: name, modifiers: event.modifiers, at: Date.now() })) openSearch();
-  }
-  function onKeyUp(event: KeyEvent) {
-    const name = modifierName(event.key);
-    if (!name) return;
-    if (doubleShift.feed({ kind: "up", modifier: name, modifiers: event.modifiers, at: Date.now() })) openSearch();
   }
   function openSearchResult(path: string, line: number, column: number) {
     const id = store.workspaceKey();
@@ -282,7 +264,7 @@ export function WorkspaceApp(props: {
       { label: "Toggle sidebar", shortcut: "mod+b", onSelect: shortcuts["mod+b"] },
       { label: "Find a terminal…", shortcut: "mod+k", onSelect: actions.search },
       { label: "Find in terminal…", shortcut: "mod+f", onSelect: () => finding.set(true) },
-      { label: "Search files…", onSelect: openSearch },
+      { label: "Search everywhere…", onSelect: openSearch },
       { type: "separator" },
       { label: "Split right", shortcut: "mod+d", onSelect: shortcuts["mod+d"] },
       { label: "Split down", shortcut: "mod+shift+d", onSelect: shortcuts["mod+shift+d"] },
@@ -294,13 +276,26 @@ export function WorkspaceApp(props: {
     { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }] },
   ]);
 
-  const searchResults = () => store.tabs().filter((tab) =>
-    `${tab.title} ${tab.liveCwd ?? tab.cwd} ${store.groupTitle(tab.groupId)}`.toLowerCase().includes(query().toLowerCase()));
+  const terminalMatches = (needle: string) => store.tabs().filter((tab) =>
+    `${tab.title} ${tab.liveCwd ?? tab.cwd} ${store.groupTitle(tab.groupId)}`.toLowerCase().includes(needle.toLowerCase()));
+  const searchResults = () => terminalMatches(query());
+  function searchTerminals(needle: string): TerminalHit[] {
+    const trimmed = needle.trim();
+    if (!trimmed) return [];
+    return terminalMatches(trimmed).slice(0, 20).map((tab) => ({
+      id: tab.id,
+      title: tab.title,
+      detail: `${store.groupTitle(tab.groupId)} · ${tab.liveCwd ?? tab.cwd}`,
+    }));
+  }
+  function openTerminal(id: string) {
+    if (!store.tab(id)) return;
+    store.select(id);
+    searchOpen.set(false);
+  }
 
-  // The wrapper hears modifier transitions from whichever view has the focus.
-  return <View class="flex-1 flex-col" onKeyDown={onKeyDown} onKeyUp={onKeyUp}>
-    <TerminalEngine class="relative flex-1 bg-chrome font-sans text-foreground"
-      onLayout={({ bounds }) => { if (windowHeight() !== bounds.size.height) windowHeight.set(bounds.size.height); if (windowWidth() !== bounds.size.width) windowWidth.set(bounds.size.width); }}>
+  return <TerminalEngine class="relative flex-1 bg-chrome font-sans text-foreground"
+    onLayout={({ bounds }) => { if (windowHeight() !== bounds.size.height) windowHeight.set(bounds.size.height); if (windowWidth() !== bounds.size.width) windowWidth.set(bounds.size.width); }}>
     <View testID="window-toolbar" desktop={{ windowDrag: true }}
       class="relative h-(--height-titlebar) shrink-0 flex-row items-center"
       style={{ paddingLeft: titleBar().left + token("gap-pane"), paddingRight: titleBar().right + token("gap-pane") }}>
@@ -326,12 +321,7 @@ export function WorkspaceApp(props: {
         }} />
         <IconButton icon="files" label="Files" testID="titlebar-files" onPress={openCurrentFiles} />
         <IconButton icon="folderPlus" label="New group" testID="new-group" onPress={actions.newGroup} />
-        <IconButton icon="search" label="Search" testID="find-terminal" onPress={() => {
-          void Menu.popup([
-            { label: "Find a terminal…", onSelect: actions.search },
-            { label: "Search files…", onSelect: openSearch },
-          ]);
-        }} />
+        <IconButton icon="search" label="Search" testID="search-files" onPress={openSearch} />
         <View ref={ref => { notificationAnchor = ref; }} class="relative">
           <IconButton icon="bell" label={notifications.unread() ? `Notifications (${notifications.unread()} unread)` : "Notifications"} testID="notifications" selected={notifying()}
             onPress={() => { notifying.update(value => !value); if (notifying()) notifications.read(); }} />
@@ -478,8 +468,11 @@ export function WorkspaceApp(props: {
         root={store.group(store.workspaceKey())?.cwd ?? ""}
         groupTitle={store.groupTitle(store.workspaceKey() || null)}
         transport={search} windowHeight={windowHeight()} windowWidth={windowWidth()}
+        searchTerminals={searchTerminals} openTerminal={openTerminal}
         close={() => searchOpen.set(false)} openResult={openSearchResult} />
     }</If>
+    <ModifierGestures modifier="shift" active={!preview}
+      onDoubleTap={({ modifier }) => { if (modifier === "shift") openSearch(); }} />
     <SettingsDialog open={settings()} dismiss={() => settings.set(false)} appearance={appearance}
       terminalIdentity={terminalIdentity} fontSize={store.fontSize} version={version} preview={preview} scrollback={store.scrollback} clipboardRead={store.clipboardRead}
       workingIndicator={workingIndicator} tabDropAction={tabDropAction}
@@ -487,7 +480,6 @@ export function WorkspaceApp(props: {
       linkSchemes={store.linkSchemes} linkUrls={store.linkUrls} linkPaths={store.linkPaths} linkRules={store.linkRules}
       systemNotifications={systemNotifications} systemNotificationStatus={systemNotificationStatus} setSystemNotifications={toggleSystemNotifications}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
-    </TerminalEngine>
-  </View>;
+  </TerminalEngine>;
 }
 

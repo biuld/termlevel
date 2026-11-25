@@ -6,3 +6,11 @@ export type { SearchMatch, SearchOptions, SearchRange, SearchResults } from "ter
 export interface SearchTransport {
   query(root: string, query: string, options: SearchOptions): Promise<SearchResults>;
 }
+
+/** One open terminal in the Search Everywhere result list. */
+export interface TerminalHit {
+  id: string;
+  title: string;
+  /** Group and working directory, as one line. */
+  detail: string;
+}

@@ -2,6 +2,7 @@
 
 mod diag;
 mod file_drop;
+mod gestures;
 mod input;
 mod keys;
 mod link;
@@ -12,6 +13,8 @@ mod scroll;
 mod surface;
 mod view;
 pub(crate) mod window;
+
+pub(crate) use gestures::ModifierGestures;
 
 use crate::sessions::{SessionInfo, manager};
 use nsh_core::prelude::*;

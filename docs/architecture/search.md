@@ -1,34 +1,40 @@
 # Search
 
-Search finds text in the selected group's files and opens a match in the Files editor. Double Shift opens the panel, as IntelliJ's Search Everywhere does; the current result surface searches file contents only. This document describes the implemented data path and bounds. Path containment and editing belong to [Files](files.md); visual rules are in [UI design](../design/ui.md); ownership is in [development.md](../development.md).
+Search Everywhere finds open terminals across the workspace and text in the selected group's files in one floating panel. Double Shift opens it, as IntelliJ's Search Everywhere does; the top-bar search button and the View menu are equivalent entries. This document describes the implemented data path and bounds. Path containment and editing belong to [Files](files.md); visual rules are in [UI design](../design/ui.md); ownership is in [development.md](../development.md).
 
 ## Purpose and non-goals
 
-The panel searches the group directory that Files uses. It returns a bounded list of matching lines with 1-based line numbers and UTF-16 columns, and Enter reveals one in Files at that position. Case and regular-expression options are explicit; the default is a case-insensitive literal.
-
-It does not index the tree, replace text, search file names, symbols or actions yet, or search across groups. It does not keep query history; that remains a separate roadmap item. Hidden and ignored files are opt-in in the engine but the current panel exposes neither switch.
+- Terminals match their title, live working directory and group, ignoring case, across every group.
+- File contents match the selected group's directory, using the same root as Files. Results open in the Files editor at the line and column.
+- Search does not index the tree, replace text, or search file names, symbols or actions yet. File contents are group-scoped; terminal results are workspace-wide. It does not keep query history.
+- Terminal results work in preview and without a group. File results need a group and a search transport; the status line says which part is unavailable.
 
 ## Data path
 
 ```text
 TSX SearchPanel
-  query(root, query, options) ── Rust Search
-                                   blocking off the engine thread
-                                   admission: two concurrent tasks
-                                   ignore::WalkBuilder
-                                     .gitignore, hidden, max file size
-                                   grep-regex matcher per line
-                                   grep-searcher line scan per file
-                                   ▼
-                         SearchResults { matches, files, truncated, timed_out }
+  terminal query ── workspace tabs ── title, live cwd, group (synchronous)
+  file query ───── 150 ms debounce ── Rust Search
+                                        blocking off the engine thread
+                                        admission: two concurrent tasks
+                                        ignore::WalkBuilder
+                                          .gitignore, hidden, max file size
+                                        grep-regex matcher per line
+                                        grep-searcher line scan per file
+                                        ▼
+                              SearchResults { matches, files, truncated, timed_out }
 
-  result → revealInFiles → openFiles / patchFiles / filesReveal
-         → FilesPanel reveal effect → Editor setSelections + revealPosition
+  rows = terminal hits, then matching lines
+  Enter on a terminal ── store.select(id)
+  Enter on a line ────── revealInFiles → openFiles / patchFiles / filesReveal
+                          → FilesPanel reveal effect → Editor setSelections + revealPosition
 ```
 
-The panel owns transient query, option, result and selection signals; they reset when it unmounts. `WorkspaceApp` owns the open flag, adds it to the modal gate that blocks terminal input, and supplies the group root. Preview mode has no native search transport, so the panel reports that search is unavailable and reads no disk.
+The panel owns transient query, scope, option, result, terminal-row and selection state; they reset when it unmounts. `WorkspaceApp` owns the open flag, adds it to the modal gate that blocks terminal input, supplies the group root and filters `store.tabs()` for terminal hits. Preview mode has no native file-search transport, so file results are skipped; terminal results still work.
 
-## Search contract
+## Result contract
+
+File results are unchanged:
 
 ```rust
 struct SearchOptions {
@@ -64,6 +70,8 @@ struct SearchResults {
 - Columns and ranges are converted from match byte offsets to UTF-16 units. The Files editor's reveal path uses JS string units, so CJK and emoji before a match stay aligned.
 - Long lines keep a 240-unit window around the first match and mark the cut with `…`; ranges are relative to the returned text.
 
+A terminal hit is `{ id, title, detail }`, where `detail` is `group · live cwd`. Hits are filtered case-insensitively and capped at 20. An empty query shows no terminal rows.
+
 ## Bounds and cancellation
 
 | Bound | Value |
@@ -72,30 +80,30 @@ struct SearchResults {
 | Matching lines | 200 |
 | Files with matches | 100 |
 | Filesystem entries visited | 50,000 |
-| Time | 3 s |
+| File scan time | 3 s |
 | Query length | 1,024 characters |
-| Concurrent scans | 2 |
-| Panel debounce | 150 ms |
+| Concurrent file scans | 2 |
+| File-search debounce | 150 ms |
+| Terminal hits | 20 |
 
-A process-wide generation token marks the newest query; older walks stop at their next file or match and their results are ignored by the panel. The panel also ignores a response whose request is no longer the newest. Reaching a match, file or time bound sets `truncated` or `timed_out`; the status line reports the partial result.
+A process-wide generation token marks the newest file query; older walks stop at their next file or match and their results are ignored by the panel. The panel also ignores a file response whose request is no longer the newest. Reaching a match, file or time bound sets `truncated` or `timed_out`; the status line reports the partial result. Terminal filtering is synchronous and has no cancellation.
 
 ## Double Shift
 
-`ui/app/modifier-double-tap.ts` is a generic detector for two clean taps of one modifier. Its current configuration is Shift:
+NSH 0.6 reports modifier transitions as key events only when the focused responder is an NSH view. The terminal's field editor is a native `NSTextView`, so `onKeyDown` never sees Shift while a terminal has focus. The gesture therefore has three parts:
 
-- The two presses must be at most 300 ms apart.
-- It fires on the **second release**, so a capital letter typed while Shift is held cancels the gesture.
-- Any other key, another modifier, losing the window focus, or more than 100 ms after another key resets it.
-- It only observes; it does not consume the Shift events, so the terminal or editor still receives them.
+- `src/gestures/` is a platform-independent detector for two clean taps of any modifier, with optional required modifiers, a 300 ms window and tests.
+- `src/session_view/gestures.rs` mounts the `ModifierGestures` component. It owns an atomic the platform monitor writes and a 30 ms engine interval that emits `onDoubleTap` when the atomic changes.
+- `src/session_view/platform/macos/gestures.rs` installs one window-level AppKit local monitor for `FlagsChanged`, key downs and mouse downs. It checks that the app is active, observes without consuming, feeds the detector, and is removed with the component.
 
-`WorkspaceApp` feeds it from `onKeyDown` / `onKeyUp` on the window-level wrapper. NSH's macOS backend reports modifier transitions as named `KeyDown` / `KeyUp` events (`Shift`, `Control`, `Alt`, `Meta`) with their physical `code`. The detector is not opened over another dialog; Files and Git views do not block it. Double Shift is not a keymap binding and cannot be shown as a chord; the View menu, the title-bar search menu and Settings → Shortcuts name it instead.
+The rules are IntelliJ's: two clean taps within 300 ms, fired on the **second release**; another key, another modifier, losing focus or a press more than 100 ms after another key resets it. Shift events still reach the terminal and the field editor. `WorkspaceApp` gates the resulting event while another dialog is open; Files and Git views do not block it. Double Shift is not a keymap binding and cannot be shown as a chord; the top-bar search button, the View menu and Settings → Shortcuts name it instead.
 
 Some input methods use Shift to switch languages. The gesture still opens search in that case; manual acceptance with the user's IME remains open in the [roadmap](../roadmap.md).
 
-## Opening a match
+## Opening a result
 
-`revealInFiles(store, groupId, relative, line, column)` is shared by terminal file links and search results. It refuses when the group is unavailable, when a different file has unsaved edits, or when parent expansion exceeds its cap. Otherwise it selects the group, opens Files, expands the parents, patches the selection and publishes a one-shot `FilesReveal`; `FilesPanel` waits for the text load and then reveals the position. A failed reveal keeps the panel open and reports why, instead of silently dropping the jump.
+A terminal row selects its tab and closes the panel; a collapsed group expands. A file row uses `revealInFiles(store, groupId, relative, line, column)`, shared with terminal file links. It refuses when the group is unavailable, when a different file has unsaved edits, or when parent expansion exceeds its cap. Otherwise it selects the group, opens Files, expands the parents, patches the selection and publishes a one-shot `FilesReveal`; `FilesPanel` waits for the text load and then reveals the position. A failed reveal keeps the panel open and reports why, instead of silently dropping the jump.
 
 ## Verification
 
-Rust unit tests cover literals, case, regex, multiple ranges, UTF-16 columns with CJK and emoji, CRLF, hidden and ignored files, binary and oversized skips, result caps, invalid patterns, empty queries and long-line windows. The detector has pure tests for timing, resets, required modifiers and modifier genericity. Headless workspace tests cover opening the panel, opening a selected result, option changes, empty states, Escape and the no-group and preview messages. Double Shift itself and IME interaction need native or manual acceptance because headless tests cannot emit standalone modifier transitions.
+Rust unit tests cover the file engine (literals, case, regex, UTF-16 columns with CJK and emoji, CRLF, hidden and ignored files, binary and size skips, caps, invalid patterns and long-line windows) and the generic modifier detector (timing, second-release firing, resets, required modifiers and modifier genericity). Headless workspace tests cover opening the panel, opening a file result in Files, terminal results with and without a group, terminal selection, option changes, empty states, Escape and preview behavior. The native monitor and the real Double Shift gesture need manual acceptance because headless tests cannot emit standalone modifier transitions.

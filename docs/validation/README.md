@@ -23,7 +23,7 @@ Each entry uses `## <date> · <title>`, with `###` subsections for commands, nat
 | [workspace.md](workspace.md) | Sidebar, tabs, groups, window layout, theme surfaces, settings UI, notifications panel, tiling, first-run and persistence |
 | [git.md](git.md) | Repository discovery, Changes, History, worktrees, read isolation and explicit Git operations |
 | [files.md](files.md) | Group file tree, text editing and Git status marks |
-| [search.md](search.md) | Group file search, Double Shift detection, result bounds and the Files jump |
+| [search.md](search.md) | Search Everywhere: terminals, file search, Double Shift detection, result bounds and the Files jump |
 | [osc-status.md](osc-status.md) | OSC capability inventory, PWD/OSC 22/OSC 133, progress and program status, agent icons |
 | [packaging.md](packaging.md) | Application bundle and asset packaging |
 | [development.md](development.md) | Baseline checks, environment, directory conventions and development-host recovery |

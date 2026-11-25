@@ -9,8 +9,7 @@ const options = {
 };
 
 async function openSearch(app: App) {
-  await app.press("id:find-terminal");
-  await app.chooseMenuItem("Search files…");
+  await app.press("id:search-files");
   await app.waitFor("id:search-panel");
 }
 
@@ -42,7 +41,7 @@ test("the case toggle reaches the search and updates the results", async () => {
 test("an empty query and no matches have their own states", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
   await openSearch(app);
-  await app.waitFor("text:Search file contents in this group.");
+  await app.waitFor("text:Search terminals and file contents.");
   await app.type("id:search-files-query", "zzz");
   await app.waitFor("text:No matches.");
   app.dispose();
@@ -56,17 +55,37 @@ test("escape closes the panel", async () => {
   app.dispose();
 });
 
-test("search asks for a group when the workspace has none", async () => {
+test("scope tabs filter terminals and file contents", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
-  await app.press("id:workspace-ungrouped");
   await openSearch(app);
-  await app.waitFor("text:Select a group to search its files.");
+  await app.type("id:search-files-query", "needle");
+  await app.waitFor("id:search-result-0");
+  await app.press("id:search-scope-terminals");
+  await app.waitFor("text:No terminals.");
+  expect(app.shows("id:search-result-0")).toBe(false);
+  await app.press("id:search-scope-files");
+  await app.waitFor("id:search-result-0");
   app.dispose();
 });
 
-test("search is unavailable in preview without a transport", async () => {
+test("search finds terminals without a group and opens one", async () => {
+  const app = await open("./fixtures/SearchApp.tsx", options);
+  await app.press("id:workspace-ungrouped");
+  await openSearch(app);
+  await app.type("id:search-files-query", "Terminal");
+  await app.waitFor("id:search-terminal-home");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:terminal-home");
+  expect(app.shows("id:search-panel")).toBe(false);
+  app.dispose();
+});
+
+test("terminals match when file contents are unavailable", async () => {
   const app = await open("./fixtures/PreviewApp.tsx", options);
   await openSearch(app);
-  await app.waitFor("text:Search is unavailable in preview.");
+  await app.type("id:search-files-query", "Color");
+  await app.waitFor("id:search-terminal-colors");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:terminal-colors");
   app.dispose();
 });

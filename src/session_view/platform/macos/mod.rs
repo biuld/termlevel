@@ -1,6 +1,7 @@
 //! AppKit backend. All terminal NSView, CoreText and local-event-monitor code
 //! lives here; none of these objects may cross the scene channel or own a PTY.
 
+mod gestures;
 mod keyboard;
 #[cfg(debug_assertions)]
 pub(super) mod probe;
@@ -12,7 +13,10 @@ use crate::{
     sessions::Session,
 };
 use nsh_core::prelude::*;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU8},
+};
 
 pub(crate) fn register_components(components: &nsh_platform_macos::Components) {
     view::register(components);
@@ -32,6 +36,14 @@ pub(in crate::session_view) fn install_input(
     lh: Prop<Points>,
 ) {
     keyboard::install(session, active, cw, lh);
+}
+
+pub(in crate::session_view) fn install_modifier_gestures(
+    fired: Arc<AtomicU8>,
+    gate: Arc<AtomicBool>,
+    target: Arc<AtomicU8>,
+) -> Box<dyn FnOnce()> {
+    gestures::install(fired, gate, target)
 }
 
 pub(in crate::session_view) fn synthetic_keys() -> bool {

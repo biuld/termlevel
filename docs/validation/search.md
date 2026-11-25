@@ -53,3 +53,47 @@ No finding names `src/search/` or the new search UI.
 - Narrow-window layout, VoiceOver ordering and labels, light and dark appearances, and the pointer and keyboard feel of the result list.
 
 These remain in the [roadmap](../roadmap.md) manual acceptance list. Preview fixtures and headless results are not real shell or real-disk evidence.
+
+## 2026-11-25 · Native Double Shift and Search Everywhere
+
+### State
+
+`master` at `14b0652` with the native gesture, unified terminal results and panel design changes uncommitted when the commands ran. The previous entry records the first TSX-only attempt.
+
+### Why the first gesture did not work
+
+In a real window, Double Shift did nothing. NSH 0.6 reports modifier transitions as key events only when the focused responder is an NSH view; its macOS `focused()` returns `None` for the terminal's plain `NSTextView` field editor. The TSX detector attached to `onKeyDown` therefore never saw Shift while a terminal had focus.
+
+### Change
+
+- `src/gestures/` is a platform-independent detector for two clean taps of any modifier, with required modifiers and 12 Rust tests. It replaces `ui/app/modifier-double-tap.ts` and its TS test.
+- `src/session_view/gestures.rs` mounts `ModifierGestures`: the platform monitor stores the fired modifier in an atomic and a 30 ms engine interval emits `onDoubleTap`.
+- `src/session_view/platform/macos/gestures.rs` installs one window-level AppKit local monitor for `FlagsChanged`, key downs and mouse downs. It checks that the app is active, observes without consuming, and is removed with the component.
+- The title-bar search button opens Search Everywhere directly. The panel now merges all-group terminals with the selected group's file contents, with `All` / `Terminals` / `Files` scopes, section labels, a designed empty state and a footer status. Terminals remain available in preview and without a group.
+
+### Commands
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | passed |
+| `git diff --check` | passed |
+| `./scripts/nsh check` | passed |
+| `./scripts/nsh build` | passed; `App.tsx` bundled |
+| `cargo test --lib` | 198 passed, 0 failed |
+| `cargo test gestures` | 12 passed, 0 failed |
+| `./scripts/nsh test tests/workspace/Search.test.tsx` | 7 passed, 0 failed |
+| `./scripts/nsh test tests/files/OpenAt.test.tsx` | 5 passed, 0 failed |
+| `./scripts/nsh test --junit artifacts/headless-tests.xml` | 393 tests, 392 passed, 1 failed |
+
+The one failure is the same pre-existing `tests/workspace/Tiling.test.tsx` case at line 155 (`id:split-unit-playground >> id:tab-home`), reproduced on `f01b0bd` before the UI work. It remains visible.
+
+`cargo clippy --workspace --all-targets -- -D warnings` still reports only the four pre-existing findings listed in the previous entry; no finding names `src/gestures/`, `src/search/` or the new UI.
+
+### Not covered
+
+- The native monitor in a real window: Double Shift while a terminal has focus, while the Files editor has focus, with Spotlight or another app taking focus, and with a Chinese input method that uses Shift to switch languages.
+- Visual acceptance of the redesigned panel in light and dark appearances, narrow windows, VoiceOver order and labels, and pointer feel. No screenshot of the redesigned Search Everywhere was captured.
+- A real search over a large repository: truncation at 200 matches / 100 files, the 3 s timeout, `.gitignore` outside a Git repository, symlinked files and unreadable directories.
+- The caret and scroll position after a Files reveal on real files, and the unsaved-edits refusal path.
+
+These remain in the [roadmap](../roadmap.md) manual acceptance list. Headless results and preview fixtures are not real shell, real-disk or real-window evidence.

@@ -12,7 +12,7 @@ This document records unfinished work; it is not a changelog. Current behavior b
 - **Status and notifications:** OSC 7501 program status, OSC 9;4 progress, OSC 7 live working directory, OSC 22 pointer shape, OSC 133 prompt state, OSC 9 / OSC 777 notifications, BEL alerts, an in-app notification history and optional macOS system notifications for every source.
 - **Git:** per-group Changes and History, multi-repository discovery and selection, status and diffs, commit lanes, branches, remotes, tags and worktrees; fetch, fast-forward pull, push, checkout, branch creation and deletion, and worktree management.
 - **Files:** per-group directory tree rooted at the group directory, bounded UTF-8 text editing, Git status letters and relative-to-HEAD editor marks, file actions, and non-recursive macOS directory watching for expanded folders.
-- **Search:** group-scoped file-content search from Double Shift, with case and regular-expression options, bounded results and a jump into Files at the matching line.
+- **Search:** Search Everywhere from Double Shift, matching open terminals across the workspace and file contents in the selected group, with case and regular-expression options, bounded file results and a jump into Files at the matching line.
 - **Persistence:** workspace structure, layout, group and tab state, tool views, settings, fonts, scrollback limit and terminal identity survive restart. Restart opens new shells in saved directories; it does not restore old processes.
 - **Automation:** headless suites and macOS AppKit acceptance cover the implemented behavior. Manual GUI acceptance, cross-platform acceptance, packaging and several real-world compatibility scenarios remain open.
 
@@ -27,7 +27,7 @@ Native automation does not replace sustained human use. Record each item in the 
 - [ ] Performance under sustained load: many sessions, continuous output, large scrollback, memory growth and frame timing. Record measurements instead of impressions.
 - [ ] Accessibility: VoiceOver reading order and labels, Reduce Motion with static working indicators, long titles, multiple font sizes, and pinned / grouped combinations.
 - [ ] State and history: long notification histories, high-frequency agent status reports, unread/read transitions, closed-source navigation, and status behavior at prompt boundaries.
-- [ ] Search: Double Shift with a Chinese input method, rapid capital-letter typing, case and regular-expression toggles, long lines, the result cap, and a jump into Files with unsaved edits.
+- [ ] Search: Double Shift with a Chinese input method, rapid capital-letter typing, terminal result selection, case and regular-expression toggles, long lines, the result cap, and a jump into Files with unsaved edits.
 - [ ] System notifications: the permission prompt, banners while Termlevel is in front and behind another app, pressing a banner to reach its source, dismissing and clearing banners, the disabled switch, and behavior from a packaged `.app` rather than the development host.
 
 See the [terminal design](design/terminal.md), [tiling design](design/tiling.md), [OSC and status design](design/osc-status.md) and [UI design](design/ui.md) for the intended behavior.
@@ -66,7 +66,7 @@ Only explicit session operations may create or close processes; a view remount, 
 
 - [ ] Session configuration for starting new shells and terminals.
 - [ ] Search history, distinct from the existing find-in-scrollback behavior.
-- [ ] Search modes beyond file contents: file names, terminals and actions in the same surface.
+- [ ] Search modes beyond terminals and file contents: file names, symbols and actions in the same surface.
 - [ ] A setting to turn the Double Shift gesture off for input methods that use Shift to switch languages.
 - [ ] Shell integration beyond the current OSC 133 prompt state.
 - [ ] Rich link previews beyond the safe hover hint.

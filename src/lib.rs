@@ -3,6 +3,7 @@
 mod clipboard;
 mod dialog_keys;
 mod files;
+mod gestures;
 mod git;
 mod git_discovery;
 mod git_ops;
@@ -35,6 +36,7 @@ fn native(registry: &mut Registry) {
         .module::<sessions::Sessions>()
         .register::<dialog_keys::DialogKeys>()
         .register::<dialog_keys::ResizeKeys>()
+        .register::<session_view::ModifierGestures>()
         .register::<terminal::TerminalEngine>()
         .register::<runtime::TerminalMetrics>()
         .register::<session_view::SessionTerminal>();

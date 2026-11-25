@@ -21,7 +21,7 @@ Historical handoff snapshots and completed plans are not kept in the tree. Use g
 | [architecture/workspace.md](architecture/workspace.md) | Current | TSX workspace state, native window UI, tiling and persistence |
 | [architecture/git.md](architecture/git.md) | Current | Repository discovery, Git read pipeline, Changes, History and explicit operations |
 | [architecture/files.md](architecture/files.md) | Current | Group directory browsing, text editing, Git status and directory watching |
-| [architecture/search.md](architecture/search.md) | Current | Group text search, result bounds, Double Shift and the Files jump |
+| [architecture/search.md](architecture/search.md) | Current | Search Everywhere: terminals, group file contents, result bounds, Double Shift and the Files jump |
 | [architecture/notifications.md](architecture/notifications.md) | Current | In-app notification history, sources and panel behavior |
 | [design/ui.md](design/ui.md) | Current | Layout, surfaces, typography, color, dialogs, settings and theme rules |
 | [design/terminal.md](design/terminal.md) | Current | Fixed-cell renderer, input, search, selection, SurfaceController and frame scheduling |
@@ -31,7 +31,7 @@ Historical handoff snapshots and completed plans are not kept in the tree. Use g
 | [screenshots.md](screenshots.md) | Gallery | Captured workspace, Git, Files, settings and terminal views |
 | [validation/README.md](validation/README.md) | Evidence | Validation policy, environment baseline and topic index |
 | [validation/files.md](validation/files.md) | Evidence | Dated Files evidence: tree, editing and Git status marks |
-| [validation/search.md](validation/search.md) | Evidence | Dated Search evidence: engine, Double Shift and the Files jump |
+| [validation/search.md](validation/search.md) | Evidence | Dated Search evidence: terminals, file search, Double Shift and the Files jump |
 
 ## Adding or changing a document
 

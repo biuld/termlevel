@@ -64,7 +64,7 @@ Every session is a real PTY. Rust owns the process and the terminal state, using
 ### Browse and edit files
 
 - A per-group **Files** view with a lazily loaded directory tree rooted at the group directory.
-- Double Shift opens file-content search for the selected group. Matches respect `.gitignore`, skip binary and oversized files, support case and regular-expression options, and open in the Files editor at their line.
+- Double Shift opens Search Everywhere: it matches open terminals across the workspace and file contents in the selected group. File matches respect `.gitignore`, skip binary and oversized files, support case and regular-expression options, and open in the Files editor at their line.
 - Open and edit UTF-8 text files up to 512 KiB with syntax highlighting, explicit save, and an unsaved-changes prompt before leaving. Preview Markdown, HTML, images, audio and video, or open other files in the default application.
 - Git status letters on file rows and relative-to-HEAD change markers in the editor gutter.
 - Reveal in Finder, open with the default app, copy path, open a terminal at a location, and move to Trash after confirmation.
@@ -128,7 +128,7 @@ The application bundle is written to `.nsh/out` by default; pass `--out` to choo
 | New group | ⌘⇧G |
 | Find terminal | ⌘K |
 | Find in terminal contents | ⌘F |
-| Search files | Double Shift |
+| Search everywhere | Double Shift |
 | Open link under pointer / at cursor | ⌘⇧O |
 | Collapse / expand sidebar | ⌘B |
 | Next / previous terminal | Ctrl+Tab / Ctrl+Shift+Tab |
