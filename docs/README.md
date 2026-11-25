@@ -31,6 +31,7 @@ Historical handoff snapshots and completed plans are not kept in the tree. Use g
 | [screenshots.md](screenshots.md) | Gallery | Captured workspace, Git, Files, settings and terminal views |
 | [validation/README.md](validation/README.md) | Evidence | Validation policy, environment baseline and topic index |
 | [validation/files.md](validation/files.md) | Evidence | Dated Files evidence: tree, editing and Git status marks |
+| [validation/search.md](validation/search.md) | Evidence | Dated Search evidence: engine, Double Shift and the Files jump |
 
 ## Adding or changing a document
 

@@ -1,0 +1,55 @@
+# Search
+
+Dated evidence for group file search. The data path, bounds and gesture rules are in [architecture/search.md](../architecture/search.md); the panel's visual and interaction intent is in [design/ui.md](../design/ui.md). Evidence types stay separate, as [validation/README.md](README.md) requires.
+
+## 2026-11-25 · Group file search from Double Shift
+
+### State
+
+`master` at `14b0652` with this validation entry uncommitted when the commands ran. The engine landed in `0ef58c0`, the modifier double-tap detector in `f01b0bd`, and the panel and Files jump in `14b0652`. macOS arm64, Rust/Cargo 1.99.0, NSH 0.6.0.
+
+### Commands
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | passed |
+| `git diff --check` | passed |
+| `./scripts/nsh check` | passed |
+| `./scripts/nsh build` | passed; `App.tsx` bundled into `.nsh/out` |
+| `cargo test --lib` | 186 passed, 0 failed |
+| `cargo test search` | 14 passed, 0 failed |
+| `./scripts/nsh test tests/workspace/Search.test.tsx` | 6 passed, 0 failed |
+| `./scripts/nsh test tests/files/OpenAt.test.tsx` | 5 passed, 0 failed |
+| `./scripts/nsh test tests/workspace/ModifierDoubleTap.test.ts` | 12 passed, 0 failed |
+| `./scripts/nsh test --junit artifacts/headless-tests.xml` | 392 tests, 391 passed, 1 failed |
+
+The JUnit report is `artifacts/headless-tests.xml`, which is ignored by git.
+
+### Existing failure
+
+`tests/workspace/Tiling.test.tsx › a split is its own sidebar unit and can move into a tab group` fails at `Tiling.test.tsx:155` with `expected false to be true`: after moving the split to Playground, `id:split-unit-playground >> id:tab-home` is not shown. The same test fails alone on `f01b0bd` after stashing the UI work, so it predates this feature. It stays listed here rather than being hidden by a changed assertion.
+
+### Clippy
+
+`cargo clippy --workspace --all-targets -- -D warnings` fails on four findings that predate this feature and are outside the new search code:
+
+- `clippy::too_many_arguments` at `src/notifications.rs:52`.
+- `clippy::items_after_test_module` at `src/clipboard.rs:86`.
+- `clippy::non_octal_unix_permissions` at `src/files/tests.rs:95`.
+- `clippy::manual_div_ceil` at `src/session_view/platform/macos/renderer/builtin_font/tests.rs:12`.
+
+No finding names `src/search/` or the new search UI.
+
+### What the tests cover
+
+- Rust: literals, case sensitivity, regex, multiple ranges on one line, UTF-16 columns with CJK and emoji, CRLF, hidden and `.gitignore`d files, binary and 512 KiB skips, result caps, invalid patterns, empty queries and long-line windows. The tests run on temporary directories, not the user's workspace.
+- TSX: the generic double-tap state machine (timing window, second-release firing, other-key and modifier resets, focus loss, required modifiers, another modifier configured) and the search panel with an injected fake transport: opening from the title bar menu, result opening Files at its line, case option propagation, empty and no-match states, Escape, no-group and preview messages.
+
+### Not covered
+
+- A real window with Double Shift while a terminal has focus, while the Files editor has focus, and with a Chinese input method that uses Shift to switch languages. Headless tests cannot emit standalone modifier transitions.
+- A real search over a large repository: truncation at 200 matches / 100 files, the 3 s timeout, `.gitignore` behavior outside a Git repository, symlinked files and unreadable directories.
+- The caret and scroll position after the Files reveal on real files, and the unsaved-edits refusal path that keeps the panel open.
+- Narrow-window layout, VoiceOver ordering and labels, light and dark appearances, and the pointer and keyboard feel of the result list.
+
+These remain in the [roadmap](../roadmap.md) manual acceptance list. Preview fixtures and headless results are not real shell or real-disk evidence.
