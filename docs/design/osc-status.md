@@ -36,7 +36,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 | 9;1–9;8, 9;10, 9;11 | ConEmu sleep / message box / tab title / wait input / GuiMacro / run process / env / xterm emulation / comment | Terminal discards; parser type only | Not integrated: no callback; GUI and process types carry security risk |
 | 9;4 | ConEmu progress | `PROGRESS_REPORT` callback | Integrated: tab progress line |
 | 9;9 | ConEmu CurrentDir | Routes through PWD; `PWD_CHANGED` / `DATA_PWD` | Integrated: same as OSC 7 |
-| 21 | Kitty color protocol | Internal color stack; no C API | Not integrated: the app cannot see it |
+| 21 | Kitty color protocol | Applies set, reset and query internally; no C API exposes the stack | Integrated at render: the renderer reads the resulting foreground, background and palette; the application does not expose the stack itself |
 | 22 | Mouse shape | Stores `GhosttyMouseShape`; `DATA_MOUSE_SHAPE`, no change callback | Integrated: polled and mapped to `mouseShape`, applied to the terminal grid's pointer cursor |
 | 52 | Clipboard | Write/read callback; standard locations, text MIME | Integrated: text-only, 1 MiB, reads controlled by the global setting |
 | 66 | Kitty text sizing | Parser recognizes, terminal discards | Not integrated: no data or callback |

@@ -859,3 +859,31 @@ fn clipboard_paste_becomes_a_kitty_event_and_text_paste_never_does() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn osc21_color_operations_reach_the_rendered_frame() -> Result<()> {
+    let mut terminal = Terminal::new(8, 2)?;
+    terminal.set_default_colors(
+        Color {
+            r: 255,
+            g: 255,
+            b: 255,
+        },
+        Color { r: 0, g: 0, b: 0 },
+    )?;
+    let mut renderer = RenderState::new()?;
+    let original = renderer.capture(&mut terminal)?.background;
+    terminal.write(b"\x1b]21;background=#ff0000\x07")?;
+    let changed = renderer.capture(&mut terminal)?.background;
+    assert_eq!(changed, Color { r: 255, g: 0, b: 0 });
+    terminal.write(b"\x1b]21;background\x07")?;
+    assert_eq!(renderer.capture(&mut terminal)?.background, original);
+    terminal.write(b"\x1b]21;background=?\x07")?;
+    assert!(
+        terminal
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::WritePty(bytes) if !bytes.is_empty()))
+    );
+    Ok(())
+}

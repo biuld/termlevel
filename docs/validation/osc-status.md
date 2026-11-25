@@ -208,3 +208,15 @@ Uncommitted changes on top of `dd4509a`.
 ### Unverified
 
 The tab tooltip detail was not inspected in a native window or with VoiceOver. End-only `exit`, `status` and `signal` fields are parsed and stored but not displayed. A parent `end` truncating nested contexts is covered only by the scanner and real-PTY tests, not by a real SSH or container integration.
+
+## 2026-11-26 · OSC 21 color operations
+
+Uncommitted documentation and test change on top of `3b86be3`. No application code was needed: the pinned library already applies the operations, so this entry records the render-level evidence.
+
+### Commands and tests
+
+- `cargo test -p termlevel-ghostty-vt` passed 28 integration tests plus unit and doc tests. The new `osc21_color_operations_reach_the_rendered_frame` sets a background through OSC 21, observes the changed `Frame` color, resets it to the default, and confirms a query writes a reply to the PTY. Log is `artifacts/osc21-vt-tests.log`.
+
+### Unverified
+
+Named and fractional color syntaxes, palette entries and the internal stack depth were not exercised; only `#rrggbb` background set, reset and query are covered. The application has no UI that displays the library's color stack, and none is claimed.
