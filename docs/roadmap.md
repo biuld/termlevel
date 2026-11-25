@@ -69,7 +69,6 @@ Only explicit session operations may create or close processes; a view remount, 
 - [ ] Search modes beyond terminals and file contents: file names, symbols and actions in the same surface.
 - [ ] A setting to turn the Double Shift gesture off for input methods that use Shift to switch languages.
 - [ ] Shell integration beyond the current OSC 133 prompt state.
-- [ ] Rich link previews beyond the safe hover hint.
 
 ## Git acceptance and boundaries
 

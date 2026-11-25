@@ -248,3 +248,16 @@ Uncommitted changes on top of `2ade157`.
 ### Unverified
 
 iTerm2 itself was not run. The tooltip detail, including the three-variable cap, was not inspected visually or with VoiceOver. SetMark, StealFocus, SetProfile and OpenURL remain refused by policy.
+
+## 2026-11-26 · OSC 8 hover preview card
+
+Uncommitted changes on top of `77bc257`.
+
+### Commands and tests
+
+- `./scripts/nsh check` passed. Log is `artifacts/osc8-check.log`.
+- `cargo test -p termlevel-native --lib` passed 211/211 as a regression check. Log is `artifacts/osc8-rust-tests.log`.
+
+### Unverified
+
+The preview card is a native tooltip and was not inspected visually: target-name truncation, long URLs, dark and light themes, and VoiceOver behavior remain manual checks. No network metadata is fetched by design, and no automated test covers the rendered card.

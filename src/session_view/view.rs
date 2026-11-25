@@ -1348,6 +1348,44 @@ fn default_color(prop: Prop<Option<SharedString>>, fallback: AdaptiveColor) -> A
 /// A hovered link's underline and its tooltip. The hint is anchored to the
 /// pointer cell, not to the whole grid, so it appears beside the pointer;
 /// both layers take no pointer so terminal input is unchanged.
+fn link_preview(resolved: &link::Resolved) -> AnyElement {
+    let (title, action) = match &resolved.target {
+        link::Target::Url(url) => {
+            let host = url::Url::parse(url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned))
+                .filter(|host| !host.is_empty())
+                .unwrap_or_else(|| "Link".into());
+            (host, "Open in browser")
+        }
+        link::Target::File { path, .. } => {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            (name, "Open in editor")
+        }
+    };
+    let title: String = title.chars().take(64).collect();
+    let detail: String = resolved.hint.chars().take(120).collect();
+    view()
+        .flex_col()
+        .gap(px(2.0))
+        .max_w(px(340.0))
+        .child(text(title).text_size(px(12.0)))
+        .child(
+            text(detail)
+                .text_size(px(11.0))
+                .text_color(move || theme().muted_foreground),
+        )
+        .child(
+            text(format!("\u{2318}-click to {action}"))
+                .text_size(px(10.0))
+                .text_color(move || theme().muted_foreground),
+        )
+        .into_element()
+}
+
 fn link_overlay(
     resolved: &link::Resolved,
     cw: f32,
@@ -1373,8 +1411,8 @@ fn link_overlay(
         .border_color(move || theme().border)
         .rounded(move || px(theme().number("radius-overlay").unwrap_or(theme().radius.0)))
         .px(px(8.0))
-        .py(px(2.0))
-        .child(text(resolved.hint.clone()));
+        .py(px(6.0))
+        .child(link_preview(resolved));
     let trigger = view()
         .absolute()
         .left(px(col * cw))

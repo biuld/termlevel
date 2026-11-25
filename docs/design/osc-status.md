@@ -31,7 +31,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 | 1 | Window icon name | Parser recognizes, terminal ignores; no data key | Integrated through Termlevel observation: stored as `SessionInfo.iconName`, used as a title fallback and as a tab tooltip detail |
 | 4 / 5 / 10–19 / 104 / 105 / 110–119 | Colors and dynamic colors | Applies overrides, answers queries and handles resets; fg/bg/cursor/palette have data keys, while most special colors are not queryable | Used: theme defaults plus program overrides are painted directly by the renderer; query replies go through `WRITE_PTY` |
 | 7 | PWD (`file://` URI) | Stores raw PWD; `PWD_CHANGED` / `DATA_PWD` | Integrated: decoded into `currentCwd`, updating toolbar, search, new terminal and save |
-| 8 | Hyperlink | Writes the cell hyperlink; query API is on the grid ref | Used: hover tooltip; Cmd+click opens http/https/mailto |
+| 8 | Hyperlink | Writes the cell hyperlink; query API is on the grid ref | Integrated: a hover preview card shows the target, full hint and an open action; Cmd+click opens http/https/mailto |
 | 9 | iTerm2 desktop notification | `DESKTOP_NOTIFICATION` callback | Integrated: notification history |
 | 9;1–9;8, 9;10, 9;11 | ConEmu sleep / message box / tab title / wait input / GuiMacro / run process / env / xterm emulation / comment | Terminal discards; parser type only | Partially integrated through Termlevel observation: 9;2 becomes a notification, 9;3 a title and 9;11 a tooltip comment; sleep and wait-input are ignored; GUI macro, process execution, environment output and xterm emulation are deliberately refused |
 | 9;4 | ConEmu progress | `PROGRESS_REPORT` callback | Integrated: tab progress line |
