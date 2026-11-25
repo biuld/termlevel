@@ -33,7 +33,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 | 7 | PWD (`file://` URI) | Stores raw PWD; `PWD_CHANGED` / `DATA_PWD` | Integrated: decoded into `currentCwd`, updating toolbar, search, new terminal and save |
 | 8 | Hyperlink | Writes the cell hyperlink; query API is on the grid ref | Used: hover tooltip; Cmd+click opens http/https/mailto |
 | 9 | iTerm2 desktop notification | `DESKTOP_NOTIFICATION` callback | Integrated: notification history |
-| 9;1–9;8, 9;10, 9;11 | ConEmu sleep / message box / tab title / wait input / GuiMacro / run process / env / xterm emulation / comment | Terminal discards; parser type only | Not integrated: no callback; GUI and process types carry security risk |
+| 9;1–9;8, 9;10, 9;11 | ConEmu sleep / message box / tab title / wait input / GuiMacro / run process / env / xterm emulation / comment | Terminal discards; parser type only | Partially integrated through Termlevel observation: 9;2 becomes a notification, 9;3 a title and 9;11 a tooltip comment; sleep and wait-input are ignored; GUI macro, process execution, environment output and xterm emulation are deliberately refused |
 | 9;4 | ConEmu progress | `PROGRESS_REPORT` callback | Integrated: tab progress line |
 | 9;9 | ConEmu CurrentDir | Routes through PWD; `PWD_CHANGED` / `DATA_PWD` | Integrated: same as OSC 7 |
 | 21 | Kitty color protocol | Applies set, reset and query internally; no C API exposes the stack | Integrated at render: the renderer reads the resulting foreground, background and palette; the application does not expose the stack itself |

@@ -54,6 +54,7 @@ impl SessionManager {
                 title: String::new(),
                 icon_name: String::new(),
                 context: None,
+                comment: String::new(),
                 state: "error".into(),
                 exit_code: None,
                 error: Some(error),

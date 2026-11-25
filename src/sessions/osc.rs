@@ -23,6 +23,8 @@ pub(crate) enum Effect {
         external_id: String,
     },
     IconName(String),
+    Title(String),
+    Comment(String),
     Context(Option<SessionContext>),
     Reply(Vec<u8>),
 }
@@ -146,6 +148,7 @@ impl Scanner {
                 }
             }
             b"3008" => parse_context(&raw[end + 1..], self, effects),
+            b"9" => parse_conemu(&raw[end + 1..], effects),
             _ => {}
         }
     }
@@ -267,6 +270,38 @@ fn metadata_of(bytes: &[u8]) -> Meta {
         }
     }
     meta
+}
+
+/// ConEmu OSC 9 subcommands. Safe display-only keys are mapped; sleep,
+/// wait-input, GUI macro, process execution, environment output and xterm
+/// emulation are recognized but deliberately have no effect.
+fn parse_conemu(rest: &[u8], effects: &mut Vec<Effect>) {
+    let (selector, payload) = match rest.iter().position(|byte| *byte == b';') {
+        Some(end) => (&rest[..end], &rest[end + 1..]),
+        None => (rest, &[][..]),
+    };
+    let Some(text) = clean_text(payload, 4096) else {
+        return;
+    };
+    match selector {
+        b"2" => effects.push(Effect::Notification {
+            external_id: None,
+            title: "Terminal message".into(),
+            body: text,
+            level: "info",
+        }),
+        b"3" => effects.push(Effect::Title(text.chars().take(160).collect())),
+        b"11" => effects.push(Effect::Comment(text.chars().take(256).collect())),
+        _ => {}
+    }
+}
+
+fn clean_text(bytes: &[u8], limit: usize) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    if text.chars().any(|ch| ch.is_control() && ch != '\t') {
+        return None;
+    }
+    Some(text.chars().take(limit).collect())
 }
 
 fn parse_context(rest: &[u8], scanner: &mut Scanner, effects: &mut Vec<Effect>) {
@@ -439,6 +474,32 @@ mod tests {
         let effects = scanner.observe(b"\x1b]1;vi\x1b\\");
         assert_eq!(effects, vec![Effect::IconName("vi".into())]);
         assert!(scanner.observe(b"\x1b]1;bad\x01name\x07").is_empty());
+    }
+
+    #[test]
+    fn conemu_safe_keys_map_and_dangerous_keys_do_nothing() {
+        let mut scanner = Scanner::default();
+        let effects = scanner.observe(b"\x1b]9;3;Build\x07\x1b]9;2;Tests passed\x07");
+        assert_eq!(
+            effects,
+            vec![
+                Effect::Title("Build".into()),
+                Effect::Notification {
+                    external_id: None,
+                    title: "Terminal message".into(),
+                    body: "Tests passed".into(),
+                    level: "info",
+                },
+            ]
+        );
+        let effects = scanner.observe(b"\x1b]9;11;release check\x07");
+        assert_eq!(effects, vec![Effect::Comment("release check".into())]);
+        assert!(
+            scanner
+                .observe(b"\x1b]9;6;Macro\x07\x1b]9;7;rm -rf /\x07")
+                .is_empty()
+        );
+        assert!(scanner.observe(b"\x1b]9;1;500\x07\x1b]9;5\x07").is_empty());
     }
 
     #[test]

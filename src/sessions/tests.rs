@@ -538,6 +538,29 @@ fn terminal_identity_is_per_session_and_does_not_claim_a_ghostty_version() {
 }
 
 #[test]
+fn conemu_title_message_and_comment_reach_the_session() {
+    let mut manager = SessionManager::default();
+    let session = shell(&mut manager);
+    let id = session.info().id.clone();
+    session.input(b"printf '\\033]9;3;CONEMU_TITLE\\007'\n");
+    wait_for(|| session.info().title == "CONEMU_TITLE");
+    session.input(b"printf '\\033]9;2;CONEMU_MESSAGE\\007'\n");
+    wait_for(|| {
+        crate::notifications::Notifications::list()
+            .iter()
+            .any(|notice| {
+                notice.session_id.as_deref() == Some(&id)
+                    && notice.title == "Terminal message"
+                    && notice.body == "CONEMU_MESSAGE"
+            })
+    });
+    session.input(b"printf '\\033]9;11;CONEMU_COMMENT\\007'\n");
+    wait_for(|| session.info().comment == "CONEMU_COMMENT");
+    manager.shutdown();
+    wait_for(|| finished(&session));
+}
+
+#[test]
 fn osc3008_context_stack_reaches_session_info() {
     let mut manager = SessionManager::default();
     let session = shell(&mut manager);

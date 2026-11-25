@@ -255,7 +255,7 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
       const where = context.hostname ?? context.container ?? context.vm;
       return [context.kind || "context", context.user, where, context.comm].filter(Boolean).join(" ");
     };
-    const detail = () => [iconName(), contextLabel(), agent()?.name ?? status()?.app, status()?.detail,
+    const detail = () => [iconName(), contextLabel(), tab()?.comment, agent()?.name ?? status()?.app, status()?.detail,
       status()?.pendingCount ? `${status()!.pendingCount} more need attention` : ""].filter(Boolean).join(" · ");
     const tabLabel = () => [summary(), detail(), tab()?.bell ? "terminal bell" : ""].filter(Boolean).join(", ");
     const lineColor = () => progress()?.state === "error" ? token("destructive")

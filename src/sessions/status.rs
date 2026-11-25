@@ -104,6 +104,8 @@ pub struct SessionInfo {
     pub activity: Option<ActivityInfo>,
     /// Current OSC 3008 hierarchical context, if the program reported one.
     pub context: Option<SessionContext>,
+    /// Latest ConEmu OSC 9;11 comment, shown as task metadata.
+    pub comment: String,
     /// OSC 22 pointer shape requested by the running program.
     pub mouse_shape: String,
     /// Whether OSC 133 says the cursor is on a shell prompt.

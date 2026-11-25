@@ -70,6 +70,11 @@ impl Session {
                         ),
                     }
                 }
+                super::osc::Effect::Title(title) => self.info.lock().unwrap().title = title,
+                super::osc::Effect::Comment(comment) => {
+                    self.info.lock().unwrap().comment = comment;
+                    self.revision.fetch_add(1, Ordering::Release);
+                }
                 super::osc::Effect::Context(context) => {
                     self.info.lock().unwrap().context = context;
                     self.revision.fetch_add(1, Ordering::Release);
@@ -109,6 +114,7 @@ impl Session {
                     info.title.clear();
                     info.icon_name.clear();
                     info.context = None;
+                    info.comment.clear();
                     info.progress = None;
                     info.activity = None;
                     info.status.agent_app = None;

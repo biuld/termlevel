@@ -220,3 +220,17 @@ Uncommitted documentation and test change on top of `3b86be3`. No application co
 ### Unverified
 
 Named and fractional color syntaxes, palette entries and the internal stack depth were not exercised; only `#rrggbb` background set, reset and query are covered. The application has no UI that displays the library's color stack, and none is claimed.
+
+## 2026-11-26 · ConEmu OSC 9 safe subcommands
+
+Uncommitted changes on top of `c626d24`.
+
+### Commands and tests
+
+- `./scripts/nsh check` passed. Log is `artifacts/conemu-check.log`.
+- `cargo test -p termlevel-native --lib` passed 209/209. Scanner tests cover message, title, comment and the refused/dangerous selectors; the real-PTY `conemu_title_message_and_comment_reach_the_session` sends 9;3, 9;2 and 9;11 through `/bin/sh`. Log is `artifacts/conemu-rust-tests.log`.
+- `./scripts/nsh test tests/terminal/Osc.test.tsx` passed 3/3 as a regression check. Log is `artifacts/conemu-headless.log`.
+
+### Unverified
+
+ConEmu itself was not run. The 9;11 comment appears only in the tooltip detail and was not inspected visually or with VoiceOver. Sleep and wait-input are ignored rather than emulated, and GUI macro, process execution, environment output and xterm emulation are refused by policy.

@@ -113,6 +113,7 @@ impl Session {
                 title: String::new(),
                 icon_name: String::new(),
                 context: None,
+                comment: String::new(),
                 state: "running".into(),
                 exit_code: None,
                 error: None,
