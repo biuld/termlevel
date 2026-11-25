@@ -1,6 +1,7 @@
 import { token, View, Text, type Signal } from "nsh";
-import { Input, Radio, RadioGroup, Switch } from "nsh/base";
-import { fieldClass, Action, IconButton } from "../shared/controls";
+import { Button, Input, Radio, RadioGroup, Switch } from "nsh/base";
+import { fieldClass, IconButton } from "../shared/controls";
+import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { LinkEditor, LinkRule } from "../workspace/workspace-snapshot";
 
@@ -108,14 +109,18 @@ export function LinksSettings(props: {
               placeholder="Template, for example https://jira.example/browse/JIRA-$1" maxLength={512} class={fieldClass} />
           </View>
         }</Each>
-        <View class="flex-row">
-          <If when={props.linkRules().length < 8}>
-            <Action testID="link-rule-add" onPress={addRule}>Add rule</Action>
-          </If>
-        </View>
         <If when={props.linkRules().length === 0}>
           <Type role="caption" tone="muted-foreground">No custom rules. Built-in URLs and paths are still detected.</Type>
         </If>
+        <View class="flex-row">
+          <If when={props.linkRules().length < 8}>
+            <Button testID="link-rule-add" accessibilityLabel="Add custom link rule" onPress={addRule}
+              class="h-(--height-action) flex-row items-center gap-1.5 rounded-(--radius-control) px-2 hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-sidebar-ring">
+              <Icon name="plus" size={13} color={token("icon")} />
+              <Type role="label">Add rule</Type>
+            </Button>
+          </If>
+        </View>
       </View>
     </View>
 
