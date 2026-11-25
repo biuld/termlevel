@@ -41,7 +41,7 @@ Protocol support is not the same as daily compatibility. Verify each application
 - [ ] Chinese, combining characters, emoji sequences, wide cells, fallback fonts and cross-style shaping.
 - [ ] Kitty image animation, multiple image layers, large transfers and sustained image output.
 - [ ] Long-running output, synchronized output boundaries, history limits, search over large scrollback, and multi-session responsiveness.
-- [ ] OSC 66 text sizing once the terminal core exposes scaled block metrics; the pinned 1.0.2 library discards the sequence.
+- [ ] OSC 66 text sizing is deferred: libghostty-vt 1.0.2 and upstream `main` still discard it ([Ghostty #10333](https://github.com/ghostty-org/ghostty/issues/10333)); resume when the core exposes scaled block metrics.
 
 ## Windows and Linux
 
