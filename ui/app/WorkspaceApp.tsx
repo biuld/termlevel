@@ -59,6 +59,7 @@ export function WorkspaceApp(props: {
   let notificationAnchor: ViewRef | undefined;
   const notifications = createNotificationCenter(preview, notifying, systemNotifications, (notice) => {
     if (notice.sessionId && store.tabStructural(notice.sessionId)) store.select(notice.sessionId);
+    else if (notice.git?.groupId && store.group(notice.git.groupId)) store.openGitView("history", notice.git.groupId);
   });
 
   async function toggleSystemNotifications(on: boolean) {
@@ -261,17 +262,28 @@ export function WorkspaceApp(props: {
       </ResizablePanelGroup>
     </View>
 
-    <If when={notifications.toast()}>{(notice) =>
-      <View testID="notification-toast" class="absolute flex-row items-start gap-2 rounded-(--radius-overlay) border border-border bg-popover p-3"
+    <If when={notifications.toast()}>{(notice) => {
+      const toastIcon = () => notice().level === "error" ? "xCircle"
+        : notice().git?.action === "fetch" ? "gitFetch"
+        : notice().git?.action === "pull" ? "gitPull"
+        : notice().git?.action === "push" ? "gitPush"
+        : notice().level === "success" ? "check" : "info";
+      const toastTone = () => notice().level === "error" ? "destructive"
+        : notice().level === "success" ? "notification-success" : "notification-info";
+      const toastTint = () => notice().level === "error" ? "bg-notification-error-muted"
+        : notice().level === "success" ? "bg-notification-success-muted" : "bg-notification-info-muted";
+      return <View testID="notification-toast" class="absolute flex-row items-center gap-2.5 rounded-(--radius-overlay) border border-border bg-popover px-3 py-2.5"
         style={{ top: token("height-titlebar") + token("gap-pane"), right: token("gap-pane"), width: Math.min(360, windowWidth() - 2 * token("gap-pane")), zIndex: 100, boxShadow: [{ x: 0, y: 8, blur: 24, color: token("panel-shadow") }] }}>
-        <Icon name={notice().level === "error" ? "xCircle" : "check"} size={16} color={token(notice().level === "error" ? "destructive" : "notification-info")} />
-        <View class="min-w-0 flex-1 gap-1">
-          <Type role="label" tone="popover-foreground">{notice().title}</Type>
-          <Type role="caption" tone="popover-foreground" lines={3}>{notice().body}</Type>
+        <View class={`h-7 w-7 shrink-0 items-center justify-center rounded-(--radius-tab) ${toastTint()}`}>
+          <Icon name={toastIcon()} size={15} color={token(toastTone())} />
+        </View>
+        <View class="min-w-0 flex-1 gap-0.5">
+          <Type role="body" class="font-semibold" tone="popover-foreground" lines={1}>{notice().title}</Type>
+          <If when={!!notice().body}><Type role="caption" tone="muted-foreground" lines={2}>{notice().body}</Type></If>
         </View>
         <IconButton icon="close" label="Dismiss notification" testID="toast-dismiss" onPress={notifications.dismissToast} />
-      </View>
-    }</If>
+      </View>;
+    }}</If>
 
     {/* Window-level presentation escapes the narrow panel's native clipping. */}
     <View testID="sidebar-panel" class="absolute"

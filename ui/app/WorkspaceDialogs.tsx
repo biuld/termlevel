@@ -132,7 +132,9 @@ export function WorkspaceDialogs(props: {
           const group = tab.groupId ? store.groupTitle(tab.groupId) : "";
           return group ? `${name} · ${group}` : name;
         }}
-        select={id => { if (store.tabStructural(id)) store.select(id); props.notifying.set(false); }} />
+        select={id => { if (store.tabStructural(id)) store.select(id); props.notifying.set(false); }}
+        groupOpen={id => !!store.group(id)}
+        openGit={id => { if (store.group(id)) store.openGitView("history", id); props.notifying.set(false); }} />
     }</If>
 
     <If when={props.searchOpen()}>

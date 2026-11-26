@@ -1,5 +1,6 @@
 import { batch } from "nsh";
 
+import { pathBasename } from "../../shared/format";
 import { errorMessage } from "./common";
 import type { HistoryState } from "./state";
 import type { HistoryData } from "./data";
@@ -18,6 +19,8 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     const path = cwd();
     const owner = groupId();
     const ownerTitle = store.groupTitle(owner);
+    const repoLabel = pathBasename(status()?.root || path) || ownerTitle;
+    const branch = status()?.branch || undefined;
     busy.set(true);
     networkAction.set(action);
     opError.set("");
@@ -27,7 +30,13 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     } catch (next) {
       failure = errorMessage(next);
     } finally {
-      props.notify(failure ? "error" : "info", `${action === "fetch" ? "Fetch" : action === "pull" ? "Pull" : "Push"} ${failure ? "failed" : "complete"}`, failure ? `${ownerTitle} · ${failure}` : ownerTitle);
+      const verb = action === "fetch" ? "Fetch" : action === "pull" ? "Pull" : "Push";
+      props.notify(
+        failure ? "error" : "success",
+        `${verb} ${failure ? "failed" : "complete"}`,
+        failure,
+        { git: { action, groupId: owner, repo: repoLabel, branch } },
+      );
       // Refresh status after remote operations, including failures.
       if (groupId() === owner && cwd() === path) {
         await load();

@@ -20,6 +20,7 @@ pub struct Notice {
     pub unread: bool,
     pub count: u32,
     pub program: Option<ProgramNotice>,
+    pub git: Option<GitNotice>,
     /// Terminal title when this notice was recorded. Later OSC titles must not rewrite it.
     pub source_title: String,
 }
@@ -32,6 +33,14 @@ pub struct ProgramNotice {
     pub app: Option<String>,
     pub title: Option<String>,
     pub message: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct GitNotice {
+    pub action: String,
+    pub group_id: String,
+    pub repo: String,
+    pub branch: Option<String>,
 }
 
 #[derive(Default)]
@@ -65,16 +74,18 @@ impl History {
         source_title: &str,
         now: u64,
     ) -> Option<String> {
-        self.push_with_program(origin, title, body, now, None, source_title)
+        self.push_entry(origin, title, body, now, None, None, source_title)
     }
 
-    fn push_with_program(
+    #[allow(clippy::too_many_arguments)]
+    fn push_entry(
         &mut self,
         origin: (&str, &str, Option<&str>),
         title: &str,
         body: &str,
         now: u64,
         program: Option<ProgramNotice>,
+        git: Option<GitNotice>,
         source_title: &str,
     ) -> Option<String> {
         let (source, level, session_id) = origin;
@@ -90,6 +101,7 @@ impl History {
             && last.level == level
             && last.session_id.as_deref() == session_id
             && last.program == program
+            && last.git == git
             && last.title == title
             && last.body == body
             && now.saturating_sub(last.created_at) < 2000
@@ -115,6 +127,7 @@ impl History {
             unread: true,
             count: 1,
             program,
+            git,
             source_title,
         });
         while self.entries.len() > HISTORY_LIMIT {
@@ -231,12 +244,13 @@ pub(crate) fn record_program(
     body: &str,
     source_title: &str,
 ) {
-    history().lock().unwrap().push_with_program(
+    history().lock().unwrap().push_entry(
         ("terminal", level, Some(session_id)),
         title,
         body,
         now_ms(),
         Some(program),
+        None,
         source_title,
     );
 }
@@ -274,6 +288,35 @@ impl Notifications {
     /// App operations can also publish successful informational notices.
     pub fn report_info(title: String, body: String) {
         record("app", "info", None, &title, &body, "");
+    }
+    /// Record a Git remote operation result with its repository context.
+    pub fn report_git(
+        level: String,
+        action: String,
+        group_id: String,
+        repo: String,
+        branch: Option<String>,
+        title: String,
+        body: String,
+    ) {
+        let level = if level == "error" { "error" } else { "success" };
+        let git = GitNotice {
+            action: bounded(&action, 32),
+            group_id: bounded(&group_id, 160),
+            repo: bounded(&repo, 160),
+            branch: branch
+                .map(|value| bounded(&value, 160))
+                .filter(|value| !value.is_empty()),
+        };
+        history().lock().unwrap().push_entry(
+            ("git", level, None),
+            &title,
+            &body,
+            now_ms(),
+            None,
+            Some(git),
+            "",
+        );
     }
 }
 
@@ -362,5 +405,39 @@ mod tests {
             );
         }
         assert!(history.external.is_empty());
+    }
+
+    #[test]
+    fn git_notices_preserve_repository_context_and_coalesce() {
+        let mut history = History::default();
+        let git = GitNotice {
+            action: "pull".into(),
+            group_id: "g1".into(),
+            repo: "termlevel".into(),
+            branch: Some("master".into()),
+        };
+        history.push_entry(
+            ("git", "success", None),
+            "Pull complete",
+            "",
+            100,
+            None,
+            Some(git.clone()),
+            "",
+        );
+        history.push_entry(
+            ("git", "success", None),
+            "Pull complete",
+            "",
+            500,
+            None,
+            Some(git.clone()),
+            "",
+        );
+        assert_eq!(history.entries.len(), 1);
+        assert_eq!(history.entries[0].source, "git");
+        assert_eq!(history.entries[0].level, "success");
+        assert_eq!(history.entries[0].count, 2);
+        assert_eq!(history.entries[0].git, Some(git));
     }
 }

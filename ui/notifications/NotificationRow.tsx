@@ -22,6 +22,7 @@ export function NotificationRow(props: {
 }) {
   const expanded = signal(false);
   const program = () => props.entry.program;
+  const git = () => props.entry.git;
   const category = () => {
     if (props.entry.level === "error") return program() ? "Task failed" : "Error";
     if (program()) {
@@ -32,10 +33,20 @@ export function NotificationRow(props: {
         default: return "Needs input";
       }
     }
+    if (props.entry.level === "success") return "Success";
     return props.entry.level === "warning" ? "Warning" : "Notification";
   };
   const icon = (): IconName => {
     if (props.entry.level === "error") return "xCircle";
+    if (git()) {
+      switch (git()?.action) {
+        case "fetch": return "gitFetch";
+        case "pull": return "gitPull";
+        case "push": return "gitPush";
+        default: return "check";
+      }
+    }
+    if (props.entry.level === "success") return "check";
     if (program()) {
       switch (program()?.kind) {
         case "permission": return "shield";
@@ -47,19 +58,30 @@ export function NotificationRow(props: {
     return props.entry.level === "warning" ? "alert" : "info";
   };
   const tone = () => props.entry.level === "error" ? "destructive"
+    : props.entry.level === "success" ? "notification-success"
     : props.entry.level === "warning" ? "notification-warning" : "notification-info";
   const tint = () => props.entry.level === "error" ? "bg-notification-error-muted"
+    : props.entry.level === "success" ? "bg-notification-success-muted"
     : props.entry.level === "warning" ? "bg-notification-warning-muted" : "bg-notification-info-muted";
   // Program-supplied content leads; the generated event heading is metadata.
   // For ordinary notices too, the actual message leads and the event title
   // stays as context. The host's empty-title placeholder adds no information.
-  const headline = () => props.entry.source === "app" && props.entry.level === "info" ? props.entry.title
+  const directTitle = () => props.entry.source === "git"
+    || (props.entry.source === "app" && (props.entry.level === "info" || props.entry.level === "success"));
+  const headline = () => directTitle() ? props.entry.title
     : program()?.message || program()?.title || props.entry.body || props.entry.title;
-  const body = () => props.entry.source === "app" && props.entry.level === "info" ? props.entry.body
+  const body = () => directTitle() ? props.entry.body
     : program() ? (program()?.message && program()?.title !== headline() ? program()?.title ?? "" : "")
     : props.entry.body && props.entry.title !== "Terminal notification" && props.entry.title !== headline() ? props.entry.title : "";
   const canExpand = () => excerpt(headline(), 100) !== headline() || excerpt(body(), 160) !== body();
-  const origin = () => [props.entry.source === "app" ? "Termlevel" : "Terminal", program()?.app].filter(Boolean).join(" · ");
+  const origin = () => props.entry.source === "git" ? "Git"
+    : [props.entry.source === "app" ? "Termlevel" : "Terminal", program()?.app].filter(Boolean).join(" · ");
+  const hasSource = () => props.entry.sessionId != null || git() != null;
+  const hasFooter = () => hasSource() || canExpand();
+  const sourceLabel = () => {
+    if (git()) return props.sourceOpen ? props.sourceTitle ?? "Git" : props.sourceTitle ? `${props.sourceTitle} · Closed` : "Group closed";
+    return props.sourceOpen ? props.sourceTitle ?? "Terminal" : props.sourceTitle ? `${props.sourceTitle} · Closed` : "Terminal closed";
+  };
   return <View class="flex-row items-start gap-3 px-3 py-3">
     <View testID={`notification-icon-${props.entry.id}`} accessibilityLabel={category()} role="image"
       class={`mt-0.5 shrink-0 items-center justify-center rounded-(--radius-dialog) ${tint()}`}
@@ -73,30 +95,35 @@ export function NotificationRow(props: {
           <View class="rounded-full bg-muted px-1.5"><Type role="caption">×{props.entry.count}</Type></View>
         </If>
         <Type role="caption" tone="subtle-foreground">{new Date(props.entry.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</Type>
+        <If when={!hasFooter()}>
+          <IconButton icon="close" label={`Dismiss ${props.entry.title} notification`} testID={`dismiss-${props.entry.id}`} onPress={props.dismiss} />
+        </If>
       </View>
       <Type testID={`notification-content-${props.entry.id}`} role="body" class={`min-w-0 ${expanded() && excerpt(headline(), 100) !== headline() ? "" : "font-semibold"}`} tone="popover-foreground">
         {expanded() ? headline() : excerpt(headline(), 100)}
       </Type>
-      <If when={!!body()}><Type role="body" class="min-w-0" tone="popover-foreground">{expanded() ? body() : excerpt(body(), 160)}</Type></If>
-      <View class="mt-1 min-w-0 flex-row items-center gap-1">
-        <If when={props.entry.sessionId != null}>
-          <Button testID={`source-${props.entry.id}`} accessibilityLabel={`Open source of ${props.entry.title}`}
-            disabled={!props.sourceOpen} onPress={() => { if (props.sourceOpen) props.select(); }}
-            class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden rounded-(--radius-control) px-1.5 py-1 hover:bg-control-hover focus-visible:ring-2 ring-ring">
-            <Icon name="terminal" size={12} />
-            <Type role="caption" class="min-w-0 flex-1" lines={1} overflow="ellipsis">{props.sourceOpen ? props.sourceTitle ?? "Terminal" : props.sourceTitle ? `${props.sourceTitle} · Closed` : "Terminal closed"}</Type>
-            <If when={!!props.sourceOpen}><Icon name="arrow" size={12} /></If>
-          </Button>
-        </If>
-        <If when={canExpand()}>
-          <Button testID={`expand-${props.entry.id}`} accessibilityLabel={`${expanded() ? "Collapse" : "Expand"} ${props.entry.title} notification`}
-            onPress={() => expanded.set(!expanded())} class="shrink-0 rounded-(--radius-control) px-1.5 py-1 hover:bg-control-hover focus-visible:ring-2 ring-ring">
-            <Type role="caption">{expanded() ? "Show less" : "Show more"}</Type>
-          </Button>
-        </If>
-        <If when={props.entry.sessionId == null}><View class="flex-1" /></If>
-        <IconButton icon="close" label={`Dismiss ${props.entry.title} notification`} testID={`dismiss-${props.entry.id}`} onPress={props.dismiss} />
-      </View>
+      <If when={!!body()}><Type role="body" class="min-w-0" tone={props.entry.source === "git" ? "muted-foreground" : "popover-foreground"}>{expanded() ? body() : excerpt(body(), 160)}</Type></If>
+      <If when={hasFooter()}>
+        <View class="mt-1 min-w-0 flex-row items-center gap-1">
+          <If when={hasSource()}>
+            <Button testID={`source-${props.entry.id}`} accessibilityLabel={`Open source of ${props.entry.title}`}
+              disabled={!props.sourceOpen} onPress={() => { if (props.sourceOpen) props.select(); }}
+              class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden rounded-(--radius-control) px-1.5 py-1 hover:bg-control-hover focus-visible:ring-2 ring-ring">
+              <Icon name={git() ? "gitBranch" : "terminal"} size={12} />
+              <Type role="caption" class="min-w-0 flex-1" lines={1} overflow="ellipsis">{sourceLabel()}</Type>
+              <If when={!!props.sourceOpen}><Icon name="arrow" size={12} /></If>
+            </Button>
+          </If>
+          <If when={canExpand()}>
+            <Button testID={`expand-${props.entry.id}`} accessibilityLabel={`${expanded() ? "Collapse" : "Expand"} ${props.entry.title} notification`}
+              onPress={() => expanded.set(!expanded())} class="shrink-0 rounded-(--radius-control) px-1.5 py-1 hover:bg-control-hover focus-visible:ring-2 ring-ring">
+              <Type role="caption">{expanded() ? "Show less" : "Show more"}</Type>
+            </Button>
+          </If>
+          <If when={!hasSource()}><View class="flex-1" /></If>
+          <IconButton icon="close" label={`Dismiss ${props.entry.title} notification`} testID={`dismiss-${props.entry.id}`} onPress={props.dismiss} />
+        </View>
+      </If>
     </View>
   </View>;
 }

@@ -4,6 +4,7 @@ import { DialogKeys, IconButton, overlaySurfaceClass } from "../shared/controls"
 import { Type } from "../shared/type";
 import { NotificationRow } from "./NotificationRow";
 import { Icon } from "../shared/icons";
+import { gitNoticeContext } from "../shared/notify";
 import type { Notice } from "termlevel/native";
 
 export function NotificationPanel(props: {
@@ -18,6 +19,8 @@ export function NotificationPanel(props: {
   /** Short directory or group label, used only when two open terminals share a title. */
   sessionDetail: (id: string) => string;
   select: (id: string) => void;
+  groupOpen?: (id: string) => boolean;
+  openGit?: (groupId: string) => void;
 }) {
   // O(N) map from display title to distinct session IDs sharing that title.
   const sharedTitles = computed(() => {
@@ -42,6 +45,7 @@ export function NotificationPanel(props: {
   });
 
   const sourceLabel = (entry: Notice) => {
+    if (entry.git) return gitNoticeContext(entry.git) || "Git";
     const id = entry.sessionId;
     if (!id) return undefined;
     const open = props.sessionTitle(id) != null;
@@ -51,7 +55,9 @@ export function NotificationPanel(props: {
     const detail = sharedTitles().has(base) ? props.sessionDetail(id) : "";
     return detail && !base.endsWith(detail) ? `${base} · ${detail}` : base;
   };
-  const sourceOpen = (entry: Notice) => !!entry.sessionId && props.sessionTitle(entry.sessionId) != null;
+  const sourceOpen = (entry: Notice) => entry.git
+    ? !!entry.git.groupId && (props.groupOpen?.(entry.git.groupId) ?? false)
+    : !!entry.sessionId && props.sessionTitle(entry.sessionId) != null;
 
   const heightMap = new Map<string, number>();
   const heightVersion = signal(0);
@@ -101,7 +107,12 @@ export function NotificationPanel(props: {
             <View testID={`notification-${entry().id}`} class="border-b border-border"
               onLayout={({ bounds }) => recordHeight(entry().id, bounds.size.height)}>
               <NotificationRow entry={entry()} sourceTitle={sourceLabel(entry())} sourceOpen={sourceOpen(entry())}
-                dismiss={() => props.dismiss(entry().id)} select={() => { if (entry().sessionId && sourceOpen(entry())) props.select(entry().sessionId!); }} />
+                dismiss={() => props.dismiss(entry().id)} select={() => {
+                  const current = entry();
+                  if (!sourceOpen(current)) return;
+                  if (current.git) props.openGit?.(current.git.groupId);
+                  else if (current.sessionId) props.select(current.sessionId);
+                }} />
             </View>
           }</Each>
         </View>

@@ -1,6 +1,14 @@
 import { cleanup, computed, signal, type NotificationPermission } from "nsh";
 import { Notifications, type Notice } from "termlevel/native";
+import { gitNoticeContext, type GitNoticeMeta, type NoticeMeta, type NotifyLevel } from "../shared/notify";
 import { createSystemNotifier } from "./system-notifications";
+
+export type ToastNotice = {
+  title: string;
+  body: string;
+  level: NotifyLevel;
+  git?: GitNoticeMeta;
+};
 
 /**
  * One app-level subscription; preview never reads the real notification
@@ -14,7 +22,7 @@ export function createNotificationCenter(
   onSystemPress?: (notice: Notice) => void,
 ) {
   const entries = signal<Notice[]>([]);
-  const toast = signal<{ title: string; body: string; level: "info" | "error" } | null>(null);
+  const toast = signal<ToastNotice | null>(null);
   const system = createSystemNotifier(isPreview);
   /** Prefix banner IDs with this launch, so a press from an older run matches nothing. */
   const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}:`;
@@ -94,15 +102,23 @@ export function createNotificationCenter(
       return permission;
     },
     closeSystemNotifications: () => system.closeAll(),
-    publish: (level: "info" | "error", title: string, body: string) => {
+    publish: (level: NotifyLevel, title: string, body: string, meta?: NoticeMeta) => {
       if (isPreview) return;
-      if (level === "error") Notifications.report(title, body);
-      else Notifications.reportInfo(title, body);
+      const git = meta?.git;
+      if (git) {
+        Notifications.reportGit(level, git.action, git.groupId, git.repo, git.branch ?? null, title, body);
+      } else if (level === "error") {
+        Notifications.report(title, body);
+      } else {
+        Notifications.reportInfo(title, body);
+      }
       refresh(true);
       dismissToast();
       // The history record stays; the banner replaces the in-app toast.
       if (canAnnounce()) return;
-      toast.set({ title, body, level });
+      const context = git ? gitNoticeContext(git) : "";
+      const toastBody = body ? (context ? `${context} · ${body}` : body) : context;
+      toast.set({ title, body: toastBody, level, git });
       toastTimer = setTimeout(dismissToast, 5000);
     },
   };

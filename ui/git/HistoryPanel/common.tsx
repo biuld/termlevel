@@ -2,6 +2,7 @@ import { Text, token, View, type CanvasRenderingContext2D as CanvasContext } fro
 import { RefHint } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { errorMessage as formatError, gitStatusColor, pathBasename } from "../../shared/format";
+import type { NotifyFn } from "../../shared/notify";
 import type { GraphRow } from "../commit-graph";
 import type { GitTransport } from "../git-types";
 import type { RepositorySession } from "../repository-session";
@@ -165,5 +166,5 @@ export type HistoryProps = {
   workspace: Workspace;
   git: GitTransport;
   preview: boolean;
-  notify: (level: "info" | "error", title: string, body: string) => void;
+  notify: NotifyFn;
 };

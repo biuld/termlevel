@@ -3,6 +3,7 @@ import { Menu } from "nsh/desktop";
 import { ResizeKeys, Runtime, TerminalMetrics } from "termlevel/native";
 import { monoFont } from "../shared/fonts";
 import { errorMessage } from "../shared/format";
+import type { NotifyFn } from "../shared/notify";
 import { TerminalSurface } from "../terminal/TerminalSurface";
 import type { PreviewSurface } from "../terminal/TerminalSurface";
 import { Action, DetailHint, DialogKeys, IconButton } from "../shared/controls";
@@ -25,7 +26,7 @@ export function TilingCanvas(props: {
   git?: GitTransport;
   files?: FilesTransport;
   previewSurface?: PreviewSurface;
-  notify: (level: "info" | "error", title: string, body: string) => void;
+  notify: NotifyFn;
   finding: Signal<boolean>;
   findQuery: Signal<string>;
 }) {

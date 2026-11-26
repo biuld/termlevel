@@ -1,6 +1,7 @@
 import { computed, effect, signal, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Type } from "../shared/type";
+import type { NotifyFn } from "../shared/notify";
 import type { Workspace } from "../workspace/state";
 import { GitPanel } from "./GitPanel";
 import { HistoryPanel } from "./HistoryPanel";
@@ -14,7 +15,7 @@ import { repositorySession } from "./repository-session";
 /** The group owns selection; the catalog owns discovery; each working tree owns its read session. */
 export function GitWorkspace(props: {
   workspace: Workspace; git: GitTransport; preview: boolean;
-  notify: (level: "info" | "error", title: string, body: string) => void;
+  notify: NotifyFn;
 }) {
   const workspace = props.workspace;
   const catalog = createRepositoryCatalog(workspace, props.git);

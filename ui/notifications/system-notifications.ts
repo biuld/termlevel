@@ -4,6 +4,7 @@ import {
   type ShowNotificationOptions,
 } from "nsh";
 import type { Notice } from "termlevel/native";
+import { gitNoticeContext } from "../shared/notify";
 
 /**
  * macOS UserNotifications through NSH. A development host has no bundle
@@ -32,10 +33,12 @@ export function createSystemNotifier(isPreview: boolean) {
       catch { return "unavailable"; }
     },
     show(id: string, notice: Notice) {
+      const context = notice.git ? gitNoticeContext(notice.git) : "";
+      const body = notice.body ? (context ? `${context} · ${notice.body}` : notice.body) : context;
       const options: ShowNotificationOptions = {
         id,
         title: notice.title || "Termlevel",
-        body: notice.body,
+        body,
         // The terminal already rang: a silent banner avoids a second sound.
         silent: notice.source === "terminal" && notice.title === "Terminal bell",
       };
