@@ -87,8 +87,15 @@ test("open search results follow live OSC 7501 transitions", async () => {
     platform: "macos", width: 820, height: 580, colorScheme: "dark",
   });
   try {
+    await app.type("id:session-panel", "printf '\\033]7501;state=idle:app=codex\\007'");
+    await app.keyboard.press("enter");
+    await app.waitFor("label:status-icon:codex");
+    await app.press("id:search-files");
+    await app.waitFor("id:search-results >> label:status-icon:codex");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:search-panel"));
     await app.press("id:titlebar-new-terminal");
-    await app.press("label:Terminal 1");
+    await app.press("label:Terminal 1, Idle, Codex");
     await app.type("id:session-panel",
       "printf '\\033]7501;state=working:app=cargo:progress=40:msg=QnVpbGRpbmc=\\007'; " +
       "sleep 4; printf '\\033]7501;state=blocked:kind=permission:app=cargo:msg=QXBwbHk/\\007'; " +

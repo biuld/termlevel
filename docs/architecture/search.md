@@ -73,7 +73,7 @@ struct SearchResults {
 - Columns and ranges are converted from match byte offsets to UTF-16 units. The Files editor's reveal path uses JS string units, so CJK and emoji before a match stay aligned.
 - Long lines keep a 240-unit window around the first match and mark the cut with `…`; ranges are relative to the returned text.
 
-A terminal hit carries its stable ID, title, group, live working directory, group accent and Rust's resolved terminal status. Results use the same workspace tab metadata as the sidebar. The mounted terminal surface publishes status, progress and working-directory changes through `onStatusChange`, including for hidden panes. While Search Everywhere is open, that stream updates keyed terminal rows in place, preserving the query and selection. Status and progress resolution are described in [OSC status](../design/osc-status.md).
+A terminal hit carries its stable ID, title, group, live working directory, group color ID, pinned state and Rust's resolved terminal status. Search and the sidebar render those fields through the shared terminal status icon. Results use the same workspace tab metadata as the sidebar. The mounted terminal surface publishes status, progress and working-directory changes through `onStatusChange`, including for hidden panes. While Search Everywhere is open, that stream updates keyed terminal rows in place, preserving the query and selection. Status and progress resolution are described in [OSC status](../design/osc-status.md).
 
 ## Terminal output and exact reveal
 

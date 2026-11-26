@@ -1,4 +1,5 @@
 import type { SearchOptions, SearchResults, TerminalStatusInfo } from "termlevel/native";
+import type { GroupColor } from "../shared/theme";
 
 export type { SearchMatch, SearchOptions, SearchRange, SearchResults } from "termlevel/native";
 
@@ -13,7 +14,8 @@ export interface TerminalHit {
   title: string;
   group: string;
   cwd: string;
-  accent: string;
+  groupColor?: GroupColor;
+  pinned?: boolean;
   status?: TerminalStatusInfo;
 }
 

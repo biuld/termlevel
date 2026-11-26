@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, keymap, List, Overlay, signal, Text, token, View, type InputRef, type ListRef, type ViewRef } from "nsh";
+import { cleanup, computed, effect, keymap, List, Overlay, signal, Text, token, View, type InputRef, type ListRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { DialogKeys, IconButton } from "../shared/controls";
 import { Icon } from "../shared/icons";
@@ -12,7 +12,6 @@ import { FileResultRow, OutputResultRow, ResultSection, TerminalResultRow } from
 const ALL_LIMIT = 4;
 
 export function SearchPanel(props: {
-  anchor: ViewRef;
   groupId: string;
   root: string;
   groupTitle: string;
@@ -39,6 +38,7 @@ export function SearchPanel(props: {
   const selected = signal("");
   const opening = signal(false);
   const openError = signal("");
+  const panelHeight = signal(0);
   let disposed = false;
   let list: ListRef | null = null;
   let input: InputRef | null = null;
@@ -207,6 +207,7 @@ export function SearchPanel(props: {
   const contentHeight = () => rows().reduce((sum, row) => sum + (row.kind === "header" || row.kind === "more" ? sectionHeight : rowHeight), 0) + 12;
   const listHeight = () => Math.min(maxListHeight(), Math.max(rowHeight, contentHeight()));
   const width = () => Math.min(token("width-search-panel"), Math.max(0, props.windowWidth - 16));
+  const estimatedHeight = () => (rows().length ? listHeight() : token("height-search-empty")) + 120;
 
   const scopeTab = (value: Scope, label: string) => {
     const active = scope() === value;
@@ -221,7 +222,7 @@ export function SearchPanel(props: {
     <Button testID={testID} accessibilityLabel={label} selected={active} onPress={press}
       class="h-(--height-control) w-(--height-control) items-center justify-center rounded-(--radius-control) hover:bg-control-hover"
       classList={{ "bg-control-selected": active }}>
-      <Type role="label" tone={active ? "foreground" : "muted-foreground"}>{text}</Type>
+      <Type role="label" tone="foreground">{text}</Type>
     </Button>;
 
   // List calls the renderer once per cell. Read its accessors in the row's bindings
@@ -259,20 +260,24 @@ export function SearchPanel(props: {
   };
 
   return <Overlay testID="search-panel" role="dialog" accessibilityLabel="Search everywhere"
-    anchor={props.anchor} placement="bottom" align="center" offset={8} margin={8}
     onPressOutside={props.close} onCancel={props.close}
+    onLayout={({ bounds }) => panelHeight.set(bounds.size.height)}
     class="overflow-hidden rounded-(--radius-overlay) border border-border bg-popover"
-    style={{ width: width(), boxShadow: [{ x: 0, y: 12, blur: 32, color: token("panel-shadow") }] }}>
+    style={{
+      width: width(), left: (props.windowWidth - width()) / 2,
+      top: Math.max(8, (props.windowHeight - (panelHeight() || estimatedHeight())) / 2),
+      boxShadow: [{ x: 0, y: 12, blur: 32, color: token("panel-shadow") }],
+    }}>
     <DialogKeys dismiss={props.close} />
     <View class="gap-2 border-b border-border px-3 pb-2 pt-3">
       <View class="h-(--height-toolbar) flex-row items-center gap-2 rounded-(--radius-tab) border border-border bg-search-field pl-3 pr-1.5">
-        <Icon name="search" size={token("icon-size")} color={token("icon")} />
+        <Icon name="search" size={token("icon-size")} color={token("search-icon")} />
         <Input ref={node => { input = node; }} testID="search-files-query" accessibilityLabel="Search terminals, files and output"
           value={query()} autoFocus placeholder="Search everywhere" submitBehavior="submit"
           onChange={({ value }) => { query.set(value); resetSelection(); }}
           onSubmit={() => open()}
           class="h-(--height-control) min-w-0 flex-1 bg-transparent px-1 text-(length:--text-title) text-foreground" />
-        <IconButton icon="close" label="Close search" testID="search-close" onPress={props.close} />
+        <IconButton icon="close" label="Close search" color={token("search-icon")} testID="search-close" onPress={props.close} />
       </View>
       <View class="flex-row items-center gap-1">
         <View class="flex-row gap-1">
@@ -302,7 +307,7 @@ export function SearchPanel(props: {
     </If>
     <If when={rows().length === 0}>
       <View class="h-(--height-search-empty) items-center justify-center gap-2 px-6">
-        <Icon name="search" size={20} color={token("icon")} />
+        <Icon name="search" size={20} color={token("search-icon")} />
         <Text testID="search-empty" class="text-center text-(length:--text-caption)"
           style={{ color: token(openError() ? "destructive" : "muted-foreground") }}>{status()}</Text>
       </View>
@@ -321,7 +326,7 @@ export function SearchPanel(props: {
 
 function Shortcut(props: { keys: string; label: string }) {
   return <View class="shrink-0 flex-row items-center gap-1">
-    <View class="rounded-(--radius-control) border border-border bg-popover px-1 py-0.5">
+    <View class="rounded-(--radius-control) border border-search-icon-border bg-search-icon-tile px-1 py-0.5">
       <Type role="caption" tone="foreground">{props.keys}</Type>
     </View>
     <Type role="caption">{props.label}</Type>

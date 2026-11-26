@@ -87,7 +87,6 @@ export function WorkspaceApp(props: {
   const finding = signal(false);
   const findQuery = signal("");
   const searchOpen = signal(false);
-  let searchAnchor: ViewRef | undefined;
   const appearance = signal<Appearance>(props.snapshot?.appearance ?? "system");
   const tabDropAction = signal<TabDropAction>(props.snapshot?.tabDropAction ?? "group");
   const workingIndicator = signal<WorkingIndicatorKind>(props.snapshot?.workingIndicator ?? "bars");
@@ -277,8 +276,7 @@ export function WorkspaceApp(props: {
         <IconButton circle icon="sidebar" label={store.expanded() ? "Collapse sidebar" : "Expand sidebar"}
           testID="toggle-sidebar" onPress={actions.toggleSidebar} />
       </View>
-      <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}
-        ref={(ref) => { searchAnchor = ref; }}>
+      <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
         <Type role="label">{store.filesShowing() ? `Files · ${titleGroup()}` : store.canvasBlocked() ? `${store.activeGitView() === "changes" ? "Changes" : "History"} · ${titleGroup()}` : "Termlevel"}</Type>
       </View>
       <View testID="global-actions" desktop={{ windowDrag: false }} class="ml-auto flex-row items-center gap-0.5">
@@ -437,11 +435,11 @@ export function WorkspaceApp(props: {
         }}
         select={id => { if (store.tab(id)) store.select(id); notifying.set(false); }} />
     }</If>
-    <If when={searchOpen() ? searchAnchor : undefined}>{(anchor) =>
-      <WorkspaceSearch store={store} anchor={anchor()} preview={preview} files={props.search}
+    <If when={searchOpen()}>
+      <WorkspaceSearch store={store} preview={preview} files={props.search}
         windowHeight={windowHeight()} windowWidth={windowWidth()} indicator={workingIndicator()}
         close={() => searchOpen.set(false)} report={notifications.report} />
-    }</If>
+    </If>
     <ModifierGestures modifier="shift" active={!preview}
       onDoubleTap={({ modifier }) => { if (modifier === "shift") openSearch(); }} />
     <SettingsDialog open={settings()} dismiss={() => settings.set(false)} appearance={appearance}

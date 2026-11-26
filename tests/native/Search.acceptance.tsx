@@ -61,21 +61,30 @@ test("opening overwritten terminal output leaves the query open", async () => {
   }
 });
 
-test("mixed search shows source-specific results in the light appearance", async () => {
-  const app = await open("./tests/workspace/fixtures/MixedSearch.tsx", {
-    platform: "macos", width: 820, height: 520, colorScheme: "light",
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`mixed search shows source-specific results in the ${colorScheme} appearance`, async () => {
+    const app = await open("./tests/workspace/fixtures/MixedSearch.tsx", {
+      platform: "macos", width: 820, height: 520, colorScheme,
+    });
+    try {
+      await app.waitFor("id:search-terminal-repro");
+      await app.screenshot(`artifacts/native-search-centered-recent-${colorScheme}.png`);
+      await app.type("id:search-files-query", "timeout");
+      await app.waitFor("id:search-result-0");
+      await app.keyboard.press("mod+shift+y");
+      await app.waitFor("id:search-output-output-42");
+      await app.waitFor("id:search-terminal-repro");
+      await app.screenshot(`artifacts/native-search-mixed-${colorScheme}.png`);
+      await app.setViewport(640, 420);
+      await app.waitFor("id:search-result-0");
+      await app.screenshot(`artifacts/native-search-centered-narrow-${colorScheme}.png`);
+      await app.press("id:search-close");
+      await app.waitUntil(() => !app.shows("id:search-panel"));
+    } finally {
+      app.dispose();
+    }
   });
-  try {
-    await app.type("id:search-files-query", "timeout");
-    await app.waitFor("id:search-result-0");
-    await app.keyboard.press("mod+shift+y");
-    await app.waitFor("id:search-output-output-42");
-    await app.waitFor("id:search-terminal-repro");
-    await app.screenshot("artifacts/native-search-mixed-light.png");
-  } finally {
-    app.dispose();
-  }
-});
+}
 
 test("compact terminal find shows status and navigates at narrow window widths", async () => {
   const app = await open("./tests/terminal/fixtures/WorkspaceFixture.tsx", {

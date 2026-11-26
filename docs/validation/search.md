@@ -254,3 +254,27 @@ Manual GUI use, the light appearance, VoiceOver and IME were not exercised for t
 Uncommitted changes on `master` at `e73f33f`. `./scripts/nsh build` and `./scripts/nsh check` passed, with logs in `artifacts/find-toggle-build.log` and `artifacts/find-toggle-check.log`. The focused `./scripts/nsh test tests/terminal/Find.test.tsx` run passed both headless cases, including opening and closing find with the same toolbar button. Log `artifacts/find-toggle-headless.log`.
 
 Native automation `./scripts/test-native search --filter 'compact terminal find'` passed 1 of 1, including closing the floating bar by pressing the toolbar search button again in a 640 pt window. Log `artifacts/find-toggle-native.log`. The full suite and manual GUI acceptance were not rerun.
+
+## 2026-11-26 · Shared terminal status icons
+
+Uncommitted changes on `master` at `560b046`. `./scripts/nsh build` and `./scripts/nsh check` passed. Logs are `artifacts/search-status-shared-build.log` and `artifacts/search-status-shared-check.log`.
+
+`./scripts/nsh test tests/workspace/Search.test.tsx` passed 9 of 9. The group color regression checks the rendered Working caption against the orange group palette. Log `artifacts/search-status-shared-headless.log`.
+
+`./scripts/test-native status` passed 3 of 3. The real-PTY cases verify idle agent icons and status navigation in the sidebar, the Codex icon in an open search panel and live working, blocked and done transitions. Log `artifacts/search-status-shared-native.log`. The full suite and manual GUI acceptance were not rerun.
+
+## 2026-11-26 · Search panel placement
+
+Uncommitted changes on `master` at `560b046`, with the preceding status-icon work in the same tree. `./scripts/nsh build` and `./scripts/nsh check` passed. Logs are `artifacts/search-centered-build.log` and `artifacts/search-centered-check.log`.
+
+`./scripts/nsh test tests/workspace/Search.test.tsx` passed 9 of 9 after positioning from measured bounds. Log `artifacts/search-centered-headless-final.log`. An initial percentage-transform approach clipped controls in a headless case and is recorded in `artifacts/search-centered-headless.log`.
+
+`./scripts/test-native search` passed 4 of 4. Reviewed the centered recent-terminal view, mixed results after resizing to 640 × 420 pt, and a real dark workspace with terminal output results. Screenshots are `artifacts/native-search-centered-recent.png`, `artifacts/native-search-centered-narrow.png` and `artifacts/native-search-output-results.png`. Log `artifacts/search-centered-native.log`. The full suite and manual GUI acceptance were not rerun.
+
+## 2026-11-26 · Search icon contrast
+
+Uncommitted changes on `master` at `560b046`, including the status-icon and placement changes above. `./scripts/nsh build`, `./scripts/nsh check` and `git diff --check` passed. Logs are `artifacts/search-icon-contrast-build.log` and `artifacts/search-icon-contrast-check.log`.
+
+`./scripts/nsh test tests/workspace/Search.test.tsx` passed 9 of 9. The mixed test verifies the tile surface for file, output and terminal rows, and the working-status test verifies the group color. The theme audit measured a minimum 3.58:1 between neutral, group or semantic glyph colors and the tile surface, and 3.07:1 between the tile outline and the surrounding panel or row surfaces. Log `artifacts/search-icon-contrast-headless.log`.
+
+`./scripts/test-native search --filter 'mixed search shows'` passed both appearance cases. Reviewed `artifacts/native-search-mixed-dark.png` and `artifacts/native-search-mixed-light.png`. The real-PTY `./scripts/test-native status --filter 'open search results'` case passed 1 of 1. Logs are `artifacts/search-icon-contrast-native.log` and `artifacts/search-icon-contrast-status.log`. The full suite and manual GUI acceptance were not rerun.

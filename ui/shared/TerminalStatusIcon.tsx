@@ -1,0 +1,75 @@
+import { colorScheme, Image, View, token } from "nsh";
+import type { TerminalStatusInfo } from "termlevel/native";
+import { Icon, type IconName } from "./icons";
+import { groupColor, type GroupColor } from "./theme";
+import { WorkingIndicator, type WorkingIndicatorKind } from "./WorkingIndicator";
+import codex from "../../assets/agents/codex.svg";
+import claude from "../../assets/agents/claude-code.svg";
+import grok from "../../assets/agents/grok.svg";
+import pi from "../../assets/agents/pi.svg";
+import opencodeDark from "../../assets/agents/opencode-dark.svg";
+import opencodeLight from "../../assets/agents/opencode-light.svg";
+
+const agents = {
+  codex: { name: "Codex", image: codex },
+  "claude-code": { name: "Claude Code", image: claude },
+  grok: { name: "Grok", image: grok },
+  "grok-build": { name: "Grok", image: grok },
+  pi: { name: "Pi", image: pi },
+  opencode: { name: "OpenCode", image: opencodeDark },
+} as const;
+
+function agentForApp(app?: string | null) {
+  return app && Object.prototype.hasOwnProperty.call(agents, app)
+    ? agents[app as keyof typeof agents] : null;
+}
+
+function AgentIcon(props: { app: string }) {
+  const agent = () => agentForApp(props.app);
+  const source = () => props.app === "opencode" && colorScheme() === "light" ? opencodeLight : agent()?.image;
+  return <Image src={source()} style={{ width: 15, height: 15, objectFit: "contain", pointerEvents: "none" }} />;
+}
+
+export function idleTerminalAgent(status?: TerminalStatusInfo) {
+  return status?.state === "idle" ? agentForApp(status.agentApp) : null;
+}
+
+export function terminalStatusColor(state?: string, group?: GroupColor, neutral = token("icon")) {
+  switch (state) {
+    case "working": return group ? groupColor(group) : token("primary");
+    case "blocked": return token("notification-warning");
+    case "done": return token("notification-success");
+    case "error": case "hostError": case "exited": return token("destructive");
+    default: return group ? groupColor(group) : neutral;
+  }
+}
+
+export function TerminalStatusIcon(props: {
+  status?: TerminalStatusInfo;
+  group?: GroupColor;
+  indicator: WorkingIndicatorKind;
+  pinned?: boolean;
+  active?: boolean;
+  neutralColor?: string;
+  testID?: string;
+}) {
+  const state = () => props.status?.state;
+  const working = () => state() === "working";
+  const agent = () => idleTerminalAgent(props.status);
+  const app = () => props.status?.agentApp ?? "";
+  const color = () => terminalStatusColor(state(), props.group, props.neutralColor ?? token(props.active ? "icon-active" : "icon"));
+  const icon = (): IconName => {
+    switch (state()) {
+      case "done": return "check";
+      case "blocked": return "alert";
+      case "error": case "hostError": case "exited": return "xCircle";
+      default: return props.pinned ? "pin" : "terminal";
+    }
+  };
+  return <View testID={props.testID}
+    accessibilityLabel={`status-icon:${working() ? "working" : agent() ? app() : icon()}`}>
+    <If when={working()}><WorkingIndicator kind={props.indicator} color={color()} /></If>
+    <If when={!!agent()}><AgentIcon app={app()} /></If>
+    <If when={!working() && !agent()}><Icon name={icon()} size={13} color={color()} /></If>
+  </View>;
+}

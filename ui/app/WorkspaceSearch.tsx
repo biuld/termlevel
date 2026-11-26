@@ -1,16 +1,13 @@
-import { token, type ViewRef } from "nsh";
 import { OutputSearch } from "termlevel/native";
 import { revealInFiles } from "../files/open-at";
 import { nativeSearch } from "../search/native-search";
 import { SearchPanel } from "../search/SearchPanel";
 import type { OutputTransport, SearchTransport, TerminalHit } from "../search/types";
-import { groupColor } from "../shared/theme";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import type { Workspace } from "../workspace/state";
 
 export function WorkspaceSearch(props: {
   store: Workspace;
-  anchor: ViewRef;
   preview: boolean;
   files?: SearchTransport;
   windowHeight: number;
@@ -27,8 +24,8 @@ export function WorkspaceSearch(props: {
     if (!tab) return;
     return {
       id, title: tab.title, group: store.groupTitle(tab.groupId), cwd: tab.liveCwd ?? tab.cwd,
-      accent: tab.groupId ? groupColor(store.group(tab.groupId)?.color) : token("icon"),
-      status: tab.status,
+      groupColor: tab.groupId ? store.group(tab.groupId)?.color ?? "purple" : undefined,
+      status: tab.status, pinned: tab.pinned,
     };
   };
   const terminals = (query: string) => {
@@ -53,7 +50,7 @@ export function WorkspaceSearch(props: {
     },
   };
   const group = () => store.workspaceKey();
-  return <SearchPanel anchor={props.anchor} groupId={group()}
+  return <SearchPanel groupId={group()}
     root={store.group(group())?.cwd ?? ""} groupTitle={store.groupTitle(group() || null)}
     transport={props.files ?? (props.preview ? undefined : nativeSearch)}
     output={output} describeTerminal={describeTerminal}

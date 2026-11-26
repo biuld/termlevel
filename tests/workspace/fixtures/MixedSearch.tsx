@@ -1,4 +1,4 @@
-import { cleanup, keymap, mount, signal, Text, token, View, type ViewRef } from "nsh";
+import { cleanup, keymap, mount, signal, Text, View } from "nsh";
 import { SearchPanel } from "../../../ui/search/SearchPanel";
 import type { OutputTransport, SearchTransport, TerminalHit } from "../../../ui/search/types";
 
@@ -11,7 +11,8 @@ const files: SearchTransport = {
 };
 mount(() => {
   const terminal: TerminalHit = {
-    id: "repro", title: "timeout repro", group: "Demo", cwd: "~/demo", accent: token("notification-info"),
+    id: "repro", title: "timeout repro", group: "Demo", cwd: "~/demo", groupColor: "orange",
+    status: { state: "working", label: "Working", pendingCount: 0 },
   };
   const server: TerminalHit = { ...terminal, id: "api", title: "API server" };
   let publish: (() => void) | undefined;
@@ -33,17 +34,20 @@ mount(() => {
     cancel: () => {},
     open: async () => {},
   };
-  const anchor = signal<ViewRef>();
+  const width = signal(820);
+  const height = signal(600);
   const opened = signal("");
-  return <View class="flex-1 bg-background">
-    <View class="h-10 items-center" ref={node => anchor.set(node)} />
+  return <View class="flex-1 bg-background" onLayout={({ bounds }) => {
+    width.set(bounds.size.width);
+    height.set(bounds.size.height);
+  }}>
     <Text>{opened()}</Text>
-    <If when={opened() ? undefined : anchor()}>{(current) =>
-      <SearchPanel anchor={current()} groupId="demo" root="/demo" groupTitle="Demo"
-        transport={files} output={output} indicator="bars" windowHeight={600} windowWidth={820}
+    <If when={!opened()}>
+      <SearchPanel groupId="demo" root="/demo" groupTitle="Demo"
+        transport={files} output={output} indicator="bars" windowHeight={height()} windowWidth={width()}
         searchTerminals={() => [terminal]} describeTerminal={id => id === server.id ? server : undefined}
         close={() => opened.set("Closed")} openTerminal={id => opened.set(`Terminal ${id}`)}
         openResult={(path, line) => opened.set(`Opened ${path}:${line}`)} />
-    }</If>
+    </If>
   </View>;
 });

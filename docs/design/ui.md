@@ -98,7 +98,7 @@ Settings → Terminal → System notifications mirrors each record to a macOS ba
 
 ## Search everywhere
 
-Double Shift opens Search Everywhere; the title-bar search button and the View menu offer the same entry, and Settings → Shortcuts names the gesture. Two clean Shift taps within 300 ms open it; another key, another modifier or losing the window focus cancels it, and the Shift events still reach the terminal or editor. The panel is a window-level `Overlay` anchored under the centered window title, up to 580 pt wide with 8 pt window margins, on the `popover` surface with the overlay radius, a 1 pt border and a light shadow. There is no scrim and no glass, so the workspace stays visible.
+Double Shift opens Search Everywhere; the title-bar search button and the View menu offer the same entry, and Settings → Shortcuts names the gesture. Two clean Shift taps within 300 ms open it; another key, another modifier or losing the window focus cancels it, and the Shift events still reach the terminal or editor. The panel is a window-level `Overlay` centered horizontally and vertically in the parent window, up to 580 pt wide with 8 pt window margins, on the `popover` surface with the overlay radius, a 1 pt border and a light shadow. There is no scrim and no glass, so the workspace stays visible.
 
 An inset search field at the shared toolbar height uses the title text role. It sits above the `All`, `Terminals`, `Files` and `Output` scopes. Scope and option controls use the shared control height and label role. The input has an inset fill and border, and the active scope has its own fill on the panel surface. File case and regular-expression controls sit opposite the scopes when file contents can match. Output uses case-insensitive literal matching. An empty query shows up to eight recently used open terminals, with remaining slots filled in workspace order.
 
@@ -110,7 +110,7 @@ An inset search field at the shared toolbar height uses the title text role. It 
 | Files | Monospace excerpt with highlighted matches | File name and relative path, with the line number at the right. In the Files scope, multiple matches from one file share a heading | Open the file at the matched line and column |
 | Output | Monospace excerpt with highlighted matches | Terminal and group. Matches from the same terminal stay together, newest first | Switch to that terminal and highlight the exact hit |
 
-The 46 pt result row fits the shared body and caption text roles. Excerpts start near the match so long indentation and prefixes leave room for the keyword. The selected row uses a tinted fill and border with a Return keycap. Selectable rows follow the arrow keys and Page Up or Page Down. Arriving results or OSC 7501 updates preserve the selected result. Terminal activity uses the sidebar's working motion and respects Reduce Motion. The footer reports matches and scan limits. Press Escape or click outside to dismiss.
+The 46 pt result row fits the shared body and caption text roles. Excerpts start near the match so long indentation and prefixes leave room for the keyword. Result icons sit on outlined tiles with their own surface. Neutral glyphs, the search and close icons, and the keycaps use the search contrast tokens. The selected row uses a tinted fill and border with a Return keycap. Selectable rows follow the arrow keys and Page Up or Page Down. Arriving results or OSC 7501 updates preserve the selected result. Terminal results share the sidebar's status icon, including idle agent icons, pinned glyphs and working motion. The indicator respects Reduce Motion. Working status and normal progress follow the tab group's color, with the primary accent for ungrouped terminals. Approval, completion and failure keep the OSC status palette. The footer reports matches and scan limits. Press Escape or click outside to dismiss.
 
 Search blocks terminal input while the panel is open. If a file jump conflicts with unsaved edits or a terminal output hit was overwritten or lost from the retained buffer, the panel stays open and explains the problem. Output search covers rendered primary-buffer text, including prompts and command echo. Closing the terminal or application ends access to its buffer. Local `⌘F` still moves between matches in the current terminal.
 
@@ -140,7 +140,7 @@ The group editor follows Firefox's group-edit overlay. Right-clicking a group he
 | Tabs and controls | `tab-selected-*`, `tab-hover`, `control-hover`, `control-pressed`, `control-selected-*` |
 | Groups | `group-purple` and the others, plus their `-muted`, `-line` and `gap-group-guide` |
 | Terminal | `terminal-background`, `terminal-foreground`, `terminal-cursor`, `font-mono` |
-| Search | `search-surface`, `search-field`, `search-scope-selected`, `search-match`, `search-selection-border`, `width-search-panel`, `height-search-*` |
+| Search | `search-surface`, `search-field`, `search-scope-selected`, `search-icon*`, `search-match`, `search-selection-border`, `width-search-panel`, `height-search-*` |
 | Fonts and density | `font-sans`, `text-*`, `leading-*`, `height-*`, `padding-terminal` |
 | Radius | `radius-control`, `radius-tab`, `radius-panel`, `radius-dialog`, `radius-overlay` |
 

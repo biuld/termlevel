@@ -99,8 +99,22 @@ test("late output does not steal the selected file in mixed search", async () =>
     await app.keyboard.press("down");
     await app.keyboard.press("mod+shift+y");
     await app.waitFor("id:search-output-output-42");
+    for (const id of ["search-result-0", "search-output-output-42", "search-terminal-repro"]) {
+      expect(app.viewStyle(`id:${id} >> id:search-result-icon`)?.backgroundColor).toBe("#181d25ff");
+    }
     await app.keyboard.press("enter");
     await app.waitFor("text:Opened src/client.ts:42");
+  } finally {
+    app.dispose();
+  }
+});
+
+test("working terminal search results use their group color", async () => {
+  const app = await open("./fixtures/MixedSearch.tsx", options);
+  try {
+    const working = "id:search-terminal-repro >> text:Working";
+    await app.waitFor(working);
+    expect(app.spanStyle(working).color).toBe("#e09b70ff");
   } finally {
     app.dispose();
   }

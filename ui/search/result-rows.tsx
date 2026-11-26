@@ -3,8 +3,9 @@ import { Button } from "nsh/base";
 import { Hint } from "../shared/controls";
 import { interfaceFont } from "../shared/fonts";
 import { Icon, type IconName } from "../shared/icons";
+import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../shared/TerminalStatusIcon";
 import { Type } from "../shared/type";
-import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import type { OutputMatch, SearchMatch, SearchRange, TerminalHit } from "./types";
 
 export function ResultSection(props: { label: string; note: string }) {
@@ -26,49 +27,46 @@ function ResultButton(props: {
       "border-transparent hover:bg-control-hover": !props.active }}>
     {props.children}
     <View class="h-5 w-6 shrink-0 items-center justify-center rounded-(--radius-control)"
-      classList={{ "bg-popover": props.active }}>
+      classList={{ "border border-search-icon-border bg-search-icon-tile": props.active }}>
       <If when={props.active}><Type role="caption" tone="foreground">↵</Type></If>
     </View>
   </Button>;
 }
 
-function terminalVisual(hit: TerminalHit): { icon: IconName; color: string; background: string } {
-  switch (hit.status?.state) {
-    case "working": return { icon: "terminal", color: token("notification-info"), background: token("notification-info-muted") };
-    case "blocked": return { icon: "alert", color: token("notification-warning"), background: token("notification-warning-muted") };
-    case "done": return { icon: "check", color: token("notification-success"), background: token("notification-success-muted") };
-    case "error": case "hostError": case "exited":
-      return { icon: "xCircle", color: token("destructive"), background: token("notification-error-muted") };
-    default: return { icon: "terminal", color: hit.accent, background: token("search-surface") };
-  }
+function ResultIconTile(props: { children: JSX.Element }) {
+  return <View testID="search-result-icon"
+    class="h-(--height-tab) w-(--height-tab) shrink-0 items-center justify-center rounded-(--radius-tab) border border-search-icon-border bg-search-icon-tile">
+    {props.children}
+  </View>;
 }
 
 export function TerminalResultRow(props: {
   hit: TerminalHit; active: boolean; query: string; indicator: WorkingIndicatorKind; open: () => void;
 }) {
   const status = () => props.hit.status;
-  const visual = () => terminalVisual(props.hit);
   const progress = () => status()?.progress;
   const percent = () => progress()?.percent;
   const activity = () => [status()?.label, percent() == null ? "" : `${percent()}%`].filter(Boolean).join(" · ");
+  const activityColor = () => {
+    if (status()?.label) return terminalStatusColor(status()?.state, props.hit.groupColor);
+    if (percent() == null) return token("muted-foreground");
+    if (progress()?.state === "error") return token("destructive");
+    if (progress()?.state === "pause") return token("muted-foreground");
+    return terminalStatusColor("working", props.hit.groupColor);
+  };
   const task = () => {
     const current = status();
     return [current?.app, current?.detail, current?.pendingCount ? `+${current.pendingCount} pending` : ""]
       .filter(Boolean).join(" · ");
   };
-  const summary = () => [props.hit.title, props.hit.group, props.hit.cwd, status()?.label, progress()?.label, task()]
+  const summary = () => [props.hit.title, props.hit.group, props.hit.cwd, status()?.label, idleTerminalAgent(status())?.name, progress()?.label, task()]
     .filter(Boolean);
   return <ResultButton testID={`search-terminal-${props.hit.id}`} open={props.open} active={props.active}
     label={summary().join(", ")} detail={summary().join("\n")}>
-    <View class="h-(--height-tab) w-(--height-tab) shrink-0 items-center justify-center rounded-(--radius-tab)"
-      style={{ backgroundColor: visual().background }}>
-      <If when={status()?.state === "working"}>
-        <WorkingIndicator kind={props.indicator} color={visual().color} />
-      </If>
-      <If when={status()?.state !== "working"}>
-        <Icon name={visual().icon} size={token("icon-size")} color={visual().color} />
-      </If>
-    </View>
+    <ResultIconTile>
+      <TerminalStatusIcon status={status()} group={props.hit.groupColor} pinned={props.hit.pinned}
+        neutralColor={token("search-icon")} indicator={props.indicator} />
+    </ResultIconTile>
     <View class="min-w-0 flex-1 flex-col gap-0.5">
       <Type role="body" class="font-semibold" lines={1}>{markField(props.hit.title, props.query)}</Type>
       <Type role="caption" lines={1} overflow="ellipsis-middle">
@@ -77,7 +75,7 @@ export function TerminalResultRow(props: {
     </View>
     <View class="min-w-0 flex-col items-end gap-0.5" style={{ width: "34%", maxWidth: 180 }}>
       <Text class="w-full text-right text-(length:--text-caption) font-semibold"
-        style={{ fontFamily: interfaceFont(), lineHeight: token("leading-caption"), numberOfLines: 1, color: activity() && status()?.state !== "idle" ? visual().color : token("muted-foreground") }}>
+        style={{ fontFamily: interfaceFont(), lineHeight: token("leading-caption"), numberOfLines: 1, color: activityColor() }}>
         {activity() || markField(props.hit.group, props.query)}
       </Text>
       <If when={activity() && task()}>
@@ -131,9 +129,9 @@ function ContentResult(props: {
 }) {
   return <ResultButton testID={props.testID} open={props.open} active={props.active}
     label={[props.text, props.sourceLabel ?? [props.source, props.detail].filter(Boolean).join(", "), props.location].filter(Boolean).join(", ")}>
-    <View class="h-(--height-tab) w-(--height-tab) shrink-0 items-center justify-center rounded-(--radius-tab) bg-search-surface">
-      <Icon name={props.icon} size={token("icon-size")} color={token("icon")} />
-    </View>
+    <ResultIconTile>
+      <Icon name={props.icon} size={token("icon-size")} color={token("search-icon")} />
+    </ResultIconTile>
     <View class="min-w-0 flex-1 flex-col gap-0.5">
       <Type role="body" family="mono" lines={1}>{matchingExcerpt(props.text, props.ranges)}</Type>
       <If when={props.source}>

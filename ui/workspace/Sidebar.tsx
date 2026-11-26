@@ -1,7 +1,7 @@
 import { reduceMotion, keymap, Scroll, signal, Text, token, View, type GestureResponderEvent, type ViewRef, type Signal } from "nsh";
 import { Button, Progress } from "nsh/base";
-import { Icon, type IconName } from "../shared/icons";
-import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import { Icon } from "../shared/icons";
+import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import { Hint, IconButton } from "../shared/controls";
 import type { Workspace } from "./state";
 import { filesTabVisible, hiddenToolCount, ToolTabs, visibleGitTabs } from "./ToolTabs";
@@ -9,7 +9,7 @@ import { groupColor, groupLine, groupTint } from "../shared/theme";
 import { GroupEditor } from "./GroupEditor";
 import { Type } from "../shared/type";
 import type { TabDropAction } from "./workspace-snapshot";
-import { AgentIcon, agentForApp } from "./agent-icons";
+import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../shared/TerminalStatusIcon";
 import { openSidebarTabMenu } from "./sidebar-tab-menu";
 
 type DragSlot = { ref: ViewRef; kind: "tab" | "header" | "ungrouped"; id: string | null };
@@ -197,38 +197,15 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
       return peers[peers.length - 1]?.id === id;
     };
     const grouped = () => tab()?.groupId != null && props.expanded();
-    const accent = () => {
+    const tabGroupColor = () => {
       const groupId = tab()?.groupId;
-      return groupId ? groupColor(store.group(groupId)?.color) : null;
-    };
-    const workingAccent = () => {
-      const groupId = tab()?.groupId;
-      return groupId ? groupColor(store.group(groupId)?.color) : token("primary");
+      return groupId ? store.group(groupId)?.color ?? "purple" : undefined;
     };
     const status = () => tab()?.status;
     const progress = () => status()?.progress;
     const lineIndeterminate = () => progress()?.indeterminate ?? false;
     const animateLine = () => !!progress()?.animate && !reduceMotion();
-    const working = () => status()?.state === "working";
-    const agentApp = () => status()?.state === "idle" ? status()?.agentApp : undefined;
-    const agent = () => agentForApp(agentApp());
-    const statusIcon = (): IconName => {
-      switch (status()?.state) {
-        case "done": return "check";
-        case "blocked": return "alert";
-        case "error": case "hostError": case "exited": return "xCircle";
-        default: return tab()?.pinned ? "pin" : "terminal";
-      }
-    };
-    const statusColor = () => {
-      switch (status()?.state) {
-        case "working": return workingAccent();
-        case "blocked": return token("notification-warning");
-        case "done": return token("notification-success");
-        case "error": case "hostError": case "exited": return token("destructive");
-        default: return accent() ?? token(active() ? "icon-active" : "icon");
-      }
-    };
+    const agent = () => idleTerminalAgent(status());
     const summary = () => [tab()?.title ?? "Terminal", agent() ? "Idle" : status()?.label, progress()?.label].filter(Boolean).join(", ");
     const iconName = () => {
       const name = tab()?.iconName;
@@ -255,7 +232,7 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
       status()?.pendingCount ? `${status()!.pendingCount} more need attention` : ""].filter(Boolean).join(" · ");
     const tabLabel = () => [summary(), detail(), tab()?.bell ? "terminal bell" : ""].filter(Boolean).join(", ");
     const lineColor = () => progress()?.state === "error" ? token("destructive")
-      : progress()?.state === "pause" ? token("subtle-foreground") : workingAccent();
+      : progress()?.state === "pause" ? token("subtle-foreground") : terminalStatusColor("working", tabGroupColor());
     const progressLine = (compact: boolean) => (
       <If when={!!progress()}>
         <View class={compact ? "mt-0.5 h-0.5 w-3" : "mt-0.5 h-0.5 w-full"}
@@ -317,11 +294,8 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
         class="h-full min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
         style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 7 : 0 }}>
         <View class="flex-col items-center">
-          <View testID={`tab-status-${id}`} accessibilityLabel={`status-icon:${working() ? "working" : agent() ? agentApp() : statusIcon()}`}>
-            <If when={working()}><WorkingIndicator kind={props.indicator()} color={statusColor()} /></If>
-            <If when={!working() && !!agent()}><AgentIcon app={agentApp() ?? ""} /></If>
-            <If when={!working() && !agent()}><Icon name={statusIcon()} size={13} color={statusColor()} /></If>
-          </View>
+          <TerminalStatusIcon testID={`tab-status-${id}`} status={status()} group={tabGroupColor()}
+            pinned={tab()?.pinned} active={active()} indicator={props.indicator()} />
           <If when={shownInLayout()}>
             <View accessibilityLabel={layoutLabel()} class="absolute -right-2 top-0 h-1.5 w-1.5 rounded-full bg-icon"
               style={{ pointerEvents: "none" }} />
