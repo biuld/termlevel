@@ -37,7 +37,7 @@ Termlevel is a macOS terminal workspace built as an NSH mixed project: TSX provi
 - `SessionManager` owns PTY sessions, child processes and their worker threads. TSX calls explicit `Sessions.open`, `Sessions.close`, `Sessions.list` and `Sessions.shutdown` operations; it never owns a process. Terminal presentation lives in `session_view`, which binds an existing session by stable ID and draws through a native AppKit view.
 - Git reads are centralized in `src/git/`, explicit writes in `src/git_ops/`, and repository discovery and directory watching in `src/git_discovery/`. The system `git` CLI supplies data; Termlevel does not embed a Git implementation.
 - Files is a group-scoped tool view backed by `src/files/`. The Files architecture is documented in [files.md](files.md).
-- Search is the Search Everywhere surface: open terminals across the workspace and text in the selected group's files. Double Shift opens it; a terminal result selects its tab and a file result reveals a line in Files. The search architecture is documented in [search.md](search.md).
+- Search is the Search Everywhere surface: open terminals and their retained output across the workspace, plus text in the selected group's files. Double Shift opens it. Each result reveals the corresponding tab, buffer position or file line. The search architecture is documented in [search.md](search.md).
 - Notifications are owned by `src/notifications.rs` in the host process, independently of session views.
 - The terminal data path, session lifecycle and platform boundary are described in [terminal.md](terminal.md). Workspace state, tiling and persistence are described in [workspace.md](workspace.md).
 
@@ -61,7 +61,7 @@ Preview tests enter this mode by replacing `Runtime.previewMode`. Real-session t
 | [workspace.md](workspace.md) | TSX workspace and native UI, tiling, stable mounting, workspace persistence and restore |
 | [git.md](git.md) | Git view data path, read lifecycle, repository discovery and selection, History internals |
 | [files.md](files.md) | Group Files view and text editing |
-| [search.md](search.md) | Search Everywhere: terminals, group file contents, result bounds, Double Shift and the Files jump |
+| [search.md](search.md) | Search Everywhere: terminal tabs, terminal output, group file contents, result bounds and jumps |
 | [notifications.md](notifications.md) | In-app notification history, panel and macOS system notifications |
 
 Design documents cover visual and interaction intent: [UI and theme](../design/ui.md), [terminal grid](../design/terminal.md), [OSC integration and terminal status](../design/osc-status.md) and [multi-terminal tiling](../design/tiling.md).

@@ -1,39 +1,30 @@
-import { cleanup, effect, keymap, List, Overlay, signal, Text, token, View, type JSX, type ListRef, type ViewRef } from "nsh";
+import { cleanup, computed, effect, keymap, List, Overlay, signal, Text, token, View, type InputRef, type ListRef, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { DialogKeys, IconButton } from "../shared/controls";
-import { monoFont } from "../shared/fonts";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
-import type { SearchMatch, SearchOptions, SearchRange, SearchResults, SearchTransport, TerminalHit } from "./types";
+import type { OutputTransport, SearchOptions, SearchTransport, TerminalHit } from "./types";
+import { createQueryLane } from "./query-lane";
+import { groupBy, previewRows, type Row, type Scope } from "./rows";
+import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import { FileResultRow, OutputResultRow, ResultSection, TerminalResultRow } from "./result-rows";
 
-const ROW_HEIGHT = 40;
-const HEADER_HEIGHT = 26;
-const EMPTY_HEIGHT = 112;
-const DEBOUNCE_MS = 150;
+const ALL_LIMIT = 4;
 
-type Scope = "all" | "terminals" | "files";
-
-type Row =
-  | { kind: "header"; label: string; count: number }
-  | { kind: "terminal"; hit: TerminalHit }
-  | { kind: "file"; match: SearchMatch; index: number };
-
-/**
- * Search Everywhere. Terminals across the workspace and file contents in the
- * selected group share one query and one result list; Enter switches to the
- * chosen terminal or reveals the chosen line in Files.
- */
 export function SearchPanel(props: {
   anchor: ViewRef;
   groupId: string;
   root: string;
   groupTitle: string;
   transport?: SearchTransport;
+  output?: OutputTransport;
+  describeTerminal: (id: string) => TerminalHit | undefined;
   windowHeight: number;
   windowWidth: number;
   close: () => void;
   searchTerminals: (query: string) => TerminalHit[];
   openTerminal: (id: string) => void;
+  indicator: WorkingIndicatorKind;
   openResult: (path: string, line: number, column: number) => void;
 }) {
   const query = signal("");
@@ -45,115 +36,130 @@ export function SearchPanel(props: {
     includeHidden: false,
     includeIgnored: false,
   });
-  const results = signal<SearchResults | null>(null);
-  const resultQuery = signal("");
-  const error = signal("");
-  const searching = signal(false);
-  const selected = signal(0);
+  const selected = signal("");
+  const opening = signal(false);
+  const openError = signal("");
+  let disposed = false;
   let list: ListRef | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let generation = 0;
+  let input: InputRef | null = null;
+  cleanup(() => { disposed = true; });
 
-  const matches = (): SearchMatch[] => scope() === "terminals" ? [] : results()?.matches ?? [];
-  const terminalHits = (): TerminalHit[] => scope() === "files" ? [] : props.searchTerminals(query());
-  const rows = (): Row[] => {
-    const terminals = terminalHits();
-    const files = matches();
-    const all: Row[] = [];
-    if (terminals.length) {
-      all.push({
-        kind: "header",
-        label: query().trim() ? "Terminals" : "Recent terminals",
-        count: terminals.length,
-      });
-      for (const hit of terminals) all.push({ kind: "terminal", hit });
-    }
-    if (files.length) {
-      all.push({ kind: "header", label: "Files", count: files.length });
-      files.forEach((match, index) => all.push({ kind: "file", match, index }));
-    }
-    return all;
-  };
   const fileSearch = () => !!props.groupId && !!props.transport && !!props.root;
+  const fileScope = computed(() => scope() === "all" || scope() === "files");
+  const outputScope = computed(() => scope() === "all" || scope() === "output");
   const fileNote = () => props.groupId ? "File contents are unavailable in preview." : "Select a group to search file contents.";
-
-  effect(() => {
+  const file = createQueryLane(() => {
     const text = query();
-    const view = scope();
-    const current = options();
     const transport = props.transport;
     const root = props.root;
-    const run = ++generation;
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-    if (view === "terminals" || !transport || !root || !text.trim()) {
-      searching.set(false);
-      results.set(null);
-      resultQuery.set("");
-      error.set("");
-      return;
-    }
-    searching.set(true);
-    timer = setTimeout(() => {
-      timer = undefined;
-      void transport.query(root, text, current).then((found) => {
-        if (run !== generation) return;
-        results.set(found);
-        resultQuery.set(text);
-        error.set("");
-        list?.scrollToOffset({ offset: 0, animated: false });
-      }).catch((failure: unknown) => {
-        if (run !== generation) return;
-        results.set(null);
-        resultQuery.set("");
-        error.set(failure instanceof Error ? failure.message : String(failure));
-      }).finally(() => {
-        if (run === generation) searching.set(false);
-      });
-    }, DEBOUNCE_MS);
-    return () => {
-      if (timer !== undefined) clearTimeout(timer);
-      timer = undefined;
-    };
+    const flags = options();
+    if (!text.trim() || !fileScope() || !fileSearch() || !transport) return;
+    return () => transport.query(root, text, flags);
   });
-  cleanup(() => { generation++; });
+  const output = createQueryLane(() => {
+    const text = query().trim();
+    const transport = props.output;
+    if (!text || !outputScope() || !transport) return;
+    return () => transport.query(text);
+  }, () => props.output?.cancel());
 
-  // A header is never the selection; keep the cursor on a result.
+  const terminals = () => scope() === "all" || scope() === "terminals" ? props.searchTerminals(query()) : [];
+  const outputHits = computed(() => output.result()?.matches.flatMap(hit => {
+    const terminal = props.describeTerminal(hit.sessionId);
+    return terminal ? [{ hit, terminal }] : [];
+  }) ?? []);
+
+  const rows = computed((): Row[] => {
+    const all: Row[] = [];
+    const mixed = scope() === "all";
+    const tabHits = terminals();
+    const typed = !!query().trim();
+    const header = (id: string, label: string, note: string) => all.push({ kind: "header", id, label, note });
+    const more = (scope: Exclude<Scope, "all">, label: string) => all.push({ kind: "more", id: `more:${scope}`, scope, label });
+    if (tabHits.length) {
+      const shown = mixed && typed ? tabHits.slice(0, ALL_LIMIT) : tabHits;
+      header("terminals", typed ? "Terminals" : "Recent terminals", String(shown.length));
+      for (const hit of shown) all.push({ kind: "terminal", id: `terminal:${hit.id}`, hit });
+      if (shown.length < tabHits.length) more("terminals", "Show more terminals");
+    }
+
+    if (typed && outputScope() && props.output) {
+      const hits = outputHits();
+      const shown = mixed ? previewRows(groupBy(hits, ({ hit }) => hit.sessionId), ALL_LIMIT) : hits;
+      if (shown.length || output.pending() || output.error() || output.result()?.partial) {
+        const note = output.error() || (output.pending() ? "Searching…" : output.result()?.partial ? `${shown.length} shown · limited scan` : String(shown.length));
+        header("output", "Output · Open terminals", note);
+      }
+      for (const { hit, terminal } of shown) all.push({ kind: "output", id: `output:${hit.id}`, hit, terminal });
+      if (shown.length < hits.length) more("output", "Show more output matches");
+    }
+
+    if (typed && fileScope() && fileSearch()) {
+      const hits = file.result()?.matches.map((match, index) => ({ match, index })) ?? [];
+      const groups = groupBy(hits, ({ match }) => match.path);
+      const shown = mixed ? previewRows(groups, ALL_LIMIT) : [...groups.values()].flat();
+      if (shown.length || file.pending() || file.error()) {
+        const note = file.error() || (file.pending() ? "Searching…" : String(shown.length));
+        header("files", `Files · ${props.groupTitle}`, note);
+      }
+      let previousPath: string | undefined;
+      for (const { match, index } of shown) {
+        const grouped = !mixed && (groups.get(match.path)?.length ?? 0) > 1;
+        if (grouped && match.path !== previousPath) header(`path:${match.path}`, match.path, "");
+        all.push({ kind: "file", id: `file:${match.path}:${match.line}:${match.column}`, match, index, grouped });
+        previousPath = match.path;
+      }
+      if (shown.length < hits.length) more("files", "Show more file matches");
+    }
+    return all;
+  });
+
+  // A late result from another source can insert rows ahead of the selection.
   effect(() => {
     const all = rows();
-    if (!all.length) return;
-    const current = all[selected()];
-    if (current && current.kind !== "header") return;
-    const first = all.findIndex((row) => row.kind !== "header");
-    if (first >= 0) selected.set(first);
+    const id = selected();
+    if (id && all.some(row => row.kind !== "header" && row.id === id)) return;
+    selected.set(all.find(row => row.kind !== "header")?.id ?? "");
   });
 
   function move(delta: number) {
-    const selectable = rows()
-      .map((row, index) => row.kind === "header" ? -1 : index)
-      .filter((index) => index >= 0);
+    const all = rows();
+    const selectable = all.flatMap((row, index) => row.kind === "header" ? [] : [index]);
     if (!selectable.length) return;
-    const current = selectable.indexOf(selected());
-    const next = Math.max(0, Math.min(selectable.length - 1, (current < 0 ? 0 : current) + delta));
-    selected.set(selectable[next]);
-    list?.scrollToIndex({ index: selectable[next], viewPosition: 0.5 });
+    const current = selectable.findIndex(index => all[index].id === selected());
+    const next = Math.max(0, Math.min(selectable.length - 1, Math.max(0, current) + delta));
+    const index = selectable[next];
+    selected.set(all[index].id);
+    list?.scrollToIndex({ index, viewPosition: 0.5 });
   }
 
-  function open(index = selected()) {
-    const row = rows()[index];
-    if (!row || row.kind === "header") return;
-    if (row.kind === "terminal") {
-      props.openTerminal(row.hit.id);
-      return;
+  function open(id = selected()) {
+    const row = rows().find(row => row.id === id);
+    if (!row || row.kind === "header" || opening()) return;
+    openError.set("");
+    if (row.kind === "terminal") props.openTerminal(row.hit.id);
+    else if (row.kind === "file") props.openResult(row.match.path, row.match.line, row.match.column);
+    else if (row.kind === "more") chooseScope(row.scope);
+    else if (props.output) {
+      opening.set(true);
+      void props.output.open(row.hit).then(() => {
+        if (!disposed) props.openTerminal(row.hit.sessionId);
+      }).catch((failure: unknown) => {
+        if (!disposed) openError.set(failure instanceof Error ? failure.message : String(failure));
+      }).finally(() => { if (!disposed) opening.set(false); });
     }
-    if (resultQuery() !== query()) return;
-    props.openResult(row.match.path, row.match.line, row.match.column);
   }
 
+  function resetSelection() {
+    openError.set("");
+    selected.set("");
+    list?.scrollToOffset({ offset: 0, animated: false });
+  }
   function chooseScope(next: Scope) {
     if (scope() === next) return;
     scope.set(next);
-    selected.set(0);
+    resetSelection();
+    input?.focus();
   }
 
   const unbind = [
@@ -164,207 +170,160 @@ export function SearchPanel(props: {
   ];
   cleanup(() => unbind.forEach((remove) => remove()));
 
-  const emptyHint = () => {
-    if (scope() === "terminals") return "Search terminals.";
-    if (scope() === "files") return fileSearch() ? "Search file contents in this group." : fileNote();
-    return fileSearch() ? "Search terminals and file contents." : `Search terminals. ${fileNote()}`;
-  };
-  const groupSuffix = () => fileSearch() && scope() !== "terminals" ? ` · ${props.groupTitle}` : "";
-
+  const groupSuffix = () => fileSearch() && fileScope() ? ` · ${props.groupTitle}` : "";
   const status = () => {
-    if (error()) return error();
-    const terminals = terminalHits().length;
-    const found = results();
-    const files = matches().length;
-    if (!query().trim()) return `${emptyHint()}${groupSuffix()}`;
-    if (searching()) {
-      const base = terminals
-        ? `${terminals} ${terminals === 1 ? "terminal" : "terminals"} · searching…`
-        : "Searching…";
-      return `${base}${groupSuffix()}`;
+    if (openError()) return openError();
+    if (scope() === "output" && !props.output) return "Terminal output is unavailable in preview.";
+    if (!query().trim()) {
+      if (scope() === "output") return "Search the buffer of every open terminal.";
+      if (scope() === "terminals") return "Search terminals.";
+      if (scope() === "files") return fileSearch() ? `Search file contents in this group.${groupSuffix()}` : fileNote();
+      const sources = props.output ? "terminals, output and file contents" : "terminals and file contents";
+      return fileSearch() ? `Search ${sources}.${groupSuffix()}` : `Search terminals${props.output ? " and output" : ""}. ${fileNote()}`;
     }
-    if (!terminals && !files) {
-      if (scope() === "terminals") return "No terminals.";
-      if (scope() === "files") return fileSearch() ? `No matches.${groupSuffix()}` : fileNote();
-      return fileSearch() ? `No matches.${groupSuffix()}` : `No terminals. ${fileNote()}`;
-    }
+    const fileResults = file.result();
+    const outputResults = output.result();
+    const tabs = terminals().length;
+    const files = fileResults?.matches.length ?? 0;
+    const hits = outputHits().length;
     const parts: string[] = [];
-    if (terminals) parts.push(`${terminals} ${terminals === 1 ? "terminal" : "terminals"}`);
-    if (files) {
-      const inFiles = found?.files ?? 0;
-      parts.push(`${files} ${files === 1 ? "match" : "matches"} in ${inFiles} ${inFiles === 1 ? "file" : "files"}`);
-    }
-    let text = parts.join(" · ");
-    if (scope() !== "terminals" && !fileSearch()) text += ` · ${fileNote()}`;
-    else if (found?.timedOut) text += " · stopped after 3 s";
-    else if (found?.truncated) text += " · showing the first results";
-    return `${text}${groupSuffix()}`;
+    if (tabs) parts.push(`${tabs} ${tabs === 1 ? "terminal" : "terminals"}`);
+    if (files && fileResults) parts.push(`${files} ${files === 1 ? "match" : "matches"} in ${fileResults.files} ${fileResults.files === 1 ? "file" : "files"}`);
+    if (hits) parts.push(`${hits} output ${hits === 1 ? "match" : "matches"}`);
+    if (fileResults?.timedOut) parts.push("File scan stopped after 3 s");
+    else if (fileResults?.truncated) parts.push("File results limited");
+    if (outputResults?.partial) parts.push("Output scan limited");
+    if (parts.length) return parts.join(" · ") + groupSuffix();
+    if (file.pending() || output.pending() || file.error() || output.error()) return "";
+    if (scope() === "terminals") return "No terminals.";
+    if (scope() === "output") return "No matches in terminal buffers.";
+    if (scope() === "files" && !fileSearch()) return fileNote();
+    return `No matches.${groupSuffix()}`;
   };
 
-  const emptyTitle = () => error() ? "Search failed" : searching() ? "Searching" : "Search everywhere";
-
-  const highlight = (text: string, ranges: SearchRange[]) => {
-    if (!ranges.length) return text;
-    const parts: JSX.Element[] = [];
-    let at = 0;
-    ranges.forEach((range, index) => {
-      const start = Math.max(0, Math.min(range.start, text.length));
-      const end = Math.max(start, Math.min(range.end, text.length));
-      if (start > at) parts.push(<Text>{text.slice(at, start)}</Text>);
-      if (end > start) {
-        parts.push(<Text style={{ backgroundColor: token("search-match") }}>{text.slice(start, end)}</Text>);
-      }
-      at = Math.max(at, end);
-    });
-    if (at < text.length) parts.push(<Text>{text.slice(at)}</Text>);
-    return parts.length ? parts : text;
-  };
-
-  const maxListHeight = Math.max(120, Math.min(420, props.windowHeight - token("height-titlebar") - 180));
-  const contentHeight = () => rows().reduce((sum, row) => sum + (row.kind === "header" ? HEADER_HEIGHT : ROW_HEIGHT), 0) + 8;
-  const listHeight = () => Math.min(maxListHeight, Math.max(ROW_HEIGHT, contentHeight()));
-  const width = Math.min(660, Math.max(320, props.windowWidth - 16));
+  const rowHeight = token("height-search-row");
+  const sectionHeight = token("height-control");
+  const maxListHeight = () => Math.max(rowHeight, Math.min(token("height-search-results-max"), props.windowHeight - token("height-titlebar") - 150));
+  const contentHeight = () => rows().reduce((sum, row) => sum + (row.kind === "header" || row.kind === "more" ? sectionHeight : rowHeight), 0) + 12;
+  const listHeight = () => Math.min(maxListHeight(), Math.max(rowHeight, contentHeight()));
+  const width = () => Math.min(token("width-search-panel"), Math.max(0, props.windowWidth - 16));
 
   const scopeTab = (value: Scope, label: string) => {
     const active = scope() === value;
     return <Button testID={`search-scope-${value}`} selected={active} onPress={() => chooseScope(value)}
-      class="h-6 items-center justify-center rounded-(--radius-control) px-2.5 hover:bg-control-hover"
-      classList={{ "bg-tab-selected": active }}>
-      <Text class="text-(length:--text-caption) font-medium"
-        style={{ color: token(active ? "tab-selected-foreground" : "muted-foreground") }}>{label}</Text>
+      class="h-(--height-control) items-center justify-center rounded-(--radius-control) px-2.5 hover:bg-control-hover"
+      classList={{ "bg-search-scope-selected": active }}>
+      <Type role="label" tone={active ? "foreground" : "muted-foreground"}>{label}</Type>
     </Button>;
   };
 
   const toggle = (active: boolean, label: string, testID: string, press: () => void, text: string) =>
     <Button testID={testID} accessibilityLabel={label} selected={active} onPress={press}
-      class="h-6 w-6 items-center justify-center rounded-(--radius-control) hover:bg-control-hover"
+      class="h-(--height-control) w-(--height-control) items-center justify-center rounded-(--radius-control) hover:bg-control-hover"
       classList={{ "bg-control-selected": active }}>
-      <Text class="text-(length:--text-caption) font-semibold"
-        style={{ color: token(active ? "control-selected-foreground" : "foreground") }}>{text}</Text>
+      <Type role="label" tone={active ? "foreground" : "muted-foreground"}>{text}</Type>
     </Button>;
 
-  const row = (item: Row, index: number) => {
-    if (item.kind === "header") {
-      return <View class="h-[26px] flex-row items-center gap-2 px-4 pt-1">
-        <Type role="caption" tone="subtle-foreground" class="font-semibold">{item.label}</Type>
-        <Text class="text-(length:--text-caption) text-subtle-foreground">{item.count}</Text>
-      </View>;
-    }
-    const active = selected() === index;
-    const iconColor = token(active ? "tab-selected-foreground" : "icon");
-    if (item.kind === "terminal") {
-      return <View class="px-1">
-        <Button testID={`search-terminal-${item.hit.id}`} onPress={() => open(index)}
-          accessibilityLabel={`${item.hit.title}, ${item.hit.state}, ${item.hit.detail}`}
-          class="h-[40px] w-full flex-row items-center gap-3 rounded-(--radius-control) px-2"
-          classList={{ "bg-tab-selected": active, "hover:bg-control-hover": !active }}>
-          <View class="w-[210px] shrink-0 flex-row items-center gap-2">
-            <View class="relative">
-              <Icon name="terminal" size={14} color={iconColor} />
-              <View style={{
-                position: "absolute", right: -1, bottom: -1, width: 6, height: 6, borderRadius: 3,
-                backgroundColor: item.hit.color, borderWidth: 1,
-                borderColor: token(active ? "tab-selected" : "popover"),
-              }} />
-            </View>
-            <View class="min-w-0 flex-1 flex-col">
-              <Type role="body" lines={1}>{item.hit.title}</Type>
-              <Type role="caption" tone="muted-foreground" lines={1}>{item.hit.detail}</Type>
-            </View>
-          </View>
-          <If when={item.hit.state !== "running" && item.hit.state !== "idle"}>
-            <Type role="caption" tone="subtle-foreground" class="shrink-0" lines={1}>
-              {item.hit.state === "hostError" ? "host error" : item.hit.state}
-            </Type>
-          </If>
+  // List calls the renderer once per cell. Read its accessors in the row's bindings
+  // so a mounted result updates when its terminal reports new metadata.
+  const renderRow = (item: () => Row) => {
+    const header = () => { const current = item(); return current.kind === "header" ? current : undefined; };
+    const terminal = () => { const current = item(); return current.kind === "terminal" ? current : undefined; };
+    const file = () => { const current = item(); return current.kind === "file" ? current : undefined; };
+    const output = () => { const current = item(); return current.kind === "output" ? current : undefined; };
+    const more = () => { const current = item(); return current.kind === "more" ? current : undefined; };
+    const active = () => selected() === item().id;
+    const activate = () => open(item().id);
+    return <>
+      <If when={header()}>{(value) =>
+        <ResultSection label={value().label} note={value().note} />
+      }</If>
+      <If when={terminal()}>{(value) =>
+        <TerminalResultRow hit={value().hit} active={active()} query={query()}
+          indicator={props.indicator} open={activate} />
+      }</If>
+      <If when={file()}>{(value) =>
+        <FileResultRow match={value().match} index={value().index}
+          active={active()} grouped={value().grouped} open={activate} />
+      }</If>
+      <If when={output()}>{(value) =>
+        <OutputResultRow hit={value().hit} terminal={value().terminal} active={active()} open={activate} />
+      }</If>
+      <If when={more()}>{(value) =>
+        <Button selected={active()} onPress={activate} class="h-(--height-control) flex-row items-center px-3 rounded-(--radius-tab) hover:bg-control-hover"
+          classList={{ "bg-control-selected": active() }}>
+          <Type role="label">{value().label}</Type>
         </Button>
-      </View>;
-    }
-    const hit = item.match;
-    const cut = hit.path.lastIndexOf("/");
-    const name = cut < 0 ? hit.path : hit.path.slice(cut + 1);
-    const directory = cut < 0 ? "." : hit.path.slice(0, cut);
-    // Keep the row on the code and shift the ranges with the trimmed prefix.
-    const lead = hit.text.length - hit.text.trimStart().length;
-    const text = hit.text.slice(lead).trimEnd();
-    const ranges = hit.ranges
-      .map((range) => ({ start: Math.max(0, range.start - lead), end: Math.max(0, range.end - lead) }))
-      .filter((range) => range.end > 0 && range.start < text.length);
-    return <View class="px-1">
-      <Button testID={`search-result-${item.index}`} onPress={() => open(index)}
-        class="h-[40px] w-full flex-row items-center gap-3 rounded-(--radius-control) px-2"
-        classList={{ "bg-tab-selected": active, "hover:bg-control-hover": !active }}>
-        <View class="w-[210px] shrink-0 flex-row items-center gap-2">
-          <Icon name="file" size={14} color={iconColor} />
-          <View class="min-w-0 flex-1 flex-col">
-            <Type role="body" lines={1}>{name}</Type>
-            <Type role="caption" tone="muted-foreground" lines={1}>{directory}</Type>
-          </View>
-        </View>
-        <Text class="min-w-0 flex-1 text-(length:--text-body) text-foreground"
-          style={{ fontFamily: monoFont(), numberOfLines: 1 }}>{highlight(text, ranges)}</Text>
-        <Text class="shrink-0 text-(length:--text-caption) text-muted-foreground"
-          style={{ fontFamily: monoFont() }}>{hit.line}</Text>
-      </Button>
-    </View>;
+      }</If>
+    </>;
   };
 
   return <Overlay testID="search-panel" role="dialog" accessibilityLabel="Search everywhere"
     anchor={props.anchor} placement="bottom" align="center" offset={8} margin={8}
     onPressOutside={props.close} onCancel={props.close}
     class="overflow-hidden rounded-(--radius-overlay) border border-border bg-popover"
-    style={{ width, boxShadow: [{ x: 0, y: 8, blur: 24, color: token("panel-shadow") }] }}>
+    style={{ width: width(), boxShadow: [{ x: 0, y: 12, blur: 32, color: token("panel-shadow") }] }}>
     <DialogKeys dismiss={props.close} />
-    <View class="h-[52px] flex-row items-center gap-3 border-b border-border px-4">
-      <Icon name="search" size={16} color={token("icon")} />
-      <Input testID="search-files-query" accessibilityLabel="Search terminals and file contents"
-        value={query()} autoFocus placeholder="Search everywhere" submitBehavior="submit"
-        onChange={({ value }) => { query.set(value); selected.set(0); }}
-        onSubmit={() => open()}
-        class="h-(--height-control) min-w-0 flex-1 bg-transparent px-1 text-(length:--text-body) text-foreground" />
-      <IconButton icon="close" label="Close search" testID="search-close" onPress={props.close} />
-    </View>
-    <View class="h-8 flex-row items-center gap-1 border-b border-border px-3">
-      {scopeTab("all", "All")}
-      {scopeTab("terminals", "Terminals")}
-      {scopeTab("files", "Files")}
-      <View class="flex-1" />
-      <If when={scope() !== "terminals"}>
-        <View class="mx-1 h-4 w-px" style={{ backgroundColor: token("border") }} />
-        {toggle(options().caseSensitive, "Match case", "search-case",
-          () => options.update((value) => ({ ...value, caseSensitive: !value.caseSensitive })), "Aa")}
-        {toggle(options().regex, "Use regular expression", "search-regex",
-          () => options.update((value) => ({ ...value, regex: !value.regex })), ".*")}
-      </If>
+    <View class="gap-2 border-b border-border px-3 pb-2 pt-3">
+      <View class="h-(--height-toolbar) flex-row items-center gap-2 rounded-(--radius-tab) border border-border bg-search-field pl-3 pr-1.5">
+        <Icon name="search" size={token("icon-size")} color={token("icon")} />
+        <Input ref={node => { input = node; }} testID="search-files-query" accessibilityLabel="Search terminals, files and output"
+          value={query()} autoFocus placeholder="Search everywhere" submitBehavior="submit"
+          onChange={({ value }) => { query.set(value); resetSelection(); }}
+          onSubmit={() => open()}
+          class="h-(--height-control) min-w-0 flex-1 bg-transparent px-1 text-(length:--text-title) text-foreground" />
+        <IconButton icon="close" label="Close search" testID="search-close" onPress={props.close} />
+      </View>
+      <View class="flex-row items-center gap-1">
+        <View class="flex-row gap-1">
+          {scopeTab("all", "All")}
+          {scopeTab("terminals", "Terminals")}
+          {scopeTab("files", "Files")}
+          <If when={!!props.output}>{scopeTab("output", "Output")}</If>
+        </View>
+        <View class="flex-1" />
+        <If when={fileScope() && fileSearch()}>
+          {toggle(options().caseSensitive, "Match case in files", "search-case",
+            () => options.update((value) => ({ ...value, caseSensitive: !value.caseSensitive })), "Aa")}
+          {toggle(options().regex, "Use regular expression in files", "search-regex",
+            () => options.update((value) => ({ ...value, regex: !value.regex })), ".*")}
+        </If>
+      </View>
     </View>
     <If when={rows().length > 0}>
       <View style={{ height: listHeight() }}>
         <List testID="search-results" each={rows()} style={{ height: listHeight() }}
-          keyExtractor={(item) => item.kind === "header" ? `header:${item.label}`
-            : item.kind === "terminal" ? `terminal:${item.hit.id}`
-            : `file:${item.match.path}:${item.match.line}:${item.match.column}`}
+          keyExtractor={(item) => item.id}
           ref={(ref) => { list = ref; }}
-          contentClass="py-1">
-          {(item, index) => row(item(), index())}
+          contentClass="px-2 py-1.5">
+          {renderRow}
         </List>
       </View>
     </If>
     <If when={rows().length === 0}>
-      <View class="items-center justify-center gap-2 px-6" style={{ height: EMPTY_HEIGHT }}>
-        <View class="h-10 w-10 items-center justify-center rounded-full bg-muted">
-          <Icon name="search" size={20} color={token("muted-foreground")} />
-        </View>
-        <Text class="text-(length:--text-body) text-foreground">{emptyTitle()}</Text>
+      <View class="h-(--height-search-empty) items-center justify-center gap-2 px-6">
+        <Icon name="search" size={20} color={token("icon")} />
         <Text testID="search-empty" class="text-center text-(length:--text-caption)"
-          style={{ color: token(error() ? "destructive" : "muted-foreground") }}>{searching() && !error() ? "" : status()}</Text>
+          style={{ color: token(openError() ? "destructive" : "muted-foreground") }}>{status()}</Text>
       </View>
     </If>
-    <View class="h-8 flex-row items-center gap-3 border-t border-border px-4">
-      <Text testID="search-status" class="min-w-0 flex-1 text-(length:--text-caption) text-muted-foreground"
-        style={{ color: token(error() ? "destructive" : "muted-foreground") }}>{rows().length > 0 ? status() : ""}</Text>
-      <If when={props.windowWidth >= 520}>
-        <Type role="caption" tone="subtle-foreground" class="shrink-0">↑↓ Navigate · ↵ Open · Esc Close</Type>
+    <View class="h-(--height-toolbar) flex-row items-center gap-3 border-t border-border bg-search-surface px-3">
+      <Text testID="search-status" class="min-w-0 flex-1 text-(length:--text-caption)"
+        style={{ numberOfLines: 1, color: token(openError() ? "destructive" : "muted-foreground") }}>{rows().length > 0 ? status() : ""}</Text>
+      <If when={width() >= 440}>
+        <Shortcut keys="↑ ↓" label="Navigate" />
+        <Shortcut keys="↵" label="Open" />
+        <Shortcut keys="Esc" label="Close" />
       </If>
     </View>
   </Overlay>;
+}
+
+function Shortcut(props: { keys: string; label: string }) {
+  return <View class="shrink-0 flex-row items-center gap-1">
+    <View class="rounded-(--radius-control) border border-border bg-popover px-1 py-0.5">
+      <Type role="caption" tone="foreground">{props.keys}</Type>
+    </View>
+    <Type role="caption">{props.label}</Type>
+  </View>;
 }

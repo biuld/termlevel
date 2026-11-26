@@ -5,6 +5,7 @@
 //! containment when it reads them.
 
 mod matcher;
+pub(crate) mod output;
 mod types;
 mod walk;
 

@@ -1,4 +1,4 @@
-import type { SearchOptions, SearchResults } from "termlevel/native";
+import type { SearchOptions, SearchResults, TerminalStatusInfo } from "termlevel/native";
 
 export type { SearchMatch, SearchOptions, SearchRange, SearchResults } from "termlevel/native";
 
@@ -11,10 +11,16 @@ export interface SearchTransport {
 export interface TerminalHit {
   id: string;
   title: string;
-  /** Group and working directory, as one line. */
-  detail: string;
-  /** working, blocked, done, error or the session state behind the dot. */
-  state: string;
-  /** Presence-dot color from the theme. */
-  color: string;
+  group: string;
+  cwd: string;
+  accent: string;
+  status?: TerminalStatusInfo;
+}
+
+export type { OutputMatch, OutputResults } from "termlevel/native";
+
+export interface OutputTransport {
+  query(query: string): Promise<import("termlevel/native").OutputResults>;
+  cancel(): void;
+  open(hit: import("termlevel/native").OutputMatch): Promise<void>;
 }

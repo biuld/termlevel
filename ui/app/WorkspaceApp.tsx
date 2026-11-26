@@ -5,10 +5,8 @@ import { ModifierGestures, Runtime, Sessions, TerminalEngine } from "termlevel/n
 import { TilingCanvas } from "../workspace/TilingCanvas";
 import { nativeGit } from "../git/native-git";
 import { nativeFileTransport } from "../files/native-files";
-import { revealInFiles } from "../files/open-at";
-import { nativeSearch } from "../search/native-search";
-import { SearchPanel } from "../search/SearchPanel";
-import type { SearchTransport, TerminalHit } from "../search/types";
+import { WorkspaceSearch } from "./WorkspaceSearch";
+import type { SearchTransport } from "../search/types";
 import type { GitTransport } from "../git/git-types";
 import type { FilesTransport } from "../files/types";
 import { Action, AppDialog, DialogActions, fieldClass, IconButton } from "../shared/controls";
@@ -19,10 +17,9 @@ import { NotificationPanel } from "../notifications/NotificationPanel";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import { Sidebar, type SidebarActions } from "../workspace/Sidebar";
 import { Type } from "../shared/type";
-import { groupColor } from "../shared/theme";
 import { applyFonts, interfaceFont, monoFont } from "../shared/fonts";
 import { writeWorkspaceSnapshot } from "../workspace/persistence";
-import { createWorkspace, type Tab, type Workspace } from "../workspace/state";
+import { createWorkspace, type Workspace } from "../workspace/state";
 import type { Appearance, TabDropAction, TerminalIdentity, WorkspaceSnapshot } from "../workspace/workspace-snapshot";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import type { PreviewSurface } from "../terminal/TerminalSurface";
@@ -45,7 +42,6 @@ export function WorkspaceApp(props: {
   const preview = Runtime.previewMode();
   const git = props.git ?? (preview ? undefined : nativeGit);
   const files = props.files ?? (preview ? undefined : nativeFileTransport);
-  const search = props.search ?? (preview ? undefined : nativeSearch);
   const terminalIdentity = signal<TerminalIdentity>(props.snapshot?.terminalIdentity ?? "termlevel");
   const store = props.workspace ?? createWorkspace(preview ? undefined : {
     cwd: Runtime.cwd(), list: Sessions.list,
@@ -155,14 +151,6 @@ export function WorkspaceApp(props: {
   }
   function openSearch() {
     if (canOpenSearch()) searchOpen.set(true);
-  }
-  function openSearchResult(path: string, line: number, column: number) {
-    const id = store.workspaceKey();
-    if (!id || !revealInFiles(store, id, path, line, column)) {
-      notifications.report("Could not open search result", "Save the file open in Files first, or select a group.");
-      return;
-    }
-    searchOpen.set(false);
   }
   const sidebarHovered = signal(false);
   const sidebarLayoutWidth = signal(store.sidebarWidth() + token("gap-pane") / 2);
@@ -280,38 +268,6 @@ export function WorkspaceApp(props: {
   const terminalMatches = (needle: string) => store.tabs().filter((tab) =>
     `${tab.title} ${tab.liveCwd ?? tab.cwd} ${store.groupTitle(tab.groupId)}`.toLowerCase().includes(needle.toLowerCase()));
   const searchResults = () => terminalMatches(query());
-  function terminalState(tab: Tab): { state: string; color: string } {
-    const state = tab.status?.state;
-    const group = tab.groupId ? groupColor(store.group(tab.groupId)?.color) : token("primary");
-    if (state === "blocked") return { state, color: token("notification-warning") };
-    if (state === "done") return { state, color: token("notification-success") };
-    if (state === "error" || state === "hostError" || state === "exited" || tab.state === "error") {
-      return { state: state ?? "error", color: token("destructive") };
-    }
-    if (state === "working" || state === "idle" || tab.state === "running") {
-      return { state: state ?? tab.state ?? "running", color: group };
-    }
-    return { state: state ?? tab.state ?? "idle", color: token("subtle-foreground") };
-  }
-  function searchTerminals(needle: string): TerminalHit[] {
-    const trimmed = needle.trim();
-    return terminalMatches(trimmed).slice(0, trimmed ? 20 : 8).map((tab) => {
-      const { state, color } = terminalState(tab);
-      return {
-        id: tab.id,
-        title: tab.title,
-        detail: `${store.groupTitle(tab.groupId)} · ${tab.liveCwd ?? tab.cwd}`,
-        state,
-        color,
-      };
-    });
-  }
-  function openTerminal(id: string) {
-    if (!store.tab(id)) return;
-    store.select(id);
-    searchOpen.set(false);
-  }
-
   return <TerminalEngine class="relative flex-1 bg-chrome font-sans text-foreground"
     onLayout={({ bounds }) => { if (windowHeight() !== bounds.size.height) windowHeight.set(bounds.size.height); if (windowWidth() !== bounds.size.width) windowWidth.set(bounds.size.width); }}>
     <View testID="window-toolbar" desktop={{ windowDrag: true }}
@@ -482,12 +438,9 @@ export function WorkspaceApp(props: {
         select={id => { if (store.tab(id)) store.select(id); notifying.set(false); }} />
     }</If>
     <If when={searchOpen() ? searchAnchor : undefined}>{(anchor) =>
-      <SearchPanel anchor={anchor()} groupId={store.workspaceKey()}
-        root={store.group(store.workspaceKey())?.cwd ?? ""}
-        groupTitle={store.groupTitle(store.workspaceKey() || null)}
-        transport={search} windowHeight={windowHeight()} windowWidth={windowWidth()}
-        searchTerminals={searchTerminals} openTerminal={openTerminal}
-        close={() => searchOpen.set(false)} openResult={openSearchResult} />
+      <WorkspaceSearch store={store} anchor={anchor()} preview={preview} files={props.search}
+        windowHeight={windowHeight()} windowWidth={windowWidth()} indicator={workingIndicator()}
+        close={() => searchOpen.set(false)} report={notifications.report} />
     }</If>
     <ModifierGestures modifier="shift" active={!preview}
       onDoubleTap={({ modifier }) => { if (modifier === "shift") openSearch(); }} />

@@ -20,11 +20,12 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `ui/shared/` | Stateless controls, icons, fonts, text roles and theme mapping. |
 | `src/` | Rust application crate: native exports, runtime, session ownership, terminal adaptation and platform integration. |
 | `src/files/` | Single-level listings, bounded text reads and saves, expanded-directory watches and file actions. |
-| `src/search/` | Bounded full-text search over a group directory using ripgrep's libraries. |
+| `src/search/` | Bounded searches over group files and retained workspace terminal output. |
 | `src/gestures/` | Platform-independent modifier double-tap detection. |
 | `src/git_discovery/` | Shared repository directories, context discovery and directory watches. |
 | `src/git/` | Read-only Git CLI, read leases and per-view read state. |
 | `src/git_ops/` | Explicit Git operations: fetch, pull, push, checkout, branch and worktree management. |
+| `src/terminal/` | Ghostty emulator adapter, grid access, retained output scanning and result anchors. |
 | `src/sessions/` | Session API, PTY and process ownership, and the bounded input queue. |
 | `src/session_view/` | Display control, input policy, rendering and the platform backend. |
 | `crates/ghostty-vt/` | Independent memory-safe wrapper around libghostty-vt. |
@@ -52,7 +53,7 @@ Rust:
 
 - `src/lib.rs` only registers exports and native components.
 - `SessionManager` in `src/sessions/manager.rs` owns the PTY, child process and worker threads. Only explicit session operations create or close processes.
-- `src/terminal.rs` adapts Ghostty state to the application. `src/session_view/` owns display and interaction. Platform objects live only under `session_view/platform/`. `src/gestures/` holds only the platform-independent detector; the AppKit monitor lives under `session_view/platform/macos/`.
+- `src/terminal/` adapts Ghostty state to the application. `src/session_view/` owns display and interaction. Platform objects live only under `session_view/platform/`. `src/gestures/` holds only the platform-independent detector; the AppKit monitor lives under `session_view/platform/macos/`.
 - `crates/ghostty-vt` and `crates/ghostty-vt-sys` do not depend on NSH, the PTY layer or the application. Pass owned data across threads; handle synchronization and callback rules are in [crates/ghostty-vt/THREADING.md](../crates/ghostty-vt/THREADING.md).
 - Add a module where its responsibility belongs; a shared mechanism has one owner. Do not add a crate per component.
 
@@ -98,6 +99,7 @@ Run these with a foreground AppKit window, serially, to avoid window-focus and s
 ./scripts/test-native ghostty
 ./scripts/test-native glyphs
 ./scripts/test-native status
+./scripts/test-native search
 ./scripts/test-native notifications
 ./scripts/test-native osc
 ./scripts/test-native gitlive

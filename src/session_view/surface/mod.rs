@@ -4,10 +4,15 @@
 use super::{link, scroll::SelectionDrag, window::Window};
 use crate::{
     sessions::Session,
-    terminal::{WindowCapture, WindowSnap},
+    terminal::{SearchHit, WindowCapture, WindowSnap},
 };
 use nsh_core::prelude::*;
-use std::{cell::RefCell, rc::Rc, sync::Arc, time::Instant};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{Arc, atomic::Ordering},
+    time::Instant,
+};
 
 /// Invitations from event handlers. Every field is engine-thread only.
 #[derive(Default)]
@@ -55,86 +60,8 @@ impl Demand {
     }
 }
 
-/// Diagnostic counters, printed in debug builds every two seconds like the
-/// native renderer's own line. They distinguish sampling, lock contention,
-/// engine work and input latency so a smooth-looking FPS counter cannot hide
-/// where a stall came from.
-#[derive(Clone, Copy, Default, Debug)]
-#[allow(dead_code)] // Read only by the debug summary and the release build has none.
-pub(super) struct Stats {
-    ticks: u64,
-    revisions: u64,
-    attempted: u64,
-    held: u64,
-    cached: u64,
-    fresh: u64,
-    published: u64,
-    wheel_report: u64,
-    wheel_history: u64,
-    held_run_max: u64,
-    hold_ns_max: u64,
-    wait_ns: u64,
-    wait_max_ns: u64,
-    begin_ns: u64,
-    begin_max_ns: u64,
-    capture_ns: u64,
-    capture_max_ns: u64,
-    tick_ns: u64,
-    tick_max_ns: u64,
-    gap_max_ns: u64,
-}
-
-fn ms(total_ns: u64, count: u64) -> f64 {
-    if count == 0 {
-        0.0
-    } else {
-        total_ns as f64 / count as f64 / 1_000_000.0
-    }
-}
-fn max_ms(ns: u64) -> f64 {
-    ns as f64 / 1_000_000.0
-}
-
-impl Stats {
-    fn report(&mut self, seconds: f64, input: (u64, u64, u64), modes: &str, label: &str) {
-        let n = self.attempted.max(1);
-        let line = format!(
-            "[{}] terminal surface {seconds:.0}s: ticks={} rev={} capture={} fresh={} cached={} held={} publish={} | \
-             wheel report={} history={} | hold ticks max={} ms max={:.1} | \
-             lock wait mean {:.2} max {:.2} ms | begin mean {:.2} max {:.2} ms | \
-             capture mean {:.2} max {:.2} ms | tick mean {:.2} max {:.2} ms | gap max {:.2} ms | \
-             input n={} wait max {:.2} ms total max {:.2} ms | {}",
-            label,
-            self.ticks,
-            self.revisions,
-            self.attempted,
-            self.fresh,
-            self.cached,
-            self.held,
-            self.published,
-            self.wheel_report,
-            self.wheel_history,
-            self.held_run_max,
-            max_ms(self.hold_ns_max),
-            ms(self.wait_ns, n),
-            max_ms(self.wait_max_ns),
-            ms(self.begin_ns, n),
-            max_ms(self.begin_max_ns),
-            ms(self.capture_ns, n),
-            max_ms(self.capture_max_ns),
-            ms(self.tick_ns, self.ticks.max(1)),
-            max_ms(self.tick_max_ns),
-            max_ms(self.gap_max_ns),
-            input.0,
-            max_ms(input.1),
-            max_ms(input.2),
-            modes,
-        );
-        eprintln!("{line}");
-        super::diag::line(&line);
-        *self = Stats::default();
-    }
-}
+mod stats;
+use stats::Stats;
 
 struct Inner {
     window: Window,
@@ -155,6 +82,7 @@ struct Inner {
 pub(super) struct SurfaceController {
     session: Arc<Session>,
     snap: Signal<Arc<WindowSnap>>,
+    pub(super) output_hits: Signal<Vec<SearchHit>>,
     label: String,
     inner: Rc<RefCell<Inner>>,
 }
@@ -179,6 +107,7 @@ impl SurfaceController {
         Ok(Self {
             session,
             snap: signal(capture.finish()),
+            output_hits: signal(Vec::new()),
             label,
             inner: Rc::new(RefCell::new(Inner {
                 window,
@@ -403,7 +332,7 @@ impl SurfaceController {
         }
         let started = Instant::now();
         let previous = self.snap.get_untracked();
-        let (captured, waited, begin, held) = {
+        let (captured, waited, begin, held, output_hits) = {
             let mut inner = self.inner.borrow_mut();
             let lock_at = Instant::now();
             let emulator = self.session.emulator.lock().unwrap();
@@ -415,11 +344,24 @@ impl SurfaceController {
                 let now = Instant::now();
                 inner.held_since.get_or_insert(now);
             }
-            let Some(user) = inner.demand.take_capture() else {
+            let Some(mut user) = inner.demand.take_capture() else {
                 return false;
             };
             inner.stats.attempted += 1;
             let begin_at = Instant::now();
+            let output_hits = (!held).then(|| {
+                let (reveal, hits) =
+                    emulator.output_focus(self.session.input_epoch.load(Ordering::Acquire));
+                if reveal && let Some(hit) = hits.first() {
+                    let (count, rows, cols) = emulator.output_geometry();
+                    let origin = hit.line.saturating_sub(rows / 3);
+                    inner.window.follow(count, rows, cols, false, Some(origin));
+                    inner.window.follow_user(origin);
+                    inner.window.wheel_frac = 0.0;
+                    user = true;
+                }
+                hits
+            });
             let captured = emulator.begin_window(&mut inner.window, user, Some(&previous));
             if held {
                 // Preserve demand through this transaction's eventual release.
@@ -431,9 +373,14 @@ impl SurfaceController {
                     inner.stats.held += 1;
                 }
             }
-            (captured, waited, begin_at.elapsed(), held)
+            (captured, waited, begin_at.elapsed(), held, output_hits)
         };
         let captured = captured.map(WindowCapture::finish);
+        if let Some(hits) = output_hits
+            && self.output_hits.get_untracked() != hits
+        {
+            self.output_hits.set(hits);
+        }
         {
             let total = started.elapsed();
             let mut inner = self.inner.borrow_mut();
@@ -484,68 +431,4 @@ impl SurfaceController {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn window(count: usize, rows: usize) -> Window {
-        let mut window = Window::default();
-        window.follow(count, rows, 80, false, None);
-        window
-    }
-
-    #[test]
-    fn follow_only_captures_when_it_leaves_the_bottom() {
-        let mut window = window(100, 3);
-        let mut demand = Demand::default();
-        demand.request_follow();
-        demand.apply_follow(&mut window);
-        assert_eq!((window.origin, window.pinned), (97, true));
-        assert!(!demand.capture);
-
-        window.wheel(-2.0);
-        let mut demand = Demand::default();
-        demand.request_follow();
-        demand.apply_follow(&mut window);
-        assert_eq!((window.origin, window.pinned), (97, true));
-        assert!(demand.capture);
-        assert_eq!(demand.take_capture(), Some(false));
-        assert_eq!(demand.take_capture(), None);
-    }
-
-    #[test]
-    fn subrow_wheel_waits_and_a_round_captures_once() {
-        let mut window = window(100, 3);
-        let mut demand = Demand::default();
-        assert!(!window.wheel(-0.4));
-        assert!(!demand.capture);
-        assert!(!window.wheel(-0.4));
-        assert!(!demand.capture);
-        assert!(window.wheel(-0.4));
-        demand.request_capture();
-        demand.request_capture();
-        assert_eq!(demand.take_capture(), Some(false));
-        assert_eq!(demand.take_capture(), None);
-        assert_eq!((window.origin, window.pinned), (96, false));
-    }
-
-    #[test]
-    fn pointer_and_drag_keep_only_the_latest_position() {
-        let mut demand = Demand {
-            hover: Some((3, 4)),
-            drag: Some((5, 6, true)),
-            ..Default::default()
-        };
-        assert_eq!(demand.hover.take(), Some((3, 4)));
-        assert_eq!(demand.drag.take(), Some((5, 6, true)));
-        assert_eq!(demand.hover.take(), None);
-    }
-
-    #[test]
-    fn user_origin_is_kept_for_the_round() {
-        let mut demand = Demand::default();
-        demand.request_capture();
-        demand.user = true;
-        assert_eq!(demand.take_capture(), Some(true));
-        assert_eq!(demand.take_capture(), None);
-    }
-}
+mod tests;

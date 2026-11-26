@@ -67,10 +67,6 @@ export function PreviewTerminal(props: {
       pointerEvents: store.frameForSession(id) ? "auto" : "none",
     }}
   >
-    <If when={showingFind()}>
-      <FindBar query={props.findQuery} count={matchCount} index={matchIndex}
-        onQuery={props.findQuery.set} onMove={moveMatch} onClose={() => props.finding.set(false)} />
-    </If>
     <View class="min-h-0 flex-1">
       <Each of={[store.scrollback()]} key={(limit) => limit}>{(limit) =>
         <Terminal
@@ -99,5 +95,9 @@ export function PreviewTerminal(props: {
         />
       }</Each>
     </View>
+    <If when={showingFind()}>
+      <FindBar paneWidth={store.frameForSession(id)?.width ?? 0} query={props.findQuery} count={matchCount} index={matchIndex}
+        onQuery={props.findQuery.set} onMove={moveMatch} onClose={() => props.finding.set(false)} />
+    </If>
   </View>;
 }

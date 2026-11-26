@@ -151,11 +151,11 @@ ASCII search uses the stepwise `ghostty_search_feed` / `tick` interface already 
 
 Unicode search keeps Rust lowercase matching, copies at most 64 lines of `GridRun` per pass and matches outside the lock. Output changes invalidate old results, and after 150 ms of quiet a rescan runs in batches; a revision change across batches discards that scan. New output never forces a jump to a search result; only a new query completing for the first time, or a user next/previous action, reveals a result.
 
-The export cost of incremental search still depends on hit count. A bounded feed cannot be described as an absolute time guarantee for a whole search. Unicode queries still match within each physical line and do not extend to cross-line semantics. Search remains in `src/session_view/view.rs` and holds the `SurfaceController` and session; it has no separate module.
+The export cost of incremental search still depends on hit count. A bounded feed cannot be described as an absolute time guarantee for a whole search. Unicode queries still match within each physical line and do not extend to cross-line semantics. The local find controller holds the `SurfaceController` and session. Workspace output search and its exact reveal are described in [Search architecture](../architecture/search.md).
 
 ## SurfaceController
 
-The `SurfaceController` in `src/session_view/surface.rs` sits between NSH / AppKit and the Rust `Session`, one per session. It normalizes events, decides interaction strategy, registers invalidation and schedules the single necessary snapshot and publish.
+The `SurfaceController` in `src/session_view/surface/` sits between NSH / AppKit and the Rust `Session`, one per session. It normalizes events, decides interaction strategy, registers invalidation and schedules the single necessary snapshot and publish.
 
 It is not a general event bus. It does not rewrite terminal protocols, replace the Ghostty parser, modify NSH or add an encoder. Protocol bytes are still produced by `encode_*` in `crates/ghostty-vt`; PTY, process and Ghostty state remain owned by `SessionManager` / `Session`; painting remains the application NSView in `platform/macos/view.rs`; TSX only mounts components and receives low-frequency events.
 

@@ -90,3 +90,18 @@ test("terminals match when file contents are unavailable", async () => {
   await app.waitFor("id:terminal-colors");
   app.dispose();
 });
+
+test("late output does not steal the selected file in mixed search", async () => {
+  const app = await open("./fixtures/MixedSearch.tsx", options);
+  try {
+    await app.type("id:search-files-query", "timeout");
+    await app.waitFor("id:search-result-0");
+    await app.keyboard.press("down");
+    await app.keyboard.press("mod+shift+y");
+    await app.waitFor("id:search-output-output-42");
+    await app.keyboard.press("enter");
+    await app.waitFor("text:Opened src/client.ts:42");
+  } finally {
+    app.dispose();
+  }
+});

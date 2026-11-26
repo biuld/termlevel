@@ -1,6 +1,6 @@
 # Search
 
-Dated evidence for group file search. The data path, bounds and gesture rules are in [architecture/search.md](../architecture/search.md); the panel's visual and interaction intent is in [design/ui.md](../design/ui.md). Evidence types stay separate, as [validation/README.md](README.md) requires.
+Dated evidence for Search Everywhere and local terminal find. The global search data path, bounds and gesture rules are in [architecture/search.md](../architecture/search.md). The visual and interaction rules for both are in [design/ui.md](../design/ui.md). Evidence types stay separate, as [validation/README.md](README.md) requires.
 
 ## 2026-11-25 · Group file search from Double Shift
 
@@ -157,3 +157,100 @@ The one failure is the same pre-existing `tests/workspace/Tiling.test.tsx` case 
 - No screenshot or manual visual acceptance of the highlight fill and presence dots in light and dark appearances.
 - The demo fixture terminals have no OSC 7501 or session state, so their dots are the idle/subtle case in headless tests. Working, blocked, done and error dot colors are not exercised automatically.
 - Real Double Shift with a terminal focused and with a Chinese input method remains unverified, as earlier entries record.
+
+## 2026-11-26 · Search layout and live terminal status
+
+### State
+
+Uncommitted Search Everywhere changes based on `master` at `e73f33f`. The working tree was clean before the changes. Validation used the locally cached official Ghostty 1.0.2 archive via `GHOSTTY_VT_ARCHIVE` after restricted DNS blocked dependency downloads.
+
+### Commands
+
+| Command | Result | Log |
+|---|---|---|
+| `./scripts/nsh build` | Passed | `artifacts/search-layout-build-final.log` |
+| `./scripts/nsh check` | Passed | `artifacts/search-layout-check-final.log` |
+| `./scripts/nsh test --junit artifacts/search-layout-headless.xml` | Before the live-row binding fix, 414 tests, 408 passed, 6 failed. | `artifacts/search-layout-headless-retry.log` |
+| `./scripts/nsh test tests/workspace/Search.test.tsx --junit artifacts/search-layout-focused-final.xml` | After the fix, 7 passed, 0 failed. | `artifacts/search-layout-focused-final.log` |
+| Relative-link and English prose checks for the changed documentation, and `git diff --check` | Passed | — |
+
+The headless failures were:
+
+- `git_ops::tests::creates_and_switches_branches`: branch `main` was not found.
+- `git::refs_tests::twenty_thousand_long_remote_refs_are_paged_and_unchanged_reads_send_no_rows`: Git timed out.
+- `sessions::tests::closing_allows_shell_to_hang_up_background_jobs`: the background job survived terminal close.
+- `GitScale.test.tsx` cases “loaded commits and refs create only viewport rows and unchanged refs retain history” and “search covers all loaded commits while hiding disconnected graph edges”: the app rendered nothing in 5 seconds.
+- `Tiling.test.tsx` case “a split is its own sidebar unit and can move into a tab group” at line 155: the previously recorded assertion failure reproduced.
+
+### Native automation
+
+- `./scripts/test-native status --filter 'open search results'` initially failed because the visible result kept its working status after a new report. Log `artifacts/search-layout-native.log`.
+- The same command passed after keeping the list's item accessor reactive, 1 passed and 0 failed. A real shell in a background terminal reported working with 40 percent, then blocked for approval with a new message, then done while search stayed open. Return opened the result. Log `artifacts/search-layout-native-retry.log`. Reviewed `artifacts/native-search-working.png` and `artifacts/native-search-blocked.png` from the dark AppKit window.
+
+### Manual acceptance
+
+Manual GUI acceptance was not performed. Narrow-window and light appearance visuals, VoiceOver, Reduce Motion and Double Shift with an IME were not exercised in this run.
+
+## 2026-11-26 · Workspace terminal output search and visual hierarchy
+
+### State
+
+Uncommitted changes on `master` at `e73f33f`, including the search layout and live-status changes in the preceding entry. Rust validation used the local official Ghostty 1.0.2 archive through `GHOSTTY_VT_ARCHIVE`.
+
+### Commands
+
+| Command | Result | Evidence |
+|---|---|---|
+| `./scripts/nsh build` | Passed | `artifacts/output-build-final.log` |
+| `./scripts/nsh check` | Passed | `artifacts/output-check-final.log` |
+| `./scripts/nsh test --junit artifacts/output-headless.xml` | 418 tests, 413 passed, 5 failed | `artifacts/output-headless.log` |
+| `cargo fmt --all -- --check`, `git diff --check`, `sh -n scripts/test-native` and documentation link and language checks | Passed | Local checks |
+| `cargo clippy --workspace --all-targets --offline -- -D warnings` | Four existing lints in notifications, OSC, Files tests and the builtin font tests | `artifacts/output-clippy-final.log` |
+
+All eight Search Everywhere headless cases passed, including retaining file selection when output arrives. Three Rust output tests passed, covering repeated matches after writes and reflow, eviction and overwritten text, and wide Unicode coordinates.
+
+The full run reproduced the branch initialization and remote-ref timeout failures in `git_ops::tests::creates_and_switches_branches` and `git::refs_tests::twenty_thousand_long_remote_refs_are_paged_and_unchanged_reads_send_no_rows`. Both Git scale cases named in the preceding entry again rendered nothing before their timeout. The known `Tiling.test.tsx:155` assertion also failed. The preceding entry's background-process cleanup failure did not reproduce.
+
+### Native automation
+
+- `./scripts/test-native search` passed 3 of 3 cases. A real background PTY produced duplicate hits, continued writing while the panel was open, and opened the older hit via Return after resizing. A second real PTY case overwrote a hit and verified that Return kept the query open with the stale-result message. The light appearance used a deterministic three-source fixture. Evidence is in `artifacts/output-native-colors.log` and `artifacts/search-native.xml`.
+- Reviewed `artifacts/native-search-output-results.png` and `artifacts/native-search-output-reveal.png` from the dark real-PTY case, and `artifacts/native-search-mixed-light.png` from the light fixture. The search field and active scope fill were distinct in both appearances.
+- `./scripts/test-native status --filter 'open search results'` passed 1 of 1 cases with real OSC 7501 reports. Evidence is in `artifacts/output-native-status-final.log` and `artifacts/status-native.xml`.
+- Earlier native attempts are recorded in `artifacts/output-native.log`, `artifacts/output-native-retry.log` and `artifacts/output-native-final.log`. They exposed an excerpt expectation, a local font asset connection failure and an overwrite wait that could match the echoed command. The final run used the corrected expectations and waited for replacement output that differed from the command echo.
+
+### Manual acceptance
+
+Manual GUI use, VoiceOver, IME, Reduce Motion and sustained high-volume scans across many real sessions were not exercised.
+
+## 2026-11-26 · Floating terminal find bar
+
+### State
+
+Uncommitted changes on `master` at `e73f33f`, including the workspace search work from the preceding entries. The build used the local official Ghostty 1.0.2 archive through `GHOSTTY_VT_ARCHIVE`.
+
+### Commands
+
+| Command | Result | Log |
+|---|---|---|
+| `./scripts/nsh build` | Passed | `artifacts/local-find-build.log` |
+| `./scripts/nsh check` | Passed | `artifacts/local-find-check.log` |
+| `./scripts/nsh test tests/terminal/Find.test.tsx` | 2 headless tests passed | `artifacts/local-find-floating-headless.log` |
+| `./scripts/nsh test tests/terminal/Session.test.tsx --filter 'real terminal find'` | 1 headless real-PTY test passed | `artifacts/local-find-floating-pty.log` |
+
+The full suite was not rerun for this change. Its existing failures are recorded above.
+
+### Native automation
+
+`./scripts/test-native search --filter 'compact terminal find'` passed 1 of 1 in `artifacts/local-find-floating-native.log`. The shell compared its grid size before and with the find bar open. The test also exercised no results, Return, Previous, Escape and reopening and closing at 640 pt. Reviewed `artifacts/native-terminal-find.png` and `artifacts/native-terminal-find-narrow.png`.
+
+An earlier test of the reserved-row prototype sent Return during the resize and failed to advance. It is recorded in `artifacts/local-find-native.log`. The final case checks Return with the results ready and exercises narrowing separately.
+
+### Manual acceptance
+
+Manual GUI use, the light appearance, VoiceOver and IME were not exercised for this bar.
+
+## 2026-11-26 · Terminal toolbar search toggle
+
+Uncommitted changes on `master` at `e73f33f`. `./scripts/nsh build` and `./scripts/nsh check` passed, with logs in `artifacts/find-toggle-build.log` and `artifacts/find-toggle-check.log`. The focused `./scripts/nsh test tests/terminal/Find.test.tsx` run passed both headless cases, including opening and closing find with the same toolbar button. Log `artifacts/find-toggle-headless.log`.
+
+Native automation `./scripts/test-native search --filter 'compact terminal find'` passed 1 of 1, including closing the floating bar by pressing the toolbar search button again in a 640 pt window. Log `artifacts/find-toggle-native.log`. The full suite and manual GUI acceptance were not rerun.

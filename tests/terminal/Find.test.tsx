@@ -16,6 +16,8 @@ test("find in the preview terminal counts buffer matches", async () => {
   expect(app.shows("id:titlebar-new-terminal")).toBe(true);
   await app.press("id:pane-find");
   await app.waitFor("id:find-in-terminal");
+  await app.press("id:pane-find");
+  await app.waitUntil(() => !app.shows("id:find-in-terminal"));
 });
 
 test("settings changes the scrollback limit and lists the shortcuts", async () => {

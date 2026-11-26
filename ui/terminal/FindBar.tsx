@@ -1,6 +1,9 @@
-import { Text, View, type Signal } from "nsh";
-import { Button, Input } from "nsh/base";
+import { token, View, type InputRef, type Signal } from "nsh";
+import { Input } from "nsh/base";
 import { DialogKeys, IconButton } from "../shared/controls";
+import { interfaceFont } from "../shared/fonts";
+import { Icon } from "../shared/icons";
+import { Type } from "../shared/type";
 
 /** Case-insensitive hits in terminal text, in reading order. */
 export function countMatches(text: string, query: string) {
@@ -21,6 +24,7 @@ export function countMatches(text: string, query: string) {
 }
 
 export function FindBar(props: {
+  paneWidth: number;
   query: Signal<string>;
   count: Signal<number>;
   index: Signal<number>;
@@ -29,22 +33,39 @@ export function FindBar(props: {
   onMove: (delta: number) => void;
   onClose: () => void;
 }) {
-  const label = () => props.query() ? (props.searching?.() ? "Searching…" : props.count() ? `${props.index()} of ${props.count()}` : "No matches") : "";
-  return <View testID="find-in-terminal" class="h-(--height-toolbar) shrink-0 flex-row items-center gap-1 border-b border-sidebar-border bg-chrome px-2">
+  let input: InputRef | undefined;
+  const canNavigate = () => !!props.query() && !props.searching?.() && props.count() > 0;
+  const label = () => {
+    if (!props.query()) return "";
+    if (props.searching?.()) return "Searching…";
+    return props.count() ? `${props.index()} of ${props.count()}` : "No matches";
+  };
+  function move(delta: number) {
+    if (!canNavigate()) return;
+    props.onMove(delta);
+    input?.focus();
+  }
+
+  const inset = token("gap-pane");
+  return <View testID="find-in-terminal" role="search" accessibilityLabel="Find in terminal"
+    class="absolute h-(--height-toolbar) flex-row items-center gap-0.5 rounded-(--radius-dialog) border border-border bg-popover px-1"
+    style={{
+      top: inset, right: inset, width: Math.min(token("width-terminal-find"), Math.max(0, props.paneWidth - 2 * inset)), zIndex: 1,
+      boxShadow: [{ x: 0, y: 2, blur: 8, color: token("panel-shadow") }],
+    }}>
     <DialogKeys dismiss={props.onClose} />
-    <Input testID="find-query" accessibilityLabel="Find in terminal" value={props.query()} autoFocus placeholder="Find"
-      onChange={({ value }) => props.onQuery(value)}
-      onSubmit={() => props.onMove(1)}
-      class="h-(--height-control) min-w-0 flex-1 rounded-(--radius-control) border border-sidebar-border bg-sidebar px-2 text-(length:--text-body) text-foreground" />
-    <Text testID="find-count" class="shrink-0 text-(length:--text-caption) text-muted-foreground">{label()}</Text>
-    <Button accessibilityLabel="Previous match" testID="find-previous" onPress={() => props.onMove(-1)}
-      class="h-(--height-control) w-(--height-control) items-center justify-center rounded-(--radius-control) hover:bg-control-hover">
-      <Text class="text-(length:--text-body) text-foreground">↑</Text>
-    </Button>
-    <Button accessibilityLabel="Next match" testID="find-next" onPress={() => props.onMove(1)}
-      class="h-(--height-control) w-(--height-control) items-center justify-center rounded-(--radius-control) hover:bg-control-hover">
-      <Text class="text-(length:--text-body) text-foreground">↓</Text>
-    </Button>
+    <View class="h-(--height-control) min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-search-field px-2">
+      <Icon name="search" size={token("icon-size")} color={token("icon")} />
+      <Input ref={node => { input = node; }} testID="find-query" accessibilityLabel="Find in terminal"
+        value={props.query()} autoFocus placeholder="Find in terminal" submitBehavior="submit"
+        onChange={({ value }) => props.onQuery(value)} onSubmit={() => move(1)}
+        class="h-full min-w-0 flex-1 bg-transparent text-(length:--text-body) text-foreground"
+        style={{ fontFamily: interfaceFont() }} />
+      <If when={label()}><Type testID="find-count" role="caption" class="max-w-[45%] shrink-0" lines={1}>{label()}</Type></If>
+    </View>
+    <IconButton icon="up" label="Previous match" testID="find-previous" disabled={!canNavigate()} onPress={() => move(-1)} />
+    <IconButton icon="down" label="Next match" testID="find-next" disabled={!canNavigate()} onPress={() => move(1)} />
+    <View class="h-4 w-px shrink-0 bg-border" />
     <IconButton icon="close" label="Close find" testID="find-close" onPress={props.onClose} />
   </View>;
 }

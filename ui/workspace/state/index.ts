@@ -493,9 +493,8 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     paneForSession, frameForSession, focusPane, canSplit, splitTerminal, hidePane, toggleZoom, focusDirection,
     layoutSessions, placeSplit, inSplit, splitTabs, swapTerminal: swapTerminal(tabs, layouts, workspaceKey, select),
     resizeSplit, resizeDirection, equalizeLayout, paneDrag, dropLayout, layoutMessage, resizing, canvasOrigin, dropPreview, beginPaneDrag, trackPaneDrag, finishPaneDrag, cancelPaneDrag,
-    tab, group, groupTitle, patchTab, patchGroup, select, addTab, closeTab, closeCleanExit, addGroup,
+    tab, group, groupTitle, patchTab, patchGroup, select, addTab, closeTab, closeCleanExit, addGroup, recentTerminals: () => recent.filter(id => !!tab(id)),
     ungroup, closeGroup, moveTab, placeTab, combineTabs, togglePin, step, reorder,
   };
 }
-
 export type Workspace = ReturnType<typeof createWorkspace>;

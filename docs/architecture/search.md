@@ -1,19 +1,21 @@
 # Search
 
-Search Everywhere finds open terminals across the workspace and text in the selected group's files in one floating panel. Double Shift opens it, as IntelliJ's Search Everywhere does; the top-bar search button and the View menu are equivalent entries. This document describes the implemented data path and bounds. Path containment and editing belong to [Files](files.md); visual rules are in [UI design](../design/ui.md); ownership is in [development.md](../development.md).
+Search Everywhere finds open terminals and their retained output across the workspace, plus text in the selected group's files in one floating panel. Double Shift opens it. The top-bar search button and the View menu are equivalent entries. This document describes the implemented data path and bounds. Path containment and editing belong to [Files](files.md); visual rules are in [UI design](../design/ui.md); ownership is in [development.md](../development.md).
 
 ## Purpose and non-goals
 
 - Terminals match their title, live working directory and group, ignoring case, across every group.
+- Output matches literal text in the retained buffer of every open terminal, including hidden panes. The search scans only while a session's primary screen is active. The active-screen Ghostty ABI skips sessions currently in the alternate screen or holding a synchronized update and marks that result partial.
 - File contents match the selected group's directory, using the same root as Files. Results open in the Files editor at the line and column.
-- Search does not index the tree, replace text, or search file names, symbols or actions yet. File contents are group-scoped; terminal results are workspace-wide. It does not keep query history.
-- Terminal results work in preview and without a group. File results need a group and a search transport; the status line says which part is unavailable.
+- Search does not index the tree, replace text, or search file names, symbols or actions yet. File contents are group-scoped; terminal results are workspace-wide. It keeps query and output excerpts in memory.
+- Terminal results work in preview and without a group. Output works without a group in real sessions. File results require a selected group and a file search transport.
 
 ## Data path
 
 ```text
 TSX SearchPanel
-  terminal query ── workspace tabs ── title, live cwd, group (synchronous)
+  terminal query ── workspace tabs ── title, live cwd, group, resolved status (synchronous)
+  output query ─── 150 ms debounce ── Rust OutputSearch → retained grids
   file query ───── 150 ms debounce ── Rust Search
                                         blocking off the engine thread
                                         admission: two concurrent tasks
@@ -24,17 +26,18 @@ TSX SearchPanel
                                         ▼
                               SearchResults { matches, files, truncated, timed_out }
 
-  rows = terminal hits, then matching lines
+  rows = terminals, then output and file matches
   Enter on a terminal ── store.select(id)
-  Enter on a line ────── revealInFiles → openFiles / patchFiles / filesReveal
+  Enter on output ────── validate tracked hit → store.select(id) → native reveal
+  Enter on a file ────── revealInFiles → openFiles / patchFiles / filesReveal
                           → FilesPanel reveal effect → Editor setSelections + revealPosition
 ```
 
-The panel owns transient query, scope, option, result, terminal-row and selection state; they reset when it unmounts. `WorkspaceApp` owns the open flag, adds it to the modal gate that blocks terminal input, supplies the group root and filters `store.tabs()` for terminal hits. Preview mode has no native file-search transport, so file results are skipped; terminal results still work.
+The panel owns the query, scope, file options, independent result lanes and selection. `WorkspaceSearch` provides workspace metadata, file root and session IDs, ordered by recent use as the panel opens. Each result lane supersedes its previous request when the query changes. The selection uses the row's identity, so a source arriving late or an OSC report can update the list without changing the chosen result. Preview does not start a native output scan.
 
 ## Result contract
 
-File results are unchanged:
+The file transport returns the following types.
 
 ```rust
 struct SearchOptions {
@@ -70,7 +73,13 @@ struct SearchResults {
 - Columns and ranges are converted from match byte offsets to UTF-16 units. The Files editor's reveal path uses JS string units, so CJK and emoji before a match stay aligned.
 - Long lines keep a 240-unit window around the first match and mark the cut with `…`; ranges are relative to the returned text.
 
-A terminal hit is `{ id, title, detail, state, color }`, where `detail` is `group · live cwd`, `state` is the resolved OSC 7501 or session state, and `color` is the presence-dot color from the theme. Hits are filtered case-insensitively and capped at 20; an empty query lists up to 8 open terminals under a `Recent terminals` label so the panel opens with content. File rows use the match ranges for the `search-match` highlight after trimming leading indentation.
+A terminal hit carries its stable ID, title, group, live working directory, group accent and Rust's resolved terminal status. Results use the same workspace tab metadata as the sidebar. The mounted terminal surface publishes status, progress and working-directory changes through `onStatusChange`, including for hidden panes. While Search Everywhere is open, that stream updates keyed terminal rows in place, preserving the query and selection. Status and progress resolution are described in [OSC status](../design/osc-status.md).
+
+## Terminal output and exact reveal
+
+`OutputSearch` resolves workspace session IDs through `SessionManager` and scans Ghostty grids on a blocking worker. It rotates through sessions in short turns, newest logical lines first per session. It joins soft wraps, copies visible graphemes, and returns one row per matching logical line with a bounded excerpt and UTF-16 highlight ranges. Control sequences stay in the parser. The renderer and local terminal find keep their own state.
+
+An output result carries an opaque ID and its session ID. Rust maps the ID to a Ghostty tracked grid point and the original matching text. Opening a hit verifies the text and retained range. The next terminal capture resolves that anchor under the same lock as window capture and highlights the corresponding cell spans. Reflow can move the hit across rows. Subsequent output updates the coordinates without triggering a new jump. A new find or terminal input clears the output highlight. Lost or overwritten hits fail validation, and the panel keeps the query open with the error.
 
 ## Bounds and cancellation
 
@@ -85,8 +94,12 @@ A terminal hit is `{ id, title, detail, state, color }`, where `detail` is `grou
 | Concurrent file scans | 2 |
 | File-search debounce | 150 ms |
 | Terminal hits | 20 (8 with an empty query) |
+| Output scan | 1 s deadline, 128 sessions, 32,768 physical rows overall and 8,192 per session |
+| Output matches | 80 overall and 20 per session |
+| One output logical-line segment | 16 physical rows |
+| Mixed view | Up to 4 results per source before the link to its full view |
 
-A process-wide generation token marks the newest file query; older walks stop at their next file or match and their results are ignored by the panel. The panel also ignores a file response whose request is no longer the newest. Reaching a match, file or time bound sets `truncated` or `timed_out`; the status line reports the partial result. Terminal filtering is synchronous and has no cancellation.
+A process-wide generation token marks the newest file query; older walks stop at their next file or match and their results are ignored by the panel. The panel also ignores a file response whose request is no longer the newest. Reaching a match, file or time bound sets `truncated` or `timed_out`; the status line reports the partial result. Terminal filtering is synchronous. Terminal output has an independent generation and reports a partial scan when its bounds or current screen availability leave results uncovered.
 
 ## Double Shift
 
@@ -102,8 +115,8 @@ Some input methods use Shift to switch languages. The gesture still opens search
 
 ## Opening a result
 
-A terminal row selects its tab and closes the panel; a collapsed group expands. A file row uses `revealInFiles(store, groupId, relative, line, column)`, shared with terminal file links. It refuses when the group is unavailable, when a different file has unsaved edits, or when parent expansion exceeds its cap. Otherwise it selects the group, opens Files, expands the parents, patches the selection and publishes a one-shot `FilesReveal`; `FilesPanel` waits for the text load and then reveals the position. A failed reveal keeps the panel open and reports why, instead of silently dropping the jump.
+A terminal row selects its tab and closes the panel. A collapsed group expands. A file row uses `revealInFiles(store, groupId, relative, line, column)`, shared with terminal file links. It refuses when the group is unavailable, when a different file has unsaved edits, or when parent expansion exceeds its cap. Otherwise it selects the group, opens Files, expands the parents, patches the selection and publishes a one-shot `FilesReveal`; `FilesPanel` waits for the text load and then reveals the position. A failed reveal keeps the panel open and reports why, instead of silently dropping the jump.
 
 ## Verification
 
-Rust unit tests cover the file engine (literals, case, regex, UTF-16 columns with CJK and emoji, CRLF, hidden and ignored files, binary and size skips, caps, invalid patterns and long-line windows) and the generic modifier detector (timing, second-release firing, resets, required modifiers and modifier genericity). Headless workspace tests cover opening the panel, opening a file result in Files, terminal results with and without a group, terminal selection, option changes, empty states, Escape and preview behavior. The native monitor and the real Double Shift gesture need manual acceptance because headless tests cannot emit standalone modifier transitions.
+Rust unit tests cover the file engine (literals, case, regex, UTF-16 columns with CJK and emoji, CRLF, hidden and ignored files, binary and size skips, caps, invalid patterns and long-line windows) and the generic modifier detector (timing, second-release firing, resets, required modifiers and modifier genericity). Headless workspace tests cover opening the panel, opening a file result in Files, terminal results with and without a group, terminal selection, option changes, empty states, Escape and preview behavior. Native status automation exercises live OSC 7501 updates in an open search panel. Native search automation exercises selecting a duplicate output hit from a background terminal while it produces output and the window resizes. The native monitor and the real Double Shift gesture need manual acceptance because headless tests cannot emit standalone modifier transitions.

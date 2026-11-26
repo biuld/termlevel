@@ -23,6 +23,7 @@ pub(super) struct Retention {
     limit: usize,
     floor: [Option<Tracked>; 2],
     scroll_anchor: Option<Tracked>,
+    search_points: std::collections::HashMap<u64, Tracked>,
     search: Option<LiveSearch>,
 }
 impl Default for Retention {
@@ -31,6 +32,7 @@ impl Default for Retention {
             limit: usize::MAX,
             floor: [None, None],
             scroll_anchor: None,
+            search_points: Default::default(),
             search: None,
         }
     }
@@ -461,100 +463,6 @@ impl Terminal {
             palette: palette.map(Into::into),
         })
     }
-
-    /// Read one row anywhere in active-screen history. For active rendering use
-    /// RenderState; this path is intended for infrequent historical row access.
-    pub fn screen_row(&mut self, row: usize) -> Result<Vec<Cell>> {
-        let row = u32::try_from(row).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?;
-        let (cols, _) = self.size()?;
-        let mut cells = Vec::with_capacity(cols as usize);
-        for column in 0..cols {
-            let point = sys::GhosttyPoint {
-                tag: sys::GHOSTTY_POINT_TAG_SCREEN,
-                value: sys::GhosttyPointValue {
-                    coordinate: sys::GhosttyPointCoordinate { x: column, y: row },
-                },
-            };
-            let mut reference = sys::GhosttyGridRef::default();
-            let mut raw_cell = 0;
-            let mut wide = sys::GHOSTTY_CELL_WIDE_NARROW;
-            let mut style = sys::GhosttyStyle::default();
-            let mut stack = [0u32; 16];
-            let mut count = 0;
-            // SAFETY: ref is resolved from this live terminal and used before
-            // any mutation. All keys and destination types match their headers.
-            let code = unsafe {
-                check(sys::ghostty_terminal_grid_ref(
-                    self.handle.0,
-                    point,
-                    &mut reference,
-                ))?;
-                check(sys::ghostty_grid_ref_cell(&reference, &mut raw_cell))?;
-                check(sys::ghostty_cell_get(
-                    raw_cell,
-                    sys::GHOSTTY_CELL_DATA_WIDE,
-                    (&mut wide as *mut sys::GhosttyCellWide).cast(),
-                ))?;
-                check(sys::ghostty_grid_ref_style(&reference, &mut style))?;
-                sys::ghostty_grid_ref_graphemes(
-                    &reference,
-                    stack.as_mut_ptr(),
-                    stack.len(),
-                    &mut count,
-                )
-            };
-            let codepoints = if code == sys::GHOSTTY_OUT_OF_SPACE {
-                let mut values = vec![0u32; count];
-                // SAFETY: exact required capacity; ref remains valid.
-                check(unsafe {
-                    sys::ghostty_grid_ref_graphemes(
-                        &reference,
-                        values.as_mut_ptr(),
-                        values.len(),
-                        &mut count,
-                    )
-                })?;
-                values.truncate(count);
-                values
-            } else {
-                check(code)?;
-                stack[..count].to_vec()
-            };
-            let text: String = codepoints
-                .into_iter()
-                .map(|c| char::from_u32(c).unwrap_or(char::REPLACEMENT_CHARACTER))
-                .collect();
-            let hyperlink = unsafe {
-                super::selection::link_at(
-                    self.handle.0,
-                    column,
-                    row as usize,
-                    sys::GHOSTTY_POINT_TAG_SCREEN,
-                )
-            }?;
-            let selected = if let Some(selection) = self.selection()? {
-                let mut value = false;
-                check(unsafe {
-                    sys::ghostty_terminal_selection_contains(
-                        self.handle.0,
-                        &selection,
-                        point,
-                        &mut value,
-                    )
-                })?;
-                value
-            } else {
-                false
-            };
-            cells.push(Cell {
-                column,
-                text,
-                wide,
-                style: Style::try_from(style)?.with_cell_background(raw_cell)?,
-                selected,
-                hyperlink,
-            });
-        }
-        Ok(cells)
-    }
 }
+
+mod grid;

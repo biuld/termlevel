@@ -84,6 +84,7 @@ export function TilingCanvas(props: {
     const id = row.id;
     const tab = () => store.tab(id);
     const focused = () => store.activeId() === id;
+    const findOpen = () => focused() && props.finding();
     const shown = () => !store.canvasBlocked() && !!store.frameForSession(id);
     let lastFrame: Rect = { x: 0, y: 0, width: 640, height: 400 };
     const frame = () => { const next = store.frameForSession(id); if (next) lastFrame = next; return lastFrame; };
@@ -127,8 +128,13 @@ export function TilingCanvas(props: {
             <IconButton icon="plus" label="Open new terminal" testID={`session-new-${id}`}
               onPress={() => { store.select(id); store.addTab(tab()?.groupId ?? null); }} />
           </If>
-          <IconButton icon="search" label="Find in terminal" testID={focused() ? "pane-find" : `pane-find-${id}`}
-            onPress={() => { store.select(id); props.finding.set(true); }} />
+          <IconButton icon="search" label={findOpen() ? "Close terminal find" : "Find in terminal"}
+            selected={findOpen()} testID={focused() ? "pane-find" : `pane-find-${id}`}
+            onPress={() => {
+              const open = !findOpen();
+              if (open) store.select(id);
+              props.finding.set(open);
+            }} />
           <IconButton icon="splitRight" label="Split right" testID={focused() ? "split-right" : `split-right-${id}`}
             disabled={!store.canSplit("right", store.paneForSession(id)?.id)} onPress={() => { store.select(id); store.splitTerminal("right"); }} />
           <If when={frame().width >= 400}>

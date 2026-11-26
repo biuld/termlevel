@@ -81,3 +81,34 @@ test("native sidebar status icon, progress line and collapsed rail", async () =>
     await app.screenshot("artifacts/native-status-paused.png");
   } finally { app.dispose(); }
 });
+
+test("open search results follow live OSC 7501 transitions", async () => {
+  const app = await open("./tests/terminal/fixtures/StatusFixture.tsx", {
+    platform: "macos", width: 820, height: 580, colorScheme: "dark",
+  });
+  try {
+    await app.press("id:titlebar-new-terminal");
+    await app.press("label:Terminal 1");
+    await app.type("id:session-panel",
+      "printf '\\033]7501;state=working:app=cargo:progress=40:msg=QnVpbGRpbmc=\\007'; " +
+      "sleep 4; printf '\\033]7501;state=blocked:kind=permission:app=cargo:msg=QXBwbHk/\\007'; " +
+      "sleep 3; printf '\\033]7501;state=done:app=cargo\\007'");
+    await app.keyboard.press("enter");
+    await app.waitFor("label:Terminal 1, Working, Terminal progress 40%, cargo · Building");
+    await app.press("label:Terminal 2");
+    await app.press("id:search-files");
+    await app.waitFor("text:Working · 40%");
+    await app.waitFor("text:cargo · Building");
+    await app.screenshot("artifacts/native-search-working.png");
+
+    await app.waitFor("text:Needs approval");
+    await app.waitFor("text:cargo · Apply?");
+    expect(app.shows("text:Working · 40%")).toBe(false);
+    await app.screenshot("artifacts/native-search-blocked.png");
+
+    await app.waitFor("text:Done");
+    expect(app.shows("text:Needs approval")).toBe(false);
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => !app.shows("id:search-panel"));
+  } finally { app.dispose(); }
+});

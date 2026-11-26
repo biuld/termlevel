@@ -95,10 +95,6 @@ export function TerminalSurface(props: {
       opacity: store.frameForSession(id) ? 1 : 0,
       pointerEvents: store.frameForSession(id) ? "auto" : "none",
     }}>
-    <If when={showingFind()}>
-      <FindBar query={props.findQuery} count={matchCount} index={matchIndex} searching={searching}
-        onQuery={props.findQuery.set} onMove={moveMatch} onClose={() => props.finding.set(false)} />
-    </If>
     <SessionTerminal ref={(ref) => { session = ref; }} testID={`terminal-${id}`} sessionId={id} active={store.activeId() === id && !store.inputBlocked() && !props.finding()}
       visible={!!store.frameForSession(id)}
       inputBlocked={store.inputBlocked() || props.finding()}
@@ -134,5 +130,9 @@ export function TerminalSurface(props: {
           ...(!tab()?.customTitle && (info.title || info.iconName) ? { title: info.title || info.iconName } : {}),
         });
       }} />
+    <If when={showingFind()}>
+      <FindBar paneWidth={store.frameForSession(id)?.width ?? 0} query={props.findQuery} count={matchCount} index={matchIndex} searching={searching}
+        onQuery={props.findQuery.set} onMove={moveMatch} onClose={() => props.finding.set(false)} />
+    </If>
   </View>;
 }

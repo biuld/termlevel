@@ -29,6 +29,7 @@ fn native(registry: &mut Registry) {
         .module::<notifications::Notifications>()
         .module::<files::Files>()
         .module::<search::Search>()
+        .module::<search::output::OutputSearch>()
         .module::<git::Git>()
         .module::<git::requests::GitQueries>()
         .module::<git_discovery::GitDiscovery>()
