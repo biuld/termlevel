@@ -18,8 +18,8 @@ pub(super) struct PaintConfig {
 }
 impl PaintConfig {
     pub fn colors(&self, style: TerminalStyle) -> (Hsla, Option<Hsla>) {
-        let fg = style.fg.map(resolve).unwrap_or(self.foreground);
-        let bg = style.bg.map(resolve);
+        let fg = style.fg.map(resolve_color).unwrap_or(self.foreground);
+        let bg = style.bg.map(resolve_color);
         if style.inverse {
             (bg.unwrap_or(self.background), Some(fg))
         } else {
@@ -39,12 +39,12 @@ pub(super) fn run_background(span: &GridRun, cfg: &PaintConfig) -> Option<Hsla> 
 /// Opaque field-editor fill while composing. The editor covers the composing
 /// text, so it uses the cursor cell's painted background.
 pub(super) fn composition_background(snap: &WindowSnap, cfg: &PaintConfig) -> Hsla {
-    let Some((col, row)) = snap.frame.cursor.position else {
+    let Some((col, row)) = super::window::cursor_viewport_cell(snap) else {
         return cfg.background;
     };
     let col = col as usize;
     snap.rows
-        .get(row as usize)
+        .get(row)
         .and_then(|runs| {
             runs.iter()
                 .find(|run| run.col <= col && col < run.col + run.cells)
@@ -53,7 +53,7 @@ pub(super) fn composition_background(snap: &WindowSnap, cfg: &PaintConfig) -> Hs
         .unwrap_or(cfg.background)
 }
 
-fn resolve(color: TerminalColor) -> Hsla {
+pub(super) fn resolve_color(color: TerminalColor) -> Hsla {
     let (r, g, b) = match color {
         TerminalColor::Rgb(r, g, b) => (r, g, b),
         TerminalColor::Indexed(n) => {
@@ -66,8 +66,8 @@ fn resolve(color: TerminalColor) -> Hsla {
 
 pub(super) struct Scene {
     pub snap: Arc<WindowSnap>,
-    pub config: PaintConfig,
-    pub hits: Vec<SearchHit>,
+    pub config: Arc<PaintConfig>,
+    pub hits: Arc<Vec<SearchHit>>,
     pub current: usize,
 }
 
@@ -154,7 +154,7 @@ mod tests {
         gray.bg = Some(TerminalColor::Rgb(40, 42, 46));
         assert_eq!(
             run_background(&run(" ", gray, false), &cfg),
-            Some(resolve(TerminalColor::Rgb(40, 42, 46)))
+            Some(resolve_color(TerminalColor::Rgb(40, 42, 46)))
         );
         assert_eq!(
             run_background(&run(" ", TerminalStyle::default(), false), &cfg),
@@ -178,7 +178,7 @@ mod tests {
             .finish();
         assert_eq!(
             nsh_core::Rgba::from(composition_background(&snap, &cfg)),
-            nsh_core::Rgba::from(resolve(TerminalColor::Rgb(40, 42, 46)))
+            nsh_core::Rgba::from(resolve_color(TerminalColor::Rgb(40, 42, 46)))
         );
 
         let mut plain = GhosttyEmulator::new(TerminalSize::new(12, 1), 10);

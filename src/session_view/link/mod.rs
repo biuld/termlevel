@@ -5,11 +5,15 @@
 //! pointer, against the already published window, so this stays a hover-time
 //! operation and never rescans the viewport per frame.
 use crate::terminal::{GridRun, WindowSnap};
-use std::path::{Path, PathBuf};
-use unicode_width::UnicodeWidthChar;
+use std::{
+    fmt::Write as _,
+    path::{Path, PathBuf},
+};
 use url::Url;
 
+mod row;
 mod rules;
+use row::{RowText, hyperlink_at};
 pub(crate) use rules::Rules;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +23,7 @@ pub(super) enum Target {
         path: PathBuf,
         line: Option<u32>,
         column: Option<u32>,
+        is_dir: bool,
     },
 }
 
@@ -49,20 +54,24 @@ pub(super) async fn open_url(url: String) -> bool {
     nsh_core::element::open_url(url).await
 }
 
+fn format_file_target(path: &Path, line: Option<u32>, column: Option<u32>) -> String {
+    let mut text = path.display().to_string();
+    if let Some(line) = line {
+        let _ = write!(text, ":{line}");
+        if let Some(column) = column {
+            let _ = write!(text, ":{column}");
+        }
+    }
+    text
+}
+
 /// The text Copy Link Address puts on the clipboard.
 pub(super) fn target_text(target: &Target) -> String {
     match target {
         Target::Url(url) => url.clone(),
-        Target::File { path, line, column } => {
-            let mut text = path.display().to_string();
-            if let Some(line) = line {
-                text.push_str(&format!(":{line}"));
-                if let Some(column) = column {
-                    text.push_str(&format!(":{column}"));
-                }
-            }
-            text
-        }
+        Target::File {
+            path, line, column, ..
+        } => format_file_target(path, *line, *column),
     }
 }
 
@@ -116,29 +125,6 @@ fn resolve_runs(
     };
     (resolved.start, resolved.end, resolved.at) = (link_start, link_end, (col, row));
     Some(resolved)
-}
-
-fn hyperlink_at(runs: &[GridRun], col: u16) -> Option<(&str, u16, u16)> {
-    let col = col as usize;
-    let index = runs
-        .iter()
-        .position(|run| run.col <= col && col < run.col + run.cells)?;
-    let uri = runs[index].hyperlink.as_deref()?;
-    let mut start = runs[index].col;
-    let mut end = runs[index].col + runs[index].cells;
-    for run in runs[..index].iter().rev() {
-        if run.hyperlink.as_deref() != Some(uri) || run.col + run.cells != start {
-            break;
-        }
-        start = run.col;
-    }
-    for run in &runs[index + 1..] {
-        if run.hyperlink.as_deref() != Some(uri) || run.col != end {
-            break;
-        }
-        end = run.col + run.cells;
-    }
-    Some((uri, start as u16, end as u16))
 }
 
 fn from_uri(uri: &str, cwd: &Path, rules: &Rules, allow_file: bool) -> Option<Resolved> {
@@ -245,20 +231,23 @@ fn home() -> Option<PathBuf> {
 }
 
 fn finish_path(path: PathBuf, line: Option<u32>, column: Option<u32>) -> Option<Resolved> {
-    if !path.is_absolute() || !path.exists() {
+    if !path.is_absolute() {
         return None;
     }
-    if line.is_some() && !path.is_file() {
+    let meta = std::fs::metadata(&path).ok()?;
+    if line.is_some() && !meta.is_file() {
         return None;
     }
-    let mut hint = path.display().to_string();
-    if let Some(line) = line {
-        hint.push_str(&format!(":{line}"));
-        if let Some(column) = column {
-            hint.push_str(&format!(":{column}"));
-        }
-    }
-    Some(Resolved::new(Target::File { path, line, column }, hint))
+    let hint = format_file_target(&path, line, column);
+    Some(Resolved::new(
+        Target::File {
+            path,
+            line,
+            column,
+            is_dir: meta.is_dir(),
+        },
+        hint,
+    ))
 }
 
 /// Only tokens that spell a scheme and either use `scheme://` or the two
@@ -268,12 +257,7 @@ fn looks_like_text_url(token: &str, rules: &Rules) -> bool {
     let Some((scheme, rest)) = token.split_once(':') else {
         return false;
     };
-    if scheme.is_empty()
-        || !scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        || !scheme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-    {
+    if !rules::is_valid_scheme(scheme) {
         return false;
     }
     if scheme.eq_ignore_ascii_case("file") {
@@ -359,133 +343,6 @@ fn split_suffix(input: &str) -> (&str, Option<u32>, Option<u32>) {
         end = colon;
     }
     (&input[..end], line, column)
-}
-
-/// One visible row as text plus a column-to-byte map. Runs are joined so a
-/// token split by SGR styling is still one token.
-struct RowText {
-    text: String,
-    starts: Vec<Option<usize>>,
-}
-
-impl RowText {
-    fn new(runs: &[GridRun], cols: usize) -> Self {
-        let mut text = String::new();
-        let mut starts = vec![None; cols];
-        let mut col = 0usize;
-        for span in runs {
-            let end = span.col.saturating_add(span.cells);
-            while col < span.col && col < cols {
-                starts[col] = Some(text.len());
-                text.push(' ');
-                col += 1;
-            }
-            if span.run.style.hidden {
-                while col < end && col < cols {
-                    starts[col] = Some(text.len());
-                    text.push(' ');
-                    col += 1;
-                }
-                continue;
-            }
-            for ch in span.run.text.chars() {
-                let start = text.len();
-                text.push(ch);
-                let width = ch.width().unwrap_or(0);
-                if width == 0 {
-                    continue;
-                }
-                for _ in 0..width {
-                    if col >= cols {
-                        break;
-                    }
-                    starts[col] = Some(start);
-                    col += 1;
-                }
-            }
-            // A grapheme wider than the sum of its scalar widths still owns
-            // the remaining columns.
-            while col < end && col < cols {
-                starts[col] = Some(text.len());
-                text.push(' ');
-                col += 1;
-            }
-        }
-        Self { text, starts }
-    }
-
-    fn byte_at(&self, col: usize) -> Option<usize> {
-        self.starts.get(col).copied().flatten()
-    }
-
-    fn token_range_at(&self, byte: usize) -> Option<(usize, usize)> {
-        let text = &self.text;
-        if byte >= text.len() || !text.is_char_boundary(byte) {
-            return None;
-        }
-        if text[byte..].chars().next().is_some_and(is_delimiter) {
-            return None;
-        }
-        let start = text[..byte]
-            .char_indices()
-            .rev()
-            .find(|(_, ch)| is_delimiter(*ch))
-            .map_or(0, |(index, ch)| index + ch.len_utf8());
-        let end = text[byte..]
-            .char_indices()
-            .find(|(_, ch)| is_delimiter(*ch))
-            .map_or(text.len(), |(index, _)| byte + index);
-        Some((start, end))
-    }
-
-    /// The window columns covering bytes `start..end`, end exclusive.
-    fn span(&self, start: usize, end: usize) -> Option<(u16, u16)> {
-        let mut first = None;
-        let mut last = None;
-        for (col, byte) in self.starts.iter().enumerate() {
-            let Some(byte) = *byte else {
-                continue;
-            };
-            if byte >= start && byte < end {
-                first.get_or_insert(col);
-                last = Some(col);
-            }
-        }
-        Some((
-            u16::try_from(first?).ok()?,
-            u16::try_from(last?.checked_add(1)?).ok()?,
-        ))
-    }
-
-    /// A custom rule whose match contains `byte`. Rules see the whole row, so a
-    /// pattern can include spaces that token detection would split.
-    fn rule_at(&self, byte: usize, cwd: &Path, rules: &Rules) -> Option<Resolved> {
-        for rule in &rules.rules {
-            for captures in rule.regex.captures_iter(&self.text) {
-                let Some(matched) = captures.get(0) else {
-                    continue;
-                };
-                if matched.start() > byte || byte >= matched.end() {
-                    continue;
-                }
-                let mut expanded = String::new();
-                captures.expand(&rule.template, &mut expanded);
-                if expanded.is_empty() {
-                    expanded.push_str(matched.as_str());
-                }
-                if expanded.len() > 16 * 1024 {
-                    continue;
-                }
-                let Some(mut resolved) = from_uri(&expanded, cwd, rules, true) else {
-                    continue;
-                };
-                let (start, end) = self.span(matched.start(), matched.end())?;
-                (resolved.start, resolved.end) = (start, end);
-                return Some(resolved);
-            }
-        }
-        None
-    }
 }
 
 #[cfg(test)]

@@ -27,10 +27,24 @@ const TIMEOUT: Duration = Duration::from_secs(3);
 /// The newest query's token. Older walks stop at their next check.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
+pub(super) fn next_generation() -> u64 {
+    GENERATION.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+#[cfg(test)]
 pub(crate) fn search(
     root: &str,
     query: &str,
     options: SearchOptions,
+) -> Result<SearchResults, String> {
+    search_with_token(root, query, options, next_generation())
+}
+
+pub(crate) fn search_with_token(
+    root: &str,
+    query: &str,
+    options: SearchOptions,
+    token: u64,
 ) -> Result<SearchResults, String> {
     if query.trim().is_empty() {
         return Ok(empty());
@@ -38,8 +52,10 @@ pub(crate) fn search(
     if query.chars().count() > MAX_QUERY_CHARS {
         return Err("The search text is too long.".into());
     }
+    if GENERATION.load(Ordering::Relaxed) != token {
+        return Ok(empty());
+    }
     let root = root_path(root)?;
-    let token = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let matcher = matcher::build(query, &options)?;
     let mut searcher = SearcherBuilder::new()
         .line_number(true)
@@ -137,14 +153,11 @@ fn empty() -> SearchResults {
 }
 
 fn root_path(root: &str) -> Result<PathBuf, String> {
-    let path = crate::paths::expand_home(root);
-    let path = path
-        .canonicalize()
-        .map_err(|_| "The group folder is unavailable.".to_owned())?;
-    if !path.is_dir() {
-        return Err("The group folder is unavailable.".into());
-    }
-    Ok(path)
+    crate::paths::canonical_dir(
+        root,
+        |_, _| "The group folder is unavailable.".to_owned(),
+        |_| "The group folder is unavailable.".to_owned(),
+    )
 }
 
 struct Collector<'m> {

@@ -1,27 +1,31 @@
 use super::*;
 
+fn scrollbar_for(snap: &crate::terminal::WindowSnap, lh: f32) -> Scrollbar {
+    Scrollbar::new(
+        snap.count,
+        snap.frame.rows as usize,
+        snap.origin,
+        snap.frame.rows as f32 * lh,
+    )
+}
+
 impl Display {
     pub(super) fn flash_scrollbar(&self) {
-        self.scrollbar_activity.set(Some(Instant::now()));
+        self.local.scrollbar_activity.set(Some(Instant::now()));
         if self.scrollbar_opacity.get_untracked() != 1.0 {
             self.scrollbar_opacity.set(1.0);
         }
     }
     pub(super) fn scrollbar_geometry(&self) -> Scrollbar {
         let snap = self.surface.snap().get_untracked();
-        Scrollbar::new(
-            snap.count,
-            snap.frame.rows as usize,
-            snap.origin,
-            snap.frame.rows as f32 * self.props.line_height.get_untracked().0,
-        )
+        scrollbar_for(&snap, self.props.line_height.get_untracked().0)
     }
     fn scrollbar_move(&self, y: f32) {
         if self.props.input_blocked.get_untracked() {
-            self.scrollbar_grab.set(None);
+            self.local.scrollbar_grab.set(None);
             return;
         }
-        if let Some(grab) = self.scrollbar_grab.get() {
+        if let Some(grab) = self.local.scrollbar_grab.get() {
             self.flash_scrollbar();
             self.surface
                 .reveal(self.scrollbar_geometry().origin(y, grab));
@@ -37,15 +41,7 @@ impl Display {
         let input = self.input;
         let session_id = self.session.info().id;
         let opacity = self.scrollbar_opacity;
-        let geometry = computed(move || {
-            let snap = snap.get();
-            Scrollbar::new(
-                snap.count,
-                snap.frame.rows as usize,
-                snap.origin,
-                snap.frame.rows as f32 * props.line_height.get().0,
-            )
-        });
+        let geometry = computed(move || scrollbar_for(&snap.get(), props.line_height.get().0));
         when(
             move || {
                 let snap = snap.get();
@@ -71,11 +67,11 @@ impl Display {
                     .w(move || Length::from(props.scrollbar_width.get()))
                     .h(move || px(snap.get().frame.rows as f32 * props.line_height.get().0))
                     .on_mouse_enter(move |_: &MouseEvent| {
-                        enter.scrollbar_hover.set(true);
+                        enter.local.scrollbar_hover.set(true);
                         enter.flash_scrollbar();
                     })
                     .on_mouse_leave(move |_: &MouseEvent| {
-                        leave.scrollbar_hover.set(false);
+                        leave.local.scrollbar_hover.set(false);
                         leave.flash_scrollbar();
                     })
                     .claim_touches(TouchClaim::on_move())
@@ -88,32 +84,28 @@ impl Display {
                         input.focus();
                         down.flash_scrollbar();
                         down.cancel_drag();
-                        down.scrollbar_grab
+                        down.local
+                            .scrollbar_grab
                             .set(Some(down.scrollbar_geometry().grab(e.position.y.0)));
                         down.scrollbar_move(e.position.y.0);
                     })
                     .on_mouse_up(move |e: &MouseEvent| {
                         click_up.scrollbar_move(e.position.y.0);
-                        click_up.scrollbar_grab.set(None);
+                        click_up.local.scrollbar_grab.set(None);
                     })
                     .on_responder_move(move |e: &ResponderEvent| {
                         movement.scrollbar_move(e.location.y.0)
                     })
                     .on_responder_release(move |e: &ResponderEvent| {
                         up.scrollbar_move(e.location.y.0);
-                        up.scrollbar_grab.set(None);
+                        up.local.scrollbar_grab.set(None);
                     })
                     .on_responder_terminate(move |_: &ResponderEvent| {
-                        cancel.scrollbar_grab.set(None)
+                        cancel.local.scrollbar_grab.set(None)
                     })
                     .on_wheel(move |e: &WheelEvent| {
                         wheel.flash_scrollbar();
-                        let (_, dy) = e.delta.xy();
-                        let rows = if e.delta.precise() {
-                            dy / props.line_height.get_untracked().0.max(1.0)
-                        } else {
-                            dy
-                        };
+                        let rows = Display::wheel_rows(e, props.line_height.get_untracked().0);
                         let held = wheel.session.emulator.lock().unwrap().render_held();
                         wheel.surface.wheel_history(rows, held);
                     })
@@ -132,26 +124,6 @@ impl Display {
                     )
             },
         )
-    }
-
-    pub(super) fn paint_config(&self) -> paint::PaintConfig {
-        let t = theme();
-        paint::PaintConfig {
-            cw: self.cell_width.get().0,
-            lh: self.props.line_height.get().0,
-            family: family(self.props).to_string(),
-            size: self.props.font_size.get().0,
-            foreground: nsh_core::element::color(default_color(
-                self.props.default_foreground,
-                t.foreground,
-            )),
-            background: nsh_core::element::color(default_color(
-                self.props.default_background,
-                t.background,
-            )),
-            selection: nsh_core::element::color(t.primary),
-            search: nsh_core::element::color(t.foreground),
-        }
     }
 }
 
@@ -238,14 +210,4 @@ pub(super) fn link_overlay(
         .child(underline)
         .child(trigger)
         .into_element()
-}
-pub(super) fn color(c: TerminalColor) -> AdaptiveColor {
-    let (r, g, b) = match c {
-        TerminalColor::Rgb(r, g, b) => (r, g, b),
-        TerminalColor::Indexed(n) => {
-            let rgb = crate::terminal::indexed_color(n);
-            (rgb.r, rgb.g, rgb.b)
-        }
-    };
-    nsh_core::color::rgb((r as u32) << 16 | (g as u32) << 8 | b as u32).into()
 }

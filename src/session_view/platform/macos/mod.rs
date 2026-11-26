@@ -1,6 +1,7 @@
 //! AppKit backend. All terminal NSView, CoreText and local-event-monitor code
 //! lives here; none of these objects may cross the scene channel or own a PTY.
 
+mod appkit;
 mod cursor;
 mod gestures;
 mod keyboard;

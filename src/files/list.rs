@@ -2,27 +2,22 @@
 
 use std::fs::DirEntry;
 
-use super::path::{self, within};
+use super::{
+    DirectoryListing, FileEntry,
+    path::{self, within},
+};
 
 pub(crate) const MAX_ENTRIES: usize = 5_000;
 const COLLECT_CAP: usize = 50_000;
 
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Entry {
-    pub name: String,
-    pub kind: &'static str,
-    pub hidden: bool,
-    pub bytes: Option<u64>,
+struct RawEntry {
+    name: String,
+    kind: &'static str,
+    hidden: bool,
+    dir_entry: DirEntry,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Listing {
-    pub entries: Vec<Entry>,
-    pub truncated: bool,
-    pub unreadable: Option<String>,
-}
-
-pub(crate) fn list_dir(root: &str, relative: &str) -> Result<Listing, String> {
+pub(crate) fn list_dir(root: &str, relative: &str) -> Result<DirectoryListing, String> {
     let located = path::locate(root, relative)?;
     let meta = std::fs::symlink_metadata(&located.path)
         .map_err(|_| "The folder is unavailable.".to_owned())?;
@@ -47,38 +42,48 @@ pub(crate) fn list_dir(root: &str, relative: &str) -> Result<Listing, String> {
         Ok(read) => read,
         Err(_) => return Ok(unreadable("The folder cannot be read.")),
     };
-    let mut entries = Vec::new();
+    let mut raw = Vec::new();
     let mut overflow = false;
     for item in read {
-        let item = match item {
-            Ok(item) => item,
-            Err(_) => continue,
-        };
-        if entries.len() == COLLECT_CAP {
+        let Ok(item) = item else { continue };
+        if raw.len() == COLLECT_CAP {
             overflow = true;
             break;
         }
-        if let Some(entry) = entry_of(item) {
-            entries.push(entry);
+        if let Some(entry) = raw_entry_of(item) {
+            raw.push(entry);
         }
     }
-    entries.sort_by(|left, right| {
-        rank(left.kind)
-            .cmp(&rank(right.kind))
-            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
-            .then_with(|| left.name.as_bytes().cmp(right.name.as_bytes()))
+    raw.sort_by_cached_key(|entry| {
+        (
+            rank(entry.kind),
+            entry.name.to_lowercase(),
+            entry.name.clone(),
+        )
     });
-    let truncated = overflow || entries.len() > MAX_ENTRIES;
-    entries.truncate(MAX_ENTRIES);
-    Ok(Listing {
+    let truncated = overflow || raw.len() > MAX_ENTRIES;
+    raw.truncate(MAX_ENTRIES);
+    // Defer `stat` until after truncation so large directories never stat dropped rows.
+    let entries = raw
+        .into_iter()
+        .map(|entry| FileEntry {
+            bytes: (entry.kind == "file")
+                .then(|| entry.dir_entry.metadata().ok().map(|meta| meta.len()))
+                .flatten(),
+            name: entry.name,
+            kind: entry.kind.to_owned(),
+            hidden: entry.hidden,
+        })
+        .collect();
+    Ok(DirectoryListing {
         entries,
         truncated,
         unreadable: None,
     })
 }
 
-fn unreadable(message: &str) -> Listing {
-    Listing {
+fn unreadable(message: &str) -> DirectoryListing {
+    DirectoryListing {
         entries: Vec::new(),
         truncated: false,
         unreadable: Some(message.to_owned()),
@@ -93,7 +98,7 @@ fn rank(kind: &str) -> u8 {
     }
 }
 
-fn entry_of(item: DirEntry) -> Option<Entry> {
+fn raw_entry_of(item: DirEntry) -> Option<RawEntry> {
     let name = item.file_name().to_string_lossy().into_owned();
     if name.is_empty() || name.contains('\0') || name.contains('/') || name.contains('\\') {
         return None;
@@ -109,15 +114,10 @@ fn entry_of(item: DirEntry) -> Option<Entry> {
             "other"
         }
     })?;
-    let bytes = if kind == "file" {
-        item.metadata().ok().map(|meta| meta.len())
-    } else {
-        None
-    };
-    Some(Entry {
+    Some(RawEntry {
         hidden: name.starts_with('.'),
         name,
         kind,
-        bytes,
+        dir_entry: item,
     })
 }

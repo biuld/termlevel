@@ -1,7 +1,5 @@
 import type { FileLink } from "termlevel/native";
 import type { Workspace } from "../workspace/state";
-import { parentDirectories } from "./git-status";
-import { rememberExpanded } from "./tree";
 import type { FilesTransport } from "./types";
 
 /**
@@ -17,22 +15,7 @@ export function revealInFiles(
   line?: number,
   column?: number,
 ): boolean {
-  if (!groupId || !store.group(groupId)) return false;
-  const current = store.files()[groupId];
-  if (store.filesUnsaved() && current?.showing && current.selected && current.selected !== relative) return false;
-  const parents = parentDirectories(relative);
-  if (parents.length > 64) return false;
-  const expanded = rememberExpanded(current?.expanded ?? [], [...(current?.expanded ?? []), ...parents]);
-  if (!parents.every((parent) => expanded.includes(parent))) return false;
-  const hidden = relative.split("/").some((part) => part.startsWith("."));
-  store.openFiles(groupId);
-  store.patchFiles(groupId, {
-    selected: relative,
-    expanded,
-    ...(hidden || current?.showHidden ? { showHidden: true } : {}),
-  });
-  store.filesReveal(groupId, relative, line, column);
-  return true;
+  return store.revealFileInGroup(groupId, relative, line, column);
 }
 
 /**
@@ -55,5 +38,5 @@ export async function openFileAt(
   } catch {
     return false;
   }
-  return revealInFiles(store, groupId, relative, link.line ?? undefined, link.column ?? undefined);
+  return store.revealFileInGroup(groupId, relative, link.line ?? undefined, link.column ?? undefined);
 }

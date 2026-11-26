@@ -57,11 +57,20 @@ pub fn ModifierGestures(
     cleanup(stop);
     // The monitor runs on the main thread; this interval is the safe handoff
     // back to the engine thread, where the component's event belongs.
+    // Only run the 30ms polling task while `active` is true so dialogs and
+    // preview mode incur zero timer wakeups.
     let pending = fired.clone();
-    set_interval(Duration::from_millis(30), move || {
-        if let Some(key) = ModifierKey::from_u8(pending.swap(0, Ordering::AcqRel)) {
-            cx.emit(ModifierGesturesEvent::DoubleTap(key.as_str().to_owned()));
+    effect(move || {
+        if !props.active.get() {
+            pending.store(0, Ordering::Release);
+            return;
         }
+        let pending = pending.clone();
+        set_interval(Duration::from_millis(30), move || {
+            if let Some(key) = ModifierKey::from_u8(pending.swap(0, Ordering::AcqRel)) {
+                cx.emit(ModifierGesturesEvent::DoubleTap(key.as_str().to_owned()));
+            }
+        });
     });
     view()
         .absolute()

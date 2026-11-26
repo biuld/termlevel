@@ -3,12 +3,14 @@
 use std::{
     io::{Read, Write},
     process::{Command, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
-use termlevel_ghostty_vt::{Clipboard, Error, Result, raw};
+use termlevel_ghostty_vt::{CLIPBOARD_LIMIT, Clipboard, Error, Result, raw};
 static ALLOW_READ: AtomicBool = AtomicBool::new(false);
-const LIMIT: usize = 1024 * 1024;
 pub(crate) fn allow_read(value: bool) {
     ALLOW_READ.store(value, Ordering::Release);
 }
@@ -18,9 +20,12 @@ fn rejected() -> Error {
 }
 
 /// `__CF_USER_TEXT_ENCODING` is `uid:encoding:encoding`. `0x8000100` is UTF-8.
-fn cf_utf8_encoding() -> String {
-    let uid = unsafe { libc::getuid() };
-    format!("0x{uid:X}:0x8000100:0x8000100")
+fn cf_utf8_encoding() -> &'static str {
+    static ENCODING: OnceLock<String> = OnceLock::new();
+    ENCODING.get_or_init(|| {
+        let uid = unsafe { libc::getuid() };
+        format!("0x{uid:X}:0x8000100:0x8000100")
+    })
 }
 fn helper(read: bool, text: &str) -> Result<String> {
     let command = Command::new(if read {
@@ -32,7 +37,7 @@ fn helper(read: bool, text: &str) -> Result<String> {
 }
 
 fn run_helper(mut command: Command, read: bool, text: &str) -> Result<String> {
-    if text.len() > LIMIT {
+    if text.len() > CLIPBOARD_LIMIT {
         return Err(rejected());
     }
     // OSC 52 provides UTF-8 even when a GUI launch inherits a legacy locale.
@@ -50,7 +55,9 @@ fn run_helper(mut command: Command, read: bool, text: &str) -> Result<String> {
         let output = child.stdout.take().unwrap();
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
-            output.take((LIMIT + 1) as u64).read_to_end(&mut bytes)?;
+            output
+                .take((CLIPBOARD_LIMIT + 1) as u64)
+                .read_to_end(&mut bytes)?;
             Ok(bytes)
         })
     } else {
@@ -62,10 +69,14 @@ fn run_helper(mut command: Command, read: bool, text: &str) -> Result<String> {
         })
     };
     let deadline = Instant::now() + Duration::from_secs(2);
+    let mut sleep_us = 500u64;
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_micros(sleep_us));
+                sleep_us = (sleep_us * 2).min(5_000);
+            }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -77,7 +88,7 @@ fn run_helper(mut command: Command, read: bool, text: &str) -> Result<String> {
         .join()
         .map_err(|_| rejected())?
         .map_err(|_: std::io::Error| rejected())?;
-    if !status.is_some_and(|s| s.success()) || bytes.len() > LIMIT {
+    if !status.is_some_and(|s| s.success()) || bytes.len() > CLIPBOARD_LIMIT {
         return Err(rejected());
     }
     String::from_utf8(bytes).map_err(|_| rejected())
@@ -143,7 +154,7 @@ mod tests {
             super::run_helper(
                 Command::new("/bin/cat"),
                 false,
-                &"x".repeat(super::LIMIT + 1)
+                &"x".repeat(super::CLIPBOARD_LIMIT + 1)
             )
             .is_err()
         );

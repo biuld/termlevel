@@ -2,6 +2,7 @@ import { cleanup, token, View, type GestureResponderEvent, type Signal, type Vie
 import { Menu } from "nsh/desktop";
 import { ResizeKeys, Runtime, TerminalMetrics } from "termlevel/native";
 import { monoFont } from "../shared/fonts";
+import { errorMessage } from "../shared/format";
 import { TerminalSurface } from "../terminal/TerminalSurface";
 import type { PreviewSurface } from "../terminal/TerminalSurface";
 import { Action, DialogKeys, Hint, IconButton } from "../shared/controls";
@@ -10,6 +11,7 @@ import { Type } from "../shared/type";
 import { groupColor } from "../shared/theme";
 import { GitWorkspace } from "../git/GitWorkspace";
 import { FilesWorkspace } from "../files/FilesWorkspace";
+import { openFileAt } from "../files/open-at";
 import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
 import type { Workspace } from "./state";
@@ -82,7 +84,8 @@ export function TilingCanvas(props: {
   }
   function SessionPane(row: { id: string }) {
     const id = row.id;
-    const tab = () => store.tab(id);
+    const tab = () => store.tabStructural(id);
+    const rt = () => store.tabRuntime(id);
     const focused = () => store.activeId() === id;
     const findOpen = () => focused() && props.finding();
     const shown = () => !store.canvasBlocked() && !!store.frameForSession(id);
@@ -118,12 +121,12 @@ export function TilingCanvas(props: {
             label={showPath() ? `Current directory ${cwd()}` : undefined}
             role="body" family={showPath() ? "mono" : "ui"} tone="muted-foreground" lines={1} class="min-w-0 flex-1"
             tooltip={<Hint>{`${tab()?.title} · ${store.groupTitle(tab()?.groupId ?? null)} · ${props.preview ? "Demo directory" : "Current directory"}: ${cwd()}`}</Hint>}>{title()}</Type>
-          <If when={tab()?.bell}><View testID={`pane-bell-${id}`} class="h-1.5 w-1.5 rounded-full bg-primary" /></If>
+          <If when={rt().bell}><View testID={`pane-bell-${id}`} class="h-1.5 w-1.5 rounded-full bg-primary" /></If>
         </View>
         <View class="flex-row items-center">
-          <If when={tab()?.state === "exited" || tab()?.state === "error"}>
+          <If when={rt().state === "exited" || rt().state === "error"}>
             <Type testID={`session-state-${id}`} role="caption" class="px-1">
-              {tab()?.state === "exited" ? `Exited · ${tab()?.exitCode ?? "unknown"}` : "Error"}
+              {rt().state === "exited" ? `Exited · ${rt().exitCode ?? "unknown"}` : "Error"}
             </Type>
             <IconButton icon="plus" label="Open new terminal" testID={`session-new-${id}`}
               onPress={() => { store.select(id); store.addTab(tab()?.groupId ?? null); }} />
@@ -152,13 +155,13 @@ export function TilingCanvas(props: {
               const path = cwd();
               if (!path) return;
               void Runtime.openInFinder(path).catch(error => {
-                props.notify("error", "Could not open Finder", error instanceof Error ? error.message : String(error));
+                props.notify("error", "Could not open Finder", errorMessage(error));
               });
             }} />
           <IconButton icon="more" label="Terminal actions" testID={focused() ? "terminal-actions" : `terminal-actions-${id}`} onPress={() => menu(id)} />
         </View>
       </View>
-      <View class="relative min-h-0 flex-1"><TerminalSurface id={id} workspace={store} preview={props.preview} files={props.files} notify={props.notify} previewSurface={props.previewSurface} finding={props.finding} findQuery={props.findQuery} /></View>
+      <View class="relative min-h-0 flex-1"><TerminalSurface id={id} workspace={store} preview={props.preview} openFileInFiles={(link) => openFileAt(store, props.files, id, link)} notify={props.notify} previewSurface={props.previewSurface} finding={props.finding} findQuery={props.findQuery} /></View>
       <If when={focused() && store.paneList().length > 1}>
         <View testID="focused-pane-ring" class="absolute inset-0 rounded-(--radius-panel) border border-ring" style={{ pointerEvents: "none" }} />
       </If>

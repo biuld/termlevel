@@ -1,5 +1,5 @@
 use super::{
-    Error, Event, PasteOutcome, PasteSource, Result, Terminal, buffer, check, handle, ptr, sys,
+    Error, Event, PasteOutcome, PasteSource, Result, Terminal, buffer, check, handle, sys,
 };
 use std::{ffi::c_void, mem::size_of};
 
@@ -70,42 +70,9 @@ pub struct MouseEvent {
 }
 
 impl Terminal {
-    /// Encode for the terminal's current legacy/Kitty mode without sending it.
-    /// `option_as_alt` is an explicit host preference, not terminal state.
-    pub fn encode_key(&mut self, event: &KeyEvent<'_>, option_as_alt: bool) -> Result<Vec<u8>> {
-        if event
-            .text
-            .chars()
-            .any(|c| c <= '\u{1f}' || c == '\u{7f}' || ('\u{f700}'..='\u{f8ff}').contains(&c))
-        {
-            return Err(Error(sys::GHOSTTY_INVALID_VALUE));
-        }
-        let native = KeyHandle::new()?;
-        // SAFETY: live owned handles; the event's text is borrowed only until
-        // native is dropped, before this call returns. Setters validate values.
+    fn sync_key_encoder(&mut self, option_as_alt: bool) -> Result<()> {
+        // SAFETY: live owned handles and matching option type.
         unsafe {
-            check(sys::ghostty_key_event_set_key(native.0, event.key))?;
-            check(sys::ghostty_key_event_set_action(native.0, event.action))?;
-            check(sys::ghostty_key_event_set_mods(native.0, event.modifiers))?;
-            check(sys::ghostty_key_event_set_consumed_mods(
-                native.0,
-                event.consumed_modifiers,
-            ))?;
-            check(sys::ghostty_key_event_set_composing(
-                native.0,
-                event.composing,
-            ))?;
-            check(sys::ghostty_key_event_set_unshifted_codepoint(
-                native.0,
-                event.unshifted_codepoint.map_or(0, |c| c as u32),
-            ))?;
-            check(sys::ghostty_key_event_set_utf8(
-                native.0,
-                sys::GhosttyString {
-                    ptr: event.text.as_ptr(),
-                    len: event.text.len(),
-                },
-            ))?;
             check(sys::ghostty_key_encoder_set_from_terminal(
                 self.key_encoder.0,
                 self.handle.0,
@@ -119,12 +86,117 @@ impl Terminal {
                 self.key_encoder.0,
                 sys::GHOSTTY_KEY_ENCODER_OPT_MACOS_OPTION_AS_ALT,
                 (&option as *const sys::GhosttyOptionAsAlt).cast(),
-            ))?;
+            ))
         }
-        // SAFETY: size query and encode use the same unmodified event and encoder.
-        buffer(|data, len, written| unsafe {
-            sys::ghostty_key_encoder_encode(self.key_encoder.0, native.0, data, len, written)
-        })
+    }
+
+    fn encode_key_into(&mut self, event: &KeyEvent<'_>, out: &mut Vec<u8>) -> Result<()> {
+        if event
+            .text
+            .chars()
+            .any(|c| c <= '\u{1f}' || c == '\u{7f}' || ('\u{f700}'..='\u{f8ff}').contains(&c))
+        {
+            return Err(Error(sys::GHOSTTY_INVALID_VALUE));
+        }
+        let native = self.key_handle.0;
+        // SAFETY: live owned handles; event.text is borrowed only during this call.
+        // Clear utf8 pointer before returning so no dangling pointer persists in the handle.
+        let encode_result = unsafe {
+            check(sys::ghostty_key_event_set_key(native, event.key))?;
+            check(sys::ghostty_key_event_set_action(native, event.action))?;
+            check(sys::ghostty_key_event_set_mods(native, event.modifiers))?;
+            check(sys::ghostty_key_event_set_consumed_mods(
+                native,
+                event.consumed_modifiers,
+            ))?;
+            check(sys::ghostty_key_event_set_composing(
+                native,
+                event.composing,
+            ))?;
+            check(sys::ghostty_key_event_set_unshifted_codepoint(
+                native,
+                event.unshifted_codepoint.map_or(0, |c| c as u32),
+            ))?;
+            check(sys::ghostty_key_event_set_utf8(
+                native,
+                sys::GhosttyString {
+                    ptr: event.text.as_ptr(),
+                    len: event.text.len(),
+                },
+            ))?;
+            let mut stack = [0u8; 64];
+            let mut written = 0;
+            let code = sys::ghostty_key_encoder_encode(
+                self.key_encoder.0,
+                native,
+                stack.as_mut_ptr(),
+                stack.len(),
+                &mut written,
+            );
+            if code == sys::GHOSTTY_SUCCESS {
+                if let Some(slice) = stack.get(..written) {
+                    out.extend_from_slice(slice);
+                    Ok(())
+                } else {
+                    Err(Error(sys::GHOSTTY_INVALID_VALUE))
+                }
+            } else if code == sys::GHOSTTY_OUT_OF_SPACE {
+                let mut extra = vec![0u8; written];
+                let mut retry_written = 0;
+                check(sys::ghostty_key_encoder_encode(
+                    self.key_encoder.0,
+                    native,
+                    extra.as_mut_ptr(),
+                    extra.len(),
+                    &mut retry_written,
+                ))?;
+                if retry_written > extra.len() {
+                    Err(Error(sys::GHOSTTY_INVALID_VALUE))
+                } else {
+                    out.extend_from_slice(&extra[..retry_written]);
+                    Ok(())
+                }
+            } else {
+                Err(Error(code))
+            }
+        };
+        let _ = unsafe {
+            sys::ghostty_key_event_set_utf8(
+                native,
+                sys::GhosttyString {
+                    ptr: std::ptr::null(),
+                    len: 0,
+                },
+            )
+        };
+        encode_result
+    }
+
+    /// Encode for the terminal's current legacy/Kitty mode without sending it.
+    /// `option_as_alt` is an explicit host preference, not terminal state.
+    pub fn encode_key(&mut self, event: &KeyEvent<'_>, option_as_alt: bool) -> Result<Vec<u8>> {
+        self.sync_key_encoder(option_as_alt)?;
+        let mut out = Vec::new();
+        self.encode_key_into(event, &mut out)?;
+        Ok(out)
+    }
+
+    /// Encode committed text in one pass, synchronizing the key encoder once.
+    pub fn encode_text(&mut self, text: &str, option_as_alt: bool) -> Result<Vec<u8>> {
+        self.sync_key_encoder(option_as_alt)?;
+        let mut out = Vec::with_capacity(text.len());
+        for ch in text.chars() {
+            if ch.is_ascii_control() {
+                out.push(ch as u8);
+                continue;
+            }
+            let mut bytes = [0; 4];
+            let mut event =
+                KeyEvent::press(sys::GHOSTTY_KEY_UNIDENTIFIED, ch.encode_utf8(&mut bytes));
+            event.unshifted_codepoint = Some(ch);
+            self.encode_key_into(&event, &mut out)?;
+        }
+        Ok(out)
     }
 
     /// Encode a mouse event for the currently negotiated protocol. The caller
@@ -158,16 +230,18 @@ impl Terminal {
             cell_height,
             ..Default::default()
         };
-        let native = MouseHandle::new()?;
+        let native = self.mouse_handle.0;
         // SAFETY: matching option types and valid owned handles. C validates enum values.
         unsafe {
-            check(sys::ghostty_mouse_event_set_action(native.0, event.action))?;
+            check(sys::ghostty_mouse_event_set_action(native, event.action))?;
             if let Some(button) = event.button {
-                check(sys::ghostty_mouse_event_set_button(native.0, button))?;
+                check(sys::ghostty_mouse_event_set_button(native, button))?;
+            } else {
+                check(sys::ghostty_mouse_event_clear_button(native))?;
             }
-            check(sys::ghostty_mouse_event_set_mods(native.0, event.modifiers))?;
+            check(sys::ghostty_mouse_event_set_mods(native, event.modifiers))?;
             check(sys::ghostty_mouse_event_set_position(
-                native.0,
+                native,
                 sys::GhosttyMousePosition {
                     x: event.x,
                     y: event.y,
@@ -195,7 +269,7 @@ impl Terminal {
         check(unsafe {
             sys::ghostty_mouse_encoder_encode(
                 self.mouse_encoder.0,
-                native.0,
+                native,
                 output.as_mut_ptr(),
                 output.len(),
                 &mut written,

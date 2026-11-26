@@ -103,7 +103,7 @@ A process-wide generation token marks the newest file query; older walks stop at
 
 ## Double Shift
 
-NSH 0.6 reports modifier transitions as key events only when the focused responder is an NSH view. The terminal's field editor is a native `NSTextView`, so `onKeyDown` never sees Shift while a terminal has focus. The gesture therefore has three parts:
+NSH 0.7 reports modifier transitions as key events only when the focused responder is an NSH view. The terminal's field editor is a native `NSTextView`, so `onKeyDown` never sees Shift while a terminal has focus. The gesture therefore has three parts:
 
 - `src/gestures/` is a platform-independent detector for two clean taps of any modifier, with optional required modifiers, a 300 ms window and tests.
 - `src/session_view/gestures.rs` mounts the `ModifierGestures` component. It owns an atomic the platform monitor writes and a 30 ms engine interval that emits `onDoubleTap` when the atomic changes.

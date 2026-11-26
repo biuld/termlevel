@@ -2,6 +2,7 @@
 use super::{GhosttyEmulator, SearchHit, State};
 use regex::Regex;
 use std::{collections::HashMap, ops::Range};
+use termlevel_ghostty_vt::SearchTextRow;
 
 const CURSOR: u64 = 0;
 const LINE_ROWS: usize = 16;
@@ -48,18 +49,36 @@ struct LogicalLine {
 }
 
 impl LogicalLine {
-    fn append(&mut self, row: usize, cells: Vec<(u16, u16, String)>) {
-        for (col, width, text) in cells {
-            self.spans.push(Span {
-                byte: self.text.len(),
-                row,
-                col,
-                width,
-            });
-            if text.is_empty() {
-                self.text.extend(std::iter::repeat_n(' ', width.into()));
-            } else {
-                self.text.push_str(&text);
+    fn append(&mut self, row: usize, text_row: &SearchTextRow, min_col: Option<u16>) {
+        if let Some(min_col) = min_col {
+            let start_idx = text_row
+                .spans
+                .partition_point(|&(_, column, _)| column < min_col);
+            let Some(&(byte_offset, _, _)) = text_row.spans.get(start_idx) else {
+                return;
+            };
+            let base = self.text.len();
+            self.text.push_str(&text_row.text[byte_offset..]);
+            self.spans.reserve(text_row.spans.len() - start_idx);
+            for &(byte, col, width) in &text_row.spans[start_idx..] {
+                self.spans.push(Span {
+                    byte: base + (byte - byte_offset),
+                    row,
+                    col,
+                    width,
+                });
+            }
+        } else {
+            let base = self.text.len();
+            self.text.push_str(&text_row.text);
+            self.spans.reserve(text_row.spans.len());
+            for &(byte, col, width) in &text_row.spans {
+                self.spans.push(Span {
+                    byte: base + byte,
+                    row,
+                    col,
+                    width,
+                });
             }
         }
     }
@@ -67,6 +86,13 @@ impl LogicalLine {
     fn span_at(&self, byte: usize) -> Option<&Span> {
         let end = self.spans.partition_point(|span| span.byte <= byte);
         self.spans.get(end.checked_sub(1)?)
+    }
+
+    fn byte_end_at(&self, range_end: usize) -> usize {
+        let next = self.spans.partition_point(|span| span.byte < range_end);
+        self.spans
+            .get(next)
+            .map_or(self.text.len(), |span| span.byte)
     }
 
     fn hits_before(&self, end: usize, retained_start: usize) -> Vec<SearchHit> {
@@ -103,13 +129,11 @@ impl State {
         }
         let mut line = LogicalLine::default();
         for row in first..self.range.end.min(first + LINE_ROWS) {
-            let mut text_row = self.terminal.screen_search_row(row).ok()?;
-            if row == first {
-                text_row.cells.retain(|(column, _, _)| *column >= col);
-            } else if !text_row.continued {
+            let text_row = self.terminal.screen_search_row(row).ok()?;
+            if row != first && !text_row.continued {
                 break;
             }
-            line.append(row, text_row.cells);
+            line.append(row, &text_row, (row == first).then_some(col));
             if line.text.len() >= expected.len() || !text_row.wrapped {
                 break;
             }
@@ -158,8 +182,9 @@ impl GhosttyEmulator {
             let Ok(text_row) = state.terminal.screen_search_row(first) else {
                 return OutputScan::Unavailable;
             };
-            rows.push((first, text_row.cells));
-            if !text_row.continued || first == state.range.start {
+            let continued = text_row.continued;
+            rows.push((first, text_row));
+            if !continued || first == state.range.start {
                 break false;
             }
             if rows.len() == LINE_ROWS {
@@ -180,19 +205,15 @@ impl GhosttyEmulator {
             state.terminal.forget_search_point(CURSOR);
         }
         let mut line = LogicalLine::default();
-        for (row, cells) in rows.into_iter().rev() {
-            line.append(row, cells);
+        for (row, text_row) in rows.into_iter().rev() {
+            line.append(row, &text_row, None);
         }
         line.text.truncate(line.text.trim_end().len());
         let ranges: Vec<_> = regex.find_iter(&line.text).map(|hit| hit.range()).collect();
         let hit = ranges.first().cloned().and_then(|range| {
             let span = line.span_at(range.start)?;
             let byte_start = span.byte;
-            let byte_end = line
-                .spans
-                .iter()
-                .find(|span| span.byte >= range.end)
-                .map_or(line.text.len(), |span| span.byte);
+            let byte_end = line.byte_end_at(range.end);
             state
                 .terminal
                 .track_search_point(key, span.col, span.row)

@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::paths::expand_home;
+pub(crate) use crate::paths::within;
 
 /// A path the view already named, resolved against its group directory.
 pub(crate) struct Located {
@@ -12,8 +12,12 @@ pub(crate) struct Located {
     pub path: PathBuf,
 }
 
-pub(crate) fn within(root: &Path, path: &Path) -> bool {
-    path == root || path.starts_with(root)
+fn canonical_root(root: &str) -> Result<PathBuf, String> {
+    crate::paths::canonical_dir(
+        root,
+        |_, _| "The folder is unavailable.".to_owned(),
+        |_| "The folder is unavailable.".to_owned(),
+    )
 }
 
 fn parts(relative: &str) -> Result<Vec<String>, String> {
@@ -40,12 +44,7 @@ fn parts(relative: &str) -> Result<Vec<String>, String> {
 
 /// Canonical group directory, then the relative path beneath it.
 pub(crate) fn locate(root: &str, relative: &str) -> Result<Located, String> {
-    let root = expand_home(root)
-        .canonicalize()
-        .map_err(|_| "The folder is unavailable.".to_owned())?;
-    if !root.is_dir() {
-        return Err("The folder is unavailable.".into());
-    }
+    let root = canonical_root(root)?;
     let mut current = root.clone();
     let names = parts(relative)?;
     if names.is_empty() {
@@ -87,6 +86,30 @@ pub(crate) fn locate(root: &str, relative: &str) -> Result<Located, String> {
         root,
         path: current,
     })
+}
+
+/// Resolves a located path through any final symlink while enforcing containment
+/// within `located.root`, returning the canonical target path and its metadata.
+pub(crate) fn resolve_within(
+    root: &str,
+    relative: &str,
+    unavailable: &str,
+) -> Result<(PathBuf, std::fs::Metadata), String> {
+    let located = locate(root, relative)?;
+    let meta = std::fs::symlink_metadata(&located.path).map_err(|_| unavailable.to_owned())?;
+    if meta.file_type().is_symlink() {
+        let target = located
+            .path
+            .canonicalize()
+            .map_err(|_| "The link is unavailable.".to_owned())?;
+        if !within(&located.root, &target) {
+            return Err("The link leaves this folder.".into());
+        }
+        let target_meta = std::fs::metadata(&target).map_err(|_| unavailable.to_owned())?;
+        Ok((target, target_meta))
+    } else {
+        Ok((located.path, meta))
+    }
 }
 
 /// Directory a new terminal should start in for this entry.
@@ -132,12 +155,7 @@ pub(crate) fn relative(root: &str, absolute: &str) -> Result<String, String> {
     if !target.is_absolute() {
         return Err("The path is not absolute.".into());
     }
-    let root = expand_home(root)
-        .canonicalize()
-        .map_err(|_| "The folder is unavailable.".to_owned())?;
-    if !root.is_dir() {
-        return Err("The folder is unavailable.".into());
-    }
+    let root = canonical_root(root)?;
     let target = target
         .canonicalize()
         .map_err(|_| "The path is unavailable.".to_owned())?;

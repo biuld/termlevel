@@ -1,12 +1,14 @@
 use super::*;
 
 impl Renderer {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_builtin(
         &mut self,
         context: &CGContext,
         cell: CGRect,
         ch: char,
         nominal_width: f64,
+        device_scale_x: f64,
         color: nsh_core::Hsla,
         alpha: f64,
     ) -> bool {
@@ -18,29 +20,25 @@ impl Renderer {
         }
         // Adjacent snapped cells can differ by a pixel. Keep Alacritty's line
         // weight based on the shared, unsnapped cell width across the row.
-        let stroke_width = CGContext::convert_rect_to_device_space(
-            Some(context),
-            rect(0.0, 0.0, nominal_width, cell.size.height),
-        )
-        .size
-        .width
-        .abs()
-        .round()
-        .max(1.0) as usize;
+        let stroke_width = (nominal_width * device_scale_x).round().max(1.0) as usize;
         let key = (ch, width, height, stroke_width);
-        if !self.builtin_masks.contains_key(&key) {
+        if self.builtin_masks.len() >= 1024 && !self.builtin_masks.contains_key(&key) {
+            self.builtin_masks.clear();
+        }
+        let mask = if let Some(mask) = self.builtin_masks.get(&key) {
+            mask
+        } else {
             let Some(glyph) = builtin_font::glyph(ch, width, height, stroke_width) else {
                 return false;
             };
-            let Some(mask) = image_for_glyph(&glyph) else {
+            let Some(space) = self.gray_space() else {
                 return false;
             };
-            if self.builtin_masks.len() >= 1024 {
-                self.builtin_masks.clear();
-            }
-            self.builtin_masks.insert(key, mask);
-        }
-        let mask = &self.builtin_masks[&key];
+            let Some(mask) = image_for_glyph(&glyph, &space) else {
+                return false;
+            };
+            self.builtin_masks.entry(key).or_insert(mask)
+        };
         let unit_y = cell.size.height / height as f64;
         let mask_rect = rect(
             cell.origin.x,
@@ -59,38 +57,32 @@ impl Renderer {
         set_color(context, color, alpha);
         CGContext::fill_rect(c, cell);
         CGContext::restore_g_state(c);
+        // Leave the fill color ready for decorations painted immediately after.
+        set_color(context, color, alpha);
         true
     }
 }
 
-fn image_for_glyph(glyph: &builtin_font::RasterizedGlyph) -> Option<BuiltinMask> {
+fn image_for_glyph(
+    glyph: &builtin_font::RasterizedGlyph,
+    space: &CGColorSpace,
+) -> Option<BuiltinMask> {
     let width = usize::try_from(glyph.width).ok()?;
     let height = usize::try_from(glyph.height).ok()?;
-    let pixels: Vec<u8> = glyph
-        .rgb()
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .take(width * height)
-        .flat_map(|pixel| [pixel[0], pixel[0], pixel[0], pixel[0]])
-        .collect();
-    if pixels.len() != width * height * 4 {
-        return None;
-    }
-    let data = CFData::from_bytes(&pixels);
+    let alpha = glyph.alpha().get(..width * height)?;
+    let data = CFData::from_bytes(alpha);
     let provider = CGDataProvider::with_cf_data(Some(&data))?;
-    let space = CGColorSpace::new_device_rgb()?;
+    // Single-channel DeviceGray mask for CGContextClipToMask: 4x smaller than RGBA,
+    // where 255 (white) paints and 0 (black) clips out.
     let image = unsafe {
         CGImage::new(
             width,
             height,
             8,
-            32,
-            width * 4,
-            Some(&space),
-            CGBitmapInfo(
-                CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0,
-            ),
+            8,
+            width,
+            Some(space),
+            CGBitmapInfo(CGImageAlphaInfo::None.0),
             Some(&provider),
             std::ptr::null(),
             false,

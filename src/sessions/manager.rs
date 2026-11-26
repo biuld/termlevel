@@ -1,6 +1,6 @@
 use super::*;
 
-enum Entry {
+pub(super) enum Entry {
     Session(Arc<Session>),
     Failed(Box<SessionInfo>),
 }
@@ -21,12 +21,50 @@ impl Default for SessionManager {
     }
 }
 
+pub(super) fn next_session_id() -> String {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+    let time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    format!(
+        "session-{time:x}-{:x}",
+        SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+pub(super) fn start_entry(
+    id: String,
+    cwd: String,
+    command: CommandBuilder,
+    colors: (Option<&str>, Option<&str>),
+    scrollback: usize,
+    identity: Option<&str>,
+) -> (Entry, SessionInfo) {
+    let entry = match resolve_cwd(&cwd)
+        .and_then(|cwd| Session::start(id.clone(), cwd, command, colors, scrollback, identity))
+    {
+        Ok(session) => Entry::Session(session),
+        Err(error) => {
+            let mut info = SessionInfo::new(id, cwd, "error", None);
+            info.error = Some(error);
+            Entry::Failed(Box::new(info))
+        }
+    };
+    let info = match &entry {
+        Entry::Session(session) => session.info(),
+        Entry::Failed(info) => info.as_ref().clone().resolved(),
+    };
+    (entry, info)
+}
+
 impl SessionManager {
     #[cfg(test)]
     pub(super) fn open(&mut self, cwd: String, command: CommandBuilder) -> SessionInfo {
         self.open_with_colors(cwd, command, (None, None), None)
     }
 
+    #[cfg(test)]
     pub(super) fn open_with_colors(
         &mut self,
         cwd: String,
@@ -34,49 +72,9 @@ impl SessionManager {
         colors: (Option<&str>, Option<&str>),
         identity: Option<&str>,
     ) -> SessionInfo {
-        static SEQUENCE: AtomicU64 = AtomicU64::new(1);
-        let time = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let id = format!(
-            "session-{time:x}-{:x}",
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        );
-        let scrollback = self.scrollback;
-        let entry = match resolve_cwd(&cwd)
-            .and_then(|cwd| Session::start(id.clone(), cwd, command, colors, scrollback, identity))
-        {
-            Ok(session) => Entry::Session(session),
-            Err(error) => Entry::Failed(Box::new(SessionInfo {
-                id: id.clone(),
-                cwd,
-                title: String::new(),
-                icon_name: String::new(),
-                context: None,
-                comment: String::new(),
-                user_vars: Vec::new(),
-                state: "error".into(),
-                exit_code: None,
-                error: Some(error),
-                input_warning: None,
-                pid: None,
-                progress: None,
-                activity: None,
-                current_cwd: None,
-                mouse_shape: "text".into(),
-                at_prompt: false,
-                shell_phase: "unknown".into(),
-                last_command: None,
-                last_exit_code: None,
-                status_revision: 0,
-                status: TerminalStatusInfo::default(),
-            })),
-        };
-        let info = match &entry {
-            Entry::Session(session) => session.info(),
-            Entry::Failed(info) => info.as_ref().clone().resolved(),
-        };
+        let id = next_session_id();
+        let (entry, info) =
+            start_entry(id.clone(), cwd, command, colors, self.scrollback, identity);
         if let Some(error) = &info.error {
             crate::notifications::record(
                 "app",
@@ -91,6 +89,10 @@ impl SessionManager {
         info
     }
 
+    pub(super) fn insert_entry(&mut self, id: String, entry: Entry) {
+        self.entries.insert(id, entry);
+    }
+
     pub(crate) fn get(&self, id: &str) -> Result<Arc<Session>, String> {
         match self.entries.get(id) {
             Some(Entry::Session(session)) => Ok(session.clone()),
@@ -99,50 +101,85 @@ impl SessionManager {
         }
     }
 
-    pub(crate) fn acknowledge(&self, id: &str, observed_revision: u64) {
-        if let Ok(session) = self.get(id) {
-            session.acknowledge(observed_revision);
-        }
-    }
-
     pub(crate) fn scrollback(&self) -> usize {
         self.scrollback
     }
 
-    pub(crate) fn set_scrollback(&mut self, lines: usize) {
+    pub(super) fn set_scrollback_limit(&mut self, lines: usize) -> (usize, Vec<Arc<Session>>) {
         let lines = crate::terminal::clamp_scrollback(lines);
         self.scrollback = lines;
-        for entry in self.entries.values() {
-            if let Entry::Session(session) = entry {
-                session.set_scrollback(lines);
-            }
+        let sessions = self
+            .entries
+            .values()
+            .filter_map(|entry| match entry {
+                Entry::Session(session) => Some(session.clone()),
+                Entry::Failed(_) => None,
+            })
+            .collect();
+        (lines, sessions)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_scrollback(&mut self, lines: usize) {
+        let (lines, sessions) = self.set_scrollback_limit(lines);
+        for session in sessions {
+            session.set_scrollback(lines);
         }
     }
 
-    pub(super) fn list(&self) -> Vec<SessionInfo> {
+    pub(super) fn snapshot_entries(&self) -> Vec<EntrySnapshot> {
         self.entries
             .values()
             .map(|entry| match entry {
-                Entry::Session(session) => session.info(),
-                Entry::Failed(info) => info.as_ref().clone().resolved(),
+                Entry::Session(session) => EntrySnapshot::Session(session.clone()),
+                Entry::Failed(info) => {
+                    EntrySnapshot::Failed(Box::new(info.as_ref().clone().resolved()))
+                }
             })
             .collect()
     }
 
-    pub(super) fn close(&mut self, id: &str) {
-        if let Some(Entry::Session(session)) = self.entries.remove(id) {
-            session.close();
-            self.closing.push(Arc::downgrade(&session));
-        }
+    #[cfg(test)]
+    pub(super) fn list(&self) -> Vec<SessionInfo> {
+        self.snapshot_entries()
+            .into_iter()
+            .map(EntrySnapshot::into_info)
+            .collect()
+    }
+
+    pub(super) fn take_for_close(&mut self, id: &str) -> Option<Arc<Session>> {
+        let removed = match self.entries.remove(id) {
+            Some(Entry::Session(session)) => {
+                self.closing.push(Arc::downgrade(&session));
+                Some(session)
+            }
+            _ => None,
+        };
         self.settled();
+        removed
+    }
+
+    #[cfg(test)]
+    pub(super) fn close(&mut self, id: &str) {
+        if let Some(session) = self.take_for_close(id) {
+            session.close();
+        }
+    }
+
+    pub(super) fn take_all_for_shutdown(&mut self) -> Vec<Arc<Session>> {
+        let mut sessions = Vec::new();
+        for (_, entry) in std::mem::take(&mut self.entries) {
+            if let Entry::Session(session) = entry {
+                self.closing.push(Arc::downgrade(&session));
+                sessions.push(session);
+            }
+        }
+        sessions
     }
 
     pub(super) fn shutdown(&mut self) {
-        for (_, entry) in std::mem::take(&mut self.entries) {
-            if let Entry::Session(session) = entry {
-                session.close();
-                self.closing.push(Arc::downgrade(&session));
-            }
+        for session in self.take_all_for_shutdown() {
+            session.close();
         }
     }
 
@@ -161,6 +198,20 @@ impl SessionManager {
     }
 }
 
+pub(super) enum EntrySnapshot {
+    Session(Arc<Session>),
+    Failed(Box<SessionInfo>),
+}
+
+impl EntrySnapshot {
+    pub(super) fn into_info(self) -> SessionInfo {
+        match self {
+            Self::Session(session) => session.info(),
+            Self::Failed(info) => *info,
+        }
+    }
+}
+
 impl Drop for SessionManager {
     fn drop(&mut self) {
         self.shutdown();
@@ -173,13 +224,7 @@ pub(crate) fn manager() -> &'static Mutex<SessionManager> {
 }
 
 fn resolve_cwd(cwd: &str) -> Result<String, String> {
-    let path = if cwd == "~" {
-        home_directory()
-    } else if let Some(relative) = cwd.strip_prefix("~/") {
-        home_directory().join(relative)
-    } else {
-        PathBuf::from(cwd)
-    };
+    let path = crate::paths::expand_home(cwd);
     let path = path
         .canonicalize()
         .map_err(|e| format!("Cannot open directory {}: {e}", path.display()))?;

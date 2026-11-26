@@ -6,22 +6,25 @@ use notify::{
 use std::collections::HashSet;
 
 pub(super) struct Watches {
-    _watcher: RecommendedWatcher,
-    paths: Vec<PathBuf>,
+    watcher: RecommendedWatcher,
+    known: Arc<Mutex<HashSet<PathBuf>>>,
 }
+
 impl Watches {
-    pub fn new(
+    /// Incrementally synchronizes watched directories while keeping the
+    /// underlying OS watcher alive across scans.
+    pub fn sync(
+        slot: &mut Option<Self>,
         scope: &Arc<Scope>,
         candidates: &[PathBuf],
-        previous: Option<&Self>,
-    ) -> Result<Option<Self>, String> {
+    ) -> Result<(), String> {
         let root = crate::git::expand_path(&scope.root);
         let mut paths = candidates.to_vec();
         if let Some(parent) = root.parent() {
             paths.push(parent.to_path_buf());
         }
         for sub in scope.subscribers() {
-            for context in sub.contexts.lock().unwrap().iter() {
+            for context in lock_unpoison(&sub.contexts).iter() {
                 let path = crate::git::expand_path(context);
                 paths.push(if path.is_absolute() {
                     path
@@ -43,24 +46,50 @@ impl Watches {
                     .into(),
             );
         }
-        if previous.is_some_and(|watcher| watcher.paths == paths) {
-            return Ok(None);
+        let wanted: HashSet<PathBuf> = paths.into_iter().collect();
+        if let Some(existing) = slot.as_mut() {
+            let current = lock_unpoison(&existing.known).clone();
+            if current == wanted {
+                return Ok(());
+            }
+            for removed in current.difference(&wanted) {
+                let _ = existing.watcher.unwatch(removed);
+            }
+            for added in wanted.difference(&current) {
+                if added.is_dir() {
+                    existing
+                        .watcher
+                        .watch(added, RecursiveMode::NonRecursive)
+                        .map_err(|error| {
+                            format!("Cannot watch {}: {error}. Use Rescan.", added.display())
+                        })?;
+                }
+            }
+            *lock_unpoison(&existing.known) = wanted;
+            return Ok(());
         }
-        let known: HashSet<_> = paths.iter().cloned().collect();
+
+        let known = Arc::new(Mutex::new(wanted.clone()));
+        let callback_known = known.clone();
         let weak = Arc::downgrade(scope);
         let mut watcher =
             notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
                 let structural = event.as_ref().is_ok_and(|event| match event.kind {
                     EventKind::Create(CreateKind::Folder)
                     | EventKind::Remove(RemoveKind::Folder) => true,
-                    EventKind::Modify(ModifyKind::Data(_)) => event
-                        .paths
-                        .iter()
-                        .any(|path| known.contains(&crate::git::canonical_path(path))),
-                    EventKind::Modify(ModifyKind::Name(_)) => event.paths.iter().any(|path| {
-                        known.contains(&crate::git::canonical_path(path))
-                            || path.file_name().is_some_and(|name| name == ".git")
-                    }),
+                    EventKind::Modify(ModifyKind::Data(_)) => {
+                        let known = lock_unpoison(&callback_known);
+                        event.paths.iter().any(|path| {
+                            known.contains(path) || path.file_name().is_some_and(|n| n == ".git")
+                        })
+                    }
+                    EventKind::Modify(ModifyKind::Name(_)) => {
+                        let known = lock_unpoison(&callback_known);
+                        event.paths.iter().any(|path| {
+                            known.contains(path)
+                                || path.file_name().is_some_and(|name| name == ".git")
+                        })
+                    }
                     EventKind::Create(_) | EventKind::Remove(_) => event
                         .paths
                         .iter()
@@ -70,11 +99,11 @@ impl Watches {
                 if (structural || event.is_err())
                     && let Some(scope) = weak.upgrade()
                 {
-                    worker::schedule(&scope, true);
+                    worker::schedule_from_watch(&scope);
                 }
             })
             .map_err(|error| format!("Repository watching is unavailable: {error}. Use Rescan."))?;
-        for path in &paths {
+        for path in &wanted {
             if path.is_dir() {
                 watcher
                     .watch(path, RecursiveMode::NonRecursive)
@@ -83,9 +112,7 @@ impl Watches {
                     })?;
             }
         }
-        Ok(Some(Self {
-            _watcher: watcher,
-            paths,
-        }))
+        *slot = Some(Self { watcher, known });
+        Ok(())
     }
 }

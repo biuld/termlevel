@@ -1,5 +1,37 @@
 use super::*;
 
+fn hits_from_matches(
+    matches: Vec<termlevel_ghostty_vt::Match>,
+    range: &Range<usize>,
+    cols: usize,
+) -> Vec<SearchHit> {
+    let mut hits = Vec::with_capacity(matches.len());
+    for hit in matches {
+        for row in hit.start_row..=hit.end_row {
+            if !range.contains(&row) {
+                continue;
+            }
+            let col = if row == hit.start_row {
+                hit.start_column as usize
+            } else {
+                0
+            };
+            let end = if row == hit.end_row {
+                hit.end_column as usize
+            } else {
+                cols
+            };
+            hits.push(SearchHit {
+                line: row - range.start,
+                col,
+                cols: end.saturating_sub(col),
+            });
+        }
+    }
+    hits.sort_by_key(|hit| (hit.line, hit.col));
+    hits
+}
+
 impl GhosttyEmulator {
     pub(crate) fn clear_search(&self) {
         self.state.borrow_mut().terminal.clear_search();
@@ -12,31 +44,7 @@ impl GhosttyEmulator {
         };
         let range = s.range.clone();
         let cols = s.size.cols as usize;
-        let mut hits = Vec::new();
-        for hit in matches {
-            for row in hit.start_row..=hit.end_row {
-                if !range.contains(&row) {
-                    continue;
-                }
-                let col = if row == hit.start_row {
-                    hit.start_column as usize
-                } else {
-                    0
-                };
-                let end = if row == hit.end_row {
-                    hit.end_column as usize
-                } else {
-                    cols
-                };
-                hits.push(SearchHit {
-                    line: row - range.start,
-                    col,
-                    cols: end.saturating_sub(col),
-                });
-            }
-        }
-        hits.sort_by_key(|hit| (hit.line, hit.col));
-        Ok(Some(hits))
+        Ok(Some(hits_from_matches(matches, &range, cols)))
     }
 
     #[cfg(test)]
@@ -49,33 +57,7 @@ impl GhosttyEmulator {
             let range = state.range.clone();
             let cols = state.size.cols as usize;
             match state.terminal.find_all(query) {
-                Ok(matches) => {
-                    let mut hits = Vec::new();
-                    for hit in matches {
-                        for line in hit.start_row..=hit.end_row {
-                            if !range.contains(&line) {
-                                continue;
-                            }
-                            let col = if line == hit.start_row {
-                                hit.start_column as usize
-                            } else {
-                                0
-                            };
-                            let end = if line == hit.end_row {
-                                hit.end_column as usize
-                            } else {
-                                cols
-                            };
-                            hits.push(SearchHit {
-                                line: line - range.start,
-                                col,
-                                cols: end.saturating_sub(col),
-                            });
-                        }
-                    }
-                    hits.sort_by_key(|hit| (hit.line, hit.col));
-                    return hits;
-                }
+                Ok(matches) => return hits_from_matches(matches, &range, cols),
                 Err(error) => state.errors.push(error.to_string()),
             }
         }
@@ -87,13 +69,10 @@ impl GhosttyEmulator {
             let mut chars = Vec::new();
             let mut owners = Vec::new();
             for run in self.grid_runs(line) {
+                let is_ascii = run.run.text.is_ascii();
                 for (offset, ch) in run.run.text.chars().enumerate() {
-                    let col = run.col + if run.run.text.is_ascii() { offset } else { 0 };
-                    let width = if run.run.text.is_ascii() {
-                        1
-                    } else {
-                        run.cells
-                    };
+                    let col = run.col + if is_ascii { offset } else { 0 };
+                    let width = if is_ascii { 1 } else { run.cells };
                     for lower in ch.to_lowercase() {
                         chars.push(lower);
                         owners.push((col, width));
@@ -118,25 +97,22 @@ impl GhosttyEmulator {
         }
         hits
     }
+
     pub(crate) fn grid_runs(&self, index: usize) -> Vec<GridRun> {
         let mut state = self.state.borrow_mut();
         let native = state.range.start + index;
         if native >= state.range.end {
             return Vec::new();
         }
-        let drawn_rows = match state.frame() {
-            Ok(frame) => frame.rows as usize,
-            Err(_) => return Vec::new(),
+        let frame = match state.frame() {
+            Ok(frame) => frame,
+            Err(error) => {
+                state.errors.push(error);
+                return Vec::new();
+            }
         };
-        let active = state.range.end.saturating_sub(drawn_rows);
+        let active = state.range.end.saturating_sub(frame.rows as usize);
         if native >= active {
-            let frame = match state.frame() {
-                Ok(frame) => frame,
-                Err(error) => {
-                    state.errors.push(error);
-                    return Vec::new();
-                }
-            };
             // The live screen is already in the frame. Cloning every cell
             // before merging runs doubled the allocation on each redraw.
             let Some(cells) = frame.lines.get(native - active).map(|row| &row.cells) else {
@@ -144,10 +120,14 @@ impl GhosttyEmulator {
             };
             return state.grid_runs_from(cells);
         }
-        let cells = match state.cells(index) {
+        if let Err(error) = state.ensure_colors() {
+            state.errors.push(error);
+            return Vec::new();
+        }
+        let cells = match state.terminal.screen_row(native) {
             Ok(cells) => cells,
             Err(error) => {
-                state.errors.push(error);
+                state.errors.push(error.to_string());
                 return Vec::new();
             }
         };

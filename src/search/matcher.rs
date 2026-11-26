@@ -1,4 +1,6 @@
-//! Pattern construction and per-line results for the search walker.
+//! Pattern construction, UTF-16 range conversion, and bounded line windowing.
+
+use std::ops::Range;
 
 use grep_matcher::Matcher;
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
@@ -47,32 +49,70 @@ pub(crate) fn line(
     let Ok(text) = std::str::from_utf8(raw) else {
         return Ok(None);
     };
-    let mut ranges = Vec::new();
+    let mut byte_ranges = Vec::new();
     if matcher
         .find_iter(raw, |found| {
-            if found.start() == found.end() || found.start() >= raw.len() {
-                return true;
+            if found.start() < found.end() && found.start() < raw.len() {
+                byte_ranges.push(found.start()..found.end().min(raw.len()));
             }
-            ranges.push(SearchRange {
-                start: text[..found.start()].encode_utf16().count() as u32,
-                end: text[..found.end()].encode_utf16().count() as u32,
-            });
             true
         })
         .is_err()
     {
         return Err("The search pattern failed.".into());
     }
-    let Some(first) = ranges.first() else {
+    if byte_ranges.is_empty() {
         return Ok(None);
-    };
-    let (display, shifted) = window(text, &ranges);
+    }
+    let (display, shifted, first_utf16) = excerpt_utf16(text, &byte_ranges);
     Ok(Some(Line {
         line: number as u32,
-        column: first.start + 1,
+        column: first_utf16 + 1,
         text: display,
         ranges: shifted,
     }))
+}
+
+/// Converts sorted non-overlapping byte ranges into UTF-16 ranges in a single
+/// linear scan, then windows long lines around the first match.
+/// Returns `(display_text, shifted_ranges, first_match_utf16_column)`.
+pub(super) fn excerpt_utf16(
+    text: &str,
+    byte_ranges: &[Range<usize>],
+) -> (String, Vec<SearchRange>, u32) {
+    let ranges = byte_ranges_to_utf16(text, byte_ranges);
+    let first_utf16 = ranges.first().map_or(0, |r| r.start);
+    let (display, shifted) = window(text, &ranges);
+    (display, shifted, first_utf16)
+}
+
+fn byte_ranges_to_utf16(text: &str, byte_ranges: &[Range<usize>]) -> Vec<SearchRange> {
+    let mut out = Vec::with_capacity(byte_ranges.len());
+    let mut cursor_byte = 0usize;
+    let mut cursor_utf16 = 0usize;
+    for range in byte_ranges {
+        let start_byte = range.start.min(text.len());
+        let end_byte = range.end.min(text.len());
+        if start_byte < cursor_byte {
+            // Non-monotonic fallback (should not occur for regex find_iter).
+            let start = text[..start_byte].encode_utf16().count();
+            let end = start + text[start_byte..end_byte].encode_utf16().count();
+            out.push(SearchRange {
+                start: start as u32,
+                end: end as u32,
+            });
+            continue;
+        }
+        cursor_utf16 += text[cursor_byte..start_byte].encode_utf16().count();
+        let start_u16 = cursor_utf16;
+        cursor_utf16 += text[start_byte..end_byte].encode_utf16().count();
+        cursor_byte = end_byte;
+        out.push(SearchRange {
+            start: start_u16 as u32,
+            end: cursor_utf16 as u32,
+        });
+    }
+    out
 }
 
 /// Keep a long line readable around its first match.

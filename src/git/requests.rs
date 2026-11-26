@@ -1,5 +1,6 @@
 //! View-owned reads. No runtime of our own: NSH schedules the future and blocking work.
 use super::*;
+use crate::admission::{Permit, Pool};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -15,20 +16,18 @@ use std::{
 const READERS: usize = 4;
 static NEXT: AtomicU32 = AtomicU32::new(1);
 static OWNERS: OnceLock<Mutex<HashMap<u32, Arc<Owner>>>> = OnceLock::new();
-static POOL: OnceLock<Mutex<Pool>> = OnceLock::new();
+static POOL: Pool = Pool::new(READERS);
 thread_local! { static EXTERNAL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) }; }
 thread_local! { static CURRENT: RefCell<Option<Arc<Token>>> = const { RefCell::new(None) }; }
 
-#[derive(Default)]
-struct Pool {
-    active: usize,
-    waiting: HashMap<u32, Waker>,
-}
-fn pool() -> &'static Mutex<Pool> {
-    POOL.get_or_init(Default::default)
-}
 fn owners() -> &'static Mutex<HashMap<u32, Arc<Owner>>> {
     OWNERS.get_or_init(Default::default)
+}
+
+fn lock_unpoison<'a, T>(mutex: &'a Mutex<T>) -> std::sync::MutexGuard<'a, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[derive(Default)]
@@ -37,6 +36,7 @@ pub(super) struct Owner {
     pub graph: Mutex<super::graph::HistoryGraph>,
     pub branches: Mutex<Option<super::refs::BranchSnapshot>>,
 }
+
 // The final Arc may be released by an engine future. Move large caches off-thread
 // even in that case; closing a view must not free tens of thousands of refs there.
 type Retired = Box<dyn Send>;
@@ -56,6 +56,7 @@ pub(crate) fn release(value: impl Send + 'static) {
     });
     let _ = sender.send(Box::new(value));
 }
+
 impl Drop for Owner {
     fn drop(&mut self) {
         let graph = std::mem::take(
@@ -79,13 +80,15 @@ struct Token {
     cancelled: AtomicBool,
     waiter: Mutex<Option<Waker>>,
 }
+
 impl Token {
     fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
-        if let Some(waker) = self.waiter.lock().unwrap().take() {
+        if let Some(waker) = lock_unpoison(&self.waiter).take() {
             waker.wake();
         }
     }
+
     fn check(&self) -> Result<(), String> {
         if self.cancelled.load(Ordering::Relaxed) {
             Err("Git query cancelled.".into())
@@ -98,92 +101,87 @@ impl Token {
 /// Read leases are independent of session/process lifetime and Git mutations.
 #[module]
 pub struct GitQueries;
+
 #[module]
 impl GitQueries {
     /// Creates an independent view-owned read lease.
     pub fn open() -> u32 {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        owners()
-            .lock()
-            .unwrap()
-            .insert(id, Arc::new(Owner::default()));
+        lock_unpoison(owners()).insert(id, Arc::new(Owner::default()));
         id
     }
+
     /// Cancels all reads owned by a view; the lease can be reused for another repository.
     pub fn cancel(id: u32) {
-        if let Some(owner) = owners().lock().unwrap().get(&id) {
-            cancel_owner(owner);
+        if let Some(owner) = lock_unpoison(owners()).get(&id).cloned() {
+            cancel_owner(&owner);
         }
     }
+
     /// Cancels one superseded selection without interrupting the other reads.
     pub fn cancel_read(id: u32, channel: String) {
-        if let Some(owner) = owners().lock().unwrap().get(&id)
-            && let Some(token) = owner.jobs.lock().unwrap().remove(channel.as_str())
+        if let Some(owner) = lock_unpoison(owners()).get(&id).cloned()
+            && let Some(token) = lock_unpoison(&owner.jobs).remove(channel.as_str())
         {
             token.cancel();
         }
     }
+
     /// Cancels reads and releases cached history/refs on unmount.
     pub fn close(id: u32) {
-        if let Some(owner) = owners().lock().unwrap().remove(&id) {
+        if let Some(owner) = lock_unpoison(owners()).remove(&id) {
             cancel_owner(&owner);
         }
     }
 }
+
 fn cancel_owner(owner: &Owner) {
-    for token in owner.jobs.lock().unwrap().drain().map(|(_, token)| token) {
+    let tokens: Vec<_> = lock_unpoison(&owner.jobs)
+        .drain()
+        .map(|(_, token)| token)
+        .collect();
+    for token in tokens {
         token.cancel();
     }
 }
 
 struct Admission(Arc<Token>);
-struct Permit;
+
 impl Future for Admission {
     type Output = Result<Permit, String>;
+
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let mut pool = pool().lock().unwrap();
-        // Register before checking cancellation, so a concurrent cancel cannot miss us.
-        *self.0.waiter.lock().unwrap() = Some(cx.waker().clone());
+        let wid = u64::from(self.0.id);
+        // Register before checking cancellation so a concurrent cancel cannot miss us.
+        *lock_unpoison(&self.0.waiter) = Some(cx.waker().clone());
         if let Err(error) = self.0.check() {
-            pool.waiting.remove(&self.0.id);
+            POOL.remove_waiter(wid);
             return Poll::Ready(Err(error));
         }
-        if pool.active < READERS {
-            pool.waiting.remove(&self.0.id);
-            pool.active += 1;
-            Poll::Ready(Ok(Permit))
+        if POOL.try_acquire_or_queue(wid, cx.waker()) {
+            Poll::Ready(Ok(Permit::new(&POOL)))
         } else {
-            pool.waiting.insert(self.0.id, cx.waker().clone());
             Poll::Pending
         }
     }
 }
+
 impl Drop for Admission {
     fn drop(&mut self) {
-        pool().lock().unwrap().waiting.remove(&self.0.id);
+        POOL.remove_waiter(u64::from(self.0.id));
     }
 }
-impl Drop for Permit {
-    fn drop(&mut self) {
-        let waiting = {
-            let mut pool = pool().lock().unwrap();
-            pool.active -= 1;
-            std::mem::take(&mut pool.waiting)
-        };
-        for (_, waker) in waiting {
-            waker.wake();
-        }
-    }
-}
+
 struct Job {
     owner: Arc<Owner>,
     channel: &'static str,
     token: Arc<Token>,
 }
+
 impl Drop for Job {
     fn drop(&mut self) {
         self.token.cancel();
-        let mut jobs = self.owner.jobs.lock().unwrap();
+        let mut jobs = lock_unpoison(&self.owner.jobs);
         if jobs
             .get(self.channel)
             .is_some_and(|next| Arc::ptr_eq(next, &self.token))
@@ -192,6 +190,7 @@ impl Drop for Job {
         }
     }
 }
+
 struct Current(Option<Arc<Token>>);
 impl Drop for Current {
     fn drop(&mut self) {
@@ -204,9 +203,7 @@ pub(super) async fn run<R: Send + 'static>(
     channel: &'static str,
     f: impl FnOnce(&Owner) -> R + Send + 'static,
 ) -> Result<R, String> {
-    let owner = owners()
-        .lock()
-        .unwrap()
+    let owner = lock_unpoison(owners())
         .get(&id)
         .cloned()
         .ok_or("Git view closed.")?;
@@ -215,7 +212,7 @@ pub(super) async fn run<R: Send + 'static>(
         cancelled: AtomicBool::new(false),
         waiter: Mutex::new(None),
     });
-    if let Some(previous) = owner.jobs.lock().unwrap().insert(channel, token.clone()) {
+    if let Some(previous) = lock_unpoison(&owner.jobs).insert(channel, token.clone()) {
         previous.cancel();
     }
     let _job = Job {

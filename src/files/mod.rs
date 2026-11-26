@@ -6,32 +6,11 @@ mod list;
 mod path;
 mod watch;
 
-use std::sync::{Condvar, Mutex};
-
+use crate::admission::Pool;
 use nsh_core::prelude::*;
 
-use content::TextFile;
-use list::Listing;
-
 const SLOTS: usize = 2;
-static ADMISSION: Mutex<usize> = Mutex::new(0);
-static WAKE: Condvar = Condvar::new();
-
-struct Permit;
-fn admit() -> Permit {
-    let mut active = ADMISSION.lock().unwrap();
-    while *active >= SLOTS {
-        active = WAKE.wait(active).unwrap();
-    }
-    *active += 1;
-    Permit
-}
-impl Drop for Permit {
-    fn drop(&mut self) {
-        *ADMISSION.lock().unwrap() -= 1;
-        WAKE.notify_one();
-    }
-}
+static POOL: Pool = Pool::new(SLOTS);
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct FileEntry {
@@ -64,39 +43,12 @@ pub struct FileText {
     pub modified_ms: u64,
 }
 
-fn listing_of(listing: Listing) -> DirectoryListing {
-    DirectoryListing {
-        entries: listing
-            .entries
-            .into_iter()
-            .map(|entry| FileEntry {
-                name: entry.name,
-                kind: entry.kind.to_owned(),
-                hidden: entry.hidden,
-                bytes: entry.bytes,
-            })
-            .collect(),
-        truncated: listing.truncated,
-        unreadable: listing.unreadable,
-    }
-}
-
-fn text_of(text: TextFile) -> FileText {
-    FileText {
-        text: text.text,
-        binary: text.binary,
-        truncated: text.truncated,
-        lossy: text.lossy,
-        bytes: text.bytes,
-        modified_ms: text.modified_ms,
-    }
-}
-
 async fn off_thread<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
+    let permit = POOL.acquire().await;
     match blocking(move || {
-        let _permit = admit();
+        let _permit = permit;
         work()
     })
     .await
@@ -114,12 +66,12 @@ pub struct Files;
 impl Files {
     /// One directory level under `root`. `directory` is relative and may be empty.
     pub async fn list(root: String, directory: String) -> Result<DirectoryListing, String> {
-        off_thread(move || list::list_dir(&root, &directory).map(listing_of)).await
+        off_thread(move || list::list_dir(&root, &directory)).await
     }
 
     /// Read a text file, or report that it is binary or larger than 512 KiB.
     pub async fn read(root: String, path: String) -> Result<FileText, String> {
-        off_thread(move || content::read_file(&root, &path).map(text_of)).await
+        off_thread(move || content::read_file(&root, &path)).await
     }
 
     /// Replace a text file when its modification time is still `modified_ms`.
@@ -130,8 +82,7 @@ impl Files {
         modified_ms: u64,
         bytes: u64,
     ) -> Result<FileText, String> {
-        off_thread(move || content::save_file(&root, &path, &text, modified_ms, bytes).map(text_of))
-            .await
+        off_thread(move || content::save_file(&root, &path, &text, modified_ms, bytes)).await
     }
 
     /// Absolute path of a listed entry.

@@ -1,30 +1,40 @@
 //! Fixed-key state access. Grid references are resolved, read and discarded
 //! under one exclusive borrow; no pointer into a native page escapes.
-use super::{Cell, Color, Error, Result, Style, Terminal, check, ptr, sys};
+use super::{Cell, Color, Error, Result, Style, Terminal, callbacks, check, point, ptr, sys};
 
-pub(super) struct Tracked(sys::GhosttyTrackedGridRef);
+mod grid;
+mod search;
+pub use grid::SearchTextRow;
+pub use search::Match;
+
+pub(crate) struct Tracked(sys::GhosttyTrackedGridRef);
+impl Tracked {
+    pub(super) fn screen_point(&self) -> Result<Option<(u16, usize)>> {
+        let mut coord = sys::GhosttyPointCoordinate::default();
+        // SAFETY: owned reference; all access is serialized with the terminal.
+        let code = unsafe {
+            sys::ghostty_tracked_grid_ref_point(self.0, sys::GHOSTTY_POINT_TAG_SCREEN, &mut coord)
+        };
+        if code == sys::GHOSTTY_NO_VALUE {
+            return Ok(None);
+        }
+        check(code)?;
+        Ok(Some((coord.x, coord.y as usize)))
+    }
+}
 impl Drop for Tracked {
     fn drop(&mut self) {
         // SAFETY: owns this tracked ref; freeing after terminal destruction is allowed.
         unsafe { sys::ghostty_tracked_grid_ref_free(self.0) }
     }
 }
-struct LiveSearch {
-    handle: sys::GhosttySearch,
-    needle: String,
-}
-impl Drop for LiveSearch {
-    fn drop(&mut self) {
-        // SAFETY: owned search, freed with its exclusively accessed terminal.
-        unsafe { sys::ghostty_search_free(self.handle) }
-    }
-}
-pub(super) struct Retention {
+
+pub(crate) struct Retention {
     limit: usize,
     floor: [Option<Tracked>; 2],
     scroll_anchor: Option<Tracked>,
     search_points: std::collections::HashMap<u64, Tracked>,
-    search: Option<LiveSearch>,
+    search: Option<search::LiveSearch>,
 }
 impl Default for Retention {
     fn default() -> Self {
@@ -43,15 +53,6 @@ pub struct Colors {
     pub foreground: Color,
     pub background: Color,
     pub palette: [Color; 256],
-}
-
-/// Owned screen coordinates, including history. End column is exclusive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Match {
-    pub start_row: usize,
-    pub start_column: u16,
-    pub end_row: usize,
-    pub end_column: u16,
 }
 
 impl From<Color> for sys::GhosttyColorRgb {
@@ -78,16 +79,8 @@ impl TryFrom<sys::GhosttyStyle> for Style {
 impl Terminal {
     /// Whether the current parser screen is the alternate screen.
     pub fn alternate_screen(&self) -> Result<bool> {
-        let mut screen = sys::GHOSTTY_TERMINAL_SCREEN_PRIMARY;
-        // SAFETY: ACTIVE_SCREEN writes its documented enum.
-        check(unsafe {
-            sys::ghostty_terminal_get(
-                self.handle.0,
-                sys::GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN,
-                (&mut screen as *mut sys::GhosttyTerminalScreen).cast(),
-            )
-        })?;
-        Ok(screen == sys::GHOSTTY_TERMINAL_SCREEN_ALTERNATE)
+        // SAFETY: serialized access to live terminal.
+        unsafe { callbacks::terminal_alternate_screen(self.handle.0) }
     }
 
     /// One host viewport anchor, owned and accessed with the terminal. Set only
@@ -100,19 +93,11 @@ impl Terminal {
         if self.alternate_screen()? {
             return Err(Error(sys::GHOSTTY_INVALID_VALUE));
         }
-        let point = sys::GhosttyPoint {
-            tag: sys::GHOSTTY_POINT_TAG_SCREEN,
-            value: sys::GhosttyPointValue {
-                coordinate: sys::GhosttyPointCoordinate {
-                    x: 0,
-                    y: u32::try_from(row).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?,
-                },
-            },
-        };
+        let target = point(0, row, sys::GHOSTTY_POINT_TAG_SCREEN)?;
         let mut reference = ptr::null_mut();
         // SAFETY: the new owned reference never escapes this terminal.
         check(unsafe {
-            sys::ghostty_terminal_grid_ref_track(self.handle.0, point, &mut reference)
+            sys::ghostty_terminal_grid_ref_track(self.handle.0, target, &mut reference)
         })?;
         self.retention.scroll_anchor = Some(Tracked(reference));
         Ok(())
@@ -120,170 +105,10 @@ impl Terminal {
 
     /// Current full-screen row of the anchor, or None after its content was lost.
     pub fn scroll_anchor_row(&self) -> Result<Option<usize>> {
-        let Some(anchor) = &self.retention.scroll_anchor else {
-            return Ok(None);
-        };
-        let mut point = sys::GhosttyPointCoordinate::default();
-        // SAFETY: owned reference; all access is serialized with the terminal.
-        let code = unsafe {
-            sys::ghostty_tracked_grid_ref_point(anchor.0, sys::GHOSTTY_POINT_TAG_SCREEN, &mut point)
-        };
-        if code == sys::GHOSTTY_NO_VALUE {
-            return Ok(None);
+        match &self.retention.scroll_anchor {
+            Some(anchor) => Ok(anchor.screen_point()?.map(|(_, row)| row)),
+            None => Ok(None),
         }
-        check(code)?;
-        Ok(Some(point.y as usize))
-    }
-
-    /// Native one-shot search, ASCII case-insensitive and otherwise byte-exact.
-    /// Does not change the viewport or retain references in the returned values.
-    pub fn find_all(&mut self, query: &str) -> Result<Vec<Match>> {
-        struct Search(sys::GhosttySearch);
-        impl Drop for Search {
-            fn drop(&mut self) {
-                unsafe { sys::ghostty_search_free(self.0) }
-            }
-        }
-        if query.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut search = ptr::null_mut();
-        // SAFETY: search is scoped to the exclusively borrowed terminal.
-        check(unsafe { sys::ghostty_search_new(ptr::null(), &mut search, self.handle.0) })?;
-        let search = Search(search);
-        let needle = sys::GhosttyString {
-            ptr: query.as_ptr(),
-            len: query.len(),
-        };
-        // SAFETY: the needle is copied; run is the one-shot convenience.
-        unsafe {
-            check(sys::ghostty_search_set(
-                search.0,
-                sys::GHOSTTY_SEARCH_OPT_NEEDLE,
-                (&needle as *const sys::GhosttyString).cast(),
-            ))?;
-            check(sys::ghostty_search_run(search.0))?;
-        }
-        self.search_matches(search.0)
-    }
-
-    /// Release the incremental search and its tracked native results.
-    pub fn clear_search(&mut self) {
-        self.retention.search = None;
-    }
-
-    /// Make one bounded feed and at most 32 ticks. None means more calls are
-    /// needed. Handles and tracked results stay owned by this terminal.
-    pub fn search_step(&mut self, query: &str) -> Result<Option<Vec<Match>>> {
-        if self.retention.search.is_none() {
-            let mut handle = ptr::null_mut();
-            // SAFETY: search is owned and serialized with this terminal.
-            check(unsafe { sys::ghostty_search_new(ptr::null(), &mut handle, self.handle.0) })?;
-            self.retention.search = Some(LiveSearch {
-                handle,
-                needle: String::new(),
-            });
-        }
-        let search = self.retention.search.as_mut().unwrap();
-        if search.needle != query {
-            let needle = sys::GhosttyString {
-                ptr: query.as_ptr(),
-                len: query.len(),
-            };
-            // SAFETY: native code copies needle during the call.
-            check(unsafe {
-                sys::ghostty_search_set(
-                    search.handle,
-                    sys::GHOSTTY_SEARCH_OPT_NEEDLE,
-                    (&needle as *const sys::GhosttyString).cast(),
-                )
-            })?;
-            search.needle = query.to_owned();
-        }
-        let handle = search.handle;
-        // SAFETY: each feed copies a bounded native chunk under exclusive access.
-        check(unsafe { sys::ghostty_search_feed(handle) })?;
-        let mut status = sys::GHOSTTY_SEARCH_STATUS_RUNNING;
-        for _ in 0..32 {
-            check(unsafe { sys::ghostty_search_tick(handle, &mut status) })?;
-            if status != sys::GHOSTTY_SEARCH_STATUS_RUNNING {
-                break;
-            }
-        }
-        if status == sys::GHOSTTY_SEARCH_STATUS_COMPLETE {
-            self.search_matches(handle).map(Some)
-        } else {
-            Ok(None)
-        }
-    }
-
-    fn search_matches(&self, handle: sys::GhosttySearch) -> Result<Vec<Match>> {
-        let mut matches = sys::GhosttySelectionBuffer::default();
-        // SAFETY: exact output struct; first query obtains required capacity.
-        let code = unsafe {
-            sys::ghostty_search_get(
-                handle,
-                sys::GHOSTTY_SEARCH_DATA_MATCHES,
-                (&mut matches as *mut sys::GhosttySelectionBuffer).cast(),
-            )
-        };
-        if code != sys::GHOSTTY_OUT_OF_SPACE {
-            check(code)?;
-        }
-        let mut selections = vec![sys::GhosttySelection::default(); matches.len];
-        matches.ptr = selections.as_mut_ptr();
-        matches.cap = selections.len();
-        // SAFETY: allocated exact capacity and terminal hasn't changed.
-        check(unsafe {
-            sys::ghostty_search_get(
-                handle,
-                sys::GHOSTTY_SEARCH_DATA_MATCHES,
-                (&mut matches as *mut sys::GhosttySelectionBuffer).cast(),
-            )
-        })?;
-        let mut output = Vec::with_capacity(matches.len);
-        for selection in selections.into_iter().take(matches.len) {
-            let (mut start, mut end) = (
-                sys::GhosttyPointCoordinate::default(),
-                sys::GhosttyPointCoordinate::default(),
-            );
-            let mut cell = 0;
-            let mut wide = sys::GHOSTTY_CELL_WIDE_NARROW;
-            // SAFETY: selections originate from this search/terminal, no mutation
-            // occurs until all coordinates are copied and the search is dropped.
-            unsafe {
-                check(sys::ghostty_terminal_point_from_grid_ref(
-                    self.handle.0,
-                    &selection.start,
-                    sys::GHOSTTY_POINT_TAG_SCREEN,
-                    &mut start,
-                ))?;
-                check(sys::ghostty_terminal_point_from_grid_ref(
-                    self.handle.0,
-                    &selection.end,
-                    sys::GHOSTTY_POINT_TAG_SCREEN,
-                    &mut end,
-                ))?;
-                check(sys::ghostty_grid_ref_cell(&selection.end, &mut cell))?;
-                check(sys::ghostty_cell_get(
-                    cell,
-                    sys::GHOSTTY_CELL_DATA_WIDE,
-                    (&mut wide as *mut sys::GhosttyCellWide).cast(),
-                ))?;
-            }
-            let width = if wide == sys::GHOSTTY_CELL_WIDE_WIDE {
-                2
-            } else {
-                1
-            };
-            output.push(Match {
-                start_row: start.y as usize,
-                start_column: start.x,
-                end_row: end.y as usize,
-                end_column: end.x.saturating_add(width),
-            });
-        }
-        Ok(output)
     }
 
     pub fn total_rows(&self) -> Result<usize> {
@@ -306,54 +131,21 @@ impl Terminal {
     pub fn retained_range(&mut self) -> Result<std::ops::Range<usize>> {
         let total = self.total_rows()?;
         let (_, rows) = self.size()?;
-        let mut screen = sys::GHOSTTY_TERMINAL_SCREEN_PRIMARY;
-        // SAFETY: ACTIVE_SCREEN writes a GhosttyTerminalScreen enum.
-        check(unsafe {
-            sys::ghostty_terminal_get(
-                self.handle.0,
-                sys::GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN,
-                (&mut screen as *mut sys::GhosttyTerminalScreen).cast(),
-            )
-        })?;
-        let screen = match screen {
-            sys::GHOSTTY_TERMINAL_SCREEN_PRIMARY => 0,
-            sys::GHOSTTY_TERMINAL_SCREEN_ALTERNATE => 1,
-            _ => return Err(Error(sys::GHOSTTY_UNSUPPORTED)),
+        let screen = usize::from(self.alternate_screen()?);
+        let previous = match &self.retention.floor[screen] {
+            Some(reference) => reference.screen_point()?.map_or(0, |(_, row)| row),
+            None => 0,
         };
-        let mut previous = 0usize;
-        if let Some(reference) = &self.retention.floor[screen] {
-            let mut point = sys::GhosttyPointCoordinate::default();
-            // SAFETY: this tracked ref belongs to this terminal's corresponding screen.
-            let code = unsafe {
-                sys::ghostty_tracked_grid_ref_point(
-                    reference.0,
-                    sys::GHOSTTY_POINT_TAG_SCREEN,
-                    &mut point,
-                )
-            };
-            if code != sys::GHOSTTY_NO_VALUE {
-                check(code)?;
-                previous = point.y as usize;
-            }
-        }
         let history = total.saturating_sub(rows as usize);
         let start = previous
             .max(history.saturating_sub(self.retention.limit))
             .min(history);
-        let point = sys::GhosttyPoint {
-            tag: sys::GHOSTTY_POINT_TAG_SCREEN,
-            value: sys::GhosttyPointValue {
-                coordinate: sys::GhosttyPointCoordinate {
-                    x: 0,
-                    y: u32::try_from(start).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?,
-                },
-            },
-        };
         if self.retention.floor[screen].is_none() || start != previous {
+            let target = point(0, start, sys::GHOSTTY_POINT_TAG_SCREEN)?;
             let mut reference = ptr::null_mut();
             // SAFETY: create a tracked ref at the validated retained start row.
             check(unsafe {
-                sys::ghostty_terminal_grid_ref_track(self.handle.0, point, &mut reference)
+                sys::ghostty_terminal_grid_ref_track(self.handle.0, target, &mut reference)
             })?;
             self.retention.floor[screen] = Some(Tracked(reference));
         }
@@ -383,6 +175,11 @@ impl Terminal {
     /// Page-granular native history bound. Embedders can expose an exact smaller
     /// logical window; native pruning may retain an additional page of old rows.
     pub fn set_scrollback(&mut self, lines: usize) -> Result<()> {
+        self.set_scrollback_range(lines).map(|_| ())
+    }
+
+    /// Update scrollback limit and return the resulting retained range.
+    pub fn set_scrollback_range(&mut self, lines: usize) -> Result<std::ops::Range<usize>> {
         let bytes = if lines == 0 { 0usize } else { usize::MAX };
         // SAFETY: both options take size_t. Disable the default byte cap so the
         // requested line cap, rather than the built-in 10KB limit, takes effect.
@@ -399,8 +196,7 @@ impl Terminal {
             ))?;
         }
         self.retention.limit = lines;
-        self.retained_range()?;
-        Ok(())
+        self.retained_range()
     }
 
     /// Change defaults without overwriting colors set by program OSC sequences.
@@ -464,5 +260,3 @@ impl Terminal {
         })
     }
 }
-
-mod grid;

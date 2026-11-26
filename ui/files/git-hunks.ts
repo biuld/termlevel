@@ -1,4 +1,4 @@
-import { effect, token } from "nsh";
+import { cleanup, effect, token } from "nsh";
 import type { EditorDecoration } from "nsh/base";
 import type { GitDiffMode } from "../git/git-types";
 import { repoPath, type PathGit } from "./git-status";
@@ -101,8 +101,13 @@ export function watchGitHunks(input: {
   onMarks: (marks: EditorDecoration[]) => void;
 }): void {
   let generation = 0;
+  let disposed = false;
   let shown = false;
   let loaded: string | null | undefined;
+  cleanup(() => {
+    disposed = true;
+    generation++;
+  });
   const clear = () => {
     generation++;
     if (!shown) return;
@@ -132,11 +137,11 @@ export function watchGitHunks(input: {
     const tokenId = ++generation;
     const diff = input.diff;
     void diff(root, gitPath, mode).then((patch) => {
-      if (tokenId !== generation || !input.clean() || input.path() !== path || input.saved() !== disk) return;
+      if (disposed || tokenId !== generation || !input.clean() || input.path() !== path || input.saved() !== disk) return;
       shown = true;
       input.onMarks(diffDecorations(patch));
     }).catch(() => {
-      if (tokenId !== generation || !input.clean() || input.path() !== path) return;
+      if (disposed || tokenId !== generation || !input.clean() || input.path() !== path) return;
       clear();
     });
   });

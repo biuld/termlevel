@@ -106,8 +106,8 @@ mod tests {
             .finish();
         Scene {
             snap,
-            config: config(),
-            hits: Vec::new(),
+            config: Arc::new(config()),
+            hits: Arc::new(Vec::new()),
             current: 0,
         }
     }

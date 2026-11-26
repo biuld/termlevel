@@ -1,17 +1,24 @@
 //! Shared refs and worktree mutations are keyed by the canonical common directory.
 use std::{
     collections::HashMap,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock, Weak},
 };
+
 static GATES: OnceLock<Mutex<HashMap<String, Weak<Mutex<()>>>>> = OnceLock::new();
+
 pub(super) fn run(
     root: &str,
-    action: impl FnOnce() -> Result<String, String>,
+    action: impl FnOnce(&Path, &Path) -> Result<String, String>,
 ) -> Result<String, String> {
+    let git = crate::git::git_path()?;
     let repository = crate::git_discovery::resolve_repository(root)?
         .ok_or("No Git working tree at this path.")?;
     let lock = {
-        let mut gates = GATES.get_or_init(Default::default).lock().unwrap();
+        let mut gates = GATES
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         gates.retain(|_, gate| gate.strong_count() > 0);
         let gate = gates.entry(repository.common_dir).or_default();
         match gate.upgrade() {
@@ -27,7 +34,8 @@ pub(super) fn run(
         "Another Git operation is in progress for this repository or one of its worktrees."
             .to_string()
     })?;
-    action()
+    let repo_root = PathBuf::from(&repository.root);
+    action(&git, &repo_root)
 }
 
 #[cfg(test)]
@@ -66,7 +74,7 @@ mod tests {
         let (release, wait) = std::sync::mpsc::channel();
         let path = root.to_string_lossy().into_owned();
         let worker = std::thread::spawn(move || {
-            run(&path, || {
+            run(&path, |_, _| {
                 started.send(()).unwrap();
                 wait.recv().unwrap();
                 Ok(String::new())
@@ -74,9 +82,11 @@ mod tests {
         });
         ready.recv().unwrap();
         assert!(
-            run(root.join("linked").to_str().unwrap(), || Ok(String::new()))
-                .unwrap_err()
-                .contains("Another Git operation")
+            run(root.join("linked").to_str().unwrap(), |_, _| Ok(
+                String::new()
+            ))
+            .unwrap_err()
+            .contains("Another Git operation")
         );
         release.send(()).unwrap();
         worker.join().unwrap().unwrap();

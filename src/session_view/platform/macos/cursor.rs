@@ -4,20 +4,10 @@
 //! A program can change its requested shape while the pointer is still, so the
 //! terminal asks AppKit to set the cursor for the terminal under the pointer
 //! when the session reports a new shape.
+use super::appkit;
 use nsh_core::prelude::*;
 use objc2::{MainThreadMarker, rc::Retained};
-use objc2_app_kit::{NSAccessibility, NSApplication, NSCursor, NSEvent, NSView};
-
-fn view_with_prefix(view: &NSView, prefix: &str) -> Option<Retained<NSView>> {
-    if view
-        .accessibilityIdentifier()
-        .is_some_and(|id| id.to_string().starts_with(prefix))
-    {
-        return unsafe { Retained::retain(view as *const NSView as *mut NSView) };
-    }
-    let children = view.subviews();
-    (0..children.count()).find_map(|index| view_with_prefix(&children.objectAtIndex(index), prefix))
-}
+use objc2_app_kit::{NSCursor, NSEvent};
 
 fn cursor(shape: &str) -> Retained<NSCursor> {
     match shape {
@@ -44,17 +34,9 @@ pub(crate) async fn refresh_pointer(session_id: &str, shape: &str) -> Result<(),
     let shape = shape.to_owned();
     run_on_main_thread(move || {
         let mtm = MainThreadMarker::new().ok_or("not AppKit")?;
-        let app = NSApplication::sharedApplication(mtm);
-        let windows = app.windows();
         let location = NSEvent::mouseLocation();
-        for index in 0..windows.count() {
-            let window = windows.objectAtIndex(index);
-            let Some(root) = window.contentView() else {
-                continue;
-            };
-            let Some(grid) = view_with_prefix(&root, &prefix) else {
-                continue;
-            };
+        appkit::find_in_windows(mtm, |window, root| {
+            let grid = appkit::find_view_with_prefix(root, &prefix)?;
             let point = grid.convertPoint_fromView(window.convertPointFromScreen(location), None);
             let bounds = grid.bounds();
             let inside = point.x >= bounds.origin.x
@@ -63,9 +45,11 @@ pub(crate) async fn refresh_pointer(session_id: &str, shape: &str) -> Result<(),
                 && point.y <= bounds.origin.y + bounds.size.height;
             if inside {
                 cursor(&shape).set();
-                return Ok(());
+                Some(())
+            } else {
+                None
             }
-        }
+        });
         Ok(())
     })
     .await

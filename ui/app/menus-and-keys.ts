@@ -1,0 +1,86 @@
+import { cleanup, keymap, platform } from "nsh";
+import { Menu } from "nsh/desktop";
+import type { SidebarActions } from "../workspace/Sidebar";
+import type { Workspace } from "../workspace/state";
+
+export function installMenusAndKeys(options: {
+  store: Workspace;
+  actions: SidebarActions;
+  openCurrentFiles: () => void;
+  openSearch: () => void;
+  openFindInTerminal: () => void;
+}) {
+  const { store, actions, openCurrentFiles, openSearch, openFindInTerminal } = options;
+  const terminalAction = (action: () => void) => () => { if (!store.inputBlocked()) action(); };
+
+  // Application shortcuts use Command on macOS, preserving shell Control keys.
+  const shortcuts: Record<string, () => void> = {
+    "mod+t": actions.newTerminal,
+    "mod+w": () => {
+      if (store.filesShowing()) { store.closeFiles(store.workspaceKey()); return; }
+      const view = store.activeGitView();
+      if (view) { store.closeGitView(store.workspaceKey(), view); return; }
+      const id = store.activeId();
+      if (id) store.closeTab(id);
+    },
+    "mod+b": actions.toggleSidebar,
+    "mod+d": terminalAction(() => { store.splitTerminal("right"); }),
+    "mod+shift+d": terminalAction(() => { store.splitTerminal("down"); }),
+    "mod+shift+enter": terminalAction(store.toggleZoom),
+    "mod+shift+g": actions.newGroup,
+    "mod+k": actions.search,
+    "mod+f": openFindInTerminal,
+    "mod+,": actions.settings,
+    "ctrl+tab": () => store.step(1),
+    "ctrl+shift+tab": () => store.step(-1),
+  };
+
+  const unbind: Array<() => void> = [];
+  for (const [key, handler] of Object.entries(shortcuts)) {
+    unbind.push(keymap.bind(key, handler, { when: "always" }));
+  }
+  for (const direction of ["left", "right", "up", "down"] as const) {
+    unbind.push(keymap.bind(`mod+alt+${direction}`, terminalAction(() => store.focusDirection(direction)), { when: "always" }));
+    unbind.push(keymap.bind(`mod+alt+shift+${direction}`, terminalAction(() => store.focusDirection(direction, true)), { when: "always" }));
+  }
+  for (let n = 1; n <= 9; n++) {
+    unbind.push(keymap.bind(`mod+${n}`, () => {
+      const tab = store.tabs()[n - 1];
+      if (tab) store.select(tab.id);
+    }, { when: "always" }));
+  }
+  cleanup(() => {
+    for (const remove of unbind) remove();
+  });
+
+  Menu.setApplicationMenu([
+    platform.os === "macos" && { label: "Termlevel", submenu: [
+      { label: "About Termlevel", onSelect: actions.settings },
+      { label: "Settings…", shortcut: "mod+,", onSelect: actions.settings },
+      { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "showAll" },
+      { type: "separator" }, { role: "quit" },
+    ] },
+    { label: "File", submenu: [
+      { label: "New terminal", shortcut: "mod+t", onSelect: actions.newTerminal },
+      { label: "New group…", shortcut: "mod+shift+g", onSelect: actions.newGroup },
+      { label: "Files", onSelect: openCurrentFiles },
+      { type: "separator" },
+      { label: "Close terminal", shortcut: "mod+w", onSelect: shortcuts["mod+w"] },
+    ] },
+    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
+    { label: "View", submenu: [
+      { label: "Toggle sidebar", shortcut: "mod+b", onSelect: shortcuts["mod+b"] },
+      { label: "Find a terminal…", shortcut: "mod+k", onSelect: actions.search },
+      { label: "Find in terminal…", shortcut: "mod+f", onSelect: openFindInTerminal },
+      { label: "Search everywhere…", onSelect: openSearch },
+      { type: "separator" },
+      { label: "Split right", shortcut: "mod+d", onSelect: shortcuts["mod+d"] },
+      { label: "Split down", shortcut: "mod+shift+d", onSelect: shortcuts["mod+shift+d"] },
+      { label: "Maximize / restore pane", shortcut: "mod+shift+enter", onSelect: shortcuts["mod+shift+enter"] },
+      { label: "Hide pane", onSelect: () => store.hidePane() },
+      { label: "Equalize layout", onSelect: store.equalizeLayout },
+      { type: "separator" }, { role: "toggleFullScreen" },
+    ] },
+    { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }] },
+  ]);
+}

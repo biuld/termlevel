@@ -4,7 +4,7 @@ import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { Workspace } from "../workspace/state";
 import type { GitRepository } from "./git-types";
-import { RefHint } from "./HistoryPanel/common";
+import { RefHint } from "../shared/controls";
 
 export function RepositoryPicker(props: {
   workspace: Workspace; repositories: () => GitRepository[]; selected: () => string | null;

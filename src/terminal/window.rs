@@ -35,7 +35,6 @@ impl GhosttyEmulator {
             for image in &mut images {
                 image.row += origin as i32;
             }
-            images.sort_by_key(|image| image.z);
             return Ok(WindowCapture::Fresh(Box::new(WindowData {
                 colors: Colors {
                     foreground: frame.foreground,
@@ -53,11 +52,7 @@ impl GhosttyEmulator {
             })));
         }
         let frame = s.frame()?;
-        let alternate = if let Some(held) = s.terminal.render_hold() {
-            held.alternate_screen
-        } else {
-            s.terminal.alternate_screen().map_err(|e| e.to_string())?
-        };
+        let alternate = s.terminal.alternate_screen().map_err(|e| e.to_string())?;
         let count = s.range.len();
         let anchor = if user {
             Some(window.origin)
@@ -68,7 +63,7 @@ impl GhosttyEmulator {
                 .map(|row| row.saturating_sub(s.range.start))
         };
         window.follow(count, frame.rows as usize, frame.cols, alternate, anchor);
-        if !alternate && s.terminal.render_hold().is_none() && (user || window.pinned) {
+        if !alternate && (user || window.pinned) {
             s.terminal
                 .set_scroll_anchor(if window.pinned {
                     None
@@ -86,15 +81,16 @@ impl GhosttyEmulator {
             return Ok(WindowCapture::Cached(previous.clone()));
         }
         let active = count.saturating_sub(frame.rows as usize);
-        let mut history = Vec::new();
-        for row in window.origin..(window.origin + frame.rows as usize).min(active) {
+        let history_end = (window.origin + frame.rows as usize).min(active);
+        let mut history = Vec::with_capacity(history_end.saturating_sub(window.origin));
+        for row in window.origin..history_end {
             history.push(
                 s.terminal
                     .screen_row(s.range.start + row)
                     .map_err(|e| e.to_string())?,
             );
         }
-        let mut images = if window.origin >= active {
+        let images = if window.origin >= active {
             let mut images = frame.images.clone();
             for image in &mut images {
                 image.row += active as i32;
@@ -110,7 +106,6 @@ impl GhosttyEmulator {
             }
             images
         };
-        images.sort_by_key(|image| image.z);
         Ok(WindowCapture::Fresh(Box::new(WindowData {
             frame,
             origin: window.origin,

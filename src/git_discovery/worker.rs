@@ -2,12 +2,28 @@ use super::*;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::mpsc,
-    time::Instant,
+    time::{Duration, Instant},
 };
-static WORKER: OnceLock<mpsc::Sender<Arc<Scope>>> = OnceLock::new();
+
+const WATCH_COALESCE: Duration = Duration::from_millis(150);
+
+struct WorkItem {
+    scope: Arc<Scope>,
+    coalesce: bool,
+}
+
+static WORKER: OnceLock<mpsc::Sender<WorkItem>> = OnceLock::new();
 
 pub(super) fn schedule(scope: &Arc<Scope>, full: bool) {
-    let mut plan = scope.plan.lock().unwrap();
+    schedule_inner(scope, full, false);
+}
+
+pub(super) fn schedule_from_watch(scope: &Arc<Scope>) {
+    schedule_inner(scope, true, true);
+}
+
+fn schedule_inner(scope: &Arc<Scope>, full: bool, coalesce: bool) {
+    let mut plan = lock_unpoison(&scope.plan);
     plan.full |= full || scope.running_full.load(Ordering::Relaxed);
     plan.cancel.store(true, Ordering::Relaxed);
     if plan.queued {
@@ -15,14 +31,18 @@ pub(super) fn schedule(scope: &Arc<Scope>, full: bool) {
     }
     plan.queued = true;
     let sender = WORKER.get_or_init(|| {
-        let (sender, receiver) = mpsc::channel::<Arc<Scope>>();
+        let (sender, receiver) = mpsc::channel::<WorkItem>();
         std::thread::Builder::new()
             .name("git-catalog".into())
             .spawn(move || {
                 let mut states: HashMap<String, Source> = HashMap::new();
-                for scope in receiver {
+                for item in receiver {
+                    if item.coalesce {
+                        std::thread::sleep(WATCH_COALESCE);
+                    }
+                    let scope = item.scope;
                     let (full, cancel) = {
-                        let mut plan = scope.plan.lock().unwrap();
+                        let mut plan = lock_unpoison(&scope.plan);
                         plan.queued = false;
                         plan.cancel = Arc::new(AtomicBool::new(false));
                         (std::mem::take(&mut plan.full), plan.cancel.clone())
@@ -40,7 +60,7 @@ pub(super) fn schedule(scope: &Arc<Scope>, full: bool) {
                     scope.running_full.store(false, Ordering::Relaxed);
                     // Bound inactive caches. Dropping snapshots and watchers stays on this worker.
                     if states.len() > 8 {
-                        let registry = scopes().lock().unwrap();
+                        let registry = lock_unpoison(scopes());
                         let mut inactive: Vec<_> = states
                             .iter()
                             .filter(|(root, _)| {
@@ -59,7 +79,7 @@ pub(super) fn schedule(scope: &Arc<Scope>, full: bool) {
                         drop(registry);
                         for root in remove {
                             let removed = {
-                                let mut registry = scopes().lock().unwrap();
+                                let mut registry = lock_unpoison(scopes());
                                 if registry
                                     .get(&root)
                                     .is_some_and(|scope| scope.subscribers().is_empty())
@@ -80,7 +100,10 @@ pub(super) fn schedule(scope: &Arc<Scope>, full: bool) {
             .expect("Git catalog worker");
         sender
     });
-    let _ = sender.send(scope.clone());
+    let _ = sender.send(WorkItem {
+        scope: scope.clone(),
+        coalesce,
+    });
 }
 
 struct Source {
@@ -94,6 +117,7 @@ struct Source {
     watcher: Option<watcher::Watches>,
     used: Instant,
 }
+
 impl Default for Source {
     fn default() -> Self {
         Self {
@@ -109,8 +133,15 @@ impl Default for Source {
         }
     }
 }
+
 impl Source {
     fn inspect(&mut self, path: &std::path::Path, enclosing: bool) {
+        // Direct child folders only count when they are standalone/linked/submodule
+        // roots themselves, which always have a `.git` entry at that directory.
+        if !enclosing && path.join(".git").symlink_metadata().is_err() {
+            self.base.remove(path);
+            return;
+        }
         match resolve_repository(&path.to_string_lossy()) {
             Ok(Some(repo))
                 if enclosing || crate::git::canonical_path(path).to_string_lossy() == repo.root =>
@@ -125,6 +156,7 @@ impl Source {
             }
         }
     }
+
     fn scan(&mut self, scope: &Arc<Scope>, full: bool, cancel: &AtomicBool) {
         self.error = None;
         self.publish(scope, true);
@@ -133,12 +165,12 @@ impl Source {
         let subscriptions = scope.subscribers();
         let mut contexts = Vec::new();
         for sub in &subscriptions {
-            if let Some(first) = sub.contexts.lock().unwrap().first() {
+            if let Some(first) = lock_unpoison(&sub.contexts).first() {
                 contexts.push(first.clone());
             }
         }
         for sub in &subscriptions {
-            contexts.extend(sub.contexts.lock().unwrap().clone());
+            contexts.extend(lock_unpoison(&sub.contexts).clone());
         }
         let mut seen = BTreeSet::new();
         contexts.retain(|path| seen.insert(path.clone()));
@@ -226,30 +258,19 @@ impl Source {
                 return;
             }
             self.candidates = candidates;
-            match watcher::Watches::new(scope, &self.watch_paths(), self.watcher.as_ref()) {
-                Ok(Some(watches)) => {
-                    self.watcher = Some(watches);
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    self.error.get_or_insert(error);
-                }
-            }
         }
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        if !full && !self.candidates.is_empty() {
-            match watcher::Watches::new(scope, &self.watch_paths(), self.watcher.as_ref()) {
-                Ok(Some(watches)) => self.watcher = Some(watches),
-                Ok(None) => {}
-                Err(error) => {
-                    self.error.get_or_insert(error);
-                }
+        if !self.candidates.is_empty() {
+            let watch_paths = self.watch_paths();
+            if let Err(error) = watcher::Watches::sync(&mut self.watcher, scope, &watch_paths) {
+                self.error.get_or_insert(error);
             }
         }
         self.publish(scope, false);
     }
+
     fn watch_paths(&self) -> Vec<PathBuf> {
         let mut paths = self.candidates.clone();
         for repo in self.base.values().chain(self.contexts.values()) {
@@ -261,10 +282,11 @@ impl Source {
         }
         paths
     }
+
     fn publish(&mut self, scope: &Scope, scanning: bool) {
         self.revision = self.revision.wrapping_add(1).max(1);
         for sub in scope.subscribers() {
-            let contexts = sub.contexts.lock().unwrap().clone();
+            let contexts = lock_unpoison(&sub.contexts).clone();
             let preferred = contexts
                 .first()
                 .and_then(|path| self.contexts.get(path))
@@ -289,7 +311,7 @@ impl Source {
             }
             let mut entries: Vec<_> = entries.into_values().collect();
             identity::disambiguate(&mut entries);
-            entries.sort_by_key(|repo| repo.label.to_lowercase());
+            entries.sort_by_cached_key(|repo| repo.label.to_lowercase());
             let snapshot = Snapshot {
                 entries: Arc::new(entries),
                 revision: self.revision,
@@ -306,7 +328,7 @@ impl Source {
                     })
                     .collect(),
             };
-            let previous = std::mem::replace(&mut *sub.snapshot.lock().unwrap(), snapshot);
+            let previous = std::mem::replace(&mut *lock_unpoison(&sub.snapshot), snapshot);
             crate::git::requests::release(previous);
         }
     }

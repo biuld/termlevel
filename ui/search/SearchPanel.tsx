@@ -1,6 +1,7 @@
 import { cleanup, computed, effect, keymap, List, Overlay, signal, Text, token, View, type InputRef, type ListRef } from "nsh";
 import { Button, Input } from "nsh/base";
-import { DialogKeys, IconButton } from "../shared/controls";
+import { DialogKeys, IconButton, overlaySurfaceClass } from "../shared/controls";
+import { errorMessage } from "../shared/format";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { OutputTransport, SearchOptions, SearchTransport, TerminalHit } from "./types";
@@ -63,7 +64,7 @@ export function SearchPanel(props: {
     return () => transport.query(text);
   }, () => props.output?.cancel());
 
-  const terminals = () => scope() === "all" || scope() === "terminals" ? props.searchTerminals(query()) : [];
+  const terminals = computed(() => scope() === "all" || scope() === "terminals" ? props.searchTerminals(query()) : []);
   const outputHits = computed(() => output.result()?.matches.flatMap(hit => {
     const terminal = props.describeTerminal(hit.sessionId);
     return terminal ? [{ hit, terminal }] : [];
@@ -75,7 +76,7 @@ export function SearchPanel(props: {
     const tabHits = terminals();
     const typed = !!query().trim();
     const header = (id: string, label: string, note: string) => all.push({ kind: "header", id, label, note });
-    const more = (scope: Exclude<Scope, "all">, label: string) => all.push({ kind: "more", id: `more:${scope}`, scope, label });
+    const more = (nextScope: Exclude<Scope, "all">, label: string) => all.push({ kind: "more", id: `more:${nextScope}`, scope: nextScope, label });
     if (tabHits.length) {
       const shown = mixed && typed ? tabHits.slice(0, ALL_LIMIT) : tabHits;
       header("terminals", typed ? "Terminals" : "Recent terminals", String(shown.length));
@@ -145,7 +146,7 @@ export function SearchPanel(props: {
       void props.output.open(row.hit).then(() => {
         if (!disposed) props.openTerminal(row.hit.sessionId);
       }).catch((failure: unknown) => {
-        if (!disposed) openError.set(failure instanceof Error ? failure.message : String(failure));
+        if (!disposed) openError.set(errorMessage(failure));
       }).finally(() => { if (!disposed) opening.set(false); });
     }
   }
@@ -171,7 +172,7 @@ export function SearchPanel(props: {
   cleanup(() => unbind.forEach((remove) => remove()));
 
   const groupSuffix = () => fileSearch() && fileScope() ? ` · ${props.groupTitle}` : "";
-  const status = () => {
+  const status = computed(() => {
     if (openError()) return openError();
     if (scope() === "output" && !props.output) return "Terminal output is unavailable in preview.";
     if (!query().trim()) {
@@ -199,7 +200,7 @@ export function SearchPanel(props: {
     if (scope() === "output") return "No matches in terminal buffers.";
     if (scope() === "files" && !fileSearch()) return fileNote();
     return `No matches.${groupSuffix()}`;
-  };
+  });
 
   const rowHeight = token("height-search-row");
   const sectionHeight = token("height-control");
@@ -209,29 +210,30 @@ export function SearchPanel(props: {
   const width = () => Math.min(token("width-search-panel"), Math.max(0, props.windowWidth - 16));
   const estimatedHeight = () => (rows().length ? listHeight() : token("height-search-empty")) + 120;
 
-  const scopeTab = (value: Scope, label: string) => {
-    const active = scope() === value;
-    return <Button testID={`search-scope-${value}`} selected={active} onPress={() => chooseScope(value)}
+  function ScopeTab(tabProps: { value: Scope; label: string }) {
+    const active = () => scope() === tabProps.value;
+    return <Button testID={`search-scope-${tabProps.value}`} selected={active()} onPress={() => chooseScope(tabProps.value)}
       class="h-(--height-control) items-center justify-center rounded-(--radius-control) px-2.5 hover:bg-control-hover"
-      classList={{ "bg-search-scope-selected": active }}>
-      <Type role="label" tone={active ? "foreground" : "muted-foreground"}>{label}</Type>
+      classList={{ "bg-search-scope-selected": active() }}>
+      <Type role="label" tone={active() ? "foreground" : "muted-foreground"}>{tabProps.label}</Type>
     </Button>;
-  };
+  }
 
-  const toggle = (active: boolean, label: string, testID: string, press: () => void, text: string) =>
-    <Button testID={testID} accessibilityLabel={label} selected={active} onPress={press}
+  function OptionToggle(toggleProps: { active: () => boolean; label: string; testID: string; onPress: () => void; text: string }) {
+    return <Button testID={toggleProps.testID} accessibilityLabel={toggleProps.label} selected={toggleProps.active()} onPress={toggleProps.onPress}
       class="h-(--height-control) w-(--height-control) items-center justify-center rounded-(--radius-control) hover:bg-control-hover"
-      classList={{ "bg-control-selected": active }}>
-      <Type role="label" tone="foreground">{text}</Type>
+      classList={{ "bg-control-selected": toggleProps.active() }}>
+      <Type role="label" tone="foreground">{toggleProps.text}</Type>
     </Button>;
+  }
 
   // List calls the renderer once per cell. Read its accessors in the row's bindings
   // so a mounted result updates when its terminal reports new metadata.
   const renderRow = (item: () => Row) => {
     const header = () => { const current = item(); return current.kind === "header" ? current : undefined; };
     const terminal = () => { const current = item(); return current.kind === "terminal" ? current : undefined; };
-    const file = () => { const current = item(); return current.kind === "file" ? current : undefined; };
-    const output = () => { const current = item(); return current.kind === "output" ? current : undefined; };
+    const fileItem = () => { const current = item(); return current.kind === "file" ? current : undefined; };
+    const outputItem = () => { const current = item(); return current.kind === "output" ? current : undefined; };
     const more = () => { const current = item(); return current.kind === "more" ? current : undefined; };
     const active = () => selected() === item().id;
     const activate = () => open(item().id);
@@ -243,11 +245,11 @@ export function SearchPanel(props: {
         <TerminalResultRow hit={value().hit} active={active()} query={query()}
           indicator={props.indicator} open={activate} />
       }</If>
-      <If when={file()}>{(value) =>
+      <If when={fileItem()}>{(value) =>
         <FileResultRow match={value().match} index={value().index}
           active={active()} grouped={value().grouped} open={activate} />
       }</If>
-      <If when={output()}>{(value) =>
+      <If when={outputItem()}>{(value) =>
         <OutputResultRow hit={value().hit} terminal={value().terminal} active={active()} open={activate} />
       }</If>
       <If when={more()}>{(value) =>
@@ -262,7 +264,7 @@ export function SearchPanel(props: {
   return <Overlay testID="search-panel" role="dialog" accessibilityLabel="Search everywhere"
     onPressOutside={props.close} onCancel={props.close}
     onLayout={({ bounds }) => panelHeight.set(bounds.size.height)}
-    class="overflow-hidden rounded-(--radius-overlay) border border-border bg-popover"
+    class={overlaySurfaceClass}
     style={{
       width: width(), left: (props.windowWidth - width()) / 2,
       top: Math.max(8, (props.windowHeight - (panelHeight() || estimatedHeight())) / 2),
@@ -281,17 +283,17 @@ export function SearchPanel(props: {
       </View>
       <View class="flex-row items-center gap-1">
         <View class="flex-row gap-1">
-          {scopeTab("all", "All")}
-          {scopeTab("terminals", "Terminals")}
-          {scopeTab("files", "Files")}
-          <If when={!!props.output}>{scopeTab("output", "Output")}</If>
+          <ScopeTab value="all" label="All" />
+          <ScopeTab value="terminals" label="Terminals" />
+          <ScopeTab value="files" label="Files" />
+          <If when={!!props.output}><ScopeTab value="output" label="Output" /></If>
         </View>
         <View class="flex-1" />
         <If when={fileScope() && fileSearch()}>
-          {toggle(options().caseSensitive, "Match case in files", "search-case",
-            () => options.update((value) => ({ ...value, caseSensitive: !value.caseSensitive })), "Aa")}
-          {toggle(options().regex, "Use regular expression in files", "search-regex",
-            () => options.update((value) => ({ ...value, regex: !value.regex })), ".*")}
+          <OptionToggle active={() => options().caseSensitive} label="Match case in files" testID="search-case"
+            onPress={() => options.update((value) => ({ ...value, caseSensitive: !value.caseSensitive }))} text="Aa" />
+          <OptionToggle active={() => options().regex} label="Use regular expression in files" testID="search-regex"
+            onPress={() => options.update((value) => ({ ...value, regex: !value.regex }))} text=".*" />
         </If>
       </View>
     </View>

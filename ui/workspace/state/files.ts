@@ -1,4 +1,25 @@
 import { signal, type Signal } from "nsh";
+import { parentDirectories } from "../../shared/format";
+
+const MAX_EXPANDED = 64;
+
+function mergeExpanded(previous: readonly string[], next: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  for (const item of previous) {
+    if (next.includes(item) && !seen.has(item)) {
+      seen.add(item);
+      kept.push(item);
+    }
+  }
+  for (const item of next) {
+    if (!seen.has(item)) {
+      seen.add(item);
+      kept.push(item);
+    }
+  }
+  return kept.slice(0, MAX_EXPANDED);
+}
 
 /** Persisted file view for one group. Listings and unsaved text stay in memory. */
 export interface FilesState {
@@ -59,6 +80,29 @@ export function createFiles(initial: Record<string, FilesState>) {
     /** Requests one editor reveal; the nonce makes the same path retrigger. */
     revealFile(id: string, path: string, line?: number, column?: number) {
       reveal.set({ id, path, line, column, nonce: ++revealNonce });
+    },
+    /**
+     * Opens a group-relative path in Files, expanding parent directories and
+     * guarding unsaved edits in another file. Returns false when blocked.
+     */
+    openRelative(id: string, relative: string, line?: number, column?: number): boolean {
+      const state = files()[id];
+      if (unsaved() && state?.showing && state.selected && state.selected !== relative) return false;
+      const parents = parentDirectories(relative);
+      if (parents.length > MAX_EXPANDED) return false;
+      const expanded = mergeExpanded(state?.expanded ?? [], [...(state?.expanded ?? []), ...parents]);
+      if (!parents.every((parent) => expanded.includes(parent))) return false;
+      const hidden = relative.split("/").some((part) => part.startsWith("."));
+      write(id, {
+        ...current(id),
+        open: true,
+        showing: true,
+        selected: relative,
+        expanded,
+        ...(hidden || state?.showHidden ? { showHidden: true } : {}),
+      });
+      reveal.set({ id, path: relative, line, column, nonce: ++revealNonce });
+      return true;
     },
     clearReveal() {
       reveal.set(null);

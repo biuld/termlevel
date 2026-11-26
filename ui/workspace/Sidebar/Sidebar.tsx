@@ -1,0 +1,150 @@
+import { computed, effect, keymap, Scroll, Text, token, View, type Signal } from "nsh";
+import { Button } from "nsh/base";
+import { Hint } from "../../shared/controls";
+import { Icon } from "../../shared/icons";
+import { Type } from "../../shared/type";
+import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
+import type { Tab, Workspace } from "../state";
+import type { SidebarPosition, TabDropAction } from "../workspace-snapshot";
+import { createSidebarDrag } from "./drag";
+import { GroupRow, SplitCard } from "./GroupRow";
+import { TabRow } from "./TabRow";
+
+export interface SidebarActions {
+  newTerminal(): void;
+  renameTab(id: string): void;
+  newGroup(): void;
+  closeGroup(id: string): void;
+  search(): void;
+  settings(): void;
+  toggleSidebar(): void;
+}
+
+export function Sidebar(props: {
+  workspace: Workspace;
+  actions: SidebarActions;
+  groupEditor: Signal<string | null>;
+  position: SidebarPosition;
+  expanded: () => boolean;
+  indicator: () => WorkingIndicatorKind;
+  tabDropAction: Signal<TabDropAction>;
+}) {
+  const store = props.workspace;
+  const actions = props.actions;
+
+  const membersByGroup = computed(() => {
+    const map = new Map<string | null, Tab[]>();
+    for (const tab of store.tabs()) {
+      const list = map.get(tab.groupId);
+      if (list) list.push(tab);
+      else map.set(tab.groupId, [tab]);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+    }
+    return map;
+  });
+
+  const members = (groupId: string | null) => membersByGroup().get(groupId) ?? [];
+
+  const splitSessionsByGroup = computed(() => {
+    const map = new Map<string | null, string[]>();
+    const collect = (groupId: string | null) => {
+      const ids = store.layoutSessions(groupId);
+      if (ids.length < 2) return;
+      map.set(groupId, ids.filter((id) => (store.tabStructural(id)?.groupId ?? null) === groupId));
+    };
+    collect(null);
+    for (const group of store.groups()) collect(group.id);
+    return map;
+  });
+
+  const splitSessions = (groupId: string | null) => splitSessionsByGroup().get(groupId) ?? [];
+
+  const drag = createSidebarDrag({ store, tabDropAction: props.tabDropAction, members });
+  effect(() => {
+    props.position;
+    drag.scheduleMeasure();
+  });
+
+  const ungroupedSplitSet = computed(() => new Set(splitSessions(null)));
+  const ungroupedPinned = computed(() =>
+    members(null).filter((t) => t.pinned && !ungroupedSplitSet().has(t.id)).map((t) => t.id),
+  );
+  const ungroupedUnpinned = computed(() =>
+    members(null).filter((t) => !t.pinned && !ungroupedSplitSet().has(t.id)).map((t) => t.id),
+  );
+
+  const appendLine = (groupId: string | null, pinned: boolean) => {
+    const target = drag.drop();
+    if (!target || target.headerId || target.beforeId || target.groupId !== groupId || target.pinned !== pinned || !drag.dragging()) return false;
+    const peers = members(groupId).filter((t) => t.pinned === pinned && t.id !== drag.dragging());
+    return peers.length === 0;
+  };
+
+  return <View ref={(ref) => drag.setPanel(ref)} class="h-full">
+    <If when={props.expanded()}>
+      <View testID="sidebar-heading" class="h-(--height-toolbar) shrink-0 flex-row items-center px-3">
+        <Type role="label">Sessions</Type>
+      </View>
+    </If>
+
+    <Scroll class="min-h-0 flex-1" classList={{ "pt-1.5": props.expanded() }} scrollbar={false}>
+      <View testID="ungrouped-section" class="mb-2 pb-2" classList={{ "border-b border-sidebar-border": props.expanded() }}>
+        <View class="relative justify-center" classList={{ "h-(--height-toolbar) border-b border-sidebar-border": !props.expanded() }}>
+          <If when={store.workspaceKey() === ""}>
+            <View testID="ungrouped-active" class="absolute left-1 w-0.5 rounded-full bg-primary"
+              classList={{ "bottom-1 top-1": props.expanded(), "bottom-2.5 top-2.5": !props.expanded() }}
+              style={{ pointerEvents: "none" }} />
+          </If>
+          <Button testID="workspace-ungrouped" accessibilityLabel="Open Ungrouped workspace" onPress={store.selectUngrouped}
+            tooltip={<Hint>Ungrouped</Hint>}
+            class="h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-control) hover:bg-sidebar-accent focus-visible:ring-2 ring-sidebar-ring"
+            classList={{ "mx-1": props.expanded(), "w-(--height-tab) self-center": !props.expanded() }}
+            style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 9 : 0 }}>
+            <Icon name="ungrouped" size={token("size-sidebar-icon")} color={token(store.workspaceKey() === "" ? "icon-active" : "icon")} />
+            <If when={props.expanded()}><Type role="label" tone={store.workspaceKey() === "" ? "foreground" : "muted-foreground"} class="min-w-0 flex-1">UNGROUPED</Type></If>
+          </Button>
+        </View>
+        <If when={splitSessions(null).length >= 2 && (props.expanded() || splitSessions(null).includes(store.activeId() ?? ""))}>
+          <SplitCard groupId={null} store={store} drag={drag} expanded={props.expanded}
+            indicator={props.indicator} tabDropAction={props.tabDropAction}
+            renameTab={actions.renameTab} members={members} splitSessions={splitSessions} />
+        </If>
+        <Each of={ungroupedPinned()}>{(id) =>
+          <TabRow id={id()} store={store} drag={drag} expanded={props.expanded}
+            indicator={props.indicator} tabDropAction={props.tabDropAction}
+            renameTab={actions.renameTab} members={members} />
+        }</Each>
+        <View ref={(ref) => drag.register("ungrouped", ref ? { ref, kind: "ungrouped", id: null } : null)}
+          testID="ungrouped-drop" class="mx-2 h-1" />
+        <Each of={ungroupedUnpinned()}>{(id) =>
+          <TabRow id={id()} store={store} drag={drag} expanded={props.expanded}
+            indicator={props.indicator} tabDropAction={props.tabDropAction}
+            renameTab={actions.renameTab} members={members} />
+        }</Each>
+        <If when={appendLine(null, false)}>
+          <View testID="drop-line" accessibilityLabel="Insert terminal" class="mx-3 h-0.5 bg-primary" />
+        </If>
+      </View>
+
+      <Each of={store.groups().map((g) => g.id)}>{(id) =>
+        <GroupRow id={id()} store={store} drag={drag} groupEditor={props.groupEditor}
+          position={props.position} expanded={props.expanded} indicator={props.indicator}
+          tabDropAction={props.tabDropAction} renameTab={actions.renameTab}
+          closeGroup={actions.closeGroup} members={members} splitSessions={splitSessions} />
+      }</Each>
+
+      <Button testID="new-terminal" accessibilityLabel="New terminal" onPress={actions.newTerminal}
+        class="mb-2 h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-tab) px-2 hover:bg-sidebar-accent focus-visible:ring-2 ring-sidebar-ring"
+        classList={{ "mx-1": props.expanded(), "w-(--height-tab) self-center": !props.expanded() }}
+        style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 8 : 0 }}>
+        <Icon name="plus" size={token("size-sidebar-icon")} />
+        <If when={props.expanded()}>
+          <Text class="flex-1 text-(length:--text-label) text-muted-foreground">New terminal</Text>
+          <Text class="text-(length:--text-caption) text-subtle-foreground">{keymap.label("mod+t")}</Text>
+        </If>
+      </Button>
+    </Scroll>
+  </View>;
+}

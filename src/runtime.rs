@@ -60,7 +60,7 @@ impl Runtime {
     /// Open a terminal directory in Finder. The path must be an existing
     /// directory; `~` and `~/…` expand to the user's home.
     pub async fn open_in_finder(path: String) -> Result<(), String> {
-        let path = expand_home(&path);
+        let path = crate::paths::expand_home(&path);
         if !path.is_dir() {
             return Err("The terminal directory is not available.".into());
         }
@@ -137,6 +137,38 @@ fn editor_target(path: &str, line: Option<u32>, column: Option<u32>) -> String {
     }
 }
 
+fn substitute_placeholders(
+    template: &str,
+    path: &str,
+    line: &str,
+    column: &str,
+    target: &str,
+) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let tail = &rest[open..];
+        let matched = [
+            ("{path}", path),
+            ("{line}", line),
+            ("{column}", column),
+            ("{target}", target),
+        ]
+        .into_iter()
+        .find_map(|(token, value)| tail.strip_prefix(token).map(|after| (value, after)));
+        if let Some((value, after)) = matched {
+            out.push_str(value);
+            rest = after;
+        } else {
+            out.push('{');
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn custom_editor_argv(
     command: &str,
     path: &str,
@@ -158,11 +190,7 @@ fn custom_editor_argv(
         .iter()
         .any(|argument| argument.contains("{path}") || argument.contains("{target}"));
     for argument in &mut argv {
-        *argument = argument
-            .replace("{path}", path)
-            .replace("{line}", &line)
-            .replace("{column}", &column)
-            .replace("{target}", target);
+        *argument = substitute_placeholders(argument, path, &line, &column, target);
         if argument.len() > 4096 || argument.contains('\0') {
             return Err("The editor command is too long.".into());
         }
@@ -219,8 +247,8 @@ fn launch_zed(target: &str) -> Result<(), String> {
         "/usr/local/bin/zed".to_owned(),
         "/Applications/Zed.app/Contents/MacOS/cli".to_owned(),
     ];
-    if let Some(home) = std::env::var_os("HOME") {
-        let home = std::path::PathBuf::from(home);
+    let home = crate::sessions::home_directory();
+    if home != std::path::Path::new("/") {
         candidates.push(home.join(".local/bin/zed").to_string_lossy().into_owned());
         candidates.push(home.join("bin/zed").to_string_lossy().into_owned());
         candidates.push(
@@ -246,85 +274,6 @@ fn launch_zed(target: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err("Zed is not installed or its CLI is unavailable.".into())
-    }
-}
-
-fn expand_home(path: &str) -> std::path::PathBuf {
-    if path == "~" {
-        crate::sessions::home_directory()
-    } else if let Some(rest) = path.strip_prefix("~/") {
-        crate::sessions::home_directory().join(rest)
-    } else {
-        std::path::PathBuf::from(path)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn editor_target_adds_line_and_column_only_when_unambiguous() {
-        assert_eq!(
-            editor_target("/tmp/a.rs", Some(12), Some(3)),
-            "/tmp/a.rs:12:3"
-        );
-        assert_eq!(editor_target("/tmp/a.rs", Some(12), None), "/tmp/a.rs:12");
-        assert_eq!(editor_target("/tmp/a.rs", None, None), "/tmp/a.rs");
-        assert_eq!(
-            editor_target("/tmp/a:b.rs", Some(12), Some(3)),
-            "/tmp/a:b.rs"
-        );
-    }
-
-    #[test]
-    fn custom_editor_arguments_substitute_placeholders() {
-        assert_eq!(
-            custom_editor_argv(
-                "code -g {path}:{line}:{column}",
-                "/tmp/a.rs",
-                "/tmp/a.rs:12:3",
-                Some(12),
-                Some(3),
-            )
-            .unwrap(),
-            ["code", "-g", "/tmp/a.rs:12:3"]
-        );
-        assert_eq!(
-            custom_editor_argv(
-                "/bin/echo {target}",
-                "/tmp/a.rs",
-                "/tmp/a.rs:12:3",
-                None,
-                None
-            )
-            .unwrap(),
-            ["/bin/echo", "/tmp/a.rs:12:3"]
-        );
-        assert_eq!(
-            custom_editor_argv("/bin/echo", "/tmp/a.rs", "/tmp/a.rs:12:3", None, None).unwrap(),
-            ["/bin/echo", "/tmp/a.rs:12:3"]
-        );
-        assert_eq!(
-            custom_editor_argv(
-                "\"/Applications/My Editor.app/Contents/MacOS/editor\" --arg \"{path}\"",
-                "/tmp/a b.rs",
-                "/tmp/a b.rs:1:1",
-                None,
-                None,
-            )
-            .unwrap(),
-            [
-                "/Applications/My Editor.app/Contents/MacOS/editor",
-                "--arg",
-                "/tmp/a b.rs"
-            ]
-        );
-    }
-
-    #[test]
-    fn an_empty_custom_command_is_an_error() {
-        assert!(custom_editor_argv("  ", "/tmp/a.rs", "/tmp/a.rs", None, None).is_err());
     }
 }
 
@@ -380,4 +329,85 @@ pub fn TerminalMetrics(
         .w(px(0.0))
         .h(px(0.0))
         .pointer_events(PointerEvents::None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_target_adds_line_and_column_only_when_unambiguous() {
+        assert_eq!(
+            editor_target("/tmp/a.rs", Some(12), Some(3)),
+            "/tmp/a.rs:12:3"
+        );
+        assert_eq!(editor_target("/tmp/a.rs", Some(12), None), "/tmp/a.rs:12");
+        assert_eq!(editor_target("/tmp/a.rs", None, None), "/tmp/a.rs");
+        assert_eq!(
+            editor_target("/tmp/a:b.rs", Some(12), Some(3)),
+            "/tmp/a:b.rs"
+        );
+    }
+
+    #[test]
+    fn custom_editor_arguments_substitute_placeholders_in_one_pass() {
+        assert_eq!(
+            custom_editor_argv(
+                "code -g {path}:{line}:{column}",
+                "/tmp/a.rs",
+                "/tmp/a.rs:12:3",
+                Some(12),
+                Some(3),
+            )
+            .unwrap(),
+            ["code", "-g", "/tmp/a.rs:12:3"]
+        );
+        assert_eq!(
+            custom_editor_argv(
+                "/bin/echo {target}",
+                "/tmp/a.rs",
+                "/tmp/a.rs:12:3",
+                None,
+                None
+            )
+            .unwrap(),
+            ["/bin/echo", "/tmp/a.rs:12:3"]
+        );
+        assert_eq!(
+            custom_editor_argv("/bin/echo", "/tmp/a.rs", "/tmp/a.rs:12:3", None, None).unwrap(),
+            ["/bin/echo", "/tmp/a.rs:12:3"]
+        );
+        assert_eq!(
+            custom_editor_argv(
+                "\"/Applications/My Editor.app/Contents/MacOS/editor\" --arg \"{path}\"",
+                "/tmp/a b.rs",
+                "/tmp/a b.rs:1:1",
+                None,
+                None,
+            )
+            .unwrap(),
+            [
+                "/Applications/My Editor.app/Contents/MacOS/editor",
+                "--arg",
+                "/tmp/a b.rs"
+            ]
+        );
+        // A path literally containing another placeholder must not be re-expanded.
+        assert_eq!(
+            custom_editor_argv(
+                "code -g {path}:{line}",
+                "/tmp/{line}.rs",
+                "/tmp/{line}.rs:12",
+                Some(12),
+                None,
+            )
+            .unwrap(),
+            ["code", "-g", "/tmp/{line}.rs:12"]
+        );
+    }
+
+    #[test]
+    fn an_empty_custom_command_is_an_error() {
+        assert!(custom_editor_argv("  ", "/tmp/a.rs", "/tmp/a.rs", None, None).is_err());
+    }
 }

@@ -6,11 +6,13 @@ use std::{
 };
 
 const PREVIEW: usize = 8;
+
 #[derive(Default)]
 pub(super) struct Decoration {
     names: Vec<String>,
     total: u32,
 }
+
 fn add(index: &mut HashMap<String, Decoration>, oid: &str, name: String) {
     if oid.is_empty() {
         return;
@@ -23,13 +25,13 @@ fn add(index: &mut HashMap<String, Decoration>, oid: &str, name: String) {
 }
 
 pub(super) fn index(
-    root: &str,
+    git: &Path,
+    repo_root: &Path,
     refs: &mut RepoBranches,
 ) -> Result<(String, HashMap<String, Decoration>), String> {
-    let (git, root) = open_repository(root)?;
     let head = run_capture(
-        &git,
-        Some(&root),
+        git,
+        Some(repo_root),
         &["rev-parse", "--verify", "HEAD"],
         STATUS_TIMEOUT,
         8192,
@@ -64,14 +66,23 @@ pub(super) fn index(
     Ok((head, index))
 }
 
-pub(super) fn apply(owner: &requests::Owner, commit: &mut RepoCommit) {
+pub(super) fn apply(owner: &requests::Owner, root: &str, commit: &mut RepoCommit) {
+    apply_all(owner, root, std::slice::from_mut(commit));
+}
+
+pub(super) fn apply_all(owner: &requests::Owner, root: &str, commits: &mut [RepoCommit]) {
+    if commits.is_empty() {
+        return;
+    }
     let snapshot = owner.branches.lock().unwrap();
-    if let Some(decoration) = snapshot
-        .as_ref()
-        .and_then(|snapshot| snapshot.decorations.get(&commit.oid))
-    {
-        commit.refs.clone_from(&decoration.names);
-        commit.ref_count = decoration.total;
+    let Some(snapshot) = snapshot.as_ref().filter(|snapshot| snapshot.root == root) else {
+        return;
+    };
+    for commit in commits {
+        if let Some(decoration) = snapshot.decorations.get(&commit.oid) {
+            commit.refs.clone_from(&decoration.names);
+            commit.ref_count = decoration.total;
+        }
     }
 }
 

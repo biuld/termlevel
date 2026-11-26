@@ -9,7 +9,7 @@ struct Scan {
 #[derive(Clone)]
 pub(in crate::session_view) struct Search {
     query: Rc<RefCell<String>>,
-    pub(super) hits: Rc<RefCell<Vec<SearchHit>>>,
+    pub(super) hits: Rc<RefCell<Arc<Vec<SearchHit>>>>,
     pub(super) index: Rc<Cell<usize>>,
     pub(super) rev: Signal<u64>,
     session: Arc<Session>,
@@ -22,7 +22,7 @@ impl Search {
     pub(super) fn new(session: Arc<Session>, surface: SurfaceController) -> Self {
         Self {
             query: Rc::default(),
-            hits: Rc::default(),
+            hits: Rc::new(RefCell::new(Arc::new(Vec::new()))),
             index: Rc::default(),
             rev: signal(0),
             session,
@@ -42,7 +42,7 @@ impl Search {
         }
         if !query.is_empty() {
             self.session.emulator.lock().unwrap().clear_output_focus();
-            self.surface.output_hits.set(Vec::new());
+            self.surface.output_hits.set(Arc::new(Vec::new()));
         }
         *self.query.borrow_mut() = query.to_owned();
         self.deadline.set(if query.is_empty() {
@@ -51,7 +51,7 @@ impl Search {
             Some(Instant::now())
         });
         self.scan.borrow_mut().take();
-        self.hits.borrow_mut().clear();
+        *self.hits.borrow_mut() = Arc::new(Vec::new());
         self.index.set(0);
         self.reveal_pending.set(!query.is_empty());
         self.rev.update(|n| *n += 1);
@@ -74,9 +74,10 @@ impl Search {
     fn publish(&self, hits: Vec<SearchHit>) {
         self.index
             .set(self.index.get().min(hits.len().saturating_sub(1)));
-        *self.hits.borrow_mut() = hits;
+        let empty = hits.is_empty();
+        *self.hits.borrow_mut() = Arc::new(hits);
         self.deadline.set(None);
-        if self.reveal_pending.replace(false) && !self.hits.borrow().is_empty() {
+        if self.reveal_pending.replace(false) && !empty {
             self.reveal(self.index.get());
         }
         self.rev.update(|n| *n += 1);
@@ -104,7 +105,7 @@ impl Search {
             .set(Some(Instant::now() + Duration::from_millis(150)));
         self.scan.borrow_mut().take();
         if !self.hits.borrow().is_empty() || !was_searching {
-            self.hits.borrow_mut().clear();
+            *self.hits.borrow_mut() = Arc::new(Vec::new());
             self.rev.update(|n| *n += 1);
         }
     }
@@ -189,18 +190,19 @@ fn match_rows(query: &str, first: usize, rows: &[Vec<GridRun>]) -> Vec<SearchHit
         return Vec::new();
     }
     let mut hits = Vec::new();
+    let mut chars = Vec::new();
+    let mut owners = Vec::new();
     for (row, runs) in rows.iter().enumerate() {
-        let mut chars = Vec::new();
-        let mut owners = Vec::new();
+        chars.clear();
+        owners.clear();
         for run in runs {
+            let ascii = run.run.text.is_ascii();
             for (offset, ch) in run.run.text.chars().enumerate() {
-                let ascii = run.run.text.is_ascii();
+                let col = run.col + if ascii { offset } else { 0 };
+                let width = if ascii { 1 } else { run.cells };
                 for lower in ch.to_lowercase() {
                     chars.push(lower);
-                    owners.push((
-                        run.col + if ascii { offset } else { 0 },
-                        if ascii { 1 } else { run.cells },
-                    ));
+                    owners.push((col, width));
                 }
             }
         }

@@ -1,19 +1,7 @@
 use super::*;
 
 pub(super) fn diff_sync(root: &str, path: &str, mode: &str) -> Result<String, String> {
-    let git = git_path()?;
-    let root = resolve_root(root)?;
-    let top = run_capture(
-        &git,
-        Some(&root),
-        &["rev-parse", "--show-toplevel"],
-        DIFF_TIMEOUT,
-        8192,
-    )?;
-    if !top.status.success() {
-        return Err(stderr_message(&top));
-    }
-    let repo_root = PathBuf::from(String::from_utf8_lossy(&top.stdout).trim().to_string());
+    let (git, repo_root) = open_repository(root)?;
     let path = safe_relative(path)?;
     match mode {
         "staged" | "unstaged" | "head" => {
@@ -52,7 +40,17 @@ pub(super) fn diff_sync(root: &str, path: &str, mode: &str) -> Result<String, St
 }
 
 pub(super) fn untracked_patch(repo_root: &Path, path: &str) -> Result<String, String> {
-    let file = repo_root.join(path);
+    let canonical_root = canonical_path(repo_root);
+    let file = canonical_root.join(path);
+    // Reject symlinks in parent directories that would escape the repository.
+    if let Some(parent) = file.parent() {
+        let canonical_parent = parent
+            .canonicalize()
+            .map_err(|error| format!("Could not read {path}: {error}"))?;
+        if !crate::paths::within(&canonical_root, &canonical_parent) {
+            return Err("Path must stay inside the repository.".into());
+        }
+    }
     let metadata = std::fs::symlink_metadata(&file)
         .map_err(|error| format!("Could not read {path}: {error}"))?;
     if metadata.file_type().is_symlink() {
@@ -64,14 +62,23 @@ pub(super) fn untracked_patch(repo_root: &Path, path: &str) -> Result<String, St
     if metadata.len() > MAX_UNTRACKED_BYTES {
         return Err("New file is too large to preview (over 512 KB).".into());
     }
-    let bytes = std::fs::read(&file).map_err(|error| format!("Could not read {path}: {error}"))?;
+    let opened =
+        std::fs::File::open(&file).map_err(|error| format!("Could not read {path}: {error}"))?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    opened
+        .take(MAX_UNTRACKED_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read {path}: {error}"))?;
+    if bytes.len() as u64 > MAX_UNTRACKED_BYTES {
+        return Err("New file is too large to preview (over 512 KB).".into());
+    }
     if bytes.iter().take(8192).any(|byte| *byte == 0) {
         return Err("Binary file. Open it in the terminal.".into());
     }
     let text = String::from_utf8_lossy(&bytes);
     let mut lines: Vec<&str> = text.lines().take(MAX_UNTRACKED_LINES).collect();
     let truncated = text.lines().nth(MAX_UNTRACKED_LINES).is_some();
-    let mut patch = String::new();
+    let mut patch = String::with_capacity(bytes.len() + 128);
     patch.push_str("--- /dev/null\n");
     patch.push_str(&format!("+++ b/{path}\n"));
     if lines.is_empty() {
@@ -108,23 +115,13 @@ pub(super) fn safe_relative(path: &str) -> Result<String, String> {
 }
 
 pub(crate) fn resolve_root(root: &str) -> Result<PathBuf, String> {
-    let expanded = expand_path(root);
-    let path = expanded
-        .canonicalize()
-        .map_err(|error| format!("Cannot open {}: {error}", expanded.display()))?;
-    if !path.is_dir() {
-        return Err(format!("Not a directory: {}", path.display()));
-    }
-    Ok(path)
+    crate::paths::canonical_dir(
+        root,
+        |expanded, error| format!("Cannot open {}: {error}", expanded.display()),
+        |path| format!("Not a directory: {}", path.display()),
+    )
 }
 
 pub(crate) fn expand_path(root: &str) -> PathBuf {
-    let trimmed = root.trim();
-    if trimmed == "~" {
-        return crate::sessions::home_directory();
-    }
-    if let Some(rest) = trimmed.strip_prefix("~/") {
-        return crate::sessions::home_directory().join(rest);
-    }
-    PathBuf::from(trimmed)
+    crate::paths::expand_trimmed(root)
 }

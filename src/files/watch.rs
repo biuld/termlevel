@@ -41,6 +41,8 @@ struct State {
 }
 
 struct Subscription {
+    /// Serializes `install` and `close` so concurrent `watch_set` calls cannot interleave.
+    install_lock: Mutex<()>,
     state: Arc<Mutex<State>>,
     #[cfg(target_os = "macos")]
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
@@ -59,6 +61,7 @@ fn lock<'a, T>(mutex: &'a Mutex<T>) -> std::sync::MutexGuard<'a, T> {
 pub(crate) fn open() -> u32 {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let subscription = Subscription {
+        install_lock: Mutex::new(()),
         state: Arc::new(Mutex::new(State {
             request: String::new(),
             watched: HashMap::new(),
@@ -76,6 +79,7 @@ pub(crate) fn close(id: u32) {
     let Some(subscription) = lock(slots()).remove(&id) else {
         return;
     };
+    let _guard = lock(&subscription.install_lock);
     drop_watcher(&subscription);
 }
 
@@ -102,7 +106,11 @@ pub(crate) fn install(id: u32, root: &str, directories: &[String]) -> Vec<WatchN
     let Some(subscription) = lock(slots()).get(&id).cloned() else {
         return Vec::new();
     };
-    let request = format!("{root}\0{}", directories.join("\0"));
+    let _guard = lock(&subscription.install_lock);
+    let (kept, mut notes) = select_directories(directories);
+    let mut request_key = kept.clone();
+    request_key.sort();
+    let request = format!("{root}\0{}", request_key.join("\0"));
     {
         let state = lock(&subscription.state);
         if state.request == request {
@@ -110,7 +118,6 @@ pub(crate) fn install(id: u32, root: &str, directories: &[String]) -> Vec<WatchN
         }
     }
 
-    let (kept, mut notes) = select_directories(directories);
     #[cfg(target_os = "macos")]
     {
         notes.extend(arm(&subscription, root, &kept));
@@ -158,78 +165,84 @@ fn select_directories(directories: &[String]) -> (Vec<String>, Vec<WatchNote>) {
 #[cfg(target_os = "macos")]
 fn publish(subscription: &Subscription, watched: HashMap<PathBuf, Vec<String>>) {
     let mut state = lock(&subscription.state);
-    state.due.retain(|directory, _| {
-        watched
-            .values()
-            .any(|ids| ids.iter().any(|id| id == directory))
-    });
+    let active: HashSet<&str> = watched
+        .values()
+        .flat_map(|ids| ids.iter().map(String::as_str))
+        .collect();
+    state
+        .due
+        .retain(|directory, _| active.contains(directory.as_str()));
     state.watched = watched;
 }
 
 #[cfg(target_os = "macos")]
 fn directory_to_watch(root: &str, relative: &str) -> Result<PathBuf, String> {
-    let located = path::locate(root, relative)?;
-    let meta = std::fs::symlink_metadata(&located.path)
-        .map_err(|_| "The folder is unavailable.".to_owned())?;
-    if meta.file_type().is_symlink() {
-        let target = located
-            .path
-            .canonicalize()
-            .map_err(|_| "The link is unavailable.".to_owned())?;
-        if !path::within(&located.root, &target) || !target.is_dir() {
-            return Err("The link cannot be opened.".into());
-        }
-        return Ok(target);
-    }
+    let (resolved, meta) = path::resolve_within(root, relative, "The folder is unavailable.")?;
     if !meta.is_dir() {
         return Err("The path is not a folder.".into());
     }
-    located
-        .path
+    resolved
         .canonicalize()
         .map_err(|_| "The folder is unavailable.".to_owned())
 }
 
 #[cfg(target_os = "macos")]
 fn arm(subscription: &Subscription, root: &str, directories: &[String]) -> Vec<WatchNote> {
-    drop_watcher(subscription);
     let mut wanted: HashMap<PathBuf, Vec<String>> = HashMap::new();
+    let mut notes = Vec::new();
     for directory in directories {
-        if let Ok(path) = directory_to_watch(root, directory) {
-            wanted.entry(path).or_default().push(directory.clone());
+        match directory_to_watch(root, directory) {
+            Ok(path) => wanted.entry(path).or_default().push(directory.clone()),
+            Err(message) => notes.push(WatchNote {
+                directory: directory.clone(),
+                message,
+            }),
         }
     }
-    publish(subscription, wanted.clone());
     if wanted.is_empty() {
-        return Vec::new();
+        drop_watcher(subscription);
+        publish(subscription, HashMap::new());
+        return notes;
     }
-    let state = Arc::clone(&subscription.state);
-    let mut watcher =
+
+    let previous_paths: HashSet<PathBuf> =
+        lock(&subscription.state).watched.keys().cloned().collect();
+    let mut watcher_slot = lock(&subscription.watcher);
+    let created = watcher_slot.is_none();
+    if created {
+        let state = Arc::clone(&subscription.state);
         match notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             record(&state, event)
         }) {
-            Ok(watcher) => watcher,
+            Ok(watcher) => *watcher_slot = Some(watcher),
             Err(_) => {
                 publish(subscription, HashMap::new());
-                return directories
-                    .iter()
-                    .map(|directory| WatchNote {
-                        directory: directory.clone(),
-                        message: UNAVAILABLE.into(),
-                    })
-                    .collect();
+                notes.extend(wanted.into_values().flatten().map(|directory| WatchNote {
+                    directory,
+                    message: UNAVAILABLE.into(),
+                }));
+                return notes;
             }
-        };
+        }
+    }
+    let watcher = watcher_slot.as_mut().unwrap();
+    if !created {
+        for removed in &previous_paths {
+            if !wanted.contains_key(removed) {
+                let _ = watcher.unwatch(removed);
+            }
+        }
+    }
     let mut failed = Vec::new();
     for path in wanted.keys() {
-        if watcher
-            .watch(path, notify::RecursiveMode::NonRecursive)
-            .is_err()
+        if (created || !previous_paths.contains(path))
+            && watcher
+                .watch(path, notify::RecursiveMode::NonRecursive)
+                .is_err()
         {
             failed.push(path.clone());
         }
     }
-    let mut notes = Vec::new();
     for path in failed {
         if let Some(ids) = wanted.remove(&path) {
             notes.extend(ids.into_iter().map(|directory| WatchNote {
@@ -238,12 +251,11 @@ fn arm(subscription: &Subscription, root: &str, directories: &[String]) -> Vec<W
             }));
         }
     }
-    publish(subscription, wanted.clone());
     if wanted.is_empty() {
-        drop(watcher);
-        return notes;
+        watcher_slot.take();
     }
-    *lock(&subscription.watcher) = Some(watcher);
+    drop(watcher_slot);
+    publish(subscription, wanted);
     notes
 }
 

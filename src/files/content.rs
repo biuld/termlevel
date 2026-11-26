@@ -4,27 +4,20 @@ use std::fs::File;
 use std::io::Read;
 use std::time::SystemTime;
 
-use super::path::{self, within};
+use super::{FileText, path};
 
 pub(crate) const MAX_BYTES: u64 = 512 * 1024;
 
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct TextFile {
-    pub text: String,
-    pub binary: bool,
-    pub truncated: bool,
-    pub lossy: bool,
-    pub bytes: u64,
-    pub modified_ms: u64,
-}
-
-pub(crate) fn read_file(root: &str, relative: &str) -> Result<TextFile, String> {
+pub(crate) fn read_file(root: &str, relative: &str) -> Result<FileText, String> {
     let file = regular_file(root, relative)?;
-    let meta = std::fs::metadata(&file).map_err(|_| "The file is unavailable.".to_owned())?;
+    let opened = File::open(&file).map_err(|_| "The file cannot be read.".to_owned())?;
+    let meta = opened
+        .metadata()
+        .map_err(|_| "The file is unavailable.".to_owned())?;
     let bytes = meta.len();
     let modified_ms = modified_ms(&meta);
     if bytes > MAX_BYTES {
-        return Ok(TextFile {
+        return Ok(FileText {
             text: String::new(),
             binary: false,
             truncated: true,
@@ -33,24 +26,25 @@ pub(crate) fn read_file(root: &str, relative: &str) -> Result<TextFile, String> 
             modified_ms,
         });
     }
-    let opened = File::open(&file).map_err(|_| "The file cannot be read.".to_owned())?;
-    let mut buffer = Vec::new();
+    let mut buffer = Vec::with_capacity(bytes as usize);
     opened
         .take(MAX_BYTES + 1)
         .read_to_end(&mut buffer)
         .map_err(|_| "The file cannot be read.".to_owned())?;
-    if buffer.len() as u64 > MAX_BYTES || buffer.contains(&0) {
-        return Ok(TextFile {
+    let truncated = buffer.len() as u64 > MAX_BYTES;
+    let binary = buffer.contains(&0);
+    if truncated || binary {
+        return Ok(FileText {
             text: String::new(),
-            binary: buffer.contains(&0),
-            truncated: buffer.len() as u64 > MAX_BYTES,
+            binary,
+            truncated,
             lossy: false,
             bytes,
             modified_ms,
         });
     }
     match String::from_utf8(buffer) {
-        Ok(text) => Ok(TextFile {
+        Ok(text) => Ok(FileText {
             text,
             binary: false,
             truncated: false,
@@ -58,7 +52,7 @@ pub(crate) fn read_file(root: &str, relative: &str) -> Result<TextFile, String> 
             bytes,
             modified_ms,
         }),
-        Err(error) => Ok(TextFile {
+        Err(error) => Ok(FileText {
             text: String::from_utf8_lossy(error.as_bytes()).into_owned(),
             binary: false,
             truncated: false,
@@ -75,9 +69,8 @@ pub(crate) fn save_file(
     text: &str,
     modified_ms_seen: u64,
     bytes_seen: u64,
-) -> Result<TextFile, String> {
-    let file = regular_file(root, relative)?;
-    let meta = std::fs::metadata(&file).map_err(|_| "The file is unavailable.".to_owned())?;
+) -> Result<FileText, String> {
+    let (file, meta) = regular_file_with_meta(root, relative)?;
     // Modification time can stay inside one filesystem tick, so the length is checked too.
     if modified_ms(&meta) != modified_ms_seen || meta.len() != bytes_seen {
         return Err("The file changed on disk. Reload it before saving.".into());
@@ -86,31 +79,30 @@ pub(crate) fn save_file(
         return Err("The file is too large to save here.".into());
     }
     std::fs::write(&file, text.as_bytes()).map_err(|_| "The file cannot be saved.".to_owned())?;
-    read_file(root, relative)
+    let saved = std::fs::metadata(&file).map_err(|_| "The file is unavailable.".to_owned())?;
+    Ok(FileText {
+        text: text.to_owned(),
+        binary: false,
+        truncated: false,
+        lossy: false,
+        bytes: saved.len(),
+        modified_ms: modified_ms(&saved),
+    })
 }
 
 pub(crate) fn regular_file(root: &str, relative: &str) -> Result<std::path::PathBuf, String> {
-    let located = path::locate(root, relative)?;
-    let meta = std::fs::symlink_metadata(&located.path)
-        .map_err(|_| "The file is unavailable.".to_owned())?;
-    let path = if meta.file_type().is_symlink() {
-        let target = located
-            .path
-            .canonicalize()
-            .map_err(|_| "The link is unavailable.".to_owned())?;
-        if !within(&located.root, &target) {
-            return Err("The link leaves this folder.".into());
-        }
-        target
-    } else {
-        located.path
-    };
-    let meta =
-        std::fs::symlink_metadata(&path).map_err(|_| "The file is unavailable.".to_owned())?;
+    regular_file_with_meta(root, relative).map(|(path, _)| path)
+}
+
+fn regular_file_with_meta(
+    root: &str,
+    relative: &str,
+) -> Result<(std::path::PathBuf, std::fs::Metadata), String> {
+    let (path, meta) = path::resolve_within(root, relative, "The file is unavailable.")?;
     if !meta.is_file() {
         return Err("The path is not a file.".into());
     }
-    Ok(path)
+    Ok((path, meta))
 }
 
 fn modified_ms(meta: &std::fs::Metadata) -> u64 {

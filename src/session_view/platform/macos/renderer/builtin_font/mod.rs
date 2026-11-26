@@ -19,7 +19,7 @@ struct Delta<T> {
     y: T,
 }
 enum BitmapBuffer {
-    Rgb(Vec<u8>),
+    Alpha(Vec<u8>),
 }
 pub(super) struct RasterizedGlyph {
     pub(super) width: i32,
@@ -29,34 +29,18 @@ pub(super) struct RasterizedGlyph {
     buffer: BitmapBuffer,
 }
 impl RasterizedGlyph {
-    pub(super) fn rgb(&self) -> &[u8] {
+    pub(super) fn alpha(&self) -> &[u8] {
         match &self.buffer {
-            BitmapBuffer::Rgb(bytes) => bytes,
+            BitmapBuffer::Alpha(bytes) => bytes,
         }
     }
 }
-const COLOR_FILL_ALPHA_STEP_1: Pixel = Pixel {
-    _r: 192,
-    _g: 192,
-    _b: 192,
-};
-const COLOR_FILL_ALPHA_STEP_2: Pixel = Pixel {
-    _r: 128,
-    _g: 128,
-    _b: 128,
-};
-const COLOR_FILL_ALPHA_STEP_3: Pixel = Pixel {
-    _r: 64,
-    _g: 64,
-    _b: 64,
-};
+const COLOR_FILL_ALPHA_STEP_1: Pixel = Pixel(192);
+const COLOR_FILL_ALPHA_STEP_2: Pixel = Pixel(128);
+const COLOR_FILL_ALPHA_STEP_3: Pixel = Pixel(64);
 
 /// Default color used for filling.
-const COLOR_FILL: Pixel = Pixel {
-    _r: 255,
-    _g: 255,
-    _b: 255,
-};
+const COLOR_FILL: Pixel = Pixel(255);
 
 const POWERLINE_TRIANGLE_LTR: char = '\u{e0b0}';
 const POWERLINE_ARROW_LTR: char = '\u{e0b1}';
@@ -133,7 +117,7 @@ fn box_drawing(character: char, metrics: &Metrics, offset: &Delta<i8>) -> Raster
                 }
             }
 
-            let buffer = BitmapBuffer::Rgb(canvas.into_raw());
+            let buffer = BitmapBuffer::Alpha(canvas.into_raw());
             return RasterizedGlyph {
                 top,
                 left: 0,
@@ -151,7 +135,7 @@ fn box_drawing(character: char, metrics: &Metrics, offset: &Delta<i8>) -> Raster
         unreachable!();
     }
     let top = height as i32 + metrics.descent as i32;
-    let buffer = BitmapBuffer::Rgb(canvas.into_raw());
+    let buffer = BitmapBuffer::Alpha(canvas.into_raw());
     RasterizedGlyph {
         top,
         left: 0,
@@ -221,7 +205,7 @@ fn powerline_drawing(
     }
 
     let top = height as i32 + metrics.descent as i32;
-    let buffer = BitmapBuffer::Rgb(canvas.into_raw());
+    let buffer = BitmapBuffer::Alpha(canvas.into_raw());
     Some(RasterizedGlyph {
         top,
         left: 0,

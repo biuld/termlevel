@@ -3,7 +3,7 @@ import type { TreeItem } from "nsh/base";
 
 import { layoutCommits, type GraphRow } from "../commit-graph";
 import type { GitBranch, GitCommit, GitCommitDetail, GitRepoStatus, GitWorktree } from "../git-types";
-import { LANE_GAP, GRAPH_LEFT, type FileRow, type HistoryProps, patchForFile } from "./common";
+import { LANE_GAP, GRAPH_LEFT, type HistoryProps, patchForFile } from "./common";
 
 export function createHistoryState(props: HistoryProps) {
   const store = props.workspace;
@@ -94,16 +94,19 @@ export function createHistoryState(props: HistoryProps) {
     return patchForFile(item.patch, path);
   });
   const selectedFileInfo = computed(() => detail()?.files.find((file) => file.path === selectedFile()));
-  const fileRows = computed<FileRow[]>(() => {
-    const selected = selectedFile();
-    return (detail()?.files ?? []).map((file) => ({ ...file, active: file.path === selected }));
-  });
-  const selectedFileIndex = computed(() => fileRows().findIndex((file) => file.active));
+  const selectedFileIndex = computed(() => (detail()?.files ?? []).findIndex((file) => file.path === selectedFile()));
   const selectedWorktreeIndex = computed(() => worktrees().findIndex((worktree) => worktree.path === selectedWorktree()));
+  const worktreesByBranch = computed(() => {
+    const map = new Map<string, GitWorktree>();
+    for (const worktree of worktrees()) {
+      if (worktree.branch && !map.has(worktree.branch)) map.set(worktree.branch, worktree);
+    }
+    return map;
+  });
   const selectedBranchInfo = computed(() => branches().find((branch) => branch.fullName === selectedBranch()));
   const selectedBranchWorktree = computed(() => {
     const branch = selectedBranchInfo();
-    return branch ? worktrees().find((worktree) => worktree.branch === branch.name) : undefined;
+    return branch ? worktreesByBranch().get(branch.name) : undefined;
   });
   const canCheckout = computed(() => {
     const branch = selectedBranchInfo();
@@ -175,8 +178,8 @@ export function createHistoryState(props: HistoryProps) {
     error, logError, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     removeDialog, newBranchName, newBranchCheckout, branchStart, newWorktreePath,
     newWorktreeBranch, removeTarget, deleteTarget, epoch, failure, repo, filtered, visibleGraph,
-    selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, fileRows, selectedFileIndex,
-    selectedWorktreeIndex, selectedBranchInfo, selectedBranchWorktree, canCheckout,
+    selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, selectedFileIndex,
+    selectedWorktreeIndex, worktreesByBranch, selectedBranchInfo, selectedBranchWorktree, canCheckout,
     canDeleteBranch, selectedWorktreeInfo, canRemoveWorktree, scopeLabel, startLabel,
     visibleGraphWidth, branchItems, branchesByRef, columnWidths, wide,
   };

@@ -61,11 +61,15 @@ define_class!(
         #[unsafe(method_id(hitTest:))]
         fn hit_test(&self, _point: NSPoint) -> Option<Retained<NSView>> { None }
         #[unsafe(method(drawRect:))]
-        fn draw(&self, _rect: NSRect) {
+        fn draw(&self, rect: NSRect) {
             let scene = self.ivars().slot.borrow().as_ref()
                 .and_then(|s| s.latest());
             let (Some(scene), Some(context)) = (scene, NSGraphicsContext::currentContext()) else { return; };
-            self.ivars().renderer.borrow_mut().draw(&context.CGContext(), &scene);
+            let dirty = objc2_core_foundation::CGRect::new(
+                objc2_core_foundation::CGPoint::new(rect.origin.x, rect.origin.y),
+                objc2_core_foundation::CGSize::new(rect.size.width, rect.size.height),
+            );
+            self.ivars().renderer.borrow_mut().draw_in(&context.CGContext(), &scene, Some(dirty));
             self.ivars().frames.set(self.ivars().frames.get().saturating_add(1));
         }
     }

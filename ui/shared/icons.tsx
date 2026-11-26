@@ -18,7 +18,7 @@ const paths = {
   sidebarRight: "M4 4H20V20H4Z M14 4V20",
   folder: "M3 6H10L12 8H21V19H3Z",
   folderPlus: "M3 6H10L12 8H21V19H3Z M12 11V17 M9 14H15",
-  finder: "M4 5H20V19H4Z M8 9V11 M16 9V11 M8 14.5C10 16.5 14 16.5 16 14.5",
+  finder: "M4 4H20V20H4Z M8.5 9V11 M15.5 9V11 M8.5 14.5C10.5 16.5 13.5 16.5 15.5 14.5",
   files: "M8 7H14L19 12V21H8Z M14 7V12H19 M4 4H13V7 M4 4V16H8",
   more: "M5 11H6V12H5Z M11 11H12V12H11Z M17 11H18V12H17Z",
   settings: "M9 3H15L16 6L19 7L22 12L19 17L16 18L15 21H9L8 18L5 17L2 12L5 7L8 6Z M12 8A4 4 0 1 0 12 16A4 4 0 1 0 12 8",
@@ -53,6 +53,17 @@ const paths = {
 
 export type IconName = keyof typeof paths;
 
+const cachedPaths = new Map<IconName, Path2D>();
+
+function iconPath(name: IconName): Path2D {
+  let compiled = cachedPaths.get(name);
+  if (!compiled) {
+    compiled = new Path2D(paths[name]);
+    cachedPaths.set(name, compiled);
+  }
+  return compiled;
+}
+
 export function Icon(props: { name: IconName; size?: number; color?: string }) {
   return <Canvas
     style={{ width: props.size ?? 18, height: props.size ?? 18, pointerEvents: "none" }}
@@ -62,7 +73,7 @@ export function Icon(props: { name: IconName; size?: number; color?: string }) {
       cx.lineWidth = 1.65;
       cx.lineCap = "round";
       cx.lineJoin = "round";
-      cx.stroke(new Path2D(paths[props.name]));
+      cx.stroke(iconPath(props.name));
     }}
   />;
 }

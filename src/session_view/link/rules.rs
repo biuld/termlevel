@@ -111,17 +111,20 @@ impl Rules {
     }
 }
 
+pub(super) fn is_valid_scheme(scheme: &str) -> bool {
+    !scheme.is_empty()
+        && scheme.len() <= 32
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
 fn normalize_schemes(value: &str) -> Option<Vec<String>> {
     let mut schemes = Vec::new();
     for item in value.split(|c: char| c == ',' || c.is_whitespace()) {
         let scheme = item.trim().to_ascii_lowercase();
-        if scheme.is_empty()
-            || scheme.len() > 32
-            || !scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-            || !scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-        {
+        if !is_valid_scheme(&scheme) {
             continue;
         }
         if !schemes.contains(&scheme) {

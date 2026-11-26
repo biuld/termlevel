@@ -1,6 +1,6 @@
-import { Overlay, Scroll, signal, token, View, type ViewRef } from "nsh";
+import { computed, Overlay, Scroll, signal, token, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { DialogKeys, IconButton } from "../shared/controls";
+import { DialogKeys, IconButton, overlaySurfaceClass } from "../shared/controls";
 import { Type } from "../shared/type";
 import { NotificationRow } from "./NotificationRow";
 import { Icon } from "../shared/icons";
@@ -19,6 +19,28 @@ export function NotificationPanel(props: {
   sessionDetail: (id: string) => string;
   select: (id: string) => void;
 }) {
+  // O(N) map from display title to distinct session IDs sharing that title.
+  const sharedTitles = computed(() => {
+    const owners = new Map<string, Set<string>>();
+    for (const entry of props.entries) {
+      const id = entry.sessionId;
+      if (!id) continue;
+      const base = entry.sourceTitle || props.sessionTitle(id);
+      if (!base) continue;
+      let set = owners.get(base);
+      if (!set) {
+        set = new Set<string>();
+        owners.set(base, set);
+      }
+      set.add(id);
+    }
+    const shared = new Set<string>();
+    for (const [title, ids] of owners) {
+      if (ids.size > 1) shared.add(title);
+    }
+    return shared;
+  });
+
   const sourceLabel = (entry: Notice) => {
     const id = entry.sessionId;
     if (!id) return undefined;
@@ -26,20 +48,36 @@ export function NotificationPanel(props: {
     const base = entry.sourceTitle || (open ? props.sessionTitle(id) || "Terminal" : "");
     // A closed session keeps the title from when the notice arrived. Navigation stays off.
     if (!open) return base || undefined;
-    const shared = props.entries.some((other) => {
-      const otherId = other.sessionId;
-      return !!otherId && otherId !== id && (other.sourceTitle || props.sessionTitle(otherId)) === base;
-    });
-    const detail = shared ? props.sessionDetail(id) : "";
+    const detail = sharedTitles().has(base) ? props.sessionDetail(id) : "";
     return detail && !base.endsWith(detail) ? `${base} · ${detail}` : base;
   };
   const sourceOpen = (entry: Notice) => !!entry.sessionId && props.sessionTitle(entry.sessionId) != null;
-  const heights = signal<Record<string, number>>({});
-  const contentHeight = () => props.entries.slice(0, 3).reduce((sum, entry) => sum + (heights()[entry.id] ?? token("height-notification-estimate")), 0);
+
+  const heightMap = new Map<string, number>();
+  const heightVersion = signal(0);
+  const contentHeight = () => {
+    heightVersion();
+    return props.entries.slice(0, 3).reduce((sum, entry) => sum + (heightMap.get(entry.id) ?? token("height-notification-estimate")), 0);
+  };
+  function recordHeight(id: string, height: number) {
+    if (height <= 0 || heightMap.get(id) === height) return;
+    heightMap.set(id, height);
+    if (heightMap.size > props.entries.length + 16) {
+      const active = new Set(props.entries.map((item) => item.id));
+      for (const key of heightMap.keys()) {
+        if (!active.has(key)) heightMap.delete(key);
+      }
+    }
+    // Only top-3 rows affect the scroll viewport estimate.
+    if (props.entries.slice(0, 3).some((entry) => entry.id === id)) {
+      heightVersion.update((v) => v + 1);
+    }
+  }
+
   return <Overlay testID="notification-panel" role="dialog" accessibilityLabel="Notifications"
     anchor={props.anchor} placement="bottom" align="end" offset={8} margin={8}
     onPressOutside={props.close} onCancel={props.close}
-    class="w-(--width-notifications) overflow-hidden rounded-(--radius-overlay) border border-border bg-popover"
+    class={`w-(--width-notifications) ${overlaySurfaceClass}`}
     style={{ maxWidth: Math.max(0, props.windowWidth - 16), boxShadow: [{ x: 0, y: 8, blur: 24, color: token("panel-shadow") }] }}>
     <DialogKeys dismiss={props.close} />
     <View class="h-(--height-toolbar) flex-row items-center gap-2 border-b border-border px-3">
@@ -61,13 +99,7 @@ export function NotificationPanel(props: {
         <View>
           <Each of={props.entries} key={entry => entry.id}>{(entry) =>
             <View testID={`notification-${entry().id}`} class="border-b border-border"
-              onLayout={({ bounds }) => {
-                const height = bounds.size.height;
-                if (height > 0 && heights()[entry().id] !== height) {
-                  const current = new Set(props.entries.map(item => item.id));
-                  heights.set({ ...Object.fromEntries(Object.entries(heights()).filter(([id]) => current.has(id))), [entry().id]: height });
-                }
-              }}>
+              onLayout={({ bounds }) => recordHeight(entry().id, bounds.size.height)}>
               <NotificationRow entry={entry()} sourceTitle={sourceLabel(entry())} sourceOpen={sourceOpen(entry())}
                 dismiss={() => props.dismiss(entry().id)} select={() => { if (entry().sessionId && sourceOpen(entry())) props.select(entry().sessionId!); }} />
             </View>

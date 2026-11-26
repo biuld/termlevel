@@ -1,6 +1,6 @@
 //! Synchronous clipboard effects. Hosts provide a thread-safe, bounded adapter;
 //! the C request and its reply never escape the callback lifetime.
-use super::{Result, Terminal, check, sys};
+use super::{CLIPBOARD_LIMIT, Result, Terminal, check, sys};
 use std::{ffi::c_void, sync::Arc};
 
 /// Synchronous host adapter. Implementations must be bounded and must not
@@ -70,7 +70,9 @@ unsafe extern "C" fn on_write(
         let Some(reply) = request.reply else { return };
         let mut result = sys::GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED;
         if request.location == sys::GHOSTTY_CLIPBOARD_LOCATION_STANDARD
-            && let Some(host) = (&*userdata.cast::<super::Events>()).clipboard.clone()
+            && let Some(host) = (&*userdata.cast::<super::callbacks::Events>())
+                .clipboard
+                .clone()
         {
             let contents = if request.contents_len == 0 {
                 &[]
@@ -84,7 +86,7 @@ unsafe extern "C" fn on_write(
                     Err(_) => sys::GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED,
                 }
             } else if let Some(text) = text {
-                if text.data.len > 1024 * 1024 {
+                if text.data.len > CLIPBOARD_LIMIT {
                     sys::GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED
                 } else {
                     match std::str::from_utf8(bytes(text.data)) {
@@ -117,7 +119,9 @@ unsafe extern "C" fn on_read(
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
         let request = &*request;
         let Some(reply) = request.reply else { return };
-        let host = (&*userdata.cast::<super::Events>()).clipboard.clone();
+        let host = (&*userdata.cast::<super::callbacks::Events>())
+            .clipboard
+            .clone();
         let mimes = if request.mimes_len == 0 {
             &[]
         } else {
@@ -156,7 +160,7 @@ unsafe extern "C" fn on_read(
                     host.read()
                 };
                 match read {
-                    Ok(value) if value.len() <= 1024 * 1024 => {
+                    Ok(value) if value.len() <= CLIPBOARD_LIMIT => {
                         mime_bytes = text_index
                             .map(|index| bytes(mimes[index]).to_vec())
                             .unwrap_or_else(|| b"text/plain".to_vec());

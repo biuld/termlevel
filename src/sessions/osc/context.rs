@@ -1,15 +1,11 @@
-use super::{Effect, Scanner, SessionContext};
+use super::{Effect, MAX_CONTEXT_DEPTH, Scanner, SessionContext, split_kv, split_semi};
 
 pub(super) fn parse_context(rest: &[u8], scanner: &mut Scanner, effects: &mut Vec<Effect>) {
-    let (head, metadata) = match rest.iter().position(|byte| *byte == b';') {
-        Some(end) => (&rest[..end], &rest[end + 1..]),
-        None => (rest, &[][..]),
-    };
-    let Some(eq) = head.iter().position(|byte| *byte == b'=') else {
+    let (head, metadata) = split_semi(rest);
+    let Some((action, raw_id)) = split_kv(head) else {
         return;
     };
-    let action = &head[..eq];
-    let id = std::str::from_utf8(&head[eq + 1..]).ok().unwrap_or("");
+    let id = std::str::from_utf8(raw_id).ok().unwrap_or("");
     if id.is_empty() || id.len() > 64 || !id.bytes().all(|byte| (0x20..=0x7e).contains(&byte)) {
         return;
     }
@@ -18,28 +14,27 @@ pub(super) fn parse_context(rest: &[u8], scanner: &mut Scanner, effects: &mut Ve
         ..Default::default()
     };
     for field in metadata.split(|byte| *byte == b';') {
-        let Some(eq) = field.iter().position(|byte| *byte == b'=') else {
+        let Some((key, raw_value)) = split_kv(field) else {
             continue;
         };
-        let key = &field[..eq];
-        let Some(value) = unescape(&field[eq + 1..]) else {
+        let Some(value) = unescape(raw_value) else {
             continue;
         };
-        let field_value = || (!value.is_empty()).then(|| value.clone());
+        let opt = (!value.is_empty()).then_some(value);
         match key {
-            b"type" => context.kind = field_value().unwrap_or_default(),
-            b"user" => context.user = field_value(),
-            b"hostname" => context.hostname = field_value(),
-            b"cwd" => context.cwd = field_value(),
-            b"comm" => context.comm = field_value(),
-            b"cmdline" => context.cmdline = field_value(),
-            b"sessionid" => context.session = field_value(),
-            b"container" => context.container = field_value(),
-            b"vm" => context.vm = field_value(),
-            b"pid" => context.pid = field_value().and_then(|value| value.parse().ok()),
-            b"exit" => context.exit = field_value(),
-            b"status" => context.status = field_value().and_then(|value| value.parse().ok()),
-            b"signal" => context.signal = field_value(),
+            b"type" => context.kind = opt.unwrap_or_default(),
+            b"user" => context.user = opt,
+            b"hostname" => context.hostname = opt,
+            b"cwd" => context.cwd = opt,
+            b"comm" => context.comm = opt,
+            b"cmdline" => context.cmdline = opt,
+            b"sessionid" => context.session = opt,
+            b"container" => context.container = opt,
+            b"vm" => context.vm = opt,
+            b"pid" => context.pid = opt.and_then(|v| v.parse().ok()),
+            b"exit" => context.exit = opt,
+            b"status" => context.status = opt.and_then(|v| v.parse().ok()),
+            b"signal" => context.signal = opt,
             _ => {}
         }
     }
@@ -52,8 +47,10 @@ pub(super) fn parse_context(rest: &[u8], scanner: &mut Scanner, effects: &mut Ve
             {
                 scanner.contexts.truncate(index + 1);
                 scanner.contexts[index] = context;
-            } else {
+            } else if scanner.contexts.len() < MAX_CONTEXT_DEPTH {
                 scanner.contexts.push(context);
+            } else {
+                return;
             }
             effects.push(Effect::Context(
                 scanner.contexts.last().cloned().map(Box::new),
@@ -74,7 +71,7 @@ pub(super) fn parse_context(rest: &[u8], scanner: &mut Scanner, effects: &mut Ve
 fn unescape(bytes: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(bytes).ok()?;
     let text = text.replace("\\x3b", ";").replace("\\x5c", "\\");
-    if text.chars().any(|ch| ch.is_control()) {
+    if text.chars().any(char::is_control) {
         return None;
     }
     Some(text.chars().take(256).collect())

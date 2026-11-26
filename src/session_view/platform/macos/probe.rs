@@ -1,15 +1,17 @@
 //! Debug-only native test driver. Exercises the actual AppKit field editor,
 //! without adding composition injection to the production terminal API.
+use super::appkit;
 use nsh_core::prelude::*;
-use objc2::{MainThreadMarker, rc::Retained};
-use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSTextField, NSTextInputClient, NSTextView, NSView,
-};
+use objc2::{MainThreadMarker, Message};
+use objc2_app_kit::{NSApplication, NSTextInputClient, NSTextView};
 use objc2_foundation::{NSNotFound, NSRange, NSString};
 
 use std::cell::RefCell;
+
 thread_local! {
     static VIEWS: RefCell<Vec<(String, ElementRef, ElementRef)>> = const { RefCell::new(Vec::new()) };
+    static PASTEBOARD: RefCell<Vec<objc2::rc::Retained<objc2_app_kit::NSPasteboardItem>>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 pub(super) fn track(id: String, input: ElementRef, cursor: ElementRef) {
@@ -17,9 +19,6 @@ pub(super) fn track(id: String, input: ElementRef, cursor: ElementRef) {
     cleanup(move || VIEWS.with(|views| views.borrow_mut().retain(|(key, _, _)| key != &id)));
 }
 
-thread_local! {
-    static PASTEBOARD:RefCell<Vec<objc2::rc::Retained<objc2_app_kit::NSPasteboardItem>>>=const{RefCell::new(Vec::new())};
-}
 #[derive(JsObject)]
 pub struct InputGeometry {
     pub input_x: f64,
@@ -36,24 +35,6 @@ pub struct InputSnapshot {
     pub y: f64,
     pub width: f64,
     pub height: f64,
-}
-
-fn view_with_prefix(view: &NSView, prefix: &str) -> Option<Retained<NSView>> {
-    if view
-        .accessibilityIdentifier()
-        .is_some_and(|id| id.to_string().starts_with(prefix))
-    {
-        return unsafe { Retained::retain(view as *const NSView as *mut NSView) };
-    }
-    let children = view.subviews();
-    (0..children.count()).find_map(|i| view_with_prefix(&children.objectAtIndex(i), prefix))
-}
-fn text_editor(view: &NSView) -> Option<Retained<NSView>> {
-    if view.downcast_ref::<NSTextField>().is_some() || view.downcast_ref::<NSTextView>().is_some() {
-        return unsafe { Retained::retain(view as *const NSView as *mut NSView) };
-    }
-    let children = view.subviews();
-    (0..children.count()).find_map(|i| text_editor(&children.objectAtIndex(i)))
 }
 
 #[module]
@@ -74,14 +55,10 @@ impl NativeInputProbe {
             use objc2_app_kit::{NSEvent, NSScreen};
             use objc2_core_graphics::{CGEvent, CGEventField, CGScrollEventUnit};
             let mtm = MainThreadMarker::new().ok_or("not AppKit")?;
-            let windows = NSApplication::sharedApplication(mtm).windows();
             let id = format!("terminal-grid-{session_id}");
-            let grid = (0..windows.count())
-                .find_map(|i| {
-                    let root = windows.objectAtIndex(i).contentView()?;
-                    view_with_prefix(&root, &id)
-                })
-                .ok_or("no terminal grid")?;
+            let grid =
+                appkit::find_in_windows(mtm, |_, root| appkit::find_view_with_prefix(root, &id))
+                    .ok_or("no terminal grid")?;
             let b = grid.bounds();
             let point = grid.convertPoint_toView(
                 objc2_foundation::NSPoint::new(
@@ -135,15 +112,12 @@ impl NativeInputProbe {
     pub async fn surface_frames(session_id: String) -> Result<u32, String> {
         run_on_main_thread(move || {
             let mtm = MainThreadMarker::new().ok_or("not AppKit")?;
-            let windows = NSApplication::sharedApplication(mtm).windows();
             let id = format!("terminal-grid-{session_id}");
-            (0..windows.count())
-                .find_map(|i| {
-                    let root = windows.objectAtIndex(i).contentView()?;
-                    let grid = view_with_prefix(&root, &id)?;
-                    super::view::frames(&grid)
-                })
-                .ok_or_else(|| "no Termlevel native surface".to_owned())
+            appkit::find_in_windows(mtm, |_, root| {
+                let grid = appkit::find_view_with_prefix(root, &id)?;
+                super::view::frames(&grid)
+            })
+            .ok_or_else(|| "no Termlevel native surface".to_owned())
         })
         .await
         .map_err(|e| e.to_string())?
@@ -213,31 +187,48 @@ impl NativeInputProbe {
         modifiers: u32,
     ) -> Result<(), String> {
         run_on_main_thread(move || {
-            use objc2_app_kit::{NSEvent,NSEventType,NSEventModifierFlags};
+            use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
             use objc2_foundation::NSPoint;
-            let mtm=MainThreadMarker::new().ok_or("not AppKit")?;
-            let app=NSApplication::sharedApplication(mtm);let windows=app.windows();
-            let (window, editor)=(0..windows.count()).find_map(|i|{
-                let window=windows.objectAtIndex(i);
-                let root=window.contentView()?;
-                let input=view_with_prefix(&root, "terminal-input-")?;
-                let editor=text_editor(&input).unwrap_or(input);
-                Some((window, editor))
-            }).ok_or("no field editor")?;
+            let mtm = MainThreadMarker::new().ok_or("not AppKit")?;
+            let app = NSApplication::sharedApplication(mtm);
+            let (window, editor) = appkit::find_in_windows(mtm, |window, root| {
+                let input = appkit::find_view_with_prefix(root, "terminal-input-")?;
+                let editor = appkit::find_text_control(&input).unwrap_or(input);
+                Some((window.retain(), editor))
+            })
+            .ok_or("no field editor")?;
             window.makeKeyAndOrderFront(None);
             if !window.makeFirstResponder(Some(&*editor)) {
                 return Err("field editor rejected focus".to_owned());
             }
-            let kind=if action=="release"{NSEventType::KeyUp}else{NSEventType::KeyDown};
-            let string=NSString::from_str(&text);
-            let event=NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(kind,NSPoint::new(0.0,0.0),NSEventModifierFlags::from_bits_retain(modifiers as usize),0.0,window.windowNumber(),None,&string,&string,action=="repeat",code as u16).ok_or("creating event")?;
+            let kind = if action == "release" {
+                NSEventType::KeyUp
+            } else {
+                NSEventType::KeyDown
+            };
+            let string = NSString::from_str(&text);
+            let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                kind,
+                NSPoint::new(0.0, 0.0),
+                NSEventModifierFlags::from_bits_retain(modifiers as usize),
+                0.0,
+                window.windowNumber(),
+                None,
+                &string,
+                &string,
+                action == "repeat",
+                code as u16,
+            )
+            .ok_or("creating event")?;
             #[allow(deprecated)]
             app.activateIgnoringOtherApps(true);
             // sendEvent runs local monitors before returning. postEvent drops
             // synthetic repeats and releases on this host.
             app.sendEvent(&event);
             Ok(())
-        }).await.map_err(|e|e.to_string())?
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
 
     /// Compares actual mounted input and output-cursor frames in root space.

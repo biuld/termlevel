@@ -1,5 +1,9 @@
-import { lifecycle, token } from "nsh";
+import { lifecycle } from "nsh";
+import { gitScopeLabel, gitStatusColor, groupFilePath, macPathVariants, parentDirectories } from "../shared/format";
 import type { GitChange, GitRepoStatus } from "../git/git-types";
+
+export { groupFilePath, parentDirectories };
+export { gitScopeLabel as gitScope, gitStatusColor as statusColor };
 
 /** Git status of one path inside the group directory. */
 export interface PathGit {
@@ -30,24 +34,6 @@ export function emptyGitOverlay(): GitOverlay {
 export function repoPath(prefix: string | null, relative: string): string | null {
   if (prefix === null || !relative) return null;
   return prefix ? `${prefix}/${relative}` : relative;
-}
-
-/** Same words Changes uses beside the open file. */
-export function gitScope(mark: PathGit): string {
-  if (mark.untracked) return "Untracked";
-  if (mark.conflicted) return "Conflict";
-  if (mark.staged && mark.unstaged) return "Staged + Unstaged";
-  return mark.staged ? "Staged" : "Unstaged";
-}
-
-export function statusColor(status: string) {
-  switch (status) {
-    case "A": return token("group-green");
-    case "M": case "T": return token("notification-warning");
-    case "D": case "U": return token("destructive");
-    case "R": case "C": return token("primary");
-    default: return token("muted-foreground");
-  }
 }
 
 /** Map repository paths onto the group directory. Paths outside that directory are dropped. */
@@ -99,6 +85,8 @@ export function startGitStatus(input: {
   let stopped = false;
   let generation = 0;
   let signature = "";
+  let cachedRoot = "";
+  let cachedAbsolute: Promise<string> | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const publish = (overlay: GitOverlay) => {
     const next = overlaySignature(overlay);
@@ -106,10 +94,19 @@ export function startGitStatus(input: {
     signature = next;
     input.onOverlay(overlay);
   };
+  const resolveAbsolute = (root: string) => {
+    if (cachedAbsolute && cachedRoot === root) return cachedAbsolute;
+    cachedRoot = root;
+    cachedAbsolute = input.absolute().catch((error) => {
+      if (cachedRoot === root) cachedAbsolute = null;
+      throw error;
+    });
+    return cachedAbsolute;
+  };
   const load = () => {
     const token = ++generation;
     const root = input.root();
-    void Promise.all([status(root), input.absolute()]).then(([repo, groupPath]) => {
+    void Promise.all([status(root), resolveAbsolute(root)]).then(([repo, groupPath]) => {
       if (stopped || token !== generation || input.root() !== root) return;
       publish(!repo.repo || repo.error ? emptyGitOverlay() : gitOverlay(repo.changes, repo.root ?? "", groupPath));
     }).catch(() => {
@@ -147,69 +144,12 @@ function groupPathOf(prefix: string, gitPath: string): string | null {
   return null;
 }
 
-/** Group-relative path of a repository change. Null when it is outside the group directory. */
-export function groupFilePath(repoRoot: string, groupPath: string, gitPath: string, home = ""): string | null {
-  const relative = cleanRelative(gitPath);
-  if (!relative) return null;
-  const group = expandHome(groupPath, home);
-  const repo = repoRoot.replace(/\/+$/, "");
-  if (!group || !repo) return null;
-  for (const repoPath of pathVariants(repo)) {
-    for (const groupAbs of pathVariants(group)) {
-      if (groupAbs === repoPath) return relative;
-      if (groupAbs.startsWith(`${repoPath}/`)) {
-        const prefix = groupAbs.slice(repoPath.length + 1);
-        if (relative === prefix) return null;
-        if (relative.startsWith(`${prefix}/`)) return cleanRelative(relative.slice(prefix.length + 1));
-      } else if (repoPath.startsWith(`${groupAbs}/`)) {
-        return cleanRelative(`${repoPath.slice(groupAbs.length + 1)}/${relative}`);
-      }
-    }
-  }
-  return null;
-}
-
-/** Parent directories of a group-relative file, nearest last. */
-export function parentDirectories(relative: string): string[] {
-  const parts = relative.split("/");
-  const dirs: string[] = [];
-  for (let index = 0; index < parts.length - 1; index++) dirs.push(parts.slice(0, index + 1).join("/"));
-  return dirs;
-}
-
-function expandHome(path: string, home: string): string {
-  const trimmed = path.replace(/\/+$/, "");
-  if (trimmed === "~") return home.replace(/\/+$/, "");
-  if (trimmed.startsWith("~/")) return `${home.replace(/\/+$/, "")}${trimmed.slice(1)}`;
-  return trimmed;
-}
-
-function cleanRelative(path: string): string | null {
-  if (!path || path.startsWith("/") || path.includes("\\") || path.includes("\0")) return null;
-  const parts = path.split("/");
-  if (parts.some((part) => !part || part === "." || part === "..")) return null;
-  return path;
-}
-
 function directoryPrefix(repoRoot: string, groupPath: string): string | null {
-  for (const repo of pathVariants(repoRoot)) {
-    for (const group of pathVariants(groupPath)) {
+  for (const repo of macPathVariants(repoRoot)) {
+    for (const group of macPathVariants(groupPath)) {
       if (group === repo) return "";
       if (group.startsWith(`${repo}/`)) return group.slice(repo.length + 1);
     }
   }
   return null;
-}
-
-function pathVariants(path: string): string[] {
-  const trimmed = path.replace(/\/+$/, "");
-  const variants = new Set([trimmed]);
-  const swap = (from: string, to: string) => {
-    if (trimmed === from || trimmed.startsWith(`${from}/`)) variants.add(to + trimmed.slice(from.length));
-  };
-  swap("/tmp", "/private/tmp");
-  swap("/var", "/private/var");
-  swap("/private/tmp", "/tmp");
-  swap("/private/var", "/var");
-  return [...variants];
 }

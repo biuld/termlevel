@@ -15,6 +15,17 @@ mod gate;
 const OP_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_OUTPUT: usize = 512 * 1024;
 
+async fn run_gated(
+    root: String,
+    label: &'static str,
+    action: impl FnOnce(&Path, &Path) -> Result<String, String> + Send + 'static,
+) -> Result<String, String> {
+    match blocking(move || gate::run(&root, action)).await {
+        Ok(result) => result,
+        Err(_) => Err(format!("The Git {label} task failed.")),
+    }
+}
+
 /// Explicit branch and worktree operations from the system Git CLI.
 #[module]
 pub struct GitOps;
@@ -23,34 +34,26 @@ pub struct GitOps;
 impl GitOps {
     /// Fetches from the default remote configured for the current branch.
     pub async fn fetch(root: String) -> Result<String, String> {
-        match blocking(move || gate::run(&root, || fetch_sync(&root))).await {
-            Ok(result) => result,
-            Err(_) => Err("The Git fetch task failed.".into()),
-        }
+        run_gated(root, "fetch", fetch_in).await
     }
 
     /// Fetches and fast-forwards the current branch from its upstream.
     pub async fn pull(root: String) -> Result<String, String> {
-        match blocking(move || gate::run(&root, || pull_sync(&root))).await {
-            Ok(result) => result,
-            Err(_) => Err("The Git pull task failed.".into()),
-        }
+        run_gated(root, "pull", pull_in).await
     }
+
     /// Pushes the current branch to its configured upstream without forcing.
     pub async fn push(root: String) -> Result<String, String> {
-        match blocking(move || gate::run(&root, || push_sync(&root))).await {
-            Ok(result) => result,
-            Err(_) => Err("The Git push task failed.".into()),
-        }
+        run_gated(root, "push", push_in).await
     }
 
     /// Switches the worktree that contains `root` to a local branch, or creates
     /// a tracking branch for a remote one.
     pub async fn checkout(root: String, branch: String) -> Result<String, String> {
-        match blocking(move || gate::run(&root, || checkout_sync(&root, &branch))).await {
-            Ok(result) => result,
-            Err(_) => Err("The Git checkout task failed.".into()),
-        }
+        run_gated(root, "checkout", move |git, repo_root| {
+            checkout_in(git, repo_root, &branch)
+        })
+        .await
     }
 
     /// Creates a branch from `start` (a commit, ref or `HEAD`) and optionally
@@ -61,23 +64,19 @@ impl GitOps {
         start: String,
         checkout: bool,
     ) -> Result<String, String> {
-        match blocking(move || {
-            gate::run(&root, || create_branch_sync(&root, &name, &start, checkout))
+        run_gated(root, "branch", move |git, repo_root| {
+            create_branch_in(git, repo_root, &name, &start, checkout)
         })
         .await
-        {
-            Ok(result) => result,
-            Err(_) => Err("The Git branch task failed.".into()),
-        }
     }
 
     /// Deletes a local branch that Git considers merged. Git refuses a branch
     /// checked out in a worktree or not merged into its upstream/HEAD.
     pub async fn delete_branch(root: String, name: String) -> Result<String, String> {
-        match blocking(move || gate::run(&root, || delete_branch_sync(&root, &name))).await {
-            Ok(result) => result,
-            Err(_) => Err("The Git branch task failed.".into()),
-        }
+        run_gated(root, "branch", move |git, repo_root| {
+            delete_branch_in(git, repo_root, &name)
+        })
+        .await
     }
 
     /// Adds a worktree at `path` for an existing local branch.
@@ -86,55 +85,41 @@ impl GitOps {
         path: String,
         branch: String,
     ) -> Result<String, String> {
-        match blocking(move || gate::run(&root, || add_worktree_sync(&root, &path, &branch))).await
-        {
-            Ok(result) => result,
-            Err(_) => Err("The Git worktree task failed.".into()),
-        }
+        run_gated(root, "worktree", move |git, repo_root| {
+            add_worktree_in(git, repo_root, &path, &branch)
+        })
+        .await
     }
 
     /// Removes a linked worktree without force. Dirty worktrees are refused by
     /// Git and keep their directory.
     pub async fn remove_worktree(root: String, path: String) -> Result<String, String> {
-        match blocking(move || gate::run(&root, || remove_worktree_sync(&root, &path))).await {
-            Ok(result) => result,
-            Err(_) => Err("The Git worktree task failed.".into()),
-        }
+        run_gated(root, "worktree", move |git, repo_root| {
+            remove_worktree_in(git, repo_root, &path)
+        })
+        .await
     }
 
     /// Prevents Git from pruning or removing a worktree.
     pub async fn lock_worktree(root: String, path: String) -> Result<String, String> {
-        match blocking(move || gate::run(&root, || flag_worktree_sync(&root, &path, "lock"))).await
-        {
-            Ok(result) => result,
-            Err(_) => Err("The Git worktree task failed.".into()),
-        }
+        run_gated(root, "worktree", move |git, repo_root| {
+            flag_worktree_in(git, repo_root, &path, "lock")
+        })
+        .await
     }
 
     /// Allows a worktree to be pruned or removed again.
     pub async fn unlock_worktree(root: String, path: String) -> Result<String, String> {
-        match blocking(move || gate::run(&root, || flag_worktree_sync(&root, &path, "unlock")))
-            .await
-        {
-            Ok(result) => result,
-            Err(_) => Err("The Git worktree task failed.".into()),
-        }
+        run_gated(root, "worktree", move |git, repo_root| {
+            flag_worktree_in(git, repo_root, &path, "unlock")
+        })
+        .await
     }
 
     /// Removes worktree administrative records whose folders are gone.
     pub async fn prune_worktrees(root: String) -> Result<String, String> {
-        match blocking(move || gate::run(&root, || prune_worktrees_sync(&root))).await {
-            Ok(result) => result,
-            Err(_) => Err("The Git worktree task failed.".into()),
-        }
+        run_gated(root, "worktree", prune_worktrees_in).await
     }
-}
-
-fn open(root: &str) -> Result<(PathBuf, PathBuf), String> {
-    let git = git::git_path()?;
-    let root = git::resolve_root(root)?;
-    let repo_root = git::repository_root(&git, &root)?;
-    Ok((git, repo_root))
 }
 
 fn run(git: &Path, root: &Path, args: &[&str]) -> Result<(), String> {
@@ -150,23 +135,20 @@ fn read(git: &Path, root: &Path, args: &[&str]) -> Result<git::Captured, String>
     git::run_capture(git, Some(root), args, OP_TIMEOUT, MAX_OUTPUT)
 }
 
-fn fetch_sync(root: &str) -> Result<String, String> {
-    let (git, repo_root) = open(root)?;
-    run(&git, &repo_root, &["fetch"])?;
+fn fetch_in(git: &Path, repo_root: &Path) -> Result<String, String> {
+    run(git, repo_root, &["fetch"])?;
     Ok("Fetch complete.".into())
 }
 
-fn pull_sync(root: &str) -> Result<String, String> {
-    let (git, repo_root) = open(root)?;
-    run(&git, &repo_root, &["pull", "--ff-only"])?;
+fn pull_in(git: &Path, repo_root: &Path) -> Result<String, String> {
+    run(git, repo_root, &["pull", "--ff-only"])?;
     Ok("Pull complete (fast-forward only).".into())
 }
 
-fn push_sync(root: &str) -> Result<String, String> {
-    let (git, repo_root) = open(root)?;
+fn push_in(git: &Path, repo_root: &Path) -> Result<String, String> {
     let current = read(
-        &git,
-        &repo_root,
+        git,
+        repo_root,
         &["symbolic-ref", "--quiet", "--short", "HEAD"],
     )?;
     if !current.status.success() {
@@ -176,7 +158,7 @@ fn push_sync(root: &str) -> Result<String, String> {
     let branch = branch.trim();
     let config = |field: &str| -> Result<String, String> {
         let key = format!("branch.{branch}.{field}");
-        let output = read(&git, &repo_root, &["config", "--get", &key])?;
+        let output = read(git, repo_root, &["config", "--get", &key])?;
         if !output.status.success() {
             return Err(format!(
                 "Branch {branch} has no upstream. Configure one before pushing."
@@ -197,8 +179,8 @@ fn push_sync(root: &str) -> Result<String, String> {
     }
     let refspec = format!("HEAD:{destination}");
     run(
-        &git,
-        &repo_root,
+        git,
+        repo_root,
         &[
             "push",
             "--no-force",
@@ -238,16 +220,15 @@ fn resolve_start(git: &Path, root: &Path, start: &str) -> Result<String, String>
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-fn checkout_sync(root: &str, branch: &str) -> Result<String, String> {
-    let (git, repo_root) = open(root)?;
-    validate_branch(&git, &repo_root, branch)?;
+fn checkout_in(git: &Path, repo_root: &Path, branch: &str) -> Result<String, String> {
+    validate_branch(git, repo_root, branch)?;
     let local = format!("refs/heads/{branch}");
-    if git::ref_exists(&git, &repo_root, &local)? {
-        run(&git, &repo_root, &["checkout", branch])?;
+    if git::ref_exists(git, repo_root, &local)? {
+        run(git, repo_root, &["checkout", branch, "--"])?;
         return Ok(format!("Checked out {branch}."));
     }
     let remote = format!("refs/remotes/{branch}");
-    if !git::ref_exists(&git, &repo_root, &remote)? {
+    if !git::ref_exists(git, repo_root, &remote)? {
         return Err(format!("Branch {branch} was not found."));
     }
     let local_name = branch.split_once('/').map(|(_, name)| name).unwrap_or("");
@@ -255,48 +236,50 @@ fn checkout_sync(root: &str, branch: &str) -> Result<String, String> {
         return Err("That remote branch has no local name.".into());
     }
     let local_ref = format!("refs/heads/{local_name}");
-    if git::ref_exists(&git, &repo_root, &local_ref)? {
-        run(&git, &repo_root, &["checkout", local_name])?;
+    if git::ref_exists(git, repo_root, &local_ref)? {
+        run(git, repo_root, &["checkout", local_name, "--"])?;
         Ok(format!("Checked out {local_name}."))
     } else {
-        run(&git, &repo_root, &["checkout", "--track", branch])?;
+        run(git, repo_root, &["checkout", "--track", branch])?;
         Ok(format!("Checked out {local_name} from {branch}."))
     }
 }
 
-fn create_branch_sync(
-    root: &str,
+fn create_branch_in(
+    git: &Path,
+    repo_root: &Path,
     name: &str,
     start: &str,
     checkout: bool,
 ) -> Result<String, String> {
-    let (git, repo_root) = open(root)?;
     let name = name.trim();
-    validate_branch(&git, &repo_root, name)?;
-    let start = resolve_start(&git, &repo_root, start)?;
+    validate_branch(git, repo_root, name)?;
+    let start = resolve_start(git, repo_root, start)?;
     if checkout {
-        run(&git, &repo_root, &["checkout", "-b", name, &start])?;
+        run(git, repo_root, &["checkout", "-b", name, &start])?;
         Ok(format!("Created and checked out {name}."))
     } else {
-        run(&git, &repo_root, &["branch", name, &start])?;
+        run(git, repo_root, &["branch", name, &start])?;
         Ok(format!("Created {name}."))
     }
 }
 
-fn delete_branch_sync(root: &str, name: &str) -> Result<String, String> {
-    let (git, repo_root) = open(root)?;
+fn delete_branch_in(git: &Path, repo_root: &Path, name: &str) -> Result<String, String> {
     let name = name.trim();
-    validate_branch(&git, &repo_root, name)?;
+    validate_branch(git, repo_root, name)?;
     let branch_ref = format!("refs/heads/{name}");
-    if !git::ref_exists(&git, &repo_root, &branch_ref)? {
+    if !git::ref_exists(git, repo_root, &branch_ref)? {
         return Err(format!("{name} is not a local branch."));
     }
-    let current = read(&git, &repo_root, &["rev-parse", "--abbrev-ref", "HEAD"])?;
-    let current = String::from_utf8_lossy(&current.stdout).trim().to_string();
-    if current == name {
+    let current = read(
+        git,
+        repo_root,
+        &["symbolic-ref", "--quiet", "--short", "HEAD"],
+    )?;
+    if current.status.success() && String::from_utf8_lossy(&current.stdout).trim() == name {
         return Err("The current branch cannot be deleted.".into());
     }
-    run(&git, &repo_root, &["branch", "-d", name])?;
+    run(git, repo_root, &["branch", "-d", name])?;
     Ok(format!("Deleted {name}."))
 }
 
@@ -317,52 +300,59 @@ fn worktree_path(repo_root: &Path, path: &str) -> Result<PathBuf, String> {
     Ok(absolute)
 }
 
-fn add_worktree_sync(root: &str, path: &str, branch: &str) -> Result<String, String> {
-    let (git, repo_root) = open(root)?;
+fn add_worktree_in(
+    git: &Path,
+    repo_root: &Path,
+    path: &str,
+    branch: &str,
+) -> Result<String, String> {
     let branch = branch.trim();
-    validate_branch(&git, &repo_root, branch)?;
+    validate_branch(git, repo_root, branch)?;
     let branch_ref = format!("refs/heads/{branch}");
-    if !git::ref_exists(&git, &repo_root, &branch_ref)? {
+    if !git::ref_exists(git, repo_root, &branch_ref)? {
         return Err(format!("{branch} is not a local branch."));
     }
-    let path = worktree_path(&repo_root, path)?;
+    let path = worktree_path(repo_root, path)?;
     if path.exists() {
         return Err(format!("{} already exists.", path.display()));
     }
     let path_text = path.to_string_lossy().into_owned();
-    run(&git, &repo_root, &["worktree", "add", &path_text, branch])?;
+    run(git, repo_root, &["worktree", "add", &path_text, branch])?;
     Ok(path_text)
 }
 
-fn find_worktree(root: &str, path: &str) -> Result<(PathBuf, PathBuf, git::RepoWorktree), String> {
-    let (git, repo_root) = open(root)?;
-    let target = git::canonical_path(&worktree_path(&repo_root, path)?);
-    let worktrees = git::list_worktrees(root)?;
-    let worktree = worktrees
+fn find_worktree(git: &Path, repo_root: &Path, path: &str) -> Result<git::RepoWorktree, String> {
+    let target = git::canonical_path(&worktree_path(repo_root, path)?);
+    let worktrees = git::list_worktrees_in(git, repo_root, repo_root)?;
+    worktrees
         .into_iter()
         .find(|worktree| git::canonical_path(Path::new(&worktree.path)) == target)
-        .ok_or_else(|| "That folder is not a worktree of this repository.".to_string())?;
-    Ok((git, repo_root, worktree))
+        .ok_or_else(|| "That folder is not a worktree of this repository.".to_string())
 }
 
-fn remove_worktree_sync(root: &str, path: &str) -> Result<String, String> {
-    let (git, repo_root, worktree) = find_worktree(root, path)?;
+fn remove_worktree_in(git: &Path, repo_root: &Path, path: &str) -> Result<String, String> {
+    let worktree = find_worktree(git, repo_root, path)?;
     if worktree.main {
         return Err("The main worktree cannot be removed.".into());
     }
     if worktree.locked.is_some() {
         return Err("Unlock the worktree before removing it.".into());
     }
-    run(&git, &repo_root, &["worktree", "remove", &worktree.path])?;
+    run(git, repo_root, &["worktree", "remove", &worktree.path])?;
     Ok(format!("Removed {}.", worktree.path))
 }
 
-fn flag_worktree_sync(root: &str, path: &str, action: &str) -> Result<String, String> {
-    let (git, repo_root, worktree) = find_worktree(root, path)?;
+fn flag_worktree_in(
+    git: &Path,
+    repo_root: &Path,
+    path: &str,
+    action: &str,
+) -> Result<String, String> {
+    let worktree = find_worktree(git, repo_root, path)?;
     if action == "lock" && worktree.main {
         return Err("The main worktree cannot be locked.".into());
     }
-    run(&git, &repo_root, &["worktree", action, &worktree.path])?;
+    run(git, repo_root, &["worktree", action, &worktree.path])?;
     Ok(format!(
         "{} {}.",
         if action == "lock" {
@@ -374,10 +364,62 @@ fn flag_worktree_sync(root: &str, path: &str, action: &str) -> Result<String, St
     ))
 }
 
-fn prune_worktrees_sync(root: &str) -> Result<String, String> {
-    let (git, repo_root) = open(root)?;
-    run(&git, &repo_root, &["worktree", "prune"])?;
+fn prune_worktrees_in(git: &Path, repo_root: &Path) -> Result<String, String> {
+    run(git, repo_root, &["worktree", "prune"])?;
     Ok("Pruned stale worktrees.".into())
+}
+
+#[cfg(test)]
+fn fetch_sync(root: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    fetch_in(&git, &repo_root)
+}
+
+#[cfg(test)]
+fn pull_sync(root: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    pull_in(&git, &repo_root)
+}
+
+#[cfg(test)]
+fn push_sync(root: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    push_in(&git, &repo_root)
+}
+
+#[cfg(test)]
+fn checkout_sync(root: &str, branch: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    checkout_in(&git, &repo_root, branch)
+}
+
+#[cfg(test)]
+fn create_branch_sync(
+    root: &str,
+    name: &str,
+    start: &str,
+    checkout: bool,
+) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    create_branch_in(&git, &repo_root, name, start, checkout)
+}
+
+#[cfg(test)]
+fn delete_branch_sync(root: &str, name: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    delete_branch_in(&git, &repo_root, name)
+}
+
+#[cfg(test)]
+fn add_worktree_sync(root: &str, path: &str, branch: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    add_worktree_in(&git, &repo_root, path, branch)
+}
+
+#[cfg(test)]
+fn remove_worktree_sync(root: &str, path: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    remove_worktree_in(&git, &repo_root, path)
 }
 
 #[cfg(test)]

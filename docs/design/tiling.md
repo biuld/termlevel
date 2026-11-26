@@ -16,7 +16,7 @@ The current implementation provides:
 
 It does not add automatic main-and-stack layout, a scrolling infinite canvas, floating terminal windows, nested tab bars inside a pane, multiple windows sharing one session, broadcast input or layout preset management. Layout structure is persisted with the workspace; live sessions are not restored after an application restart.
 
-The UI continues to use the NSH 0.6.0 macOS native backend. The PTY, terminal output, grid and high-frequency painting remain managed by Rust.
+The UI continues to use the NSH 0.7.1 macOS native backend. The PTY, terminal output, grid and high-frequency painting remain managed by Rust.
 
 ## Interaction model
 

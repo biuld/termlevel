@@ -187,3 +187,34 @@ impl RepoBranches {
         }
     }
 }
+
+impl RepoWorktrees {
+    pub(super) fn failed(error: String) -> Self {
+        Self {
+            worktrees: Vec::new(),
+            error: Some(error),
+        }
+    }
+}
+
+impl RepoLog {
+    pub(super) fn failed(error: String) -> Self {
+        Self {
+            error: Some(error),
+            ..Default::default()
+        }
+    }
+}
+
+impl RepoCommitDetail {
+    pub(super) fn failed(oid: String, error: String) -> Self {
+        Self {
+            commit: RepoCommit::empty(oid),
+            body: String::new(),
+            files: Vec::new(),
+            patch: String::new(),
+            truncated: false,
+            error: Some(error),
+        }
+    }
+}

@@ -25,6 +25,11 @@ fn subscriptions() -> &'static Mutex<HashMap<u32, Arc<Subscription>>> {
 fn scopes() -> &'static Mutex<HashMap<String, Arc<Scope>>> {
     SCOPES.get_or_init(Default::default)
 }
+pub(super) fn lock_unpoison<'a, T>(mutex: &'a Mutex<T>) -> std::sync::MutexGuard<'a, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct Repository {
@@ -123,12 +128,10 @@ pub struct GitDiscovery;
 impl GitDiscovery {
     /// Subscribes to a group root and known terminal/explicit directories. No filesystem IO on the engine.
     pub fn start(root: String, contexts: Vec<String>) -> u32 {
-        let root = crate::git::expand_path(&root)
+        let root = crate::paths::normalize_lexical(&crate::paths::expand_trimmed(&root))
             .to_string_lossy()
             .into_owned();
-        let scope = scopes()
-            .lock()
-            .unwrap()
+        let scope = lock_unpoison(scopes())
             .entry(root.clone())
             .or_insert_with(|| {
                 Arc::new(Scope {
@@ -145,12 +148,8 @@ impl GitDiscovery {
             contexts: Mutex::new(contexts),
             snapshot: Mutex::new(Snapshot::default()),
         });
-        scope
-            .subscribers
-            .lock()
-            .unwrap()
-            .insert(id, Arc::downgrade(&subscription));
-        subscriptions().lock().unwrap().insert(id, subscription);
+        lock_unpoison(&scope.subscribers).insert(id, Arc::downgrade(&subscription));
+        lock_unpoison(subscriptions()).insert(id, subscription);
         worker::schedule(&scope, true);
         id
     }

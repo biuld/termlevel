@@ -1,20 +1,12 @@
 // Adapted from Alacritty builtin_font.rs, Apache-2.0; see NOTICE.md.
 use super::*;
-#[repr(C, packed)]
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Pixel {
-    pub(super) _r: u8,
-    pub(super) _g: u8,
-    pub(super) _b: u8,
-}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Pixel(pub(super) u8);
 
 impl Pixel {
     pub(super) fn gray(color: u8) -> Self {
-        Self {
-            _r: color,
-            _g: color,
-            _b: color,
-        }
+        Self(color)
     }
 }
 
@@ -22,10 +14,7 @@ impl ops::Add for Pixel {
     type Output = Pixel;
 
     fn add(self, rhs: Pixel) -> Self::Output {
-        let _r = self._r.saturating_add(rhs._r);
-        let _g = self._g.saturating_add(rhs._g);
-        let _b = self._b.saturating_add(rhs._b);
-        Pixel { _r, _g, _b }
+        Pixel(self.0.saturating_add(rhs.0))
     }
 }
 
@@ -33,10 +22,7 @@ impl ops::Div<u8> for Pixel {
     type Output = Pixel;
 
     fn div(self, rhs: u8) -> Self::Output {
-        let _r = self._r / rhs;
-        let _g = self._g / rhs;
-        let _b = self._b / rhs;
-        Pixel { _r, _g, _b }
+        Pixel(self.0 / rhs)
     }
 }
 
@@ -148,7 +134,7 @@ impl Canvas {
             return;
         }
         let index = x as usize + y as usize * self.width;
-        if color._r > self.buffer[index]._r {
+        if color.0 > self.buffer[index].0 {
             self.buffer[index] = color;
         }
     }
@@ -186,8 +172,8 @@ impl Canvas {
         let xpxl1 = x_end;
         let ypxl1 = y_end.trunc();
 
-        let color_1 = Pixel::gray(((1. - y_end.fract()) * x_gap * COLOR_FILL._r as f32) as u8);
-        let color_2 = Pixel::gray((y_end.fract() * x_gap * COLOR_FILL._r as f32) as u8);
+        let color_1 = Pixel::gray(((1. - y_end.fract()) * x_gap * COLOR_FILL.0 as f32) as u8);
+        let color_2 = Pixel::gray((y_end.fract() * x_gap * COLOR_FILL.0 as f32) as u8);
         if steep {
             self.put_pixel(ypxl1, xpxl1, color_1);
             self.put_pixel(ypxl1 + 1., xpxl1, color_2);
@@ -204,8 +190,8 @@ impl Canvas {
         let xpxl2 = x_end;
         let ypxl2 = y_end.trunc();
 
-        let color_1 = Pixel::gray(((1. - y_end.fract()) * x_gap * COLOR_FILL._r as f32) as u8);
-        let color_2 = Pixel::gray((y_end.fract() * x_gap * COLOR_FILL._r as f32) as u8);
+        let color_1 = Pixel::gray(((1. - y_end.fract()) * x_gap * COLOR_FILL.0 as f32) as u8);
+        let color_2 = Pixel::gray((y_end.fract() * x_gap * COLOR_FILL.0 as f32) as u8);
         if steep {
             self.put_pixel(ypxl2, xpxl2, color_1);
             self.put_pixel(ypxl2 + 1., xpxl2, color_2);
@@ -216,16 +202,16 @@ impl Canvas {
 
         if steep {
             for x in xpxl1 as i32 + 1..xpxl2 as i32 {
-                let color_1 = Pixel::gray(((1. - intery.fract()) * COLOR_FILL._r as f32) as u8);
-                let color_2 = Pixel::gray((intery.fract() * COLOR_FILL._r as f32) as u8);
+                let color_1 = Pixel::gray(((1. - intery.fract()) * COLOR_FILL.0 as f32) as u8);
+                let color_2 = Pixel::gray((intery.fract() * COLOR_FILL.0 as f32) as u8);
                 self.put_pixel(intery.trunc(), x as f32, color_1);
                 self.put_pixel(intery.trunc() + 1., x as f32, color_2);
                 intery += gradient;
             }
         } else {
             for x in xpxl1 as i32 + 1..xpxl2 as i32 {
-                let color_1 = Pixel::gray(((1. - intery.fract()) * COLOR_FILL._r as f32) as u8);
-                let color_2 = Pixel::gray((intery.fract() * COLOR_FILL._r as f32) as u8);
+                let color_1 = Pixel::gray(((1. - intery.fract()) * COLOR_FILL.0 as f32) as u8);
+                let color_2 = Pixel::gray((intery.fract() * COLOR_FILL.0 as f32) as u8);
                 self.put_pixel(x as f32, intery.trunc(), color_1);
                 self.put_pixel(x as f32, intery.trunc() + 1., color_2);
                 intery += gradient;
@@ -283,7 +269,7 @@ impl Canvas {
                 self.put_pixel(
                     x + x_offset,
                     y + y_offset,
-                    Pixel::gray((COLOR_FILL._r as f32 * value) as u8),
+                    Pixel::gray((COLOR_FILL.0 as f32 * value) as u8),
                 );
             }
         }
@@ -312,17 +298,9 @@ impl Canvas {
         self.buffer.fill(color);
     }
 
-    /// Consumes `Canvas` and returns its underlying storage as raw byte vector.
+    /// Consumes `Canvas` and returns its single-channel coverage bytes.
     pub(super) fn into_raw(self) -> Vec<u8> {
-        // SAFETY This is safe since we use `repr(packed)` on `Pixel` struct for underlying storage
-        // of the `Canvas` buffer which consists of three u8 values.
-        unsafe {
-            let capacity = self.buffer.capacity() * mem::size_of::<Pixel>();
-            let len = self.buffer.len() * mem::size_of::<Pixel>();
-            let buf = self.buffer.as_ptr() as *mut u8;
-            mem::forget(self.buffer);
-            Vec::from_raw_parts(buf, len, capacity)
-        }
+        self.buffer.into_iter().map(|pixel| pixel.0).collect()
     }
 }
 

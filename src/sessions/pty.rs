@@ -1,5 +1,7 @@
 use super::*;
 
+const PTY_READ_BUFFER: usize = 32 * 1024;
+
 fn env_nonempty(key: &str) -> Option<String> {
     std::env::var(key)
         .ok()
@@ -86,11 +88,11 @@ impl Session {
         let pair = native_pty_system()
             .openpty(PtySize::default())
             .map_err(|e| e.to_string())?;
-        let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+        let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
         #[cfg(unix)]
-        let mut reader = interruptible_reader(&*pair.master)?;
+        let reader = interruptible_reader(&*pair.master)?;
         #[cfg(not(unix))]
-        let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+        let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
         let child = pair
             .slave
             .spawn_command(command)
@@ -102,178 +104,29 @@ impl Session {
             revision: AtomicU64::new(1),
             bells: AtomicU64::new(0),
             input_epoch: AtomicU64::new(0),
+            check_images: AtomicBool::new(false),
+            has_agent: AtomicBool::new(false),
             input_wait_ns: AtomicU64::new(0),
             input_total_ns: AtomicU64::new(0),
             input_count: AtomicU64::new(0),
             input: InputQueue::default(),
             osc: Mutex::new(Default::default()),
             dnd: Mutex::new(Default::default()),
-            info: Mutex::new(SessionInfo {
-                id,
-                cwd,
-                title: String::new(),
-                icon_name: String::new(),
-                context: None,
-                comment: String::new(),
-                user_vars: Vec::new(),
-                state: "running".into(),
-                exit_code: None,
-                error: None,
-                input_warning: None,
-                pid,
-                progress: None,
-                activity: None,
-                current_cwd: None,
-                mouse_shape: "text".into(),
-                at_prompt: false,
-                shell_phase: "unknown".into(),
-                last_command: None,
-                last_exit_code: None,
-                status_revision: 0,
-                status: TerminalStatusInfo::default(),
-            }),
+            info: Mutex::new(SessionInfo::new(id, cwd, "running", pid)),
             status: Mutex::new(StatusState::default()),
             control: Mutex::new(Control {
                 master: Some(pair.master),
                 child,
             }),
             closed: AtomicBool::new(false),
+            close_wake: (Mutex::new(false), Condvar::new()),
             workers: Mutex::new(Vec::new()),
         });
 
         session.set_colors(colors.0, colors.1);
-        let read_session = session.clone();
-        let read_thread = thread::spawn(move || {
-            let mut buffer = [0; 8192];
-            while !read_session.closed.load(Ordering::Acquire) {
-                match reader.read(&mut buffer) {
-                    Ok(0) => break,
-                    Ok(count) => read_session.output(&buffer[..count]),
-                    Err(e)
-                        if matches!(
-                            e.kind(),
-                            std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock
-                        ) =>
-                    {
-                        read_session.flush_output(false);
-                        #[cfg(unix)]
-                        wait_for_output(&reader);
-                        #[cfg(not(unix))]
-                        thread::sleep(Duration::from_millis(4));
-                    }
-                    // A PTY master commonly returns EIO when the slave closes.
-                    Err(e) if cfg!(unix) && e.raw_os_error() == Some(libc::EIO) => break,
-                    Err(e) => {
-                        read_session.fail(format!("Reading terminal: {e}"));
-                        break;
-                    }
-                }
-            }
-            if !read_session.closed.load(Ordering::Acquire) {
-                read_session.flush_output(true);
-            }
-        });
-
-        let write_session = session.clone();
-        let write_thread = thread::spawn(move || {
-            while !write_session.closed.load(Ordering::Acquire) {
-                let Some(batch) = write_session.input.next() else {
-                    break;
-                };
-                let mut remaining = batch.bytes.as_slice();
-                while !remaining.is_empty() && !write_session.closed.load(Ordering::Acquire) {
-                    match writer.write(remaining) {
-                        Ok(0) => {
-                            write_session.fail("Terminal input closed".into());
-                            return;
-                        }
-                        Ok(count) => remaining = &remaining[count..],
-                        Err(e)
-                            if matches!(
-                                e.kind(),
-                                std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock
-                            ) =>
-                        {
-                            thread::sleep(Duration::from_millis(2))
-                        }
-                        Err(e) => {
-                            write_session.fail(format!("Writing terminal: {e}"));
-                            return;
-                        }
-                    }
-                }
-                if remaining.is_empty() && write_session.input.delivered(&batch) {
-                    write_session.revision.fetch_add(1, Ordering::Release);
-                }
-            }
-        });
-
-        let wait_session = session.clone();
-        let wait_thread = thread::spawn(move || {
-            let mut closing_since = None;
-            loop {
-                // Reaping and close serialize on the same lock. In particular,
-                // close never signals a PID/group after it has been reaped and
-                // possibly reused by an unrelated process.
-                let mut control = wait_session.control.lock().unwrap();
-                match control.child.try_wait() {
-                    Ok(Some(status)) => {
-                        let mut programs = wait_session.status.lock().unwrap();
-                        programs
-                            .records
-                            .retain(|_, record| result_state(record.state));
-                        programs.agent = None;
-                        let mut info = wait_session.info.lock().unwrap();
-                        info.status.agent_app = None;
-                        info.exit_code = Some(status.exit_code());
-                        info.progress = None;
-                        info.activity = aggregate(&programs.records);
-                        info.mouse_shape = "text".into();
-                        info.at_prompt = false;
-                        info.shell_phase = "unknown".into();
-                        if !wait_session.closed.load(Ordering::Acquire) {
-                            info.state = "exited".into();
-                            if status.exit_code() != 0 {
-                                crate::notifications::record(
-                                    "app",
-                                    "warning",
-                                    Some(&info.id),
-                                    "Terminal exited",
-                                    &format!("Process exited with code {}.", status.exit_code()),
-                                    &info.title,
-                                );
-                            }
-                        }
-                        wait_session.input.close();
-                        wait_session.revision.fetch_add(1, Ordering::Release);
-                        break;
-                    }
-                    Ok(None) => {
-                        wait_session.check_agent_foreground(&control);
-                    }
-                    Err(e) => {
-                        wait_session.fail(format!("Waiting for shell: {e}"));
-                        break;
-                    }
-                }
-                if wait_session.closed.load(Ordering::Acquire) {
-                    let since = closing_since.get_or_insert_with(Instant::now);
-                    if since.elapsed() >= Duration::from_millis(50) {
-                        // Give an interactive shell time to HUP its background
-                        // jobs before forcing a shell that ignores hangup.
-                        #[cfg(unix)]
-                        if let Some(pid) = control.child.process_id() {
-                            unsafe {
-                                libc::killpg(pid as libc::pid_t, libc::SIGKILL);
-                            }
-                        }
-                        let _ = control.child.kill();
-                    }
-                }
-                drop(control);
-                thread::sleep(Duration::from_millis(10));
-            }
-        });
+        let read_thread = spawn_read_thread(session.clone(), reader);
+        let write_thread = spawn_write_thread(session.clone(), writer);
+        let wait_thread = spawn_wait_thread(session.clone());
         session
             .workers
             .lock()
@@ -290,6 +143,7 @@ impl Session {
                 .is_some_and(|current| current != group)
         {
             status.agent = None;
+            self.has_agent.store(false, Ordering::Release);
             self.info.lock().unwrap().status.agent_app = None;
             self.revision.fetch_add(1, Ordering::Release);
         }
@@ -316,6 +170,7 @@ impl Session {
             })
         });
         if let Some(Err(error)) = result {
+            drop(emulator);
             self.fail(format!("Resizing terminal: {error}"));
             return;
         }
@@ -333,19 +188,16 @@ impl Session {
         let mut status = self.status.lock().unwrap();
         status.records.clear();
         status.agent = None;
+        self.has_agent.store(false, Ordering::Release);
         let mut info = self.info.lock().unwrap();
         let id = info.id.clone();
         let source_title = info.title.clone();
         let changed = info.error.as_ref() != Some(&error);
         info.state = "error".into();
         info.error = Some(error.clone());
-        info.progress = None;
-        info.activity = None;
-        info.status.agent_app = None;
-        info.mouse_shape = "text".into();
-        info.at_prompt = false;
-        info.shell_phase = "unknown".into();
+        info.clear_transient();
         drop(info);
+        drop(status);
         if changed {
             crate::notifications::record(
                 "app",
@@ -398,19 +250,180 @@ impl Session {
         let mut status = self.status.lock().unwrap();
         status.records.clear();
         status.agent = None;
-        {
+        self.has_agent.store(false, Ordering::Release);
+        let session_id = {
             let mut info = self.info.lock().unwrap();
             info.state = "closed".into();
-            info.progress = None;
-            info.activity = None;
-            info.status.agent_app = None;
             info.current_cwd = None;
-            info.mouse_shape = "text".into();
-            info.at_prompt = false;
-            info.shell_phase = "unknown".into();
+            info.clear_transient();
+            info.id.clone()
+        };
+        drop(status);
+        drop(control);
+        {
+            let (lock, cvar) = &self.close_wake;
+            *lock.lock().unwrap() = true;
+            cvar.notify_all();
         }
+        crate::notifications::clear_session_external(&session_id);
         self.revision.fetch_add(1, Ordering::Release);
     }
+}
+
+#[cfg(unix)]
+type PtyReader = std::fs::File;
+#[cfg(not(unix))]
+type PtyReader = Box<dyn Read + Send>;
+
+fn spawn_read_thread(session: Arc<Session>, mut reader: PtyReader) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut buffer = vec![0u8; PTY_READ_BUFFER];
+        while !session.closed.load(Ordering::Acquire) {
+            match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(count) => session.output(&buffer[..count]),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    session.flush_output(false);
+                    #[cfg(unix)]
+                    wait_for_output(&reader);
+                    #[cfg(not(unix))]
+                    thread::sleep(Duration::from_millis(4));
+                }
+                // A PTY master commonly returns EIO when the slave closes.
+                Err(e) if cfg!(unix) && e.raw_os_error() == Some(libc::EIO) => break,
+                Err(e) => {
+                    session.fail(format!("Reading terminal: {e}"));
+                    break;
+                }
+            }
+        }
+        if !session.closed.load(Ordering::Acquire) {
+            session.flush_output(true);
+        }
+    })
+}
+
+fn spawn_write_thread(
+    session: Arc<Session>,
+    mut writer: Box<dyn Write + Send>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        while !session.closed.load(Ordering::Acquire) {
+            let Some(batch) = session.input.next() else {
+                break;
+            };
+            let mut remaining = batch.bytes.as_slice();
+            while !remaining.is_empty() && !session.closed.load(Ordering::Acquire) {
+                match writer.write(remaining) {
+                    Ok(0) => {
+                        session.fail("Terminal input closed".into());
+                        return;
+                    }
+                    Ok(count) => remaining = &remaining[count..],
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    Err(e) => {
+                        session.fail(format!("Writing terminal: {e}"));
+                        return;
+                    }
+                }
+            }
+            if remaining.is_empty() && session.input.delivered(&batch) {
+                session.revision.fetch_add(1, Ordering::Release);
+            }
+        }
+    })
+}
+
+fn spawn_wait_thread(session: Arc<Session>) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut closing_since = None;
+        loop {
+            // Reaping and close serialize on the same lock. In particular,
+            // close never signals a PID/group after it has been reaped and
+            // possibly reused by an unrelated process.
+            let mut control = session.control.lock().unwrap();
+            match control.child.try_wait() {
+                Ok(Some(status)) => {
+                    let mut programs = session.status.lock().unwrap();
+                    programs
+                        .records
+                        .retain(|_, record| result_state(record.state));
+                    programs.agent = None;
+                    session.has_agent.store(false, Ordering::Release);
+                    let mut info = session.info.lock().unwrap();
+                    info.exit_code = Some(status.exit_code());
+                    info.clear_transient();
+                    info.activity = aggregate(&programs.records);
+                    let exit_notice = if !session.closed.load(Ordering::Acquire) {
+                        info.state = "exited".into();
+                        (status.exit_code() != 0)
+                            .then(|| (info.id.clone(), info.title.clone(), status.exit_code()))
+                    } else {
+                        None
+                    };
+                    drop(info);
+                    drop(programs);
+                    drop(control);
+                    if let Some((id, source_title, code)) = exit_notice {
+                        crate::notifications::record(
+                            "app",
+                            "warning",
+                            Some(&id),
+                            "Terminal exited",
+                            &format!("Process exited with code {code}."),
+                            &source_title,
+                        );
+                    }
+                    session.input.close();
+                    session.revision.fetch_add(1, Ordering::Release);
+                    break;
+                }
+                Ok(None) => {
+                    if session.has_agent.load(Ordering::Acquire) {
+                        session.check_agent_foreground(&control);
+                    }
+                }
+                Err(e) => {
+                    drop(control);
+                    session.fail(format!("Waiting for shell: {e}"));
+                    break;
+                }
+            }
+            let closing = session.closed.load(Ordering::Acquire);
+            if closing {
+                let since = closing_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= Duration::from_millis(50) {
+                    // Give an interactive shell time to HUP its background
+                    // jobs before forcing a shell that ignores hangup.
+                    #[cfg(unix)]
+                    if let Some(pid) = control.child.process_id() {
+                        unsafe {
+                            libc::killpg(pid as libc::pid_t, libc::SIGKILL);
+                        }
+                    }
+                    let _ = control.child.kill();
+                }
+            }
+            drop(control);
+            let wait = if closing || session.has_agent.load(Ordering::Acquire) {
+                Duration::from_millis(10)
+            } else {
+                Duration::from_millis(25)
+            };
+            let (lock, cvar) = &session.close_wake;
+            let guard = lock.lock().unwrap();
+            if !*guard {
+                let _ = cvar.wait_timeout(guard, wait).unwrap();
+            } else if closing {
+                drop(guard);
+                thread::sleep(wait);
+            }
+        }
+    })
 }
 
 // Wake as soon as the child supplies another chunk instead of adding a

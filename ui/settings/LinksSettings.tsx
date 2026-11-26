@@ -1,6 +1,6 @@
 import { token, View, Text, type Signal } from "nsh";
-import { Button, Input, Radio, RadioGroup, Switch } from "nsh/base";
-import { fieldClass, IconButton } from "../shared/controls";
+import { Button, Input, Radio, RadioGroup } from "nsh/base";
+import { fieldClass, IconButton, SwitchRow } from "../shared/controls";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { LinkEditor, LinkRule } from "../workspace/workspace-snapshot";
@@ -80,9 +80,9 @@ export function LinksSettings(props: {
           placeholder="http, https, mailto, tel" maxLength={512} class={fieldClass} />
         <Type role="caption">Leave empty to allow every scheme NSH considers safe. A list narrows both OSC 8 and plain-text URLs.</Type>
       </View>
-      <Toggle label="Detect plain-text URLs" detail="Hovering a URL underlines it and Cmd+click opens it."
+      <SwitchRow label="Detect plain-text URLs" detail="Hovering a URL underlines it and Cmd+click opens it."
         testID="link-detect-urls" checked={props.linkUrls()} onChange={(checked) => props.linkUrls.set(checked)} />
-      <Toggle label="Detect local paths" detail="Paths must exist; file:// targets follow the same rule."
+      <SwitchRow label="Detect local paths" detail="Paths must exist; file:// targets follow the same rule."
         testID="link-detect-paths" checked={props.linkPaths()} onChange={(checked) => props.linkPaths.set(checked)} />
     </View>
 
@@ -125,24 +125,5 @@ export function LinksSettings(props: {
     </View>
 
     <Type role="caption" tone="muted-foreground">⌘⇧O opens the link under the pointer. Right-click a link for Open, Copy, Files and Finder actions.</Type>
-  </View>;
-}
-
-function Toggle(props: {
-  label: string;
-  detail: string;
-  testID: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return <View class="flex-row items-center gap-2">
-    <View class="min-w-0 flex-1 gap-0.5">
-      <Type role="body">{props.label}</Type>
-      <Type role="caption">{props.detail}</Type>
-    </View>
-    <Switch testID={props.testID} accessibilityLabel={props.label} checked={props.checked}
-      onChange={({ checked }) => props.onChange(checked)}
-      class="shrink-0" trackClass="h-5 w-8 rounded-full bg-muted p-0.5 checked:bg-primary transition-colors"
-      thumbClass="h-4 w-4 rounded-full bg-background checked:translate-x-3 transition-transform" />
   </View>;
 }

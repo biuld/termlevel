@@ -1,7 +1,7 @@
 import { Scroll, token, View } from "nsh";
 import { Button, Checkbox, Input, ResizablePanel, ResizablePanelGroup, Tree } from "nsh/base";
 
-import { Action, AppDialog, DialogActions, DialogKeys, Hint, IconButton } from "../../shared/controls";
+import { Action, AppDialog, DialogActions, DialogKeys, Hint, IconButton, resizeHandleClass } from "../../shared/controls";
 
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
@@ -33,7 +33,7 @@ export function HistoryPanel(props: HistoryProps) {
     openDeleteDialog, deleteBranch, openWorktreeDialog, openRemoveDialog, openWorktree,
     toggleWorktreeLock, createBranch, createWorktree, removeWorktree,
   } = actions;
-  const { renderBranchItem, WorktreeRowView, commitPane, detailWide, detailNarrow } = views;
+  const { renderBranchItem, WorktreeRowView, CommitPane, DetailWide, DetailNarrow } = views;
   return <View testID="history-panel" class="min-h-0 flex-1 flex-col">
     <View class="h-(--height-toolbar) shrink-0 flex-row items-center gap-2 border-b border-border px-3">
       <If when={!(searchOpen() && (store.canvasSize().width || 1200) < 650)}><Icon name="gitBranch" size={14} color={token("icon")} /></If>
@@ -124,7 +124,7 @@ export function HistoryPanel(props: HistoryProps) {
         </View>
       </If>
       <ResizablePanelGroup class="min-h-0 flex-1"
-        handleClass="bg-transparent group-hover:bg-sidebar-border group-active:bg-ring"
+        handleClass={resizeHandleClass}
         handleAccessibilityLabel="Resize history panes">
         <ResizablePanel size={wide() ? 252 : 220} minSize={180} maxSize={340}>
           <View class="h-full min-h-0 flex-col border-r border-border">
@@ -183,7 +183,7 @@ export function HistoryPanel(props: HistoryProps) {
                 <Scroll testID="history-worktree-list" class="min-h-0 flex-1" contentClass="flex-col py-1">
                   <View class="relative flex-col">
                     <Each of={worktrees()} key={(worktree) => worktree.path}>
-                      {(worktree) => <WorktreeRowView worktree={worktree()} />}
+                      {(worktree) => <WorktreeRowView worktree={worktree} />}
                     </Each>
                     <If when={selectedWorktreeIndex() >= 0}>
                       <View class="absolute left-0 right-0 bg-primary/20"
@@ -228,21 +228,21 @@ export function HistoryPanel(props: HistoryProps) {
         </ResizablePanel>
 
         <ResizablePanel minSize={320}>
-          <If when={wide()}>{commitPane()}</If>
+          <If when={wide()}><CommitPane /></If>
           <If when={!wide()}>
             <ResizablePanelGroup axis="vertical" class="h-full min-h-0"
-              handleClass="bg-transparent group-hover:bg-sidebar-border group-active:bg-ring"
+              handleClass={resizeHandleClass}
               handleAccessibilityLabel="Resize commits and commit details">
-              <ResizablePanel minSize={180}>{commitPane()}</ResizablePanel>
+              <ResizablePanel minSize={180}><CommitPane /></ResizablePanel>
               {/* A drag still grows the next panel past maxSize. Leave it uncapped. */}
-              <ResizablePanel size={300} minSize={170}>{detailNarrow()}</ResizablePanel>
+              <ResizablePanel size={300} minSize={170}><DetailNarrow /></ResizablePanel>
             </ResizablePanelGroup>
           </If>
         </ResizablePanel>
 
         {/* Keep the growing side uncapped so the handle cannot pass its edge. */}
         <ResizablePanel size={390} minSize={300} visible={wide()}>
-          {detailWide()}
+          <DetailWide />
         </ResizablePanel>
       </ResizablePanelGroup>
     </If>

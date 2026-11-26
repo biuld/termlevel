@@ -114,6 +114,7 @@ fn relative_path_uses_the_working_directory_and_suffix() {
             path: dir.0.join("src/main.rs"),
             line: Some(12),
             column: Some(3),
+            is_dir: false,
         }
     );
     assert!(found.hint.ends_with("src/main.rs:12:3"));
@@ -131,6 +132,7 @@ fn absolute_path_is_resolved() {
             path: dir.0.join("main.rs"),
             line: None,
             column: None,
+            is_dir: false,
         }
     );
 }
@@ -166,6 +168,7 @@ fn osc8_file_url_and_uppercase_scheme_are_supported() {
             path: file,
             line: None,
             column: None,
+            is_dir: false,
         }
     );
     let runs = [run_with("open", Some("HTTPS://EXAMPLE.COM"))];
@@ -192,6 +195,7 @@ fn file_uri_keeps_a_line_suffix() {
             path: file,
             line: Some(12),
             column: None,
+            is_dir: false,
         }
     );
 }
@@ -228,6 +232,7 @@ fn published_rows_carry_osc8_and_relative_paths() {
             path: dir.0.join("src/main.rs"),
             line: Some(7),
             column: Some(2),
+            is_dir: false,
         }
     );
 }
@@ -250,6 +255,7 @@ fn published_rows_map_columns_after_wide_text() {
             path: dir.0.join("main.rs"),
             line: Some(2),
             column: None,
+            is_dir: false,
         }
     );
 }
@@ -286,6 +292,7 @@ fn toggles_disable_plain_text_but_not_osc8() {
             path: file,
             line: Some(12),
             column: None,
+            is_dir: false,
         }
     );
     // URL-like tokens stay off when URL detection is disabled.

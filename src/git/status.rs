@@ -9,39 +9,37 @@ pub(super) fn status_sync(root: &str) -> RepoStatus {
         Ok(path) => path,
         Err(error) => return RepoStatus::failed(error),
     };
-    let inside = match run_capture(
+    let parsed = match run_capture(
         &git,
         Some(&root),
-        &["rev-parse", "--is-inside-work-tree"],
+        &[
+            "rev-parse",
+            "--is-inside-work-tree",
+            "--show-toplevel",
+            "--absolute-git-dir",
+        ],
         STATUS_TIMEOUT,
-        1024,
+        16 * 1024,
     ) {
-        Ok(output) if output.status.success() => {
-            String::from_utf8_lossy(&output.stdout).trim().to_string()
-        }
+        Ok(output) if output.status.success() => output,
         Ok(output) => return not_repo_or_failed(&output),
         Err(error) => return RepoStatus::failed(error),
     };
+    let text = String::from_utf8_lossy(&parsed.stdout);
+    let mut lines = text.lines();
+    let inside = lines.next().unwrap_or("").trim();
     if inside != "true" {
         return RepoStatus::empty();
     }
-    let top = match run_capture(
-        &git,
-        Some(&root),
-        &["rev-parse", "--show-toplevel"],
-        STATUS_TIMEOUT,
-        8192,
-    ) {
-        Ok(output) if output.status.success() => output.stdout,
-        Ok(output) => return RepoStatus::failed(stderr_message(&output)),
-        Err(error) => return RepoStatus::failed(error),
-    };
-    let repo_root = PathBuf::from(String::from_utf8_lossy(&top).trim().to_string());
+    let repo_root = PathBuf::from(lines.next().unwrap_or("").trim());
     if repo_root.as_os_str().is_empty() {
         return RepoStatus::failed("Git did not report a repository root.".into());
     }
-    let operation = git_dir_for(&repo_root)
-        .as_deref()
+    let operation = lines
+        .next()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(Path::new)
         .and_then(operation_in_progress);
     let output = match run_capture(
         &git,
@@ -224,23 +222,6 @@ pub(super) fn parse_unmerged(line: &str) -> Option<RepoEntry> {
         conflicted: true,
         kind: "unmerged".into(),
     })
-}
-
-pub(super) fn git_dir_for(repo_root: &Path) -> Option<PathBuf> {
-    let dot_git = repo_root.join(".git");
-    if dot_git.is_dir() {
-        return Some(dot_git);
-    }
-    if dot_git.is_file() {
-        let text = std::fs::read_to_string(&dot_git).ok()?;
-        let path = PathBuf::from(text.strip_prefix("gitdir:")?.trim());
-        return Some(if path.is_absolute() {
-            path
-        } else {
-            repo_root.join(path)
-        });
-    }
-    None
 }
 
 pub(super) fn operation_in_progress(git_dir: &Path) -> Option<String> {

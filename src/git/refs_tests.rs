@@ -74,7 +74,7 @@ fn twenty_thousand_long_remote_refs_are_paged_and_unchanged_reads_send_no_rows()
     let mut log = log_sync(dir.to_str().unwrap(), "", 200, 0);
     assert!(log.error.is_none());
     assert_eq!(log.commits.len(), 1);
-    decorations::apply(&owner, &mut log.commits[0]);
+    decorations::apply(&owner, dir.to_str().unwrap(), &mut log.commits[0]);
     assert!(log.commits[0].refs.len() <= 8);
     assert_eq!(log.commits[0].ref_count, 20_002);
     owner

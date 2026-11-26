@@ -130,7 +130,6 @@ pub struct SessionInfo {
     pub status: TerminalStatusInfo,
 }
 
-/// Outcome of the one ordered mouse input path.
 pub(super) const STATUS_RECORD_LIMIT: usize = 256;
 
 #[derive(Clone)]
@@ -195,7 +194,6 @@ pub(super) fn clean_status_text(text: &str, limit: usize) -> String {
         .collect()
 }
 
-/// Decode OSC 7 URIs and ConEmu/iTerm2 bare paths into an absolute local path.
 fn status_rank(state: ProgramStatusState) -> u8 {
     match state {
         ProgramStatusState::Blocked => 4,
@@ -397,6 +395,42 @@ fn resolve_status(info: &SessionInfo) -> TerminalStatusInfo {
 }
 
 impl SessionInfo {
+    pub(super) fn new(id: String, cwd: String, state: &'static str, pid: Option<u32>) -> Self {
+        Self {
+            id,
+            cwd,
+            current_cwd: None,
+            title: String::new(),
+            icon_name: String::new(),
+            state: state.into(),
+            exit_code: None,
+            error: None,
+            input_warning: None,
+            pid,
+            progress: None,
+            activity: None,
+            context: None,
+            comment: String::new(),
+            user_vars: Vec::new(),
+            mouse_shape: "text".into(),
+            at_prompt: false,
+            shell_phase: "unknown".into(),
+            last_command: None,
+            last_exit_code: None,
+            status_revision: 0,
+            status: TerminalStatusInfo::default(),
+        }
+    }
+
+    pub(super) fn clear_transient(&mut self) {
+        self.progress = None;
+        self.activity = None;
+        self.status.agent_app = None;
+        self.mouse_shape = "text".into();
+        self.at_prompt = false;
+        self.shell_phase = "unknown".into();
+    }
+
     pub(super) fn resolved(mut self) -> Self {
         self.status = resolve_status(&self);
         self

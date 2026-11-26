@@ -5,6 +5,45 @@ impl State {
         grid_runs_from(cells, &self.colors, self.foreground, self.background)
     }
 }
+
+fn convert_style(
+    raw_style: termlevel_ghostty_vt::Style,
+    colors: &Colors,
+    foreground: Rgb,
+    background: Rgb,
+) -> TerminalStyle {
+    let mut style = TerminalStyle::default();
+    let convert = |color, effective: Rgb, default: Rgb| match color {
+        StyleColor::Default => {
+            if effective != default {
+                Some(TerminalColor::Rgb(effective.r, effective.g, effective.b))
+            } else {
+                None
+            }
+        }
+        StyleColor::Palette(n) => {
+            let rgb = colors.palette[n as usize];
+            if rgb == indexed_color(n) {
+                Some(TerminalColor::Indexed(n))
+            } else {
+                Some(TerminalColor::Rgb(rgb.r, rgb.g, rgb.b))
+            }
+        }
+        StyleColor::Rgb(rgb) => Some(TerminalColor::Rgb(rgb.r, rgb.g, rgb.b)),
+    };
+    style.fg = convert(raw_style.foreground, colors.foreground, foreground);
+    style.bg = convert(raw_style.background, colors.background, background);
+    let flags = raw_style.flags;
+    style.bold = flags & raw::GHOSTTY_STYLE_FLAG_BOLD != 0;
+    style.dim = flags & raw::GHOSTTY_STYLE_FLAG_FAINT != 0;
+    style.italic = flags & raw::GHOSTTY_STYLE_FLAG_ITALIC != 0;
+    style.underline = flags & raw::GHOSTTY_STYLE_UNDERLINE_MASK != 0;
+    style.strikethrough = flags & raw::GHOSTTY_STYLE_FLAG_STRIKETHROUGH != 0;
+    style.inverse = flags & raw::GHOSTTY_STYLE_FLAG_INVERSE != 0;
+    style.hidden = flags & raw::GHOSTTY_STYLE_FLAG_INVISIBLE != 0;
+    style
+}
+
 pub(super) fn grid_runs_from(
     cells: &[GridCell],
     colors: &Colors,
@@ -12,6 +51,8 @@ pub(super) fn grid_runs_from(
     background: Rgb,
 ) -> Vec<GridRun> {
     let mut spans: Vec<GridRun> = Vec::new();
+    let mut last_ascii = false;
+    let mut cached_style: Option<(termlevel_ghostty_vt::Style, TerminalStyle)> = None;
     for cell in cells {
         if matches!(
             cell.wide,
@@ -19,35 +60,14 @@ pub(super) fn grid_runs_from(
         ) {
             continue;
         }
-        let mut style = TerminalStyle::default();
-        let convert = |color, effective: Rgb, default: Rgb| match color {
-            StyleColor::Default => {
-                if effective != default {
-                    Some(TerminalColor::Rgb(effective.r, effective.g, effective.b))
-                } else {
-                    None
-                }
+        let style = match cached_style {
+            Some((prev, converted)) if prev == cell.style => converted,
+            _ => {
+                let converted = convert_style(cell.style, colors, foreground, background);
+                cached_style = Some((cell.style, converted));
+                converted
             }
-            StyleColor::Palette(n) => {
-                let rgb = colors.palette[n as usize];
-                if rgb == indexed_color(n) {
-                    Some(TerminalColor::Indexed(n))
-                } else {
-                    Some(TerminalColor::Rgb(rgb.r, rgb.g, rgb.b))
-                }
-            }
-            StyleColor::Rgb(rgb) => Some(TerminalColor::Rgb(rgb.r, rgb.g, rgb.b)),
         };
-        style.fg = convert(cell.style.foreground, colors.foreground, foreground);
-        style.bg = convert(cell.style.background, colors.background, background);
-        let flags = cell.style.flags;
-        style.bold = flags & raw::GHOSTTY_STYLE_FLAG_BOLD != 0;
-        style.dim = flags & raw::GHOSTTY_STYLE_FLAG_FAINT != 0;
-        style.italic = flags & raw::GHOSTTY_STYLE_FLAG_ITALIC != 0;
-        style.underline = flags & raw::GHOSTTY_STYLE_UNDERLINE_MASK != 0;
-        style.strikethrough = flags & raw::GHOSTTY_STYLE_FLAG_STRIKETHROUGH != 0;
-        style.inverse = flags & raw::GHOSTTY_STYLE_FLAG_INVERSE != 0;
-        style.hidden = flags & raw::GHOSTTY_STYLE_FLAG_INVISIBLE != 0;
         let col = cell.column as usize;
         let width = if cell.wide == raw::GHOSTTY_CELL_WIDE_WIDE {
             2
@@ -59,9 +79,10 @@ pub(super) fn grid_runs_from(
         } else {
             cell.text.as_str()
         };
-        if text.is_ascii()
+        let is_ascii = text.is_ascii();
+        if is_ascii
+            && last_ascii
             && let Some(last) = spans.last_mut()
-            && last.run.text.is_ascii()
             && last.run.style == style
             && last.selected == cell.selected
             && last.hyperlink == cell.hyperlink
@@ -77,6 +98,7 @@ pub(super) fn grid_runs_from(
                 cells: width,
                 run: TerminalRun::new(text.to_owned(), style),
             });
+            last_ascii = is_ascii;
         }
     }
     if let Some(last) = spans.last_mut()

@@ -51,6 +51,7 @@ impl Session {
             Err(error) => self.fail(format!("Encoding terminal input: {error}")),
         }
     }
+
     /// Max lock wait and total encode+send time for input since the last call.
     /// Diagnostic only: the counters are reset by the display summary.
     pub(crate) fn input_probe(&self) -> (u64, u64, u64) {
@@ -60,6 +61,7 @@ impl Session {
             self.input_total_ns.swap(0, Ordering::Relaxed),
         )
     }
+
     fn observe_input(&self, started: Instant, waited: Duration) {
         self.input_count.fetch_add(1, Ordering::Relaxed);
         self.input_wait_ns
@@ -67,25 +69,30 @@ impl Session {
         self.input_total_ns
             .fetch_max(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
     }
-    pub(crate) fn text_input(&self, text: &str) {
+
+    fn encode_timed(
+        &self,
+        bump_epoch: bool,
+        encode: impl FnOnce(&mut GhosttyEmulator) -> Result<Vec<u8>, String>,
+    ) {
         let started = Instant::now();
-        self.input_epoch.fetch_add(1, Ordering::Release);
+        if bump_epoch {
+            self.input_epoch.fetch_add(1, Ordering::Release);
+        }
         let lock_at = Instant::now();
-        let encoded = self.emulator.lock().unwrap().encode_text(text);
+        let encoded = encode(&mut self.emulator.lock().unwrap());
         let waited = lock_at.elapsed();
         self.encoded_input(encoded);
         self.observe_input(started, waited);
     }
+
+    pub(crate) fn text_input(&self, text: &str) {
+        self.encode_timed(true, |emulator| emulator.encode_text(text));
+    }
+
     pub(crate) fn key_input(&self, event: &termlevel_ghostty_vt::KeyEvent<'_>) {
-        let started = Instant::now();
-        if event.action != termlevel_ghostty_vt::raw::GHOSTTY_KEY_ACTION_RELEASE {
-            self.input_epoch.fetch_add(1, Ordering::Release);
-        }
-        let lock_at = Instant::now();
-        let encoded = self.emulator.lock().unwrap().encode_key(event);
-        let waited = lock_at.elapsed();
-        self.encoded_input(encoded);
-        self.observe_input(started, waited);
+        let bump = event.action != termlevel_ghostty_vt::raw::GHOSTTY_KEY_ACTION_RELEASE;
+        self.encode_timed(bump, |emulator| emulator.encode_key(event));
     }
 
     /// Encodes mouse reports only when the terminal's current mode accepts
@@ -133,10 +140,10 @@ impl Session {
             // delivery guarantee. A realistic event fits one message, so the
             // sequence is never split; only an absurd burst is chunked.
             self.input_epoch.fetch_add(1, Ordering::Release);
-            if bytes.len() <= 1024 * 1024 {
+            if bytes.len() <= input_queue::INPUT_LIMIT {
                 self.input(&bytes);
             } else {
-                for chunk in bytes.chunks(1024 * 1024) {
+                for chunk in bytes.chunks(input_queue::INPUT_LIMIT) {
                     self.input(chunk);
                 }
             }
@@ -144,6 +151,7 @@ impl Session {
         self.observe_input(started, waited);
         MouseReport::Encoded
     }
+
     /// Clipboard paste. With mode 5522 active this becomes a Kitty paste event.
     pub(crate) fn paste(&self, text: &str) {
         self.paste_source(text, termlevel_ghostty_vt::PasteSource::Clipboard);
@@ -155,14 +163,9 @@ impl Session {
     }
 
     fn paste_source(&self, text: &str, source: termlevel_ghostty_vt::PasteSource) {
-        let started = Instant::now();
-        self.input_epoch.fetch_add(1, Ordering::Release);
-        let lock_at = Instant::now();
-        let encoded = self.emulator.lock().unwrap().paste(text, source);
-        let waited = lock_at.elapsed();
-        self.encoded_input(encoded);
-        self.observe_input(started, waited);
+        self.encode_timed(true, |emulator| emulator.paste(text, source));
     }
+
     pub(crate) fn focus_input(&self, focused: bool) {
         let encoded = self.emulator.lock().unwrap().encode_focus(focused);
         self.encoded_input(encoded);

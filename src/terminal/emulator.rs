@@ -15,11 +15,10 @@ impl GhosttyEmulator {
                 b: 0x1e,
             };
             terminal.set_default_colors(foreground, background)?;
-            terminal.set_default_palette(std::array::from_fn(|n| indexed_color(n as u8)))?;
-            terminal.set_scrollback(scrollback)?;
+            terminal.set_default_palette(DEFAULT_PALETTE)?;
+            let range = terminal.set_scrollback_range(scrollback)?;
             terminal.set_clipboard(Arc::new(crate::clipboard::SystemClipboard))?;
             let colors = terminal.colors()?;
-            let range = terminal.retained_range()?;
             let mouse_shape = terminal.mouse_shape().unwrap_or(MouseShape::Text);
             Ok(Self {
                 state: RefCell::new(State {
@@ -29,6 +28,7 @@ impl GhosttyEmulator {
                     image_renderer: RenderState::new()?,
                     frame: None,
                     colors,
+                    colors_dirty: false,
                     range,
                     size,
                     foreground,
@@ -47,13 +47,9 @@ impl GhosttyEmulator {
     }
     pub(crate) fn set_scrollback(&mut self, lines: usize) {
         let state = self.state.get_mut();
-        if let Err(error) = state
-            .terminal
-            .set_scrollback(lines)
-            .map_err(|e| e.to_string())
-            .and_then(|_| state.update())
-        {
-            state.errors.push(error);
+        match state.terminal.set_scrollback_range(lines) {
+            Ok(actual) => state.apply_range(actual),
+            Err(error) => state.errors.push(error.to_string()),
         }
     }
     pub(crate) fn set_colors(&mut self, foreground: Option<Rgb>, background: Option<Rgb>) -> bool {
@@ -108,13 +104,9 @@ impl GhosttyEmulator {
         if !bytes.is_empty() {
             state.last_output = now;
         }
-        if let Err(error) = state
-            .terminal
-            .write(bytes)
-            .map_err(|e| e.to_string())
-            .and_then(|_| state.update())
-        {
-            state.errors.push(error);
+        match state.terminal.write_and_range(bytes) {
+            Ok(actual) => state.apply_range(actual),
+            Err(error) => state.errors.push(error.to_string()),
         }
     }
     pub(crate) fn sync_deadline(&self) -> Option<Instant> {
@@ -199,6 +191,12 @@ impl GhosttyEmulator {
                 false
             }
         }
+    }
+    pub(crate) fn has_graphics(&self) -> bool {
+        self.state.borrow().terminal.has_graphics()
+    }
+    pub(crate) fn next_image_frame(&self) -> Option<u64> {
+        self.state.borrow().next_image_frame
     }
     pub(crate) fn mouse_enabled(&self) -> bool {
         let s = self.state.borrow();
@@ -286,27 +284,11 @@ impl GhosttyEmulator {
             .map_err(|e| e.to_string())
     }
     pub(crate) fn encode_text(&mut self, text: &str) -> Result<Vec<u8>, String> {
-        let state = self.state.get_mut();
-        let mut out = Vec::new();
-        for ch in text.chars() {
-            if ch.is_ascii_control() {
-                out.push(ch as u8);
-                continue;
-            }
-            let mut bytes = [0; 4];
-            let mut event = termlevel_ghostty_vt::KeyEvent::press(
-                raw::GHOSTTY_KEY_UNIDENTIFIED,
-                ch.encode_utf8(&mut bytes),
-            );
-            event.unshifted_codepoint = Some(ch);
-            out.extend(
-                state
-                    .terminal
-                    .encode_key(&event, true)
-                    .map_err(|e| e.to_string())?,
-            );
-        }
-        Ok(out)
+        self.state
+            .get_mut()
+            .terminal
+            .encode_text(text, true)
+            .map_err(|e| e.to_string())
     }
     /// Route a paste through the terminal so mode 5522 can turn a clipboard
     /// paste into a Kitty paste event. Unsafe text falls back to the existing

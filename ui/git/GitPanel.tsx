@@ -1,236 +1,25 @@
-import { groupFilePath } from "../files/git-status";
-import { buildTree } from "./changes-tree";
-import { openChangeInFiles } from "./open-in-files";
-import type { RepositorySession } from "./repository-session";
-import { scopedGit } from "./scoped-git";
-import { batch, cleanup, computed, effect, lifecycle, signal, Text, token, untracked, View } from "nsh";
-import { Runtime } from "termlevel/native";
-import { Button, DiffView, ResizablePanel, ResizablePanelGroup, Tree, type DiffLayout, type TreeEntry } from "nsh/base";
-import { Hint, IconButton } from "../shared/controls";
+import { Text, token, View } from "nsh";
+import { Button, DiffView, ResizablePanel, ResizablePanelGroup, Tree, type TreeEntry } from "nsh/base";
+import { Hint, IconButton, resizeHandleClass } from "../shared/controls";
 import { interfaceFont, monoFont } from "../shared/fonts";
+import { gitScopeLabel, gitStatusColor, slugifyId } from "../shared/format";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
-import type { Workspace } from "../workspace/state";
-import type { GitChange, GitDiffMode, GitRepoStatus, GitTransport } from "./git-types";
-
-
-function statusColor(status: string) {
-  switch (status) {
-    case "A": return token("group-green");
-    case "M": case "T": return token("notification-warning");
-    case "D": case "U": return token("destructive");
-    case "R": case "C": return token("primary");
-    default: return token("muted-foreground");
-  }
-}
-
-function defaultMode(change: GitChange): GitDiffMode {
-  if (change.untracked) return "untracked";
-  if (change.conflicted) return "unstaged";
-  if (change.unstaged) return "unstaged";
-  return "staged";
-}
-
-function effectiveMode(change: GitChange, requested: GitDiffMode): GitDiffMode {
-  if (change.untracked) return "untracked";
-  if (change.conflicted) return "unstaged";
-  if (requested === "staged" && change.staged) return "staged";
-  if (requested === "unstaged" && change.unstaged) return "unstaged";
-  return defaultMode(change);
-}
-
-function errorMessage(error: unknown) {
-  if (error instanceof Error) return error.message;
-  return typeof error === "string" ? error : "Git request failed.";
-}
+import { createChangesState, type GitPanelProps } from "./changes-state";
 
 /** Changed files and the selected patch for one group. */
-export function GitPanel(props: { workspace: Workspace; git: GitTransport; session?: RepositorySession; preview: boolean; root?: () => string; refreshTick?: () => number; rescan?: () => void }) {
-  const store = props.workspace;
-  const saved = props.session?.changesPreferences;
-  const git = scopedGit(props.git);
-  let disposed = false;
-  cleanup(() => { disposed = true; statusGeneration++; diffGeneration++; });
-  const groupId = () => store.workspaceKey();
-
-  const status = signal<GitRepoStatus | null>(null);
-  const statusError = signal("");
-  const loading = signal(true);
-  const refreshing = signal(false);
-  const epoch = signal(0);
-  const diffEpoch = signal(0);
-  const selected = signal<string | null>(saved?.selected ?? null);
-  const expanded = signal<string[]>(saved?.expanded ?? []);
-  const scope = signal<GitDiffMode>(saved?.scope ?? "unstaged");
-  const diffLayout = signal<DiffLayout>(saved?.layout ?? "unified");
-  const patch = signal("");
-  const patchError = signal("");
-  const patchLoading = signal(false);
-
-  const tree = computed(() => buildTree(status()?.changes ?? []));
-  const change = () => tree().changes.get(selected() ?? "");
-  const openablePath = () => {
-    const item = change();
-    const cwd = store.group(groupId())?.cwd;
-    const root = status()?.root;
-    if (!item || !cwd || !root) return null;
-    return groupFilePath(root, cwd, item.path, Runtime.home());
-  };
-  function openSelected(id = selected()) {
-    const item = id ? tree().changes.get(id) : undefined;
-    if (item) openChangeInFiles(store, item.path, status()?.root);
-  }
-  const selectedKey = computed(() => {
-    const item = tree().changes.get(selected() ?? "");
-    return item ? `${item.path}:${item.status}:${item.staged}:${item.unstaged}:${item.untracked}` : "";
-  });
-  const changes = () => status()?.changes ?? [];
-  const failure = () => statusError() || status()?.error || "";
-  const stagedCount = () => changes().filter((item) => item.staged).length;
-  const changedCount = () => changes().filter((item) => item.unstaged && !item.conflicted).length;
-  const untrackedCount = () => changes().filter((item) => item.untracked).length;
-  const conflictCount = () => changes().filter((item) => item.conflicted).length;
-  const clean = () => !!status()?.repo && changes().length === 0;
-
-  let lastRoot = props.root?.() ?? store.group(groupId())?.cwd ?? "";
-  let statusGeneration = 0;
-  let diffGeneration = 0;
-  let foldersInitialized = !!saved;
-  const knownFolders = new Set<string>(saved?.folders ?? []);
-  cleanup(() => { if (props.session) props.session.changesPreferences = {
-    selected: selected(), expanded: expanded(), folders: [...knownFolders], scope: scope(), layout: diffLayout(),
-  }; });
-
-  async function loadStatus() {
-    const group = store.group(groupId());
-    if (!group) {
-      status.set(null);
-      loading.set(false);
-      refreshing.set(false);
-      return;
-    }
-    const generation = ++statusGeneration;
-    loading.set(true);
-    refreshing.set(true);
-    try {
-      const next = await git.status(props.root?.() ?? group.cwd);
-      if (disposed || generation !== statusGeneration) return;
-      status.set(next);
-      statusError.set("");
-      const nextTree = buildTree(next.changes);
-      if (!selected() || !nextTree.changes.has(selected()!)) {
-        selected.set(nextTree.files[0] ?? null);
-      }
-      if (!foldersInitialized) {
-        expanded.set(nextTree.folders);
-        nextTree.folders.forEach((id) => knownFolders.add(id));
-        foldersInitialized = true;
-      } else {
-        const added = nextTree.folders.filter((id) => !knownFolders.has(id));
-        if (added.length) {
-          added.forEach((id) => knownFolders.add(id));
-          expanded.update((all) => [...all, ...added]);
-        }
-      }
-    } catch (error) {
-      if (disposed || generation !== statusGeneration) return;
-      status.set(null);
-      statusError.set(errorMessage(error));
-    } finally {
-      if (generation === statusGeneration) {
-        loading.set(false);
-        refreshing.set(false);
-      }
-    }
-  }
-
-  effect(() => {
-    store.group(groupId())?.cwd;
-    const root = props.root?.() ?? store.group(groupId())?.cwd ?? "";
-    epoch();
-    untracked(() => {
-      if (root !== lastRoot) {
-        lastRoot = root;
-        git.cancel?.();
-        diffGeneration++;
-        selected.set(null);
-        status.set(null);
-        patch.set("");
-        foldersInitialized = false;
-        knownFolders.clear();
-      }
-      void loadStatus();
-    });
-  });
-
-  if (!props.preview && !props.refreshTick) {
-    const timer = setInterval(() => {
-      if (lifecycle() === "active" && !loading()) epoch.update((value) => value + 1);
-    }, 3000);
-    cleanup(() => clearInterval(timer));
-  }
-
-  effect(() => {
-    if (props.refreshTick) { props.refreshTick(); untracked(() => { if (!loading()) epoch.update((value) => value + 1); }); }
-  });
-
-  effect(() => {
-    const group = store.group(groupId());
-    props.root?.();
-    const key = selectedKey();
-    const requested = scope();
-    diffEpoch();
-    if (!group || !key) {
-      diffGeneration++;
-      git.cancel?.("diff");
-      patchLoading.set(false);
-      patch.set("");
-      patchError.set("");
-      return;
-    }
-    const item = untracked(() => tree().changes.get(selected() ?? ""));
-    if (!item) return;
-    const mode = effectiveMode(item, requested);
-    if (mode !== requested) {
-      scope.set(mode);
-      return;
-    }
-    const generation = ++diffGeneration;
-    patchLoading.set(true);
-    void git.diff(props.root?.() ?? group.cwd, item.path, mode).then((value) => {
-      if (disposed || generation !== diffGeneration) return;
-      patch.set(value);
-      patchError.set("");
-    }).catch((error) => {
-      if (disposed || generation !== diffGeneration) return;
-      patch.set("");
-      patchError.set(errorMessage(error));
-    }).finally(() => {
-      if (generation === diffGeneration) patchLoading.set(false);
-    });
-  });
-
-  function refresh() {
-    props.rescan?.();
-    epoch.update((value) => value + 1);
-    diffEpoch.update((value) => value + 1);
-  }
-
-  function select(id: string) {
-    const item = tree().changes.get(id);
-    if (!item) return;
-    batch(() => {
-      selected.set(id);
-      scope.set(defaultMode(item));
-      patch.set("");
-      patchError.set("");
-    });
-  }
+export function GitPanel(props: GitPanelProps) {
+  const state = createChangesState(props);
+  const {
+    store, groupId, status, loading, refreshing, selected, expanded, scope, diffLayout,
+    patch, patchError, patchLoading, tree, change, openablePath, changes, failure, counts, clean,
+    refresh, select, openSelected,
+  } = state;
 
   const renderItem = (entry: TreeEntry) => {
     const item = tree().changes.get(entry.id);
     const open = expanded().includes(entry.id);
-    const testID = `change-${entry.id.replace(/[^a-zA-Z0-9]+/g, "-")}`;
+    const testID = `change-${slugifyId(entry.id)}`;
     return <View testID={testID} class="h-(--height-tab) flex-row items-center gap-1.5"
       style={{ paddingLeft: 6 + entry.depth * 14, paddingRight: 8 }}>
       <If when={entry.folder}>
@@ -249,18 +38,11 @@ export function GitPanel(props: { workspace: Workspace; git: GitTransport; sessi
         }} />
         <Text style={{
           width: 12, textAlign: "center", fontFamily: monoFont(),
-          fontSize: token("text-caption"), color: statusColor(item!.status),
+          fontSize: token("text-caption"), color: gitStatusColor(item!.status),
         }}>{item!.status}</Text>
       </If>
     </View>;
   };
-
-  function scopeLabel(item: GitChange) {
-    if (item.untracked) return "Untracked";
-    if (item.conflicted) return "Conflict";
-    if (item.staged && item.unstaged) return "Staged + Unstaged";
-    return item.staged ? "Staged" : "Unstaged";
-  }
 
   return <View class="min-h-0 flex-1 flex-col">
     <View class="h-(--height-toolbar) shrink-0 flex-row items-center gap-2 border-b border-border px-3">
@@ -285,11 +67,11 @@ export function GitPanel(props: { workspace: Workspace; git: GitTransport; sessi
         </If>
         <If when={!clean()}>
           <Type role="label" tone="muted-foreground" class="min-w-0" lines={1}>
-            {`${stagedCount()} staged · ${changedCount()} changed · ${untrackedCount()} untracked`}
+            {`${counts().staged} staged · ${counts().changed} changed · ${counts().untracked} untracked`}
           </Type>
         </If>
-        <If when={conflictCount() > 0}>
-          <Text class="text-(length:--text-label) font-medium" style={{ fontFamily: interfaceFont(), lineHeight: token("leading-label"), color: token("destructive") }}>{`${conflictCount()} conflicts`}</Text>
+        <If when={counts().conflicts > 0}>
+          <Text class="text-(length:--text-label) font-medium" style={{ fontFamily: interfaceFont(), lineHeight: token("leading-label"), color: token("destructive") }}>{`${counts().conflicts} conflicts`}</Text>
         </If>
         <If when={status()?.truncated}>
           <Type role="caption" tone="subtle-foreground">Showing the first changes</Type>
@@ -356,7 +138,7 @@ export function GitPanel(props: { workspace: Workspace; git: GitTransport; sessi
       </If>
       <If when={!clean()}>
         <ResizablePanelGroup class="min-h-0 flex-1"
-          handleClass="bg-transparent group-hover:bg-sidebar-border group-active:bg-ring"
+          handleClass={resizeHandleClass}
           handleAccessibilityLabel="Resize changed files and diff">
           <ResizablePanel size={320} minSize={220} maxSize={480}>
             <View class="h-full min-h-0 flex-col border-r border-border">
@@ -385,7 +167,7 @@ export function GitPanel(props: { workspace: Workspace; git: GitTransport; sessi
                   </If>
                   <Text style={{
                     fontFamily: monoFont(), fontSize: token("text-caption"),
-                    color: statusColor(change()!.status),
+                    color: gitStatusColor(change()!.status),
                   }}>{change()!.status}</Text>
                   <If when={change()!.staged && change()!.unstaged && !change()!.untracked}>
                     <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
@@ -401,7 +183,7 @@ export function GitPanel(props: { workspace: Workspace; git: GitTransport; sessi
                     </View>
                   </If>
                   <If when={!change()!.staged || !change()!.unstaged || change()!.untracked}>
-                    <Type role="caption" tone="muted-foreground">{scopeLabel(change()!)}</Type>
+                    <Type role="caption" tone="muted-foreground">{gitScopeLabel(change()!)}</Type>
                   </If>
                 </View>
                 <If when={!!patchError()}>

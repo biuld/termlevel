@@ -18,7 +18,7 @@ pub struct GraphRow {
 #[derive(Clone, Default)]
 struct Layout {
     targets: HashMap<String, u32>,
-    slots: Vec<Option<String>>,
+    slots: Vec<bool>,
     free: BTreeSet<u32>,
     max_lanes: u32,
     clipped: bool,
@@ -34,9 +34,9 @@ impl Layout {
             .unwrap_or(self.slots.len() as u32);
         self.free.remove(&lane);
         if lane as usize == self.slots.len() {
-            self.slots.push(None);
+            self.slots.push(false);
         }
-        self.slots[lane as usize] = Some(oid.to_string());
+        self.slots[lane as usize] = true;
         self.targets.insert(oid.to_string(), lane);
         self.max_lanes = self.max_lanes.max((lane + 1).min(VISIBLE_LANES + 1));
         self.clipped |= lane >= VISIBLE_LANES;
@@ -50,11 +50,11 @@ impl Layout {
             .iter()
             .take(VISIBLE_LANES as usize)
             .enumerate()
-            .filter(|(index, oid)| *index as u32 != lane && oid.is_some())
+            .filter(|(index, occupied)| *index as u32 != lane && **occupied)
             .map(|(index, _)| index as u32)
             .collect();
         self.targets.remove(&commit.oid);
-        self.slots[lane as usize] = None;
+        self.slots[lane as usize] = false;
         self.free.insert(lane);
         let edges = commit
             .parents

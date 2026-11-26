@@ -1,7 +1,7 @@
 //! A fixed terminal grid. Rust owns snapshots and native drawing; NSH owns layout.
 use super::{
     FileLink, SearchStatus, SessionTerminalEvent, SessionTerminalProps, input::InputState, keys,
-    link, paint, platform, scroll::Scrollbar, surface::SurfaceController,
+    link, paint, platform, scroll::Scrollbar, surface::SurfaceController, window,
 };
 use crate::{
     sessions::{MouseReport, Session},
@@ -17,6 +17,24 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Non-reactive engine-thread state grouped behind one `Rc` so cloning `Display`
+/// for event closures stays cheap.
+struct DisplayState {
+    input_state: RefCell<InputState>,
+    drag: Cell<Option<(u16, usize)>>,
+    drag_mods: Cell<nsh_core::keymap::Modifiers>,
+    scrollbar_grab: Cell<Option<f32>>,
+    scrollbar_hover: Cell<bool>,
+    scrollbar_activity: Cell<Option<Instant>>,
+    wheel_delta: Cell<(f32, f32)>,
+    cmd_hover: Cell<bool>,
+    menu_gesture: Cell<bool>,
+    observed_revision: Cell<u64>,
+    observed_epoch: Cell<u64>,
+    reset: Cell<Instant>,
+    started: Instant,
+}
+
 #[derive(Clone)]
 pub(super) struct Display {
     session: Arc<Session>,
@@ -29,42 +47,29 @@ pub(super) struct Display {
     /// field width must measure it separately.
     composition_text: Signal<String>,
     value: Signal<String>,
-    state: Rc<RefCell<InputState>>,
     viewport: Signal<Size<Points>>,
     cell_width: Memo<Points>,
-    drag: Rc<Cell<Option<(u16, usize)>>>,
-    drag_mods: Rc<Cell<nsh_core::keymap::Modifiers>>,
-    scrollbar_grab: Rc<Cell<Option<f32>>>,
-    scrollbar_hover: Rc<Cell<bool>>,
-    scrollbar_activity: Rc<Cell<Option<Instant>>>,
+    paint_config: Memo<Arc<paint::PaintConfig>>,
     scrollbar_opacity: Signal<f32>,
     blink: Signal<bool>,
     synthetic_keys: Signal<bool>,
-    wheel_delta: Rc<Cell<(f32, f32)>>,
     hover: Signal<Option<link::Resolved>>,
     rules: Memo<Arc<link::Rules>>,
-    cmd_hover: Rc<Cell<bool>>,
-    menu_gesture: Rc<Cell<bool>>,
     surface: SurfaceController,
     pub search: Search,
-    observed_revision: Cell<u64>,
-    observed_epoch: Cell<u64>,
-    reset: Cell<Instant>,
-    started: Instant,
+    local: Rc<DisplayState>,
 }
 
 mod chrome;
 mod interaction;
+mod links;
 mod native;
 mod search;
 
-use chrome::{color, link_overlay};
+use chrome::link_overlay;
 pub(super) use search::Search;
 #[cfg(test)]
-use {
-    interaction::{file_link, release_action},
-    native::whole_rows,
-};
+use {interaction::release_action, links::file_link, native::whole_rows};
 
 impl Display {
     pub fn new(session: Arc<Session>, props: SessionTerminalProps) -> Result<Self, String> {
@@ -74,9 +79,29 @@ impl Display {
                 props.font_size.get().0,
             ))
         });
+        let paint_config = computed(move || {
+            let t = theme();
+            Arc::new(paint::PaintConfig {
+                cw: cell_width.get().0,
+                lh: props.line_height.get().0,
+                family: family(props).to_string(),
+                size: props.font_size.get().0,
+                foreground: nsh_core::element::color(default_color(
+                    props.default_foreground,
+                    t.foreground,
+                )),
+                background: nsh_core::element::color(default_color(
+                    props.default_background,
+                    t.background,
+                )),
+                selection: nsh_core::element::color(t.primary),
+                search: nsh_core::element::color(t.foreground),
+            })
+        });
         let surface = SurfaceController::new(session.clone())?;
         let link_settings = props.link_settings;
         let rules = computed(move || link::Rules::from_json(link_settings.get().as_deref()));
+        let now = Instant::now();
         let display = Self {
             session: session.clone(),
             props,
@@ -86,28 +111,31 @@ impl Display {
             composing: signal(false),
             composition_text: signal(String::new()),
             value: signal(String::new()),
-            state: Rc::default(),
             viewport: signal(Size::default()),
             cell_width,
-            drag: Rc::default(),
-            drag_mods: Rc::default(),
-            scrollbar_grab: Rc::default(),
-            scrollbar_hover: Rc::default(),
-            scrollbar_activity: Rc::default(),
+            paint_config,
             scrollbar_opacity: signal(0.0),
             blink: signal(true),
             synthetic_keys: signal(synthetic_keys()),
-            wheel_delta: Rc::default(),
             hover: signal(None),
             rules,
-            cmd_hover: Rc::default(),
-            menu_gesture: Rc::default(),
             surface: surface.clone(),
             search: Search::new(session.clone(), surface),
-            observed_revision: Cell::new(0),
-            observed_epoch: Cell::new(0),
-            reset: Cell::new(Instant::now()),
-            started: Instant::now(),
+            local: Rc::new(DisplayState {
+                input_state: RefCell::default(),
+                drag: Cell::default(),
+                drag_mods: Cell::default(),
+                scrollbar_grab: Cell::default(),
+                scrollbar_hover: Cell::default(),
+                scrollbar_activity: Cell::default(),
+                wheel_delta: Cell::default(),
+                cmd_hover: Cell::default(),
+                menu_gesture: Cell::default(),
+                observed_revision: Cell::new(0),
+                observed_epoch: Cell::new(0),
+                reset: Cell::new(now),
+                started: now,
+            }),
         };
         #[cfg(debug_assertions)]
         platform::track(display.session.info().id, display.input, display.cursor_ref);
@@ -124,15 +152,15 @@ impl Display {
             self.hover.set(None);
         }
         self.surface.queue_hover(None);
-        self.cmd_hover.set(false);
+        self.local.cmd_hover.set(false);
     }
 
-    fn update_surface(&self) -> bool {
+    fn update_surface(&self, now: Instant) -> bool {
         let rules = self.rules.get_untracked();
         let hovered_at = self
             .hover
             .with_untracked(|hover| hover.as_ref().map(|resolved| resolved.at));
-        let tick = self.surface.tick(&rules, hovered_at);
+        let tick = self.surface.tick(now, &rules, hovered_at);
         if let Some(hover) = tick.hover {
             self.hover.set(hover);
         }
@@ -144,40 +172,47 @@ impl Display {
     /// terminal is sampled at most once.
     pub(super) fn frame(&self) {
         use std::sync::atomic::Ordering;
-        self.synthetic_keys.set(synthetic_keys());
-        if !self.props.visible.get_untracked() || self.props.input_blocked.get_untracked() {
+        #[cfg(debug_assertions)]
+        {
+            let synthetic = synthetic_keys();
+            if self.synthetic_keys.get_untracked() != synthetic {
+                self.synthetic_keys.set(synthetic);
+            }
+        }
+        let visible = self.props.visible.get_untracked();
+        if !visible || self.props.input_blocked.get_untracked() {
             self.cancel_drag();
             self.clear_link_hover();
-            if !self.props.visible.get_untracked() {
-                self.scrollbar_hover.set(false);
+            if !visible {
+                self.local.scrollbar_hover.set(false);
                 return;
             }
         }
         let now = Instant::now();
         let revision = self.session.revision.load(Ordering::Acquire);
-        if self.observed_revision.replace(revision) != revision {
+        if self.local.observed_revision.replace(revision) != revision {
             self.surface.request_capture();
-            self.reset.set(now);
+            self.local.reset.set(now);
         }
         let epoch = self.session.input_epoch.load(Ordering::Acquire);
-        if self.observed_epoch.replace(epoch) != epoch {
+        if self.local.observed_epoch.replace(epoch) != epoch {
             self.surface.request_follow();
-            self.reset.set(now);
+            self.local.reset.set(now);
         }
-        if self.cmd_hover.get() && !platform::command_down() && !platform::synthetic_keys() {
+        if self.local.cmd_hover.get() && !platform::command_down() && !platform::synthetic_keys() {
             self.clear_link_hover();
         }
-        if self.update_surface() {
+        if self.update_surface(now) {
             self.flash_scrollbar();
             self.search.invalidate();
         }
-        let active = self.scrollbar_hover.get()
-            || self.scrollbar_grab.get().is_some()
-            || self.drag.get().is_some();
+        let active = self.local.scrollbar_hover.get()
+            || self.local.scrollbar_grab.get().is_some()
+            || self.local.drag.get().is_some();
         let opacity = if active {
             1.0
         } else {
-            self.scrollbar_activity.get().map_or(0.0, |last| {
+            self.local.scrollbar_activity.get().map_or(0.0, |last| {
                 let age = now.saturating_duration_since(last).as_secs_f32();
                 (1.0 - ((age - 0.8) / 0.18).max(0.0)).clamp(0.0, 1.0)
             })
@@ -185,18 +220,28 @@ impl Display {
         if self.scrollbar_opacity.get_untracked() != opacity {
             self.scrollbar_opacity.set(opacity);
         }
-        let phase = self.reset.get().elapsed().as_millis() % 1000 < 500;
-        if self.blink.get_untracked() != phase {
-            self.blink.set(phase);
+        if self.focused.get_untracked() {
+            let phase = now
+                .saturating_duration_since(self.local.reset.get())
+                .as_millis()
+                % 1000
+                < 500;
+            if self.blink.get_untracked() != phase {
+                self.blink.set(phase);
+            }
+        } else if !self.blink.get_untracked() {
+            self.blink.set(true);
         }
-        if self
-            .session
-            .emulator
-            .lock()
-            .unwrap()
-            .tick_images(self.started.elapsed().as_millis() as u64)
-        {
-            self.surface.request_capture();
+        if self.session.check_images.load(Ordering::Acquire) {
+            let elapsed_ms = now
+                .saturating_duration_since(self.local.started)
+                .as_millis() as u64;
+            let mut emulator = self.session.emulator.lock().unwrap();
+            if emulator.tick_images(elapsed_ms) {
+                self.surface.request_capture();
+            } else if emulator.next_image_frame().is_none() {
+                self.session.check_images.store(false, Ordering::Release);
+            }
         }
         self.search.step();
     }
@@ -224,7 +269,7 @@ impl Display {
                 // Showing a pane must not wait for the next tick to see the
                 // current window. This is the one capture outside the frame.
                 resumed.surface.request_capture();
-                resumed.update_surface();
+                resumed.update_surface(Instant::now());
             }
         });
         let layout = self.clone();
@@ -271,18 +316,8 @@ impl Display {
             if !c.visible {
                 return None;
             }
-            let (col, row) = c.position?;
-            let logical = snap.count.saturating_sub(snap.frame.rows as usize) + row as usize;
-            if logical < snap.origin || logical >= snap.origin + snap.frame.rows as usize {
-                return None;
-            }
-            Some((
-                col,
-                logical - snap.origin,
-                c.style,
-                c.blinking,
-                snap.frame.cursor_color,
-            ))
+            let (col, row) = window::cursor_viewport_cell(&snap)?;
+            Some((col, row, c.style, c.blinking, snap.frame.cursor_color))
         });
         let cursor_ref = self.cursor_ref;
         let focus = self.focused;
@@ -326,7 +361,7 @@ impl Display {
                         down.press(e, cx);
                     })
                     .claim_touches(TouchClaim::on_move().ask(move |request: &ClaimRequest| {
-                        if selection_claim.drag.get().is_some() { request.claim(); }
+                        if selection_claim.local.drag.get().is_some() { request.claim(); }
                     })).keep_touches(true)
                     .on_responder_move(move |e: &ResponderEvent| selection_move.selection_motion(e.location))
                     .on_responder_release(move |e: &ResponderEvent| selection_end.selection_release(e))
@@ -361,7 +396,7 @@ impl Display {
                             .w(move || px(if cursor.get().is_some_and(|c| c.2 == termlevel_ghostty_vt::raw::GHOSTTY_CURSOR_STYLE_BAR) { 2.0 } else { cw.get().0 }))
                             .h(move || px(if cursor.get().is_some_and(|c| c.2 == termlevel_ghostty_vt::raw::GHOSTTY_CURSOR_STYLE_UNDERLINE) { 2.0 } else { props.line_height.get().0 }))
                             .bg(move || cursor.get().and_then(|c| c.4)
-                                .map(|c| color(TerminalColor::Rgb(c.r,c.g,c.b)))
+                                .map(|c| AdaptiveColor::from(paint::resolve_color(TerminalColor::Rgb(c.r, c.g, c.b))))
                                 .unwrap_or_else(|| default_color(props.default_foreground, theme().foreground)))
                             .opacity(move || if cursor.get().is_some_and(|c| c.3) && focus.get() && !blink.get() { 0.0_f32 } else { 0.5_f32 })
                             .pointer_events(PointerEvents::None).app_class(props.cursor_class)
@@ -430,6 +465,7 @@ mod tests {
             path: file,
             line: Some(12),
             column: Some(3),
+            is_dir: false,
         };
         let link = file_link(&target, "open").unwrap();
         assert_eq!(link.line, Some(12));
@@ -439,6 +475,7 @@ mod tests {
             path: root.clone(),
             line: None,
             column: None,
+            is_dir: true,
         };
         assert!(file_link(&directory, "files").unwrap().directory);
         assert!(file_link(&link::Target::Url("https://example.com".into()), "open").is_none());

@@ -1,30 +1,26 @@
-import { effect, keymap, platform, Scroll, setColorScheme, signal, Text, token, View, type ViewRef } from "nsh";
-import { Button, Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
-import { Application, currentWindow, Menu, titleBar } from "nsh/desktop";
+import { effect, setColorScheme, signal, token, View, type ViewRef } from "nsh";
+import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { currentWindow, Menu, titleBar } from "nsh/desktop";
 import { ModifierGestures, Runtime, Sessions, TerminalEngine } from "termlevel/native";
-import { TilingCanvas } from "../workspace/TilingCanvas";
-import { nativeGit } from "../git/native-git";
 import { nativeFileTransport } from "../files/native-files";
-import { WorkspaceSearch } from "./WorkspaceSearch";
-import type { SearchTransport } from "../search/types";
-import type { GitTransport } from "../git/git-types";
 import type { FilesTransport } from "../files/types";
-import { Action, AppDialog, DialogActions, fieldClass, IconButton } from "../shared/controls";
-import { Icon } from "../shared/icons";
-import { GroupPathDialog } from "../workspace/GroupPathDialog";
+import type { GitTransport } from "../git/git-types";
+import { nativeGit } from "../git/native-git";
 import { createNotificationCenter } from "../notifications/notifications";
-import { NotificationPanel } from "../notifications/NotificationPanel";
-import { SettingsDialog } from "../settings/SettingsDialog";
-import { Sidebar, type SidebarActions } from "../workspace/Sidebar";
-import { Type } from "../shared/type";
+import type { SearchTransport } from "../search/types";
+import { IconButton, resizeHandleClass } from "../shared/controls";
 import { applyFonts, interfaceFont, monoFont } from "../shared/fonts";
-import { writeWorkspaceSnapshot } from "../workspace/persistence";
-import { createWorkspace, type Workspace } from "../workspace/state";
-import type { Appearance, SidebarPosition, TabDropAction, TerminalIdentity, WorkspaceSnapshot } from "../workspace/workspace-snapshot";
+import { Icon } from "../shared/icons";
+import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import type { PreviewSurface } from "../terminal/TerminalSurface";
-
-type Editor = { title: string; value: string; save: (value: string) => void };
+import { Sidebar, type SidebarActions } from "../workspace/Sidebar";
+import { createWorkspace, type Workspace } from "../workspace/state";
+import { TilingCanvas } from "../workspace/TilingCanvas";
+import type { Appearance, SidebarPosition, TabDropAction, TerminalIdentity, WorkspaceSnapshot } from "../workspace/workspace-snapshot";
+import { installMenusAndKeys } from "./menus-and-keys";
+import { installPersistenceSync } from "./persistence-sync";
+import { WorkspaceDialogs, type NameEditor } from "./WorkspaceDialogs";
 
 export function WorkspaceApp(props: {
   shell?: string;
@@ -49,7 +45,7 @@ export function WorkspaceApp(props: {
     close: Sessions.close,
   }, { snapshot: props.snapshot ?? null });
   const win = currentWindow();
-  const editor = signal<Editor | null>(null);
+  const editor = signal<NameEditor | null>(null);
   const editingGroup = signal<string | null>(null);
   const draft = signal("");
   const searching = signal(false);
@@ -62,8 +58,9 @@ export function WorkspaceApp(props: {
   const windowWidth = signal(640);
   let notificationAnchor: ViewRef | undefined;
   const notifications = createNotificationCenter(preview, notifying, systemNotifications, (notice) => {
-    if (notice.sessionId && store.tab(notice.sessionId)) store.select(notice.sessionId);
+    if (notice.sessionId && store.tabStructural(notice.sessionId)) store.select(notice.sessionId);
   });
+
   async function toggleSystemNotifications(on: boolean) {
     systemNotificationStatus.set("");
     if (!on) {
@@ -84,6 +81,7 @@ export function WorkspaceApp(props: {
         ? "Denied in macOS System Settings. Allow Termlevel there, then turn this on again."
         : "macOS did not grant notification permission.");
   }
+
   const finding = signal(false);
   const findQuery = signal("");
   const searchOpen = signal(false);
@@ -94,64 +92,46 @@ export function WorkspaceApp(props: {
   effect(() => { setColorScheme(appearance()); });
   effect(() => { applyFonts(); });
 
-  // Workspace changes are low frequency; coalesce bursts and flush on exit.
-  let saveTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastSaved = "";
-  const serializedWorkspace = () => JSON.stringify(store.snapshot({
-    terminalIdentity: terminalIdentity(), appearance: appearance(), interfaceFont: interfaceFont(), monoFont: monoFont(),
-    workingIndicator: workingIndicator(), tabDropAction: tabDropAction(), sidebarPosition: sidebarPosition(),
-    systemNotifications: systemNotifications(),
-  }));
-  async function flushWorkspace() {
-    if (!props.persist) return;
-    if (saveTimer !== undefined) { clearTimeout(saveTimer); saveTimer = undefined; }
-    const serialized = serializedWorkspace();
-    if (serialized === lastSaved) return;
-    lastSaved = serialized;
-    await writeWorkspaceSnapshot(serialized);
-  }
-  if (props.persist) {
-    effect(() => {
-      const serialized = serializedWorkspace();
-      if (serialized === lastSaved) return;
-      if (saveTimer !== undefined) clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => { saveTimer = undefined; void flushWorkspace(); }, 250);
-    });
-  }
+  installPersistenceSync({
+    store,
+    win,
+    persist: !!props.persist,
+    preview,
+    preferences: () => ({
+      terminalIdentity: terminalIdentity(),
+      appearance: appearance(),
+      interfaceFont: interfaceFont(),
+      monoFont: monoFont(),
+      workingIndicator: workingIndicator(),
+      tabDropAction: tabDropAction(),
+      sidebarPosition: sidebarPosition(),
+      systemNotifications: systemNotifications(),
+    }),
+  });
 
-  win.on("close", () => {
-    void flushWorkspace();
-    if (!preview) Sessions.shutdown();
-  });
-  Application.on("quit", async () => {
-    await flushWorkspace();
-    if (preview) return;
-    Sessions.shutdown();
-    // NSH allows at most 200 ms for quit cleanup. Children get a brief
-    // hangup grace period in Rust; wait for reaping within that budget.
-    for (let attempt = 0; attempt < 30 && !Sessions.settled(); attempt++) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 5));
-    }
-  });
   const closingGroup = signal<string | null>(null);
   const choosingPath = signal(false);
   const pathError = signal("");
   const version = Runtime.version();
+
+  const hasModalOpen = () =>
+    editingGroup() !== null || editor() !== null || searching() || settings()
+    || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen();
+
   effect(() => {
-    const modal = editingGroup() !== null || editor() !== null || searching() || settings() || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen() || store.canvasBlocked();
-    if (modal) { store.resizing.set(false); store.cancelPaneDrag(); }
-    store.inputBlocked.set(modal || store.resizing());
+    const blocked = hasModalOpen() || store.canvasBlocked();
+    if (blocked) { store.resizing.set(false); store.cancelPaneDrag(); }
+    store.inputBlocked.set(blocked || store.resizing());
   });
-  const terminalAction = (action: () => void) => () => { if (!store.inputBlocked()) action(); };
 
   /** Search is global, but it does not stack over another dialog. */
-  function canOpenSearch() {
-    return !searchOpen() && editingGroup() === null && editor() === null && !searching()
-      && !settings() && !notifying() && closingGroup() === null && !choosingPath() && !finding();
-  }
   function openSearch() {
-    if (canOpenSearch()) searchOpen.set(true);
+    if (!hasModalOpen()) searchOpen.set(true);
   }
+  function openFindInTerminal() {
+    if (!hasModalOpen() && !store.canvasBlocked()) finding.set(true);
+  }
+
   const sidebarHovered = signal(false);
   const sidebarOnRight = () => sidebarPosition() === "right";
   effect(() => {
@@ -179,8 +159,8 @@ export function WorkspaceApp(props: {
     title: store.filesShowing()
       ? `Files — ${titleGroup()} — Termlevel`
       : store.canvasBlocked()
-      ? `${store.activeGitView() === "changes" ? "Changes" : "History"} — ${titleGroup()} — Termlevel`
-      : `${store.activeTab()?.title ?? "Termlevel"} — Termlevel`,
+        ? `${store.activeGitView() === "changes" ? "Changes" : "History"} — ${titleGroup()} — Termlevel`
+        : `${store.activeTab()?.title ?? "Termlevel"} — Termlevel`,
   }));
 
   function edit(title: string, value: string, save: (value: string) => void) {
@@ -193,8 +173,9 @@ export function WorkspaceApp(props: {
     editor()?.save(value);
     editor.set(null);
   }
+
   const actions: SidebarActions = {
-    renameTab: (id) => edit("Rename terminal", store.tab(id)?.title ?? "", (title) => store.patchTab(id, { title, customTitle: true })),
+    renameTab: (id) => edit("Rename terminal", store.tabStructural(id)?.title ?? "", (title) => store.patchTab(id, { title, customTitle: true })),
     newGroup: () => { pathError.set(""); choosingPath.set(true); },
     closeGroup: closingGroup.set,
     search: () => { query.set(""); searching.set(true); },
@@ -210,78 +191,20 @@ export function WorkspaceApp(props: {
     store.openFiles();
   }
 
-  // Application shortcuts use Command on macOS, preserving shell Control keys.
-  const shortcuts: Record<string, () => void> = {
-    "mod+t": actions.newTerminal,
-    "mod+w": () => {
-      if (store.filesShowing()) { store.closeFiles(store.workspaceKey()); return; }
-      const view = store.activeGitView(); if (view) { store.closeGitView(store.workspaceKey(), view); return; }
-      const id = store.activeId(); if (id) store.closeTab(id);
-    },
-    "mod+b": toggleSidebar,
-    "mod+d": terminalAction(() => { store.splitTerminal("right"); }),
-    "mod+shift+d": terminalAction(() => { store.splitTerminal("down"); }),
-    "mod+shift+enter": terminalAction(store.toggleZoom),
-    "mod+shift+g": actions.newGroup,
-    "mod+k": actions.search,
-    "mod+f": () => { if (editor() === null && !searching() && !settings() && editingGroup() === null && closingGroup() === null && !choosingPath() && !store.canvasBlocked()) finding.set(true); },
-    "mod+,": actions.settings,
-    "ctrl+tab": () => store.step(1),
-    "ctrl+shift+tab": () => store.step(-1),
-  };
-  for (const [key, handler] of Object.entries(shortcuts)) keymap.bind(key, handler, { when: "always" });
-  for (const [key, direction] of [["left", "left"], ["right", "right"], ["up", "up"], ["down", "down"]] as const) {
-    keymap.bind(`mod+alt+${key}`, terminalAction(() => store.focusDirection(direction)), { when: "always" });
-    keymap.bind(`mod+alt+shift+${key}`, terminalAction(() => store.focusDirection(direction, true)), { when: "always" });
+  installMenusAndKeys({ store, actions, openCurrentFiles, openSearch, openFindInTerminal });
+
+  function SidebarToggle() {
+    return <IconButton circle icon={sidebarOnRight() ? "sidebarRight" : "sidebar"}
+      label={store.expanded() ? "Collapse sidebar" : "Expand sidebar"} testID="toggle-sidebar" onPress={actions.toggleSidebar} />;
   }
-  for (let n = 1; n <= 9; n++) keymap.bind(`mod+${n}`, () => {
-    const tab = store.tabs()[n - 1];
-    if (tab) store.select(tab.id);
-  }, { when: "always" });
 
-  Menu.setApplicationMenu([
-    platform.os === "macos" && { label: "Termlevel", submenu: [
-      { label: "About Termlevel", onSelect: actions.settings },
-      { label: "Settings…", shortcut: "mod+,", onSelect: actions.settings },
-      { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "showAll" },
-      { type: "separator" }, { role: "quit" },
-    ] },
-    { label: "File", submenu: [
-      { label: "New terminal", shortcut: "mod+t", onSelect: actions.newTerminal },
-      { label: "New group…", shortcut: "mod+shift+g", onSelect: actions.newGroup },
-      { label: "Files", onSelect: openCurrentFiles },
-      { type: "separator" },
-      { label: "Close terminal", shortcut: "mod+w", onSelect: shortcuts["mod+w"] },
-    ] },
-    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
-    { label: "View", submenu: [
-      { label: "Toggle sidebar", shortcut: "mod+b", onSelect: shortcuts["mod+b"] },
-      { label: "Find a terminal…", shortcut: "mod+k", onSelect: actions.search },
-      { label: "Find in terminal…", shortcut: "mod+f", onSelect: () => finding.set(true) },
-      { label: "Search everywhere…", onSelect: openSearch },
-      { type: "separator" },
-      { label: "Split right", shortcut: "mod+d", onSelect: shortcuts["mod+d"] },
-      { label: "Split down", shortcut: "mod+shift+d", onSelect: shortcuts["mod+shift+d"] },
-      { label: "Maximize / restore pane", shortcut: "mod+shift+enter", onSelect: shortcuts["mod+shift+enter"] },
-      { label: "Hide pane", onSelect: () => store.hidePane() },
-      { label: "Equalize layout", onSelect: store.equalizeLayout },
-      { type: "separator" }, { role: "toggleFullScreen" },
-    ] },
-    { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }] },
-  ]);
-
-  const terminalMatches = (needle: string) => store.tabs().filter((tab) =>
-    `${tab.title} ${tab.liveCwd ?? tab.cwd} ${store.groupTitle(tab.groupId)}`.toLowerCase().includes(needle.toLowerCase()));
-  const searchResults = () => terminalMatches(query());
-  const sidebarToggle = () => <IconButton circle icon={sidebarOnRight() ? "sidebarRight" : "sidebar"}
-    label={store.expanded() ? "Collapse sidebar" : "Expand sidebar"} testID="toggle-sidebar" onPress={actions.toggleSidebar} />;
   return <TerminalEngine class="relative flex-1 bg-chrome font-sans text-foreground"
     onLayout={({ bounds }) => { if (windowHeight() !== bounds.size.height) windowHeight.set(bounds.size.height); if (windowWidth() !== bounds.size.width) windowWidth.set(bounds.size.width); }}>
     <View testID="window-toolbar" desktop={{ windowDrag: true }}
       class="relative h-(--height-titlebar) shrink-0 flex-row items-center"
       style={{ paddingLeft: titleBar().left + token("gap-pane"), paddingRight: titleBar().right + token("gap-pane") }}>
       <If when={!sidebarOnRight()}>
-        <View desktop={{ windowDrag: false }}>{sidebarToggle()}</View>
+        <View desktop={{ windowDrag: false }}><SidebarToggle /></View>
       </If>
       <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
         <Type role="label">{store.filesShowing() ? `Files · ${titleGroup()}` : store.canvasBlocked() ? `${store.activeGitView() === "changes" ? "Changes" : "History"} · ${titleGroup()}` : "Termlevel"}</Type>
@@ -309,14 +232,14 @@ export function WorkspaceApp(props: {
           </If>
         </View>
         <IconButton icon="settings" label="Settings" testID="settings" onPress={actions.settings} />
-        <If when={sidebarOnRight()}>{sidebarToggle()}</If>
+        <If when={sidebarOnRight()}><SidebarToggle /></If>
       </View>
     </View>
     <View class="min-h-0 flex-1 px-(--gap-pane) pb-(--gap-pane)">
       <ResizablePanelGroup class="min-h-0 flex-1"
         style={{ flexDirection: sidebarOnRight() ? "row-reverse" : "row" }}
         disabled={!store.expanded()}
-        handleClass={store.expanded() ? "bg-transparent group-hover:bg-sidebar-border group-active:bg-ring" : "bg-transparent"}
+        handleClass={store.expanded() ? resizeHandleClass : "bg-transparent"}
         handleAccessibilityLabel="Resize terminal sidebar">
         <ResizablePanel fixed size={(store.expanded() ? store.sidebarWidth() : token("width-sidebar-collapsed")) + token("gap-pane") / 2}
           minSize={(store.expanded() ? 176 : token("width-sidebar-collapsed")) + token("gap-pane") / 2}
@@ -372,97 +295,19 @@ export function WorkspaceApp(props: {
         expanded={sidebarOpen} indicator={workingIndicator} tabDropAction={tabDropAction} />
     </View>
 
-    <AppDialog testID="name-dialog" open={editor() !== null} label={editor()?.title ?? "Edit name"} title={editor()?.title}
-      frame="w-[320px]" dismiss={() => editor.set(null)}>
-      <Input testID="name-input" value={draft()} onChange={({ value }) => draft.set(value)}
-        onSubmit={saveEditor} autoFocus placeholder="Name" maxLength={80}
-        class={fieldClass} />
-      <DialogActions>
-        <Action onPress={() => editor.set(null)}>Cancel</Action>
-        <Action primary testID="save-name" onPress={saveEditor}>Save</Action>
-      </DialogActions>
-    </AppDialog>
+    <WorkspaceDialogs store={store} preview={preview} version={version} search={props.search}
+      notifications={notifications} notificationAnchor={() => notificationAnchor}
+      windowHeight={windowHeight} windowWidth={windowWidth}
+      editor={editor} draft={draft} saveEditor={saveEditor}
+      searching={searching} query={query} closingGroup={closingGroup}
+      choosingPath={choosingPath} pathError={pathError} notifying={notifying}
+      searchOpen={searchOpen} settings={settings} appearance={appearance}
+      sidebarPosition={sidebarPosition} terminalIdentity={terminalIdentity}
+      workingIndicator={workingIndicator} tabDropAction={tabDropAction}
+      systemNotifications={systemNotifications} systemNotificationStatus={systemNotificationStatus}
+      toggleSystemNotifications={toggleSystemNotifications} />
 
-    <AppDialog testID="search-dialog" open={searching()} label="Find a terminal" title="Find a terminal"
-      frame="w-[380px]" dismiss={() => searching.set(false)}>
-      <Input testID="terminal-search" value={query()} onChange={({ value }) => query.set(value)}
-        autoFocus placeholder="Name or group" onSubmit={() => {
-          const tab = searchResults()[0];
-          if (tab) { store.select(tab.id); searching.set(false); }
-        }} class={fieldClass} />
-      <Scroll class="max-h-[240px]">
-        <Each of={searchResults()} key={(tab) => tab.id}>{(tab) =>
-          <Button testID={`search-${tab().id}`} onPress={() => { store.select(tab().id); searching.set(false); }}
-            class="h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-tab) px-2 hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring">
-            <Icon name="terminal" size={13} color={token("icon")} />
-            <Text class="min-w-0 flex-1 text-(length:--text-body) text-foreground" style={{ numberOfLines: 1 }}>{tab().title}</Text>
-            <Text class="text-(length:--text-caption) text-muted-foreground">{store.groupTitle(tab().groupId)}</Text>
-          </Button>
-        }</Each>
-        <If when={searchResults().length === 0}><Text class="px-2 py-3 text-(length:--text-body) text-muted-foreground">No matching terminals.</Text></If>
-      </Scroll>
-    </AppDialog>
-
-    <AppDialog open={closingGroup() !== null} role="alertdialog" label="Delete group"
-      title={closingGroup() ? `Delete ${store.groupTitle(closingGroup())}?` : undefined}
-      description={store.filesUnsaved() && store.filesShowing() && closingGroup() === store.workspaceKey()
-        ? "Unsaved edits in Files will be discarded. Terminals in this group will close and their processes will end."
-        : preview ? "All terminals in this group will close. Their preview output will be discarded." : "All terminals in this group will close and their running processes will end."}
-      frame="w-[340px]" dismiss={() => closingGroup.set(null)}>
-      <DialogActions>
-        <Action onPress={() => closingGroup.set(null)}>Cancel</Action>
-        <Action destructive testID="confirm-close-group" onPress={() => {
-          const id = closingGroup(); if (id) store.closeGroup(id); closingGroup.set(null);
-        }}>Delete group</Action>
-      </DialogActions>
-    </AppDialog>
-
-    <GroupPathDialog open={choosingPath()} error={pathError()} dismiss={() => choosingPath.set(false)}
-      paths={[...new Set([
-        store.activeTab()?.liveCwd ?? store.activeTab()?.cwd,
-        ...store.tabs().map((tab) => tab.liveCwd ?? tab.cwd),
-        Runtime.home(),
-      ].filter((cwd): cwd is string => !!cwd))]}
-      onChoose={(cwd) => { choosingPath.set(false); store.addGroup(cwd); }}
-      onBrowse={() => {
-        const start = store.activeTab()?.liveCwd ?? store.activeTab()?.cwd ?? "";
-        void Runtime.pickFolder(start).then((picked) => {
-          if (!choosingPath()) return;
-          if (picked) { choosingPath.set(false); store.addGroup(picked); }
-        }).catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : "Could not open the folder dialog.";
-          pathError.set(message);
-          notifications.report("Could not open folder dialog", message);
-        });
-      }} />
-    <If when={notifying() ? notificationAnchor : undefined}>{(anchor) =>
-      <NotificationPanel anchor={anchor()} windowHeight={windowHeight()} windowWidth={windowWidth()} entries={notifications.entries()} close={() => notifying.set(false)}
-        clear={notifications.clear} dismiss={notifications.dismiss}
-        sessionTitle={id => store.tab(id)?.title}
-        sessionDetail={id => {
-          const tab = store.tab(id);
-          if (!tab) return "";
-          const path = tab.liveCwd ?? tab.cwd;
-          const name = path.split(/[\\/]/).filter(Boolean).at(-1) || path;
-          const group = tab.groupId ? store.groupTitle(tab.groupId) : "";
-          return group ? `${name} · ${group}` : name;
-        }}
-        select={id => { if (store.tab(id)) store.select(id); notifying.set(false); }} />
-    }</If>
-    <If when={searchOpen()}>
-      <WorkspaceSearch store={store} preview={preview} files={props.search}
-        windowHeight={windowHeight()} windowWidth={windowWidth()} indicator={workingIndicator()}
-        close={() => searchOpen.set(false)} report={notifications.report} />
-    </If>
     <ModifierGestures modifier="shift" active={!preview}
       onDoubleTap={({ modifier }) => { if (modifier === "shift") openSearch(); }} />
-    <SettingsDialog open={settings()} dismiss={() => settings.set(false)} appearance={appearance} sidebarPosition={sidebarPosition}
-      terminalIdentity={terminalIdentity} fontSize={store.fontSize} version={version} preview={preview} scrollback={store.scrollback} clipboardRead={store.clipboardRead}
-      workingIndicator={workingIndicator} tabDropAction={tabDropAction}
-      openLinkEditor={store.openLinkEditor} openLinkCommand={store.openLinkCommand}
-      linkSchemes={store.linkSchemes} linkUrls={store.linkUrls} linkPaths={store.linkPaths} linkRules={store.linkRules}
-      systemNotifications={systemNotifications} systemNotificationStatus={systemNotificationStatus} setSystemNotifications={toggleSystemNotifications}
-      scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
   </TerminalEngine>;
 }
-

@@ -1,4 +1,163 @@
 use super::*;
+use objc2_core_foundation::Type;
+
+const MAX_LINES: usize = 2048;
+const MAX_TEXT_BYTES: usize = 256 * 1024;
+const NONE: usize = usize::MAX;
+
+pub(super) struct FaceFont {
+    font: CFRetained<CTFont>,
+    attrs: CFRetained<CFDictionary>,
+    baseline: f64,
+}
+
+struct Node {
+    face: u8,
+    text: String,
+    shaped: Rc<Shaped>,
+    prev: usize,
+    next: usize,
+}
+
+/// O(1) LRU cache with zero-allocation `&str` lookup partitioned by face (0..4).
+#[derive(Default)]
+pub(super) struct LineCache {
+    index: [HashMap<String, usize>; 4],
+    nodes: Vec<Option<Node>>,
+    free: Vec<usize>,
+    head: usize,
+    tail: usize,
+    count: usize,
+    text_bytes: usize,
+}
+
+impl LineCache {
+    pub(super) fn clear(&mut self) {
+        for map in &mut self.index {
+            map.clear();
+        }
+        self.nodes.clear();
+        self.free.clear();
+        self.head = NONE;
+        self.tail = NONE;
+        self.count = 0;
+        self.text_bytes = 0;
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.count
+    }
+
+    #[cfg(test)]
+    pub(super) fn text_bytes(&self) -> usize {
+        self.text_bytes
+    }
+
+    #[cfg(test)]
+    pub(super) fn contains(&self, face: u8, text: &str) -> bool {
+        self.index[face as usize].contains_key(text)
+    }
+
+    fn ensure_init(&mut self) {
+        if self.count == 0 {
+            self.head = NONE;
+            self.tail = NONE;
+        }
+    }
+
+    fn detach(&mut self, idx: usize) {
+        let (prev, next) = {
+            let node = self.nodes[idx].as_ref().unwrap();
+            (node.prev, node.next)
+        };
+        if prev != NONE {
+            self.nodes[prev].as_mut().unwrap().next = next;
+        } else {
+            self.head = next;
+        }
+        if next != NONE {
+            self.nodes[next].as_mut().unwrap().prev = prev;
+        } else {
+            self.tail = prev;
+        }
+        let node = self.nodes[idx].as_mut().unwrap();
+        node.prev = NONE;
+        node.next = NONE;
+    }
+
+    fn push_front(&mut self, idx: usize) {
+        let old_head = self.head;
+        {
+            let node = self.nodes[idx].as_mut().unwrap();
+            node.prev = NONE;
+            node.next = old_head;
+        }
+        if old_head != NONE {
+            self.nodes[old_head].as_mut().unwrap().prev = idx;
+        } else {
+            self.tail = idx;
+        }
+        self.head = idx;
+    }
+
+    fn get(&mut self, face: u8, text: &str) -> Option<Rc<Shaped>> {
+        let idx = *self.index[face as usize].get(text)?;
+        if idx != self.head {
+            self.detach(idx);
+            self.push_front(idx);
+        }
+        Some(self.nodes[idx].as_ref().unwrap().shaped.clone())
+    }
+
+    fn pop_lru(&mut self) -> bool {
+        let idx = self.tail;
+        if idx == NONE {
+            return false;
+        }
+        self.detach(idx);
+        if let Some(node) = self.nodes[idx].take() {
+            self.index[node.face as usize].remove(&node.text);
+            self.text_bytes -= node.text.len();
+            self.count -= 1;
+            self.free.push(idx);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn insert(&mut self, face: u8, text: &str, shaped: Rc<Shaped>) {
+        self.ensure_init();
+        if text.len() > MAX_TEXT_BYTES {
+            return;
+        }
+        while self.count >= MAX_LINES || self.text_bytes + text.len() > MAX_TEXT_BYTES {
+            if !self.pop_lru() {
+                break;
+            }
+        }
+        let owned = text.to_owned();
+        self.text_bytes += owned.len();
+        let node = Node {
+            face,
+            text: owned.clone(),
+            shaped,
+            prev: NONE,
+            next: NONE,
+        };
+        let idx = if let Some(slot) = self.free.pop() {
+            self.nodes[slot] = Some(node);
+            slot
+        } else {
+            let slot = self.nodes.len();
+            self.nodes.push(Some(node));
+            slot
+        };
+        self.index[face as usize].insert(owned, idx);
+        self.count += 1;
+        self.push_front(idx);
+    }
+}
 
 impl Renderer {
     pub(super) fn shape(
@@ -9,53 +168,19 @@ impl Renderer {
         italic: bool,
     ) -> Rc<Shaped> {
         let face = u8::from(bold) | (u8::from(italic) << 1);
-        self.clock += 1;
-        let key = TextKey {
-            text: text.into(),
-            face,
-        };
-        if let Some(cached) = self.lines.get_mut(&key) {
-            cached.used = self.clock;
-            return cached.shaped.clone();
+        if let Some(cached) = self.lines.get(face, text) {
+            return cached;
         }
-        let font = self
-            .fonts
-            .entry(face)
-            .or_insert_with(|| make_font(cfg, bold, italic));
-        let string = CFMutableAttributedString::new(None, 0).expect("attributed string");
-        // SAFETY: all attributes have CoreText's documented value types and
-        // range covers the UTF-16 attributed string. CoreText handles fallback.
+        let face_font =
+            self.fonts[face as usize].get_or_insert_with(|| make_face_font(cfg, bold, italic));
+        // SAFETY: cached attribute dictionary matches CoreText's documented value types.
         let line = unsafe {
-            CFMutableAttributedString::replace_string(
-                Some(&string),
-                CFRange::new(0, 0),
-                Some(&CFString::from_str(text)),
-            );
-            let range = CFRange::new(0, CFAttributedString::length(&string));
-            CFMutableAttributedString::set_attribute(
-                Some(&string),
-                range,
-                Some(kCTFontAttributeName),
-                Some(font.as_ref()),
-            );
-            CFMutableAttributedString::set_attribute(
-                Some(&string),
-                range,
-                Some(kCTForegroundColorFromContextAttributeName),
-                Some(CFBoolean::new(true).as_ref()),
-            );
-            // Enable the font's standard ligatures. Grid origins and span widths
-            // remain Ghostty-owned; monospaced coding ligatures span their cells.
-            CFMutableAttributedString::set_attribute(
-                Some(&string),
-                range,
-                Some(kCTLigatureAttributeName),
-                Some(CFNumber::new_i32(1).as_ref()),
-            );
-            CTLine::with_attributed_string(&string)
+            let cf_text = CFString::from_str(text);
+            let attributed =
+                CFAttributedString::new(None, Some(&cf_text), Some(face_font.attrs.as_ref()))
+                    .expect("attributed string");
+            CTLine::with_attributed_string(&attributed)
         };
-        // A single primary-font baseline keeps fallback glyphs on the same row.
-        let baseline = unsafe { (font.ascent() - font.descent()) / 2.0 };
         // Measure both advance and ink once. Fallback fonts can supply a
         // full-width glyph even when Ghostty assigns a single terminal cell.
         let bounds = unsafe {
@@ -69,50 +194,55 @@ impl Renderer {
             )
         };
         let fallback = unsafe {
-            let primary = font.post_script_name().to_string();
+            let primary_cf: &CFType = face_font.font.as_ref();
             let runs = line.glyph_runs();
             (0..runs.count()).any(|index| {
                 let run = &*runs.value_at_index(index).cast::<CTRun>();
                 let attrs = run.attributes();
                 let actual = attrs.value((kCTFontAttributeName as *const CFString).cast());
-                !actual.is_null()
-                    && (&*actual.cast::<CTFont>()).post_script_name().to_string() != primary
+                if actual.is_null() {
+                    return false;
+                }
+                let actual_cf: &CFType = (&*actual.cast::<CTFont>()).as_ref();
+                !std::ptr::eq(actual_cf, primary_cf) && !CFEqual(Some(actual_cf), Some(primary_cf))
             })
         };
         let horizontal = (bounds.origin.x, bounds.origin.x + bounds.size.width);
         let shaped = Rc::new(Shaped {
             line,
-            baseline,
+            baseline: face_font.baseline,
             horizontal,
             advance,
             fallback,
         });
-        // A pathological single grapheme can exceed the whole cache budget.
-        // Draw it once without retaining it or evicting otherwise useful lines.
-        if text.len() > 256 * 1024 {
-            return shaped;
-        }
-        while self.lines.len() >= 2048 || self.text_bytes + text.len() > 256 * 1024 {
-            let Some(oldest) = self
-                .lines
-                .iter()
-                .min_by_key(|(_, v)| v.used)
-                .map(|(k, _)| k.clone())
-            else {
-                break;
-            };
-            self.text_bytes -= oldest.text.len();
-            self.lines.remove(&oldest);
-        }
-        self.text_bytes += text.len();
-        self.lines.insert(
-            key,
-            CachedText {
-                shaped: shaped.clone(),
-                used: self.clock,
-            },
-        );
+        self.lines.insert(face, text, shaped.clone());
         shaped
+    }
+}
+
+fn make_face_font(cfg: &PaintConfig, bold: bool, italic: bool) -> FaceFont {
+    let font = make_font(cfg, bold, italic);
+    // A single primary-font baseline keeps fallback glyphs on the same row.
+    let baseline = unsafe { (font.ascent() - font.descent()) / 2.0 };
+    let color_from_context = CFBoolean::new(true);
+    let ligatures = CFNumber::new_i32(1);
+    let attrs = CFDictionary::<CFString, CFType>::from_slices(
+        &[
+            unsafe { kCTFontAttributeName },
+            unsafe { kCTForegroundColorFromContextAttributeName },
+            unsafe { kCTLigatureAttributeName },
+        ],
+        &[
+            font.as_ref(),
+            color_from_context.as_ref(),
+            ligatures.as_ref(),
+        ],
+    );
+    let attrs = attrs.as_opaque().retain();
+    FaceFont {
+        font,
+        attrs,
+        baseline,
     }
 }
 

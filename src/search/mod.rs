@@ -12,37 +12,20 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
-use std::sync::{Condvar, Mutex};
-
+use crate::admission::Pool;
 use nsh_core::prelude::*;
 
 pub use types::{SearchOptions, SearchResults};
 
 const SLOTS: usize = 2;
-static ADMISSION: Mutex<usize> = Mutex::new(0);
-static WAKE: Condvar = Condvar::new();
-
-struct Permit;
-fn admit() -> Permit {
-    let mut active = ADMISSION.lock().unwrap();
-    while *active >= SLOTS {
-        active = WAKE.wait(active).unwrap();
-    }
-    *active += 1;
-    Permit
-}
-impl Drop for Permit {
-    fn drop(&mut self) {
-        *ADMISSION.lock().unwrap() -= 1;
-        WAKE.notify_one();
-    }
-}
+static POOL: Pool = Pool::new(SLOTS);
 
 async fn off_thread<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
+    let permit = POOL.acquire().await;
     match blocking(move || {
-        let _permit = admit();
+        let _permit = permit;
         work()
     })
     .await
@@ -65,6 +48,8 @@ impl Search {
         query: String,
         options: SearchOptions,
     ) -> Result<SearchResults, String> {
-        off_thread(move || walk::search(&root, &query, options)).await
+        // Supersede any in-flight or queued search immediately before awaiting admission.
+        let token = walk::next_generation();
+        off_thread(move || walk::search_with_token(&root, &query, options, token)).await
     }
 }

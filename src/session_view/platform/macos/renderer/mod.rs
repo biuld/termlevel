@@ -1,10 +1,11 @@
 //! macOS CoreText/CoreGraphics drawing and bounded main-thread caches.
 use crate::session_view::paint::{self, PaintConfig, Scene, image_rect};
+use nsh_base::TerminalStyle;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSFont, NSFontWeightRegular};
 use objc2_core_foundation::{
-    CFArray, CFAttributedString, CFBoolean, CFData, CFDictionary, CFMutableAttributedString,
-    CFNumber, CFRange, CFRetained, CFString, CFType, CGAffineTransform, CGPoint, CGRect, CGSize,
+    CFArray, CFAttributedString, CFBoolean, CFData, CFDictionary, CFEqual, CFNumber, CFRetained,
+    CFString, CFType, CGAffineTransform, CGPoint, CGRect, CGSize,
 };
 use objc2_core_graphics::{
     CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGContext, CGDataProvider, CGImage,
@@ -15,94 +16,129 @@ use objc2_core_text::{
     kCTFontCascadeListAttribute, kCTFontFamilyNameAttribute,
     kCTForegroundColorFromContextAttributeName, kCTLigatureAttributeName,
 };
-use std::{collections::HashMap, ptr::NonNull, rc::Rc, sync::Arc, time::Instant};
+#[cfg(debug_assertions)]
+use std::time::Instant;
+use std::{collections::HashMap, ptr::NonNull, rc::Rc, sync::Arc};
+
 mod builtin_font;
+mod builtin_image;
+mod shaping;
+
+use shaping::{FaceFont, LineCache};
 
 /// Only immutable layout is cached: selection, color and search are painted
 /// from the current scene. Bounded by both entry count and source bytes.
-struct Shaped {
-    line: CFRetained<CTLine>,
-    baseline: f64,
-    horizontal: (f64, f64),
-    advance: f64,
-    fallback: bool,
+pub(super) struct Shaped {
+    pub(super) line: CFRetained<CTLine>,
+    pub(super) baseline: f64,
+    pub(super) horizontal: (f64, f64),
+    pub(super) advance: f64,
+    pub(super) fallback: bool,
 }
-#[derive(Hash, PartialEq, Eq, Clone)]
-struct TextKey {
-    text: String,
-    face: u8,
-}
-struct CachedText {
-    shaped: Rc<Shaped>,
-    used: u64,
-}
+
 struct BuiltinMask {
     image: CFRetained<CGImage>,
     top: i32,
     height: i32,
 }
+
 #[derive(Default)]
 pub(super) struct Renderer {
     font_key: Option<(String, u32)>,
-    fonts: HashMap<u8, CFRetained<CTFont>>,
-    lines: HashMap<TextKey, CachedText>,
+    fonts: [Option<FaceFont>; 4],
+    lines: LineCache,
     builtin_masks: HashMap<(char, usize, usize, usize), BuiltinMask>,
-    text_bytes: usize,
-    clock: u64,
+    color_space: Option<CFRetained<CGColorSpace>>,
+    gray_space: Option<CFRetained<CGColorSpace>>,
     images: Vec<(Arc<termlevel_ghostty_vt::Pixels>, CFRetained<CGImage>)>,
+    #[cfg(debug_assertions)]
     frames: usize,
+    #[cfg(debug_assertions)]
     elapsed: f64,
+    #[cfg(debug_assertions)]
     maximum: f64,
+    #[cfg(debug_assertions)]
     report: Option<Instant>,
 }
+
+const FLIPPED_TEXT_MATRIX: CGAffineTransform = CGAffineTransform {
+    a: 1.0,
+    b: 0.0,
+    c: 0.0,
+    d: -1.0,
+    tx: 0.0,
+    ty: 0.0,
+};
+
+const IDENTITY_TEXT_MATRIX: CGAffineTransform = CGAffineTransform {
+    a: 1.0,
+    b: 0.0,
+    c: 0.0,
+    d: 1.0,
+    tx: 0.0,
+    ty: 0.0,
+};
+
 impl Renderer {
+    #[cfg(test)]
     pub(super) fn draw(&mut self, context: &CGContext, scene: &Scene) {
+        self.draw_in(context, scene, None);
+    }
+
+    pub(super) fn draw_in(&mut self, context: &CGContext, scene: &Scene, dirty: Option<CGRect>) {
+        #[cfg(debug_assertions)]
         let start = Instant::now();
-        let cfg = &scene.config;
+        let cfg = &*scene.config;
         let snap = &scene.snap;
-        let key = (cfg.family.clone(), cfg.size.to_bits());
-        if self.font_key.as_ref() != Some(&key) {
-            self.font_key = Some(key);
-            self.fonts.clear();
+        let size_bits = cfg.size.to_bits();
+        if self
+            .font_key
+            .as_ref()
+            .is_none_or(|(family, bits)| family != &cfg.family || *bits != size_bits)
+        {
+            self.font_key = Some((cfg.family.clone(), size_bits));
+            self.fonts = [None, None, None, None];
             self.lines.clear();
             self.builtin_masks.clear();
-            self.text_bytes = 0;
         }
+        let grid_w = snap.frame.cols as f64 * cfg.cw as f64;
+        let grid_h = snap.frame.rows as f64 * cfg.lh as f64;
+        let grid_rect = rect(0.0, 0.0, grid_w, grid_h);
+        let lh = cfg.lh as f64;
+        let cw = cfg.cw as f64;
+        let (first_row, end_row) = match dirty {
+            Some(dirty) if lh > 0.0 && dirty.size.height > 0.0 => {
+                let first = (dirty.origin.y.max(0.0) / lh).floor() as usize;
+                let end = ((dirty.origin.y + dirty.size.height).max(0.0) / lh).ceil() as usize;
+                (first.min(snap.rows.len()), end.min(snap.rows.len()))
+            }
+            _ => (0, snap.rows.len()),
+        };
+
         let c = Some(context);
         CGContext::save_g_state(c);
-        CGContext::clip_to_rect(
-            c,
-            rect(
-                0.0,
-                0.0,
-                snap.frame.cols as f64 * cfg.cw as f64,
-                snap.frame.rows as f64 * cfg.lh as f64,
-            ),
-        );
+        CGContext::clip_to_rect(c, grid_rect);
         // Default background is the parent NSH view's background. Layer 0 must
         // stay below explicit cell backgrounds, not below an opaque clear.
-        CGContext::clear_rect(
-            c,
-            rect(
-                0.0,
-                0.0,
-                snap.frame.cols as f64 * cfg.cw as f64,
-                snap.frame.rows as f64 * cfg.lh as f64,
-            ),
-        );
+        let clear = match dirty {
+            Some(dirty) if dirty.size.width > 0.0 && dirty.size.height > 0.0 => dirty,
+            _ => grid_rect,
+        };
+        CGContext::clear_rect(c, clear);
         self.images
             .retain(|(pixels, _)| snap.images.iter().any(|p| Arc::ptr_eq(pixels, &p.pixels)));
         self.draw_images(context, scene, 0);
+
         // Background geometry is independent of text shaping. Fractional cell
         // widths and separately antialiased run edges otherwise expose seams,
         // especially where each wide grapheme owns a separate text run.
         CGContext::save_g_state(c);
         CGContext::set_should_antialias(c, false);
-        for (row, spans) in snap.rows.iter().enumerate() {
-            let mut spans = spans.iter().peekable();
+        for row in first_row..end_row {
+            let mut spans = snap.rows[row].iter().peekable();
+            let row_y = row as f64 * lh;
             while let Some(span) = spans.next() {
-                let bg = paint::run_background(span, cfg);
-                if let Some(bg) = bg {
+                if let Some(bg) = paint::run_background(span, cfg) {
                     let mut end = span.col + span.cells;
                     while let Some(next) = spans.peek()
                         && next.col == end
@@ -111,167 +147,139 @@ impl Renderer {
                         end += next.cells;
                         spans.next();
                     }
-                    let x = span.col as f64 * cfg.cw as f64;
-                    let right = end as f64 * cfg.cw as f64;
+                    let x = span.col as f64 * cw;
+                    let right = end as f64 * cw;
                     fill(
                         context,
                         bg,
                         1.0,
-                        pixel_rect(
-                            context,
-                            rect(x, row as f64 * cfg.lh as f64, right - x, cfg.lh as f64),
-                        ),
+                        pixel_rect(context, rect(x, row_y, right - x, lh)),
                     );
                 }
             }
         }
         CGContext::restore_g_state(c);
         self.draw_images(context, scene, 1);
+
         for (index, hit) in scene.hits.iter().enumerate() {
-            if hit.line >= snap.origin && hit.line < snap.origin + snap.rows.len() {
+            if hit.line >= snap.origin + first_row && hit.line < snap.origin + end_row {
                 fill(
                     context,
                     cfg.search,
                     if index == scene.current { 0.28 } else { 0.12 },
                     rect(
-                        hit.col as f64 * cfg.cw as f64,
-                        (hit.line - snap.origin) as f64 * cfg.lh as f64,
-                        hit.cols as f64 * cfg.cw as f64,
-                        cfg.lh as f64,
+                        hit.col as f64 * cw,
+                        (hit.line - snap.origin) as f64 * lh,
+                        hit.cols as f64 * cw,
+                        lh,
                     ),
                 );
             }
         }
-        for (row, spans) in snap.rows.iter().enumerate() {
-            for span in spans {
+
+        let device_scale_x = CGContext::convert_rect_to_device_space(c, rect(0.0, 0.0, 1.0, 1.0))
+            .size
+            .width
+            .abs();
+        for row in first_row..end_row {
+            let row_y = row as f64 * lh;
+            for span in &snap.rows[row] {
                 let style = span.run.style;
                 if style.hidden || span.run.text.is_empty() || span.cells == 0 {
                     continue;
                 }
+                let x = span.col as f64 * cw;
+                let w = span.cells as f64 * cw;
+                let fg = cfg.colors(style).0;
+                let alpha = if style.dim { 0.6 } else { 1.0 };
                 let mut chars = span.run.text.chars();
                 if let Some(ch) = chars.next()
                     && chars.next().is_none()
                     && builtin_font::supports(ch)
                 {
-                    let cell = pixel_rect(
-                        context,
-                        rect(
-                            span.col as f64 * cfg.cw as f64,
-                            row as f64 * cfg.lh as f64,
-                            span.cells as f64 * cfg.cw as f64,
-                            cfg.lh as f64,
-                        ),
-                    );
-                    if self.draw_builtin(
-                        context,
-                        cell,
-                        ch,
-                        span.cells as f64 * cfg.cw as f64,
-                        cfg.colors(style).0,
-                        if style.dim { 0.6 } else { 1.0 },
-                    ) {
-                        set_color(
-                            context,
-                            cfg.colors(style).0,
-                            if style.dim { 0.6 } else { 1.0 },
-                        );
-                        if style.underline || span.hyperlink.is_some() {
-                            CGContext::fill_rect(
-                                c,
-                                rect(
-                                    cell.origin.x,
-                                    cell.origin.y + (cell.size.height - 1.0).max(0.0),
-                                    cell.size.width,
-                                    1.0,
-                                ),
-                            );
-                        }
-                        if style.strikethrough {
-                            CGContext::fill_rect(
-                                c,
-                                rect(
-                                    cell.origin.x,
-                                    cell.origin.y + cell.size.height / 2.0 - 0.5,
-                                    cell.size.width,
-                                    1.0,
-                                ),
-                            );
-                        }
+                    let cell = pixel_rect(context, rect(x, row_y, w, lh));
+                    if self.draw_builtin(context, cell, ch, w, device_scale_x, fg, alpha) {
+                        draw_decorations(context, cell, style, span.hyperlink.is_some());
                         continue;
                     }
                 }
                 let shaped = self.shape(cfg, &span.run.text, style.bold, style.italic);
-                let (x, y, w) = (
-                    span.col as f64 * cfg.cw as f64,
-                    row as f64 * cfg.lh as f64,
-                    span.cells as f64 * cfg.cw as f64,
-                );
-                let cell = rect(x, y, w, cfg.lh as f64);
+                let cell = rect(x, row_y, w, lh);
+                let (scale, offset) = shaped.fit(w);
                 CGContext::save_g_state(c);
                 CGContext::clip_to_rect(c, cell);
-                set_color(
-                    context,
-                    cfg.colors(style).0,
-                    if style.dim { 0.6 } else { 1.0 },
-                );
-                CGContext::save_g_state(c);
-                let (scale, offset) = shaped.fit(w);
-                CGContext::translate_ctm(c, x + offset, y + cfg.lh as f64 / 2.0 + shaped.baseline);
-                CGContext::scale_ctm(c, scale, -scale);
-                CGContext::set_text_matrix(
-                    c,
-                    CGAffineTransform {
-                        a: 1.0,
-                        b: 0.0,
-                        c: 0.0,
-                        d: 1.0,
-                        tx: 0.0,
-                        ty: 0.0,
-                    },
-                );
-                CGContext::set_text_position(c, 0.0, 0.0);
-                // SAFETY: immutable CTLine and live AppKit drawing context.
-                unsafe {
-                    shaped.line.draw(context);
+                set_color(context, fg, alpha);
+                if (scale - 1.0).abs() < f64::EPSILON && offset == 0.0 {
+                    CGContext::set_text_matrix(c, FLIPPED_TEXT_MATRIX);
+                    CGContext::set_text_position(c, x, row_y + lh / 2.0 + shaped.baseline);
+                    // SAFETY: immutable CTLine and live AppKit drawing context.
+                    unsafe {
+                        shaped.line.draw(context);
+                    }
+                } else {
+                    CGContext::save_g_state(c);
+                    CGContext::translate_ctm(c, x + offset, row_y + lh / 2.0 + shaped.baseline);
+                    CGContext::scale_ctm(c, scale, -scale);
+                    CGContext::set_text_matrix(c, IDENTITY_TEXT_MATRIX);
+                    CGContext::set_text_position(c, 0.0, 0.0);
+                    // SAFETY: immutable CTLine and live AppKit drawing context.
+                    unsafe {
+                        shaped.line.draw(context);
+                    }
+                    CGContext::restore_g_state(c);
                 }
-                CGContext::restore_g_state(c);
-                if style.underline || span.hyperlink.is_some() {
-                    CGContext::fill_rect(c, rect(x, y + (cfg.lh as f64 - 1.0).max(0.0), w, 1.0));
-                }
-                if style.strikethrough {
-                    CGContext::fill_rect(c, rect(x, y + cfg.lh as f64 / 2.0 - 0.5, w, 1.0));
-                }
+                draw_decorations(context, cell, style, span.hyperlink.is_some());
                 CGContext::restore_g_state(c);
             }
         }
         self.draw_images(context, scene, 2);
         CGContext::restore_g_state(c);
-        self.frames += 1;
-        let ms = start.elapsed().as_secs_f64() * 1000.0;
-        self.elapsed += ms;
-        self.maximum = self.maximum.max(ms);
-        let report = self.report.get_or_insert(start);
-        if report.elapsed().as_secs_f32() >= 1.0 {
-            #[cfg(debug_assertions)]
-            {
+
+        #[cfg(debug_assertions)]
+        {
+            self.frames += 1;
+            let ms = start.elapsed().as_secs_f64() * 1000.0;
+            self.elapsed += ms;
+            self.maximum = self.maximum.max(ms);
+            let report = self.report.get_or_insert(start);
+            if report.elapsed().as_secs_f32() >= 1.0 {
+                let font_count = self.fonts.iter().filter(|f| f.is_some()).count();
                 let line = format!(
                     "terminal native draw: {} frames, mean {:.2} ms, max {:.2} ms, {} cached lines / {} fonts",
                     self.frames,
                     self.elapsed / self.frames as f64,
                     self.maximum,
                     self.lines.len(),
-                    self.fonts.len()
+                    font_count
                 );
                 eprintln!("{line}");
                 crate::session_view::diag::line(&line);
+                self.frames = 0;
+                self.elapsed = 0.0;
+                self.maximum = 0.0;
+                *report = Instant::now();
             }
-            self.frames = 0;
-            self.elapsed = 0.0;
-            self.maximum = 0.0;
-            *report = Instant::now();
         }
     }
+
+    fn rgb_space(&mut self) -> Option<CFRetained<CGColorSpace>> {
+        if self.color_space.is_none() {
+            self.color_space = CGColorSpace::new_device_rgb();
+        }
+        self.color_space.clone()
+    }
+
+    fn gray_space(&mut self) -> Option<CFRetained<CGColorSpace>> {
+        if self.gray_space.is_none() {
+            self.gray_space = CGColorSpace::new_device_gray();
+        }
+        self.gray_space.clone()
+    }
+
     fn draw_images(&mut self, context: &CGContext, scene: &Scene, layer: u32) {
+        if scene.snap.images.is_empty() {
+            return;
+        }
         for p in scene.snap.images.iter().filter(|p| p.layer == layer) {
             let Some([x, y, w, h]) = image_rect(&scene.snap, &scene.config, p) else {
                 continue;
@@ -283,7 +291,10 @@ impl Renderer {
             {
                 image.clone()
             } else {
-                let Some(image) = rgba_image(&p.pixels) else {
+                let Some(space) = self.rgb_space() else {
+                    continue;
+                };
+                let Some(image) = rgba_image(&p.pixels, &space) else {
                     continue;
                 };
                 self.images.push((p.pixels.clone(), image.clone()));
@@ -310,6 +321,33 @@ impl Renderer {
         }
     }
 }
+
+fn draw_decorations(context: &CGContext, cell: CGRect, style: TerminalStyle, has_link: bool) {
+    let c = Some(context);
+    if style.underline || has_link {
+        CGContext::fill_rect(
+            c,
+            rect(
+                cell.origin.x,
+                cell.origin.y + (cell.size.height - 1.0).max(0.0),
+                cell.size.width,
+                1.0,
+            ),
+        );
+    }
+    if style.strikethrough {
+        CGContext::fill_rect(
+            c,
+            rect(
+                cell.origin.x,
+                cell.origin.y + cell.size.height / 2.0 - 0.5,
+                cell.size.width,
+                1.0,
+            ),
+        );
+    }
+}
+
 fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect {
     CGRect::new(CGPoint::new(x, y), CGSize::new(w, h))
 }
@@ -338,10 +376,12 @@ fn fill(c: &CGContext, color: nsh_core::Hsla, alpha: f64, r: CGRect) {
     CGContext::fill_rect(Some(c), r);
 }
 
-fn rgba_image(pixels: &termlevel_ghostty_vt::Pixels) -> Option<CFRetained<CGImage>> {
+fn rgba_image(
+    pixels: &termlevel_ghostty_vt::Pixels,
+    space: &CGColorSpace,
+) -> Option<CFRetained<CGImage>> {
     let bytes = CFData::from_bytes(&pixels.rgba);
     let provider = CGDataProvider::with_cf_data(Some(&bytes))?;
-    let space = CGColorSpace::new_device_rgb()?;
     // Ghostty's owned pixels are straight RGBA. CGImage accepts straight alpha;
     // no repeated per-frame premultiplication or full terminal raster upload.
     unsafe {
@@ -351,7 +391,7 @@ fn rgba_image(pixels: &termlevel_ghostty_vt::Pixels) -> Option<CFRetained<CGImag
             8,
             32,
             pixels.width as usize * 4,
-            Some(&space),
+            Some(space),
             CGBitmapInfo(CGImageAlphaInfo::Last.0 | CGImageByteOrderInfo::Order32Big.0),
             Some(&provider),
             std::ptr::null(),
@@ -361,13 +401,11 @@ fn rgba_image(pixels: &termlevel_ghostty_vt::Pixels) -> Option<CFRetained<CGImag
     }
 }
 
-mod builtin_image;
-mod shaping;
 #[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod glyph_tests;
-
+use objc2_core_foundation::CFRange;
 #[cfg(test)]
 mod bundled_fonts;
+#[cfg(test)]
+mod glyph_tests;
+#[cfg(test)]
+mod tests;

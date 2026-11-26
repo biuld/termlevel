@@ -1,12 +1,12 @@
-import { keymap, Scroll, setColorScheme, signal, Text, token, View, type JSX, type ScrollRef, type Signal } from "nsh";
-import { Button, Radio, RadioGroup, Switch, Tab, Tabs, Toggle, ToggleGroup } from "nsh/base";
-import { AppDialog } from "../shared/controls";
+import { keymap, Scroll, setColorScheme, signal, Text, token, View, type ScrollRef, type Signal } from "nsh";
+import { Button, Radio, RadioGroup, Tab, Tabs } from "nsh/base";
+import { AppDialog, SegmentedControl, SwitchRow } from "../shared/controls";
 import { applyFonts, interfaceFont, interfaceFonts, monoFont, monoFonts } from "../shared/fonts";
 import { Type } from "../shared/type";
 import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import { LinksSettings } from "./LinksSettings";
 
-import type { LinkEditor, LinkRule, SidebarPosition, TabDropAction, TerminalIdentity } from "../workspace/workspace-snapshot";
+import type { Appearance, LinkEditor, LinkRule, SidebarPosition, TabDropAction, TerminalIdentity } from "../workspace/workspace-snapshot";
 
 const pages = [
   { id: "appearance", label: "Appearance" },
@@ -17,6 +17,27 @@ const pages = [
 ] as const;
 
 type SettingsPage = typeof pages[number]["id"];
+
+const appearanceOptions: readonly { value: Appearance; label: string; testID: string; accessibilityLabel: string }[] = [
+  { value: "system", label: "System", testID: "appearance-system", accessibilityLabel: "system appearance" },
+  { value: "light", label: "Light", testID: "appearance-light", accessibilityLabel: "light appearance" },
+  { value: "dark", label: "Dark", testID: "appearance-dark", accessibilityLabel: "dark appearance" },
+];
+
+const sidebarPositionOptions: readonly { value: SidebarPosition; label: string; testID: string; accessibilityLabel: string }[] = [
+  { value: "left", label: "Left", testID: "sidebar-position-left", accessibilityLabel: "Show sidebar on the left" },
+  { value: "right", label: "Right", testID: "sidebar-position-right", accessibilityLabel: "Show sidebar on the right" },
+];
+
+const tabDropOptions: readonly { value: TabDropAction; label: string; testID: string; accessibilityLabel: string }[] = [
+  { value: "group", label: "Group", testID: "tab-drop-group", accessibilityLabel: "Group terminals" },
+  { value: "split", label: "Split pane", testID: "tab-drop-split", accessibilityLabel: "Split terminals" },
+];
+
+const terminalIdentityOptions: readonly { value: TerminalIdentity; label: string; testID: string; accessibilityLabel: string }[] = [
+  { value: "termlevel", label: "Termlevel (default)", testID: "terminal-identity-termlevel", accessibilityLabel: "Termlevel default identity" },
+  { value: "ghostty", label: "Ghostty compatibility", testID: "terminal-identity-ghostty", accessibilityLabel: "Ghostty compatibility identity" },
+];
 
 const workingIndicators: { id: WorkingIndicatorKind; label: string; detail: string }[] = [
   { id: "bars", label: "Equalizer", detail: "Three bars" },
@@ -49,7 +70,7 @@ const shortcuts: { label: string; keys?: string; literal?: string }[] = [
 export function SettingsDialog(props: {
   open: boolean;
   dismiss: () => void;
-  appearance: Signal<"system" | "light" | "dark">;
+  appearance: Signal<Appearance>;
   sidebarPosition: Signal<SidebarPosition>;
   fontSize: Signal<number>;
   version: string;
@@ -100,38 +121,14 @@ export function SettingsDialog(props: {
           <If when={page() === "appearance"}>
             <View class="gap-2">
               <Type role="body">Color theme</Type>
-              <ToggleGroup class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
-                <Each of={["system", "light", "dark"] as const}>{(mode) =>
-                  <Toggle
-                    testID={`appearance-${mode()}`}
-                    accessibilityLabel={`${mode()} appearance`}
-                    pressed={props.appearance() === mode()}
-                    onChange={({ pressed }) => { if (pressed) { props.appearance.set(mode()); setColorScheme(mode()); } }}
-                    class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control) aria-pressed:bg-sidebar focus-visible:ring-2 ring-sidebar-ring"
-                  >
-                    <Text class="font-medium" style={{
-                      fontSize: token("text-label"),
-                      lineHeight: token("leading-label"),
-                      color: token(props.appearance() === mode() ? "sidebar-foreground" : "muted-foreground"),
-                    }}>{mode() === "system" ? "System" : mode() === "light" ? "Light" : "Dark"}</Text>
-                  </Toggle>
-                }</Each>
-              </ToggleGroup>
+              <SegmentedControl options={appearanceOptions} value={props.appearance()}
+                onChange={(mode) => { props.appearance.set(mode); setColorScheme(mode); }} />
               <Type role="caption">Applies immediately. Open terminals stay mounted.</Type>
             </View>
             <View class="gap-2">
               <Type role="body">Sidebar position</Type>
-              <ToggleGroup class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
-                <Each of={["left", "right"] as const}>{(side) =>
-                  <Toggle testID={`sidebar-position-${side()}`}
-                    accessibilityLabel={`Show sidebar on the ${side()}`}
-                    pressed={props.sidebarPosition() === side()}
-                    onChange={({ pressed }) => { if (pressed) props.sidebarPosition.set(side()); }}
-                    class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control) aria-pressed:bg-sidebar focus-visible:ring-2 ring-sidebar-ring">
-                    <Type role="label" tone={props.sidebarPosition() === side() ? "foreground" : "muted-foreground"}>{side() === "left" ? "Left" : "Right"}</Type>
-                  </Toggle>
-                }</Each>
-              </ToggleGroup>
+              <SegmentedControl options={sidebarPositionOptions} value={props.sidebarPosition()}
+                onChange={(side) => props.sidebarPosition.set(side)} />
             </View>
             <View class="gap-3">
               <View class="gap-1">
@@ -175,34 +172,18 @@ export function SettingsDialog(props: {
             <View class="gap-1">
               <Type role="body">Drop a terminal onto another terminal</Type>
               <Type role="caption">Choose what happens when a tab is dropped onto the middle of another tab.</Type>
-              <ToggleGroup class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
-                <Each of={["group", "split"] as const}>{mode =>
-                  <Toggle testID={`tab-drop-${mode()}`} accessibilityLabel={mode() === "group" ? "Group terminals" : "Split terminals"}
-                    pressed={props.tabDropAction() === mode()} onChange={({ pressed }) => { if (pressed) props.tabDropAction.set(mode()); }}
-                    class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control) aria-pressed:bg-sidebar focus-visible:ring-2 ring-sidebar-ring">
-                    <Text class="font-medium" style={{
-                      fontSize: token("text-label"), lineHeight: token("leading-label"),
-                      color: token(props.tabDropAction() === mode() ? "sidebar-foreground" : "muted-foreground"),
-                    }}>{mode() === "group" ? "Group" : "Split pane"}</Text>
-                  </Toggle>
-                }</Each>
-              </ToggleGroup>
+              <SegmentedControl options={tabDropOptions} value={props.tabDropAction()}
+                onChange={(mode) => props.tabDropAction.set(mode)} />
             </View>
-            <View class="gap-1">
-              <View class="flex-row items-center gap-2">
-                <View class="min-w-0 flex-1 gap-0.5">
-                  <Type role="body">System notifications</Type>
-                  <Type role="caption">Show every terminal notification, bell alert, task failure and app error as a macOS notification, even while Termlevel is in front. macOS may ask for permission once.</Type>
-                  <If when={props.systemNotificationStatus() !== ""}>
-                    <Type role="caption" tone="destructive">{props.systemNotificationStatus()}</Type>
-                  </If>
-                </View>
-                <Switch testID="system-notifications" accessibilityLabel="System notifications"
-                  checked={props.systemNotifications()} onChange={({ checked }) => props.setSystemNotifications(checked)}
-                  class="shrink-0" trackClass="h-5 w-8 rounded-full bg-muted p-0.5 checked:bg-primary transition-colors"
-                  thumbClass="h-4 w-4 rounded-full bg-background checked:translate-x-3 transition-transform" />
-              </View>
-            </View>
+            <SwitchRow
+              label="System notifications"
+              detail="Show every terminal notification, bell alert, task failure and app error as a macOS notification, even while Termlevel is in front. macOS may ask for permission once."
+              extra={<If when={props.systemNotificationStatus() !== ""}>
+                <Type role="caption" tone="destructive">{props.systemNotificationStatus()}</Type>
+              </If>}
+              testID="system-notifications"
+              checked={props.systemNotifications()}
+              onChange={props.setSystemNotifications} />
             <View class="gap-3">
               <View class="flex-row items-center gap-2">
                 <View class="min-w-0 flex-1 gap-0.5">
@@ -225,34 +206,19 @@ export function SettingsDialog(props: {
               <View class="gap-1">
                 <Type role="body">Terminal identity</Type>
                 <Type role="caption">Choose how new terminals identify themselves to programs. Saved for the next launch; existing sessions keep their identity.</Type>
-                <ToggleGroup class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
-                  <Each of={["termlevel", "ghostty"] as const}>{(identity) =>
-                    <Toggle testID={`terminal-identity-${identity()}`}
-                      accessibilityLabel={identity() === "termlevel" ? "Termlevel default identity" : "Ghostty compatibility identity"}
-                      pressed={props.terminalIdentity() === identity()}
-                      onChange={({ pressed }) => { if (pressed) props.terminalIdentity.set(identity()); }}
-                      class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control) aria-pressed:bg-sidebar focus-visible:ring-2 ring-sidebar-ring">
-                      <Text class="font-medium" style={{
-                        fontSize: token("text-label"), lineHeight: token("leading-label"),
-                        color: token(props.terminalIdentity() === identity() ? "sidebar-foreground" : "muted-foreground"),
-                      }}>{identity() === "termlevel" ? "Termlevel (default)" : "Ghostty compatibility"}</Text>
-                    </Toggle>
-                  }</Each>
-                </ToggleGroup>
+                <SegmentedControl options={terminalIdentityOptions} value={props.terminalIdentity()}
+                  onChange={(identity) => props.terminalIdentity.set(identity)} />
                 <Type role="mono">TERM_PROGRAM={props.terminalIdentity()}</Type>
                 <Type role="caption">Compatibility mode changes the reported identity. Available terminal features are provided by Termlevel.</Type>
               </View>
-              <View class="flex-row items-center gap-2">
-                <View class="min-w-0 flex-1 gap-0.5">
-                  <Type role="body">Clipboard access</Type>
-                  <Type role="caption">Terminal programs can copy text. Allow reading to support remote clipboard queries. Resets on restart.</Type>
-                  <Type role="caption" tone="muted-foreground">{props.clipboardRead() ? "Read and write" : "Copy only"}</Type>
-                </View>
-                <Switch testID="clipboard-read" accessibilityLabel="Allow terminal clipboard reads"
-                  checked={props.clipboardRead()} onChange={({ checked }) => props.clipboardRead.set(checked)}
-                  class="shrink-0" trackClass="h-5 w-8 rounded-full bg-muted p-0.5 checked:bg-primary transition-colors"
-                  thumbClass="h-4 w-4 rounded-full bg-background checked:translate-x-3 transition-transform" />
-              </View>
+              <SwitchRow
+                label="Clipboard access"
+                detail="Terminal programs can copy text. Allow reading to support remote clipboard queries. Resets on restart."
+                extra={<Type role="caption" tone="muted-foreground">{props.clipboardRead() ? "Read and write" : "Copy only"}</Type>}
+                testID="clipboard-read"
+                accessibilityLabel="Allow terminal clipboard reads"
+                checked={props.clipboardRead()}
+                onChange={(checked) => props.clipboardRead.set(checked)} />
               <FontChoices fonts={monoFonts} selected={monoFont} testID="mono-font" onSelect={(id) => { monoFont.set(id); applyFonts(); }} />
               <View class="rounded-(--radius-tab) bg-chrome px-3 py-2">
                 <Text style={{ fontFamily: monoFont(), fontSize: props.fontSize(), lineHeight: lineHeight(), color: token("terminal-prompt") }}>~/Projects/termlevel</Text>

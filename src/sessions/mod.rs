@@ -5,7 +5,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, OnceLock, Weak,
+        Arc, Condvar, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
@@ -51,6 +51,8 @@ pub(crate) struct Session {
     pub(crate) revision: AtomicU64,
     pub(crate) bells: AtomicU64,
     pub(crate) input_epoch: AtomicU64,
+    pub(crate) check_images: AtomicBool,
+    has_agent: AtomicBool,
     input_wait_ns: AtomicU64,
     input_total_ns: AtomicU64,
     input_count: AtomicU64,
@@ -61,6 +63,7 @@ pub(crate) struct Session {
     status: Mutex<StatusState>,
     control: Mutex<Control>,
     closed: AtomicBool,
+    close_wake: (Mutex<bool>, Condvar),
     workers: Mutex<Vec<thread::JoinHandle<()>>>,
 }
 
@@ -69,18 +72,19 @@ mod input;
 #[cfg(target_os = "macos")]
 mod job_control;
 mod manager;
+mod program_status;
 mod pty;
 mod status;
 
 use manager::default_shell;
 pub(crate) use manager::{home_directory, manager};
+use status::ProgressInfo;
 pub use status::SessionInfo;
 use status::{
     AgentSource, STATUS_RECORD_LIMIT, StatusRecord, StatusState, aggregate, blocked_label,
     clean_status_text, clear_status_subtree, is_agent_app, progress_name, record_activity,
     result_state,
 };
-use status::{ProgressInfo, TerminalStatusInfo};
 #[cfg(test)]
 use {events::decode_pwd, manager::SessionManager, pty::utf8_locale_env};
 

@@ -1,0 +1,78 @@
+//! Shared AppKit helpers used by the macOS input, cursor, gesture and test modules.
+
+use crate::gestures::ModifierKey;
+use objc2::{MainThreadMarker, Message, rc::Retained, runtime::AnyObject};
+use objc2_app_kit::{
+    NSAccessibility, NSApplication, NSEvent, NSTextField, NSTextView, NSView, NSWindow,
+};
+
+/// Owns a local AppKit event monitor and removes it on drop.
+pub(super) struct EventMonitor(Retained<AnyObject>);
+
+impl EventMonitor {
+    pub(super) fn new(monitor: Retained<AnyObject>) -> Self {
+        Self(monitor)
+    }
+}
+
+impl Drop for EventMonitor {
+    fn drop(&mut self) {
+        unsafe { NSEvent::removeMonitor(&self.0) }
+    }
+}
+
+/// Depth-first search for the first descendant view matching `predicate`.
+pub(super) fn find_descendant(
+    view: &NSView,
+    predicate: &mut impl FnMut(&NSView) -> bool,
+) -> Option<Retained<NSView>> {
+    if predicate(view) {
+        return Some(view.retain());
+    }
+    let children = view.subviews();
+    (0..children.count())
+        .find_map(|index| find_descendant(&children.objectAtIndex(index), predicate))
+}
+
+pub(super) fn find_view_by_id(root: &NSView, id: &str) -> Option<Retained<NSView>> {
+    find_descendant(root, &mut |view| {
+        view.accessibilityIdentifier()
+            .is_some_and(|ident| ident.to_string() == id)
+    })
+}
+
+pub(super) fn find_view_with_prefix(root: &NSView, prefix: &str) -> Option<Retained<NSView>> {
+    find_descendant(root, &mut |view| {
+        view.accessibilityIdentifier()
+            .is_some_and(|ident| ident.to_string().starts_with(prefix))
+    })
+}
+
+pub(super) fn find_text_control(root: &NSView) -> Option<Retained<NSView>> {
+    find_descendant(root, &mut |view| {
+        view.downcast_ref::<NSTextField>().is_some() || view.downcast_ref::<NSTextView>().is_some()
+    })
+}
+
+pub(super) fn find_in_windows<T>(
+    mtm: MainThreadMarker,
+    mut f: impl FnMut(&NSWindow, &NSView) -> Option<T>,
+) -> Option<T> {
+    let windows = NSApplication::sharedApplication(mtm).windows();
+    (0..windows.count()).find_map(|index| {
+        let window = windows.objectAtIndex(index);
+        let root = window.contentView()?;
+        f(&window, &root)
+    })
+}
+
+/// Maps macOS virtual key codes for modifier keys to [`ModifierKey`].
+pub(super) fn modifier_key(code: u16) -> Option<ModifierKey> {
+    match code {
+        56 | 60 => Some(ModifierKey::Shift),
+        59 | 62 => Some(ModifierKey::Control),
+        58 | 61 => Some(ModifierKey::Option),
+        54 | 55 => Some(ModifierKey::Command),
+        _ => None,
+    }
+}

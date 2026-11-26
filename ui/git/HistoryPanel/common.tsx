@@ -1,29 +1,25 @@
 import { Text, token, View, type CanvasRenderingContext2D as CanvasContext } from "nsh";
-import { Hint } from "../../shared/controls";
+import { RefHint } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
+import { errorMessage as formatError, gitStatusColor, pathBasename } from "../../shared/format";
 import type { GraphRow } from "../commit-graph";
-import type { GitCommitFile, GitTransport } from "../git-types";
+import type { GitTransport } from "../git-types";
 import type { RepositorySession } from "../repository-session";
 import type { Workspace } from "../../workspace/state";
+
 export const LOG_PAGE = 200;
 export const ROW_HEIGHT = 30;
 export const LANE_GAP = 14;
 export const GRAPH_LEFT = 12;
 
-export interface FileRow extends GitCommitFile {
-  active: boolean;
-}
+export { RefHint };
 
 export function errorMessage(error: unknown) {
-  if (error instanceof Error) return error.message;
-  return typeof error === "string" ? error : "Git request failed.";
+  return formatError(error, "Git request failed.");
 }
 
-export function pathName(path: string) {
-  const trimmed = path.trim().replace(/[\\/]+$/, "");
-  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-  return (cut >= 0 ? trimmed.slice(cut + 1) : trimmed) || trimmed;
-}
+export const pathName = pathBasename;
+export const statusColor = gitStatusColor;
 
 export function formatDate(timestamp: number) {
   const date = new Date(timestamp * 1000);
@@ -48,16 +44,6 @@ export function refColor(ref: string) {
   if (ref.startsWith("tag: ")) return token("notification-warning");
   if (ref.includes("/")) return token("group-purple");
   return token("group-green");
-}
-
-export function statusColor(status: string) {
-  switch (status) {
-    case "A": return token("group-green");
-    case "M": case "T": return token("notification-warning");
-    case "D": case "U": return token("destructive");
-    case "R": case "C": return token("primary");
-    default: return token("muted-foreground");
-  }
 }
 
 /** The unified-diff section for one path, or empty when the commit has no text diff for it. */
@@ -101,18 +87,19 @@ export function patchForFile(patch: string, path: string): string {
   return "";
 }
 
+const LANE_TOKENS = [
+  "group-green",
+  "group-blue",
+  "group-purple",
+  "group-orange",
+  "group-pink",
+  "group-cyan",
+  "group-red",
+  "group-yellow",
+] as const;
+
 export function laneColor(lane: number) {
-  const colors = [
-    token("group-green"),
-    token("group-blue"),
-    token("group-purple"),
-    token("group-orange"),
-    token("group-pink"),
-    token("group-cyan"),
-    token("group-red"),
-    token("group-yellow"),
-  ];
-  return colors[lane % colors.length];
+  return token(LANE_TOKENS[lane % LANE_TOKENS.length]);
 }
 
 export function drawGraph(cx: CanvasContext, size: { width: number; height: number }, row: GraphRow, lanes = 1, connections = true) {
@@ -130,32 +117,28 @@ export function drawGraph(cx: CanvasContext, size: { width: number; height: numb
   cx.lineCap = "round";
   cx.lineJoin = "round";
   if (connections) {
-  for (const lane of row.through) line(lane, 0, size.height, laneColor(lane));
-  if (row.incoming) line(row.lane, 0, mid, laneColor(row.lane));
-  for (const edge of row.edges) {
-    if (edge.to === row.lane) {
-      line(edge.to, mid, size.height, laneColor(edge.to));
-      continue;
+    for (const lane of row.through) line(lane, 0, size.height, laneColor(lane));
+    if (row.incoming) line(row.lane, 0, mid, laneColor(row.lane));
+    for (const edge of row.edges) {
+      if (edge.to === row.lane) {
+        line(edge.to, mid, size.height, laneColor(edge.to));
+        continue;
+      }
+      cx.beginPath();
+      cx.moveTo(x(row.lane), mid);
+      cx.bezierCurveTo(
+        x(row.lane), mid + (size.height - mid) * 0.35,
+        x(edge.to), size.height - (size.height - mid) * 0.35,
+        x(edge.to), size.height,
+      );
+      cx.strokeStyle = laneColor(edge.to);
+      cx.stroke();
     }
-    cx.beginPath();
-    cx.moveTo(x(row.lane), mid);
-    cx.bezierCurveTo(
-      x(row.lane), mid + (size.height - mid) * 0.35,
-      x(edge.to), size.height - (size.height - mid) * 0.35,
-      x(edge.to), size.height,
-    );
-    cx.strokeStyle = laneColor(edge.to);
-    cx.stroke();
-  }
   }
   cx.beginPath();
   cx.arc(x(row.lane), mid, gap < 7 ? 2 : 3.5, 0, Math.PI * 2);
   cx.fillStyle = laneColor(row.lane);
   cx.fill();
-}
-
-export function RefHint(props: { label: string }) {
-  return <View class="max-w-(--width-git-ref-tooltip)"><Hint>{props.label}</Hint></View>;
 }
 
 export function RefChip(props: { label: string; compact?: boolean }) {
@@ -174,5 +157,13 @@ export function RefChip(props: { label: string; compact?: boolean }) {
 }
 
 /** Branches, worktrees, commit lanes and the selected commit's patch for one group. */
-
-export type HistoryProps = { session?: RepositorySession; root?: () => string; refreshTick?: () => number; rescan?: () => void; workspace: Workspace; git: GitTransport; preview: boolean; notify: (level: "info" | "error", title: string, body: string) => void };
+export type HistoryProps = {
+  session?: RepositorySession;
+  root?: () => string;
+  refreshTick?: () => number;
+  rescan?: () => void;
+  workspace: Workspace;
+  git: GitTransport;
+  preview: boolean;
+  notify: (level: "info" | "error", title: string, body: string) => void;
+};

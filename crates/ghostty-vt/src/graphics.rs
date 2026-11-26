@@ -53,6 +53,34 @@ pub(super) fn initialize() {
         assert_eq!(code, sys::GHOSTTY_SUCCESS, "install PNG decoder");
     });
 }
+
+fn expand_to_rgba(source: &[u8], channels: usize, expected_rgba_len: usize) -> Option<Vec<u8>> {
+    if source.len() != expected_rgba_len / 4 * channels {
+        return None;
+    }
+    let mut rgba = Vec::with_capacity(expected_rgba_len);
+    match channels {
+        4 => rgba.extend_from_slice(source),
+        3 => {
+            for p in source.chunks_exact(3) {
+                rgba.extend_from_slice(&[p[0], p[1], p[2], 255]);
+            }
+        }
+        2 => {
+            for p in source.chunks_exact(2) {
+                rgba.extend_from_slice(&[p[0], p[0], p[0], p[1]]);
+            }
+        }
+        1 => {
+            for &g in source {
+                rgba.extend_from_slice(&[g, g, g, 255]);
+            }
+        }
+        _ => return None,
+    }
+    (rgba.len() == expected_rgba_len).then_some(rgba)
+}
+
 unsafe extern "C" fn decode_png(
     _: *mut std::ffi::c_void,
     allocator: *const sys::GhosttyAllocator,
@@ -85,24 +113,23 @@ unsafe extern "C" fn decode_png(
         if count == 0 || count > MAX_PIXELS {
             return None;
         }
-        let mut rgba = Vec::with_capacity(count);
-        let channels = info.color_type.samples();
-        for pixel in decoded[..info.buffer_size()].chunks_exact(channels) {
-            match info.color_type {
-                png::ColorType::Rgba => rgba.extend_from_slice(pixel),
-                png::ColorType::Rgb => rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]),
-                png::ColorType::Grayscale => {
-                    rgba.extend_from_slice(&[pixel[0], pixel[0], pixel[0], 255])
-                }
-                png::ColorType::GrayscaleAlpha => {
-                    rgba.extend_from_slice(&[pixel[0], pixel[0], pixel[0], pixel[1]])
-                }
-                _ => return None,
+        let frame = &decoded[..info.buffer_size()];
+        let converted;
+        let rgba_slice: &[u8] = if info.color_type == png::ColorType::Rgba {
+            if frame.len() != count {
+                return None;
             }
-        }
-        if rgba.len() != count {
-            return None;
-        }
+            frame
+        } else {
+            let channels = match info.color_type {
+                png::ColorType::Rgb => 3,
+                png::ColorType::GrayscaleAlpha => 2,
+                png::ColorType::Grayscale => 1,
+                _ => return None,
+            };
+            converted = expand_to_rgba(frame, channels, count)?;
+            &converted
+        };
         // SAFETY: use precisely the allocator supplied by Ghostty; the library
         // takes ownership of this allocation and frees it with the same one.
         unsafe {
@@ -110,7 +137,7 @@ unsafe extern "C" fn decode_png(
             if native.is_null() {
                 return None;
             }
-            ptr::copy_nonoverlapping(rgba.as_ptr(), native, count);
+            ptr::copy_nonoverlapping(rgba_slice.as_ptr(), native, count);
             *out = sys::GhosttySysImage {
                 width: info.width,
                 height: info.height,
@@ -147,11 +174,10 @@ unsafe fn image_field<T: Default>(
     })?;
     Ok(value)
 }
-pub(super) unsafe fn read_images(
-    state: sys::GhosttyRenderState,
+
+unsafe fn kitty_graphics(
     terminal: sys::GhosttyTerminal,
-    cache: &mut HashMap<(u32, u64), Arc<Pixels>>,
-) -> Result<Vec<ImagePlacement>> {
+) -> Result<Option<sys::GhosttyKittyGraphics>> {
     let mut graphics: sys::GhosttyKittyGraphics = ptr::null_mut();
     let code = unsafe {
         sys::ghostty_terminal_get(
@@ -160,14 +186,27 @@ pub(super) unsafe fn read_images(
             (&mut graphics as *mut sys::GhosttyKittyGraphics).cast(),
         )
     };
-    if code == sys::GHOSTTY_UNSUPPORTED || code == sys::GHOSTTY_NO_VALUE {
-        return Ok(Vec::new());
+    if code == sys::GHOSTTY_UNSUPPORTED || code == sys::GHOSTTY_NO_VALUE || graphics.is_null() {
+        return Ok(None);
     }
     check(code)?;
-    if graphics.is_null() {
+    Ok(Some(graphics))
+}
+
+pub(crate) unsafe fn has_graphics(terminal: sys::GhosttyTerminal) -> Result<bool> {
+    Ok(unsafe { kitty_graphics(terminal) }?.is_some())
+}
+
+pub(crate) unsafe fn read_images(
+    state: sys::GhosttyRenderState,
+    terminal: sys::GhosttyTerminal,
+    iter: &mut Images,
+    cache: &mut HashMap<(u32, u64), Arc<Pixels>>,
+) -> Result<Vec<ImagePlacement>> {
+    let Some(graphics) = unsafe { kitty_graphics(terminal) }? else {
+        cache.clear();
         return Ok(Vec::new());
-    }
-    let mut iter = Images::new()?;
+    };
     check(unsafe {
         sys::ghostty_render_state_get(
             state,
@@ -176,7 +215,7 @@ pub(super) unsafe fn read_images(
         )
     })?;
     let mut output = Vec::new();
-    let mut live = HashMap::new();
+    let mut live: Option<HashMap<(u32, u64), Arc<Pixels>>> = None;
     while unsafe { sys::ghostty_render_state_image_iterator_next(iter.0) } {
         // SAFETY: iterator is positioned and neither terminal nor render state
         // changes until every borrowed pixel buffer has been copied.
@@ -220,32 +259,30 @@ pub(super) unsafe fn read_images(
                 } else {
                     std::slice::from_raw_parts(pixels.ptr, pixels.len)
                 };
-                let channels = match format {
-                    sys::GHOSTTY_KITTY_IMAGE_FORMAT_RGB => 3,
-                    sys::GHOSTTY_KITTY_IMAGE_FORMAT_RGBA => 4,
-                    sys::GHOSTTY_KITTY_IMAGE_FORMAT_GRAY_ALPHA => 2,
-                    sys::GHOSTTY_KITTY_IMAGE_FORMAT_GRAY => 1,
-                    _ => continue,
-                };
-                if source.len() != length / 4 * channels {
-                    return Err(Error(sys::GHOSTTY_INVALID_VALUE));
-                }
-                let mut rgba = Vec::with_capacity(length);
-                for p in source.chunks_exact(channels) {
-                    match channels {
-                        4 => rgba.extend_from_slice(p),
-                        3 => rgba.extend_from_slice(&[p[0], p[1], p[2], 255]),
-                        2 => rgba.extend_from_slice(&[p[0], p[0], p[0], p[1]]),
-                        _ => rgba.extend_from_slice(&[p[0], p[0], p[0], 255]),
+                let rgba: Arc<[u8]> = if format == sys::GHOSTTY_KITTY_IMAGE_FORMAT_RGBA {
+                    if source.len() != length {
+                        return Err(Error(sys::GHOSTTY_INVALID_VALUE));
                     }
-                }
+                    Arc::from(source)
+                } else {
+                    let channels = match format {
+                        sys::GHOSTTY_KITTY_IMAGE_FORMAT_RGB => 3,
+                        sys::GHOSTTY_KITTY_IMAGE_FORMAT_GRAY_ALPHA => 2,
+                        sys::GHOSTTY_KITTY_IMAGE_FORMAT_GRAY => 1,
+                        _ => continue,
+                    };
+                    let expanded = expand_to_rgba(source, channels, length)
+                        .ok_or(Error(sys::GHOSTTY_INVALID_VALUE))?;
+                    expanded.into()
+                };
                 Arc::new(Pixels {
                     width,
                     height,
-                    rgba: rgba.into(),
+                    rgba,
                 })
             };
-            live.insert((id, generation), pixels.clone());
+            live.get_or_insert_with(HashMap::new)
+                .insert((id, generation), pixels.clone());
             output.push(ImagePlacement {
                 id,
                 generation,
@@ -270,28 +307,29 @@ pub(super) unsafe fn read_images(
             });
         }
     }
-    *cache = live;
+    if let Some(live) = live {
+        *cache = live;
+    } else {
+        cache.clear();
+    }
     output.sort_by_key(|image| (image.layer, image.z));
     Ok(output)
 }
 
 impl super::Terminal {
+    /// Whether this terminal currently has any Kitty graphics storage active.
+    pub fn has_graphics(&self) -> bool {
+        // SAFETY: serialized access to live terminal.
+        unsafe { has_graphics(self.handle.0) }.unwrap_or(false)
+    }
+
     /// Advance Kitty animations on a monotonic host clock.
     /// `Some(next_ms)` means an animation is playing and `next_ms` is when
     /// the next frame is due. The host should redraw, then wait until then.
     pub fn tick_images(&mut self, now_ms: u64) -> Result<Option<u64>> {
-        let mut graphics: sys::GhosttyKittyGraphics = ptr::null_mut();
-        let code = unsafe {
-            sys::ghostty_terminal_get(
-                self.handle.0,
-                sys::GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS,
-                (&mut graphics as *mut sys::GhosttyKittyGraphics).cast(),
-            )
-        };
-        if code == sys::GHOSTTY_UNSUPPORTED || code == sys::GHOSTTY_NO_VALUE || graphics.is_null() {
+        let Some(graphics) = unsafe { kitty_graphics(self.handle.0) }? else {
             return Ok(None);
-        }
-        check(code)?;
+        };
         let mut next = 0;
         let code =
             unsafe { sys::ghostty_kitty_graphics_animation_tick(graphics, now_ms, &mut next) };

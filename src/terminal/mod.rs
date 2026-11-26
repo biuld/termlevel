@@ -113,7 +113,8 @@ impl WindowCapture {
             background,
         } = *data;
         let active = count.saturating_sub(frame.rows as usize);
-        let rows: Vec<_> = (origin..origin + frame.rows as usize)
+        let row_count = frame.rows as usize;
+        let rows: Vec<_> = (origin..origin + row_count)
             .map(|row| {
                 let cells = if row >= active {
                     frame
@@ -128,24 +129,25 @@ impl WindowCapture {
                     .unwrap_or_default()
             })
             .collect();
-        let text = rows
-            .iter()
-            .map(|runs| {
-                let mut text = String::new();
-                let mut col = 0;
-                for span in runs {
-                    text.extend(std::iter::repeat_n(' ', span.col.saturating_sub(col)));
-                    if span.run.style.hidden {
-                        text.extend(std::iter::repeat_n(' ', span.cells));
-                    } else {
-                        text.push_str(&span.run.text);
-                    }
-                    col = span.col + span.cells;
+        let mut text = String::with_capacity(row_count * (frame.cols as usize + 1));
+        for (index, runs) in rows.iter().enumerate() {
+            if index > 0 {
+                text.push('\n');
+            }
+            let row_start = text.len();
+            let mut col = 0;
+            for span in runs {
+                text.extend(std::iter::repeat_n(' ', span.col.saturating_sub(col)));
+                if span.run.style.hidden {
+                    text.extend(std::iter::repeat_n(' ', span.cells));
+                } else {
+                    text.push_str(&span.run.text);
                 }
-                text.trim_end_matches(' ').to_owned()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+                col = span.col + span.cells;
+            }
+            let trimmed = text[row_start..].trim_end_matches(' ').len();
+            text.truncate(row_start + trimmed);
+        }
         Arc::new(WindowSnap {
             frame,
             origin,
@@ -165,6 +167,7 @@ struct State {
     image_renderer: RenderState,
     frame: Option<Arc<Frame>>,
     colors: Colors,
+    colors_dirty: bool,
     range: Range<usize>,
     size: TerminalSize,
     foreground: Rgb,
@@ -181,6 +184,11 @@ struct State {
 impl State {
     fn update(&mut self) -> Result<(), String> {
         let actual = self.terminal.retained_range().map_err(|e| e.to_string())?;
+        self.apply_range(actual);
+        Ok(())
+    }
+
+    fn apply_range(&mut self, actual: Range<usize>) {
         if let Some(held) = self.terminal.render_hold() {
             let history = held.total_rows.saturating_sub(held.frame.rows as usize);
             // Output before the hold boundary may already have filled history
@@ -195,43 +203,41 @@ impl State {
                 background: held.frame.background,
                 palette: held.frame.palette,
             };
+            self.colors_dirty = false;
         } else {
             self.range = actual;
             self.frame = None;
+            self.colors_dirty = true;
+        }
+    }
+
+    fn ensure_colors(&mut self) -> Result<(), String> {
+        if self.colors_dirty {
             self.colors = self.terminal.colors().map_err(|e| e.to_string())?;
+            self.colors_dirty = false;
         }
         Ok(())
     }
+
     fn frame(&mut self) -> Result<Arc<Frame>, String> {
         if let Some(held) = self.terminal.render_hold() {
             return Ok(held.frame.clone());
         }
         if self.frame.is_none() {
-            self.frame = Some(Arc::new(
+            let frame = Arc::new(
                 self.renderer
                     .capture(&mut self.terminal)
                     .map_err(|e| e.to_string())?,
-            ));
+            );
+            self.colors = Colors {
+                foreground: frame.foreground,
+                background: frame.background,
+                palette: frame.palette,
+            };
+            self.colors_dirty = false;
+            self.frame = Some(frame);
         }
         Ok(self.frame.as_ref().unwrap().clone())
-    }
-    fn cells(&mut self, index: usize) -> Result<Vec<GridCell>, String> {
-        let native = self.range.start + index;
-        if native >= self.range.end {
-            return Ok(Vec::new());
-        }
-        let drawn_rows = self.frame()?.rows as usize;
-        let active = self.range.end.saturating_sub(drawn_rows);
-        if native >= active {
-            let frame = self.frame()?;
-            Ok(frame
-                .lines
-                .get(native - active)
-                .map(|r| r.cells.clone())
-                .unwrap_or_default())
-        } else {
-            self.terminal.screen_row(native).map_err(|e| e.to_string())
-        }
     }
 }
 /// All native state is serialized by Session.emulator. RefCell only supports
@@ -239,27 +245,42 @@ impl State {
 pub(crate) struct GhosttyEmulator {
     state: RefCell<State>,
 }
-pub(crate) fn indexed_color(index: u8) -> Rgb {
-    let hex = match index {
-        0..=15 => [
-            0x000000, 0xcd3131, 0x0dbc79, 0xe5e510, 0x2472c8, 0xbc3fbc, 0x11a8cd, 0xe5e5e5,
-            0x666666, 0xf14c4c, 0x23d18b, 0xf5f543, 0x3b8eea, 0xd670d6, 0x29b8db, 0xffffff,
-        ][index as usize],
-        16..=231 => {
-            let n = index as u32 - 16;
-            let level = |v| if v == 0 { 0 } else { 55 + v * 40 };
-            level(n / 36) << 16 | level(n / 6 % 6) << 8 | level(n % 6)
-        }
-        _ => {
-            let v = 8 + (index as u32 - 232) * 10;
-            v << 16 | v << 8 | v
-        }
-    };
-    Rgb {
-        r: (hex >> 16) as u8,
-        g: (hex >> 8) as u8,
-        b: hex as u8,
+
+const DEFAULT_PALETTE: [Rgb; 256] = {
+    let mut table = [Rgb { r: 0, g: 0, b: 0 }; 256];
+    let base: [u32; 16] = [
+        0x000000, 0xcd3131, 0x0dbc79, 0xe5e510, 0x2472c8, 0xbc3fbc, 0x11a8cd, 0xe5e5e5, 0x666666,
+        0xf14c4c, 0x23d18b, 0xf5f543, 0x3b8eea, 0xd670d6, 0x29b8db, 0xffffff,
+    ];
+    let mut i = 0;
+    while i < 256 {
+        let hex = if i < 16 {
+            base[i]
+        } else if i < 232 {
+            let n = (i - 16) as u32;
+            let r = n / 36;
+            let g = n / 6 % 6;
+            let b = n % 6;
+            let lr = if r == 0 { 0 } else { 55 + r * 40 };
+            let lg = if g == 0 { 0 } else { 55 + g * 40 };
+            let lb = if b == 0 { 0 } else { 55 + b * 40 };
+            (lr << 16) | (lg << 8) | lb
+        } else {
+            let v = 8 + (i as u32 - 232) * 10;
+            (v << 16) | (v << 8) | v
+        };
+        table[i] = Rgb {
+            r: (hex >> 16) as u8,
+            g: (hex >> 8) as u8,
+            b: hex as u8,
+        };
+        i += 1;
     }
+    table
+};
+
+pub(crate) const fn indexed_color(index: u8) -> Rgb {
+    DEFAULT_PALETTE[index as usize]
 }
 
 /// Default lines kept above the screen. Older lines drop off the top.

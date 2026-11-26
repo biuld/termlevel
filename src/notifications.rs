@@ -37,8 +37,16 @@ pub struct ProgramNotice {
 #[derive(Default)]
 struct History {
     entries: VecDeque<Notice>,
+    external: HashMap<(String, String), String>,
     sequence: u64,
     revision: u64,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 fn bounded(text: &str, limit: usize) -> String {
@@ -95,8 +103,9 @@ impl History {
             return Some(last.id.clone());
         }
         self.sequence += 1;
+        let id = format!("notice-{}", self.sequence);
         self.entries.push_front(Notice {
-            id: format!("notice-{}", self.sequence),
+            id: id.clone(),
             source: source.into(),
             level: level.into(),
             session_id: session_id.map(str::to_owned),
@@ -108,19 +117,35 @@ impl History {
             program,
             source_title,
         });
-        self.entries.truncate(HISTORY_LIMIT);
-        self.entries.front().map(|entry| entry.id.clone())
+        while self.entries.len() > HISTORY_LIMIT {
+            if let Some(evicted) = self.entries.pop_back() {
+                self.external
+                    .retain(|_, notice_id| notice_id != &evicted.id);
+            }
+        }
+        Some(id)
     }
+
     fn remove(&mut self, id: &str) -> bool {
         let before = self.entries.len();
         self.entries.retain(|entry| entry.id != id);
         if self.entries.len() != before {
+            self.external.retain(|_, notice_id| notice_id != id);
             self.revision += 1;
             true
         } else {
             false
         }
     }
+
+    fn clear(&mut self) {
+        if !self.entries.is_empty() {
+            self.entries.clear();
+            self.revision += 1;
+        }
+        self.external.clear();
+    }
+
     fn read_all(&mut self) {
         if self.entries.iter().any(|entry| entry.unread) {
             for entry in &mut self.entries {
@@ -136,11 +161,6 @@ fn history() -> &'static Mutex<History> {
     HISTORY.get_or_init(Default::default)
 }
 
-fn external() -> &'static Mutex<HashMap<(String, String), String>> {
-    static EXTERNAL: OnceLock<Mutex<HashMap<(String, String), String>>> = OnceLock::new();
-    EXTERNAL.get_or_init(Default::default)
-}
-
 /// Record an OSC 99 notification keyed by its program identifier. A repeated
 /// identifier replaces the earlier history entry instead of adding a duplicate.
 pub(crate) fn record_external(
@@ -152,35 +172,37 @@ pub(crate) fn record_external(
     source_title: &str,
 ) {
     let key = (session_id.to_owned(), external_id.to_owned());
-    let previous = external().lock().unwrap().remove(&key);
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
+    let now = now_ms();
     let mut history = history().lock().unwrap();
-    if let Some(previous) = previous {
+    if let Some(previous) = history.external.remove(&key) {
         history.remove(&previous);
     }
-    let recorded = history.push(
+    if let Some(recorded) = history.push(
         ("terminal", level, Some(session_id)),
         title,
         body,
         source_title,
         now,
-    );
-    drop(history);
-    if let Some(recorded) = recorded {
-        external().lock().unwrap().insert(key, recorded);
+    ) {
+        history.external.insert(key, recorded);
     }
 }
 
 /// Close an OSC 99 notification by its program identifier.
 pub(crate) fn dismiss_external(session_id: &str, external_id: &str) {
     let key = (session_id.to_owned(), external_id.to_owned());
-    let Some(recorded) = external().lock().unwrap().remove(&key) else {
+    let mut history = history().lock().unwrap();
+    let Some(recorded) = history.external.remove(&key) else {
         return;
     };
-    history().lock().unwrap().remove(&recorded);
+    history.remove(&recorded);
+}
+
+/// Release OSC 99 external ID mappings for a closed session while preserving
+/// already recorded notices in history.
+pub(crate) fn clear_session_external(session_id: &str) {
+    let mut history = history().lock().unwrap();
+    history.external.retain(|(sid, _), _| sid != session_id);
 }
 
 pub(crate) fn record(
@@ -191,14 +213,13 @@ pub(crate) fn record(
     body: &str,
     source_title: &str,
 ) {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
-    history()
-        .lock()
-        .unwrap()
-        .push((source, level, session_id), title, body, source_title, now);
+    history().lock().unwrap().push(
+        (source, level, session_id),
+        title,
+        body,
+        source_title,
+        now_ms(),
+    );
 }
 
 /// A status transition is keyed by record and generation, not aggregate icon.
@@ -210,15 +231,11 @@ pub(crate) fn record_program(
     body: &str,
     source_title: &str,
 ) {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
     history().lock().unwrap().push_with_program(
         ("terminal", level, Some(session_id)),
         title,
         body,
-        now,
+        now_ms(),
         Some(program),
         source_title,
     );
@@ -244,21 +261,11 @@ impl Notifications {
     }
     /// Remove history without altering session error state.
     pub fn clear() {
-        let mut history = history().lock().unwrap();
-        if !history.entries.is_empty() {
-            history.entries.clear();
-            history.revision += 1;
-        }
-        external().lock().unwrap().clear();
+        history().lock().unwrap().clear();
     }
     /// Remove one entry; its source session is unaffected.
     pub fn dismiss(id: String) {
-        let mut history = history().lock().unwrap();
-        let before = history.entries.len();
-        history.entries.retain(|entry| entry.id != id);
-        if history.entries.len() != before {
-            history.revision += 1;
-        }
+        history().lock().unwrap().remove(&id);
     }
     /// App UI errors share the same history as Rust session diagnostics.
     pub fn report(title: String, body: String) {
@@ -273,6 +280,7 @@ impl Notifications {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn bounded_history_keeps_sources_and_read_state_and_never_reuses_ids() {
         let mut history = History::default();
@@ -301,6 +309,7 @@ mod tests {
         history.push(("app", "warning", None), "Later", "", "", 400000);
         assert_eq!(history.entries.front().unwrap().id, "notice-107");
     }
+
     #[test]
     fn repeated_notices_coalesce_but_new_arrivals_become_unread() {
         let mut history = History::default();
@@ -323,5 +332,35 @@ mod tests {
             3000,
         );
         assert_eq!(history.entries.len(), 3);
+    }
+
+    #[test]
+    fn remove_and_eviction_purge_external_mappings() {
+        let mut history = History::default();
+        let id = history
+            .push(("terminal", "info", Some("s1")), "One", "", "", 1)
+            .unwrap();
+        history
+            .external
+            .insert(("s1".into(), "ext-1".into()), id.clone());
+        assert!(history.remove(&id));
+        assert!(history.external.is_empty());
+
+        let old = history
+            .push(("terminal", "info", Some("s1")), "Old", "", "", 10)
+            .unwrap();
+        history
+            .external
+            .insert(("s1".into(), "ext-old".into()), old);
+        for i in 0..HISTORY_LIMIT {
+            history.push(
+                ("terminal", "info", Some("s1")),
+                "Fill",
+                &i.to_string(),
+                "",
+                100 + i as u64 * 3000,
+            );
+        }
+        assert!(history.external.is_empty());
     }
 }

@@ -1,5 +1,8 @@
-use super::{Error, Result, Terminal, buffer, check, handle, ptr, sys};
+use crate::{Error, Result, Terminal, check, graphics, handle, selection, sys};
 use std::sync::{Arc, Weak};
+
+mod types;
+pub use types::{Cell, Color, Cursor, Frame, Row, Style, StyleColor};
 
 handle!(
     State,
@@ -20,172 +23,36 @@ handle!(
     sys::ghostty_render_state_row_cells_free
 );
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Color {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
-}
-impl From<sys::GhosttyColorRgb> for Color {
-    fn from(rgb: sys::GhosttyColorRgb) -> Self {
-        Self {
-            r: rgb.r,
-            g: rgb.g,
-            b: rgb.b,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StyleColor {
-    Default,
-    Palette(u8),
-    Rgb(Color),
-}
-impl TryFrom<sys::GhosttyStyleColor> for StyleColor {
-    type Error = Error;
-    fn try_from(color: sys::GhosttyStyleColor) -> Result<Self> {
-        // SAFETY: read the C union only through its documented active tag.
-        unsafe {
-            match color.tag as u32 {
-                sys::GHOSTTY_STYLE_COLOR_NONE => Ok(Self::Default),
-                sys::GHOSTTY_STYLE_COLOR_PALETTE => Ok(Self::Palette(color.value.palette)),
-                sys::GHOSTTY_STYLE_COLOR_RGB => Ok(Self::Rgb(color.value.rgb.into())),
-                _ => Err(Error(sys::GHOSTTY_UNSUPPORTED)),
-            }
-        }
-    }
-}
-
-/// Original colors and every style bit are preserved, including underline kind.
-/// Cell snapshots fold background-only content tags into `background` as well.
-/// Flags use the `GHOSTTY_STYLE_FLAG_*` masks in [`crate::raw`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Style {
-    pub foreground: StyleColor,
-    pub background: StyleColor,
-    pub underline_color: StyleColor,
-    pub flags: u16,
-}
-
-impl Style {
-    /// Empty cells can store their background in the packed content instead
-    /// of the style table (notably BCE/erase operations). Preserve palette
-    /// indices so later palette changes still apply to historical cells.
-    pub(super) fn with_cell_background(mut self, cell: sys::GhosttyCell) -> Result<Self> {
-        let mut tag = sys::GHOSTTY_CELL_CONTENT_CODEPOINT;
-        // SAFETY: the packed cell is copied from a serialized native snapshot;
-        // every key below writes its documented fixed type.
-        check(unsafe {
-            sys::ghostty_cell_get(
-                cell,
-                sys::GHOSTTY_CELL_DATA_CONTENT_TAG,
-                (&mut tag as *mut sys::GhosttyCellContentTag).cast(),
-            )
-        })?;
-        match tag {
-            sys::GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE => {
-                let mut index: sys::GhosttyColorPaletteIndex = 0;
-                check(unsafe {
-                    sys::ghostty_cell_get(
-                        cell,
-                        sys::GHOSTTY_CELL_DATA_COLOR_PALETTE,
-                        (&mut index as *mut sys::GhosttyColorPaletteIndex).cast(),
-                    )
-                })?;
-                self.background = StyleColor::Palette(index);
-            }
-            sys::GHOSTTY_CELL_CONTENT_BG_COLOR_RGB => {
-                let mut rgb = sys::GhosttyColorRgb::default();
-                check(unsafe {
-                    sys::ghostty_cell_get(
-                        cell,
-                        sys::GHOSTTY_CELL_DATA_COLOR_RGB,
-                        (&mut rgb as *mut sys::GhosttyColorRgb).cast(),
-                    )
-                })?;
-                self.background = StyleColor::Rgb(rgb.into());
-            }
-            _ => {}
-        }
-        Ok(self)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cell {
-    /// Exactly one grid column, including wide-character spacer columns.
-    pub column: u16,
-    /// Full grapheme cluster; empty for cells without text.
-    pub text: String,
-    /// `GHOSTTY_CELL_WIDE_*` classification; never infer width from UTF-8 length.
-    pub wide: sys::GhosttyCellWide,
-    pub style: Style,
-    pub selected: bool,
-    pub hyperlink: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
-    pub viewport_y: i32,
-    pub id: [u64; 2],
-    pub dirty: bool,
-    pub cells: Vec<Cell>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Cursor {
-    pub position: Option<(u16, u16)>,
-    pub visible: bool,
-    pub blinking: bool,
-    pub wide_tail: bool,
-    pub password_input: bool,
-    /// `GHOSTTY_CURSOR_STYLE_*` value.
-    pub style: sys::GhosttyCursorStyle,
-}
-
-/// A fully owned viewport copy; survives writes, resize and terminal destruction.
-/// Includes owned image pixels, hyperlink targets and selection flags.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Frame {
-    pub cols: u16,
-    pub rows: u16,
-    pub dirty: sys::GhosttyRenderStateDirty,
-    pub cursor: Cursor,
-    pub foreground: Color,
-    pub background: Color,
-    pub cursor_color: Option<Color>,
-    pub palette: [Color; 256],
-    pub lines: Vec<Row>,
-    pub images: Vec<super::ImagePlacement>,
-}
-
 /// Persistent native render snapshot. Use one per terminal. Capturing a different
 /// terminal starts a fresh snapshot (including when an old address is reused).
-/// This first safe API copies the full viewport, not just the dirty rows.
+/// Keeps reusable row/cell/image iterators to avoid per-frame native allocations.
 pub struct RenderState {
     state: State,
+    rows: Rows,
+    cells: Cells,
+    images: graphics::Images,
     owner: Weak<()>,
     hold_generation: u64,
-    image_cache: std::collections::HashMap<(u32, u64), Arc<super::Pixels>>,
+    image_cache: std::collections::HashMap<(u32, u64), Arc<crate::Pixels>>,
 }
 // SAFETY: render snapshots and the default allocator have no thread affinity;
 // all mutation is exclusive. No iterator or borrowed C row escapes this owner.
 unsafe impl Send for RenderState {}
+
 impl RenderState {
     pub fn new() -> Result<Self> {
         Ok(Self {
             state: State::new()?,
+            rows: Rows::new()?,
+            cells: Cells::new()?,
+            images: graphics::Images::new()?,
             owner: Weak::new(),
             hold_generation: 0,
             image_cache: Default::default(),
         })
     }
 
-    pub fn capture(&mut self, terminal: &mut Terminal) -> Result<Frame> {
-        if let Some(held) = terminal.render_hold() {
-            return Ok((*held.frame).clone());
-        }
+    fn sync_owner(&mut self, terminal: &Terminal) -> Result<()> {
         let owner = Arc::downgrade(&terminal.identity);
         let generation = terminal.render_hold_generation();
         if !self.owner.ptr_eq(&owner) || self.hold_generation != generation {
@@ -196,6 +63,14 @@ impl RenderState {
             self.owner = owner;
             self.hold_generation = generation;
         }
+        Ok(())
+    }
+
+    pub fn capture(&mut self, terminal: &mut Terminal) -> Result<Frame> {
+        if let Some(held) = terminal.render_hold() {
+            return Ok((*held.frame).clone());
+        }
+        self.sync_owner(terminal)?;
         // SAFETY: exclusive terminal and render state access for the snapshot.
         check(unsafe { sys::ghostty_render_state_update(self.state.0, terminal.handle.0) })?;
         let frame = self.read_frame(terminal.handle.0);
@@ -208,12 +83,21 @@ impl RenderState {
     }
 
     /// Capture history images at an absolute native screen row, then restore
-    /// the prior parser viewport even if rendering fails. References stay local.
+    /// the prior parser viewport even if rendering fails. Skips scrolling and
+    /// cell reads entirely when the terminal has no Kitty graphics.
     pub fn images_at(
         &mut self,
         terminal: &mut Terminal,
         row: usize,
-    ) -> Result<Vec<super::ImagePlacement>> {
+    ) -> Result<Vec<crate::ImagePlacement>> {
+        if let Some(held) = terminal.render_hold() {
+            return Ok(held.frame.images.clone());
+        }
+        // SAFETY: exclusive terminal borrow.
+        if !unsafe { graphics::has_graphics(terminal.handle.0) }? {
+            self.image_cache.clear();
+            return Ok(Vec::new());
+        }
         let mut scrollbar = sys::GhosttyTerminalScrollbar::default();
         check(unsafe {
             sys::ghostty_terminal_get(
@@ -228,7 +112,20 @@ impl RenderState {
             value: sys::GhosttyTerminalScrollViewportValue { row },
         };
         check(unsafe { sys::ghostty_terminal_scroll_viewport(terminal.handle.0, scroll(row)) })?;
-        let result = self.capture(terminal).map(|f| f.images);
+        let result = (|| {
+            self.sync_owner(terminal)?;
+            check(unsafe { sys::ghostty_render_state_update(self.state.0, terminal.handle.0) })?;
+            let images = unsafe {
+                graphics::read_images(
+                    self.state.0,
+                    terminal.handle.0,
+                    &mut self.images,
+                    &mut self.image_cache,
+                )
+            }?;
+            check(unsafe { sys::ghostty_render_state_clean(self.state.0) })?;
+            Ok(images)
+        })();
         let restore = if scrollbar.offset + scrollbar.len >= scrollbar.total {
             sys::GhosttyTerminalScrollViewport {
                 tag: sys::GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM,
@@ -244,6 +141,14 @@ impl RenderState {
         restored?;
         result
     }
+
+    /// Read-only native capture used inside the synchronous render-hold callback.
+    pub(crate) unsafe fn capture_raw(&mut self, terminal: sys::GhosttyTerminal) -> Result<Frame> {
+        // SAFETY: caller owns serialized access to the live terminal.
+        check(unsafe { sys::ghostty_render_state_update(self.state.0, terminal) })?;
+        self.read_frame(terminal)
+    }
+
     fn read_frame(&mut self, terminal: sys::GhosttyTerminal) -> Result<Frame> {
         let (mut cols, mut rows) = (0u16, 0u16);
         let mut dirty = sys::GHOSTTY_RENDER_STATE_DIRTY_FALSE;
@@ -255,8 +160,6 @@ impl RenderState {
             size: size_of::<sys::GhosttyRenderStateColors>(),
             ..Default::default()
         };
-        let mut iter = Rows::new()?;
-        let mut cells = Cells::new()?;
         // SAFETY: every key below is paired with the exact documented output type.
         unsafe {
             check(sys::ghostty_render_state_get(
@@ -287,41 +190,42 @@ impl RenderState {
             check(sys::ghostty_render_state_get(
                 self.state.0,
                 sys::GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR,
-                (&mut iter.0 as *mut sys::GhosttyRenderStateRowIterator).cast(),
+                (&mut self.rows.0 as *mut sys::GhosttyRenderStateRowIterator).cast(),
             ))?;
         }
         let mut lines = Vec::with_capacity(rows as usize);
+        let mut stack_utf8 = [0u8; 64];
         // SAFETY: iter is bound to this state, which is not updated during traversal.
-        while unsafe { sys::ghostty_render_state_row_iterator_next(iter.0) } {
+        while unsafe { sys::ghostty_render_state_row_iterator_next(self.rows.0) } {
             let mut y = 0i32;
             let mut id = sys::GhosttyRenderStateRowId::default();
             let mut row_dirty = false;
             // SAFETY: current row is selected; key/output types match headers.
             unsafe {
                 check(sys::ghostty_render_state_row_get(
-                    iter.0,
+                    self.rows.0,
                     sys::GHOSTTY_RENDER_STATE_ROW_DATA_VIEWPORT_Y,
                     (&mut y as *mut i32).cast(),
                 ))?;
                 check(sys::ghostty_render_state_row_get(
-                    iter.0,
+                    self.rows.0,
                     sys::GHOSTTY_RENDER_STATE_ROW_DATA_ID,
                     (&mut id as *mut sys::GhosttyRenderStateRowId).cast(),
                 ))?;
                 check(sys::ghostty_render_state_row_get(
-                    iter.0,
+                    self.rows.0,
                     sys::GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY,
                     (&mut row_dirty as *mut bool).cast(),
                 ))?;
                 check(sys::ghostty_render_state_row_get(
-                    iter.0,
+                    self.rows.0,
                     sys::GHOSTTY_RENDER_STATE_ROW_DATA_CELLS,
-                    (&mut cells.0 as *mut sys::GhosttyRenderStateRowCells).cast(),
+                    (&mut self.cells.0 as *mut sys::GhosttyRenderStateRowCells).cast(),
                 ))?;
             }
             let mut row = Vec::with_capacity(cols as usize);
             // SAFETY: populated for the current row; no state update in this loop.
-            while unsafe { sys::ghostty_render_state_row_cells_next(cells.0) } {
+            while unsafe { sys::ghostty_render_state_row_cells_next(self.cells.0) } {
                 let mut style = sys::GhosttyStyle::default();
                 let mut selected = false;
                 let mut raw_cell = 0;
@@ -329,17 +233,17 @@ impl RenderState {
                 // SAFETY: each typed destination matches its fixed key.
                 unsafe {
                     check(sys::ghostty_render_state_row_cells_get(
-                        cells.0,
+                        self.cells.0,
                         sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE,
                         (&mut style as *mut sys::GhosttyStyle).cast(),
                     ))?;
                     check(sys::ghostty_render_state_row_cells_get(
-                        cells.0,
+                        self.cells.0,
                         sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED,
                         (&mut selected as *mut bool).cast(),
                     ))?;
                     check(sys::ghostty_render_state_row_cells_get(
-                        cells.0,
+                        self.cells.0,
                         sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW,
                         (&mut raw_cell as *mut sys::GhosttyCell).cast(),
                     ))?;
@@ -349,22 +253,7 @@ impl RenderState {
                         (&mut wide as *mut sys::GhosttyCellWide).cast(),
                     ))?;
                 }
-                // SAFETY: UTF8 key fills a GhosttyBuffer, borrowing no Rust data
-                // beyond this synchronous call. The iterator is not advanced.
-                let bytes = buffer(|data, cap, written| unsafe {
-                    let mut buf = sys::GhosttyBuffer {
-                        ptr: data,
-                        cap,
-                        len: 0,
-                    };
-                    let code = sys::ghostty_render_state_row_cells_get(
-                        cells.0,
-                        sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8,
-                        (&mut buf as *mut sys::GhosttyBuffer).cast(),
-                    );
-                    *written = buf.len;
-                    code
-                })?;
+                let text = read_cell_text(self.cells.0, &mut stack_utf8)?;
                 let column =
                     u16::try_from(row.len()).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?;
                 let mut has_link = false;
@@ -379,7 +268,7 @@ impl RenderState {
                 let hyperlink = if has_link {
                     // SAFETY: terminal is exclusively borrowed for this frame.
                     unsafe {
-                        super::selection::link_at(
+                        selection::link_at(
                             terminal,
                             column,
                             y as usize,
@@ -391,8 +280,7 @@ impl RenderState {
                 };
                 row.push(Cell {
                     column,
-                    text: String::from_utf8(bytes)
-                        .map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?,
+                    text,
                     wide,
                     selected,
                     hyperlink,
@@ -432,7 +320,12 @@ impl RenderState {
             // SAFETY: state and terminal are live, serialized, and not mutated
             // while image pixels and placement metadata are copied.
             images: unsafe {
-                super::graphics::read_images(self.state.0, terminal, &mut self.image_cache)
+                graphics::read_images(
+                    self.state.0,
+                    terminal,
+                    &mut self.images,
+                    &mut self.image_cache,
+                )
             }?,
         };
         // SAFETY: all data has been copied successfully; no partial read is marked clean.
@@ -441,10 +334,51 @@ impl RenderState {
     }
 }
 
-/// Read-only native capture used inside the synchronous render-hold callback.
-pub(super) unsafe fn capture_raw(terminal: sys::GhosttyTerminal) -> Result<Frame> {
-    let mut state = RenderState::new()?;
-    // SAFETY: caller owns serialized access to the live terminal.
-    check(unsafe { sys::ghostty_render_state_update(state.state.0, terminal) })?;
-    state.read_frame(terminal)
+/// Read cell UTF-8 graphemes in a single FFI call via a stack buffer, falling
+/// back to a heap buffer only for exceptionally long grapheme clusters.
+fn read_cell_text(cells: sys::GhosttyRenderStateRowCells, stack: &mut [u8; 64]) -> Result<String> {
+    let mut buf = sys::GhosttyBuffer {
+        ptr: stack.as_mut_ptr(),
+        cap: stack.len(),
+        len: 0,
+    };
+    // SAFETY: UTF8 key fills GhosttyBuffer synchronously without retaining it.
+    let code = unsafe {
+        sys::ghostty_render_state_row_cells_get(
+            cells,
+            sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8,
+            (&mut buf as *mut sys::GhosttyBuffer).cast(),
+        )
+    };
+    if code == sys::GHOSTTY_SUCCESS {
+        if buf.len == 0 {
+            return Ok(String::new());
+        }
+        let slice = stack
+            .get(..buf.len)
+            .ok_or(Error(sys::GHOSTTY_INVALID_VALUE))?;
+        let text = std::str::from_utf8(slice).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?;
+        return Ok(text.to_owned());
+    }
+    if code != sys::GHOSTTY_OUT_OF_SPACE {
+        check(code)?;
+    }
+    let mut bytes = vec![0u8; buf.len];
+    let mut retry = sys::GhosttyBuffer {
+        ptr: bytes.as_mut_ptr(),
+        cap: bytes.len(),
+        len: 0,
+    };
+    check(unsafe {
+        sys::ghostty_render_state_row_cells_get(
+            cells,
+            sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8,
+            (&mut retry as *mut sys::GhosttyBuffer).cast(),
+        )
+    })?;
+    if retry.len > bytes.len() {
+        return Err(Error(sys::GHOSTTY_INVALID_VALUE));
+    }
+    bytes.truncate(retry.len);
+    String::from_utf8(bytes).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))
 }

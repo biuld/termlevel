@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::{Arc, Condvar, Mutex};
 
 pub(crate) struct Captured {
     pub(crate) status: ExitStatus,
@@ -163,10 +164,25 @@ pub(super) fn run_capture_with(
     let mut child = command
         .spawn()
         .map_err(|error| format!("Git could not be started: {error}"))?;
+    let expected_pipes = 2 + usize::from(input.is_some());
+    let done = Arc::new((Mutex::new(0usize), Condvar::new()));
+    let notify_done = |done: &Arc<(Mutex<usize>, Condvar)>| {
+        let mut finished = done.0.lock().unwrap_or_else(|e| e.into_inner());
+        *finished += 1;
+        done.1.notify_all();
+    };
     let input_writer = input.map(|bytes| {
         use std::io::Write;
         let mut stdin = child.stdin.take().expect("piped stdin");
-        thread::spawn(move || stdin.write_all(&bytes))
+        let done = done.clone();
+        thread::spawn(move || {
+            let result = stdin.write_all(&bytes);
+            drop(stdin);
+            let mut finished = done.0.lock().unwrap_or_else(|e| e.into_inner());
+            *finished += 1;
+            done.1.notify_all();
+            result
+        })
     });
     let stdout = child
         .stdout
@@ -176,10 +192,21 @@ pub(super) fn run_capture_with(
         .stderr
         .take()
         .ok_or_else(|| "Git stderr was unavailable.".to_string())?;
-    let out_reader = thread::spawn(move || read_capped(stdout, max_stdout));
-    let err_reader = thread::spawn(move || read_capped(stderr, MAX_STDERR_BYTES));
+    let out_done = done.clone();
+    let out_reader = thread::spawn(move || {
+        let result = read_capped(stdout, max_stdout);
+        notify_done(&out_done);
+        result
+    });
+    let err_done = done.clone();
+    let err_reader = thread::spawn(move || {
+        let result = read_capped(stderr, MAX_STDERR_BYTES);
+        notify_done(&err_done);
+        result
+    });
     let deadline = Instant::now() + timeout;
     let mut status = None;
+    let mut wait_us = 1_000u64;
     loop {
         if status.is_none() {
             match child.try_wait() {
@@ -212,31 +239,40 @@ pub(super) fn run_capture_with(
             }
             .into());
         }
+        let pipes_done = *done.0.lock().unwrap_or_else(|e| e.into_inner()) >= expected_pipes;
         // Helpers may keep pipes open after Git exits. The deadline also covers draining.
-        if status.is_some()
-            && out_reader.is_finished()
-            && err_reader.is_finished()
-            && input_writer
-                .as_ref()
-                .is_none_or(|writer| writer.is_finished())
-        {
+        if status.is_some() && pipes_done {
             break;
         }
-        thread::sleep(Duration::from_millis(10));
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let slice = Duration::from_micros(wait_us).min(remaining);
+        if !pipes_done {
+            let guard = done.0.lock().unwrap_or_else(|e| e.into_inner());
+            if *guard < expected_pipes {
+                let _ = done.1.wait_timeout(guard, slice);
+            }
+        } else {
+            thread::sleep(slice);
+        }
+        wait_us = (wait_us * 2).min(10_000);
     }
     let status = status.unwrap();
-    if let Some(writer) = input_writer {
-        writer
-            .join()
-            .map_err(|_| "Git input writer failed.".to_string())?
-            .map_err(|error| format!("Git input failed: {error}"))?;
-    }
+    let input_result = input_writer.map(|writer| writer.join());
     let (stdout, truncated) = out_reader
         .join()
         .map_err(|_| "Git output reader failed.".to_string())?;
     let (stderr, _) = err_reader
         .join()
         .map_err(|_| "Git error reader failed.".to_string())?;
+    // Only fail on stdin write error when git itself succeeded; otherwise a
+    // fast-failing git command's BrokenPipe would mask its real stderr message.
+    if status.success()
+        && let Some(result) = input_result
+    {
+        result
+            .map_err(|_| "Git input writer failed.".to_string())?
+            .map_err(|error| format!("Git input failed: {error}"))?;
+    }
     Ok(Captured {
         status,
         stdout,

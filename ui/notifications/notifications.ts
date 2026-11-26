@@ -1,4 +1,4 @@
-import { cleanup, signal, type NotificationPermission } from "nsh";
+import { cleanup, computed, signal, type NotificationPermission } from "nsh";
 import { Notifications, type Notice } from "termlevel/native";
 import { createSystemNotifier } from "./system-notifications";
 
@@ -68,11 +68,12 @@ export function createNotificationCenter(
     const timer = setInterval(refresh, 250);
     cleanup(() => clearInterval(timer));
   }
+  const unread = computed(() => entries().filter((entry) => entry.unread).length);
   return {
     entries,
     toast,
     dismissToast,
-    unread: () => entries().filter(entry => entry.unread).length,
+    unread,
     read: () => { if (!isPreview) Notifications.readAll(); refresh(true); },
     clear: () => {
       if (!isPreview) { Notifications.clear(); system.closeAll(); }
@@ -106,3 +107,5 @@ export function createNotificationCenter(
     },
   };
 }
+
+export type NotificationCenter = ReturnType<typeof createNotificationCenter>;

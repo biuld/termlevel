@@ -24,40 +24,46 @@ fn scene() -> Scene {
         .finish();
     Scene {
         snap,
-        config: config(),
-        hits: Vec::new(),
+        config: Arc::new(config()),
+        hits: Arc::new(Vec::new()),
         current: 0,
     }
 }
-fn bitmap() -> CFRetained<CGContext> {
+fn bitmap_sized(width: usize, height: usize, scale: f64) -> CFRetained<CGContext> {
     let space = CGColorSpace::new_device_rgb().unwrap();
-    // SAFETY: CoreGraphics owns the allocated 40x20 RGBA buffer.
+    // SAFETY: CoreGraphics owns the allocated RGBA buffer.
     let context = unsafe {
         CGBitmapContextCreate(
             std::ptr::null_mut(),
-            40,
-            20,
+            width,
+            height,
             8,
-            160,
+            width * 4,
             Some(&space),
             CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0,
         )
     }
     .unwrap();
-    CGContext::translate_ctm(Some(&context), 0.0, 20.0);
-    CGContext::scale_ctm(Some(&context), 1.0, -1.0);
+    CGContext::translate_ctm(Some(&context), 0.0, height as f64);
+    CGContext::scale_ctm(Some(&context), scale, -scale);
     context
 }
-fn pixel(context: &CGContext, x: usize, y: usize) -> [u8; 4] {
-    // SAFETY: the known context above owns 40*20*4 initialized bytes.
+fn bitmap() -> CFRetained<CGContext> {
+    bitmap_sized(40, 20, 1.0)
+}
+fn pixel_at(context: &CGContext, width: usize, height: usize, x: usize, y: usize) -> [u8; 4] {
+    // SAFETY: the known context owns width*height*4 initialized bytes.
     unsafe {
         std::slice::from_raw_parts(
             CGBitmapContextGetData(Some(context)).cast::<u8>(),
-            40 * 20 * 4,
-        )[(y * 40 + x) * 4..(y * 40 + x + 1) * 4]
+            width * height * 4,
+        )[(y * width + x) * 4..(y * width + x + 1) * 4]
             .try_into()
             .unwrap()
     }
+}
+fn pixel(context: &CGContext, x: usize, y: usize) -> [u8; 4] {
+    pixel_at(context, 40, 20, x, y)
 }
 fn placement(col: i32, layer: u32) -> termlevel_ghostty_vt::ImagePlacement {
     termlevel_ghostty_vt::ImagePlacement {
@@ -95,8 +101,8 @@ fn erased_background_only_cells_fill_the_native_window() {
         .finish();
     let scene = Scene {
         snap,
-        config: config(),
-        hits: Vec::new(),
+        config: Arc::new(config()),
+        hits: Arc::new(Vec::new()),
         current: 0,
     };
     let context = bitmap();
@@ -122,8 +128,8 @@ fn graphic_blocks_fill_cells_and_keep_half_block_geometry() {
             cfg.family = family.into();
             let scene = Scene {
                 snap,
-                config: cfg,
-                hits: Vec::new(),
+                config: Arc::new(cfg),
+                hits: Arc::new(Vec::new()),
                 current: 0,
             };
             let context = bitmap();
@@ -163,8 +169,8 @@ fn graphic_box_edges_connect_across_cells_and_rows() {
         cfg.lh = 10.0;
         let scene = Scene {
             snap,
-            config: cfg,
-            hits: Vec::new(),
+            config: Arc::new(cfg),
+            hits: Arc::new(Vec::new()),
             current: 0,
         };
         let context = bitmap();
@@ -208,35 +214,15 @@ fn table_border_horizontal_weight_is_consistent_across_junctions() {
     cfg.size = 18.0;
     let scene = Scene {
         snap,
-        config: cfg,
-        hits: Vec::new(),
+        config: Arc::new(cfg),
+        hits: Arc::new(Vec::new()),
         current: 0,
     };
-    let space = CGColorSpace::new_device_rgb().unwrap();
-    let context = unsafe {
-        CGBitmapContextCreate(
-            std::ptr::null_mut(),
-            80,
-            40,
-            8,
-            320,
-            Some(&space),
-            CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0,
-        )
-    }
-    .unwrap();
-    CGContext::translate_ctm(Some(&context), 0.0, 40.0);
-    CGContext::scale_ctm(Some(&context), 2.0, -2.0);
+    let context = bitmap_sized(80, 40, 2.0);
     Renderer::default().draw(&context, &scene);
     let ink = |x: usize| {
-        let pixels = unsafe {
-            std::slice::from_raw_parts(
-                CGBitmapContextGetData(Some(&context)).cast::<u8>(),
-                80 * 40 * 4,
-            )
-        };
         (0..40)
-            .filter(|&y| pixels[(y * 80 + x) * 4 + 3] == 255)
+            .filter(|&y| pixel_at(&context, 80, 40, x, y)[3] == 255)
             .collect::<Vec<_>>()
     };
     let straight = ink(23);
@@ -259,38 +245,15 @@ fn graphic_box_strokes_keep_one_weight_in_a_tall_cell() {
     cfg.lh = 28.0;
     let scene = Scene {
         snap,
-        config: cfg,
-        hits: Vec::new(),
+        config: Arc::new(cfg),
+        hits: Arc::new(Vec::new()),
         current: 0,
     };
     let width = 16usize;
     let height = 28usize;
-    let space = CGColorSpace::new_device_rgb().unwrap();
-    let context = unsafe {
-        CGBitmapContextCreate(
-            std::ptr::null_mut(),
-            width,
-            height,
-            8,
-            width * 4,
-            Some(&space),
-            CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0,
-        )
-    }
-    .unwrap();
-    CGContext::translate_ctm(Some(&context), 0.0, height as f64);
-    CGContext::scale_ctm(Some(&context), 1.0, -1.0);
+    let context = bitmap_sized(width, height, 1.0);
     Renderer::default().draw(&context, &scene);
-    let ink = |x: usize, y: usize| {
-        // SAFETY: the bitmap above owns width*height*4 initialized bytes.
-        unsafe {
-            std::slice::from_raw_parts(
-                CGBitmapContextGetData(Some(&context)).cast::<u8>(),
-                width * height * 4,
-            )[(y * width + x) * 4 + 3]
-                >= 64
-        }
-    };
+    let ink = |x: usize, y: usize| pixel_at(&context, width, height, x, y)[3] >= 64;
     // ┌ is down-and-right from the cell center, so the vertical arm is below the joint.
     let horizontal: Vec<usize> = (0..height).filter(|&y| ink(width - 1, y)).collect();
     let below = horizontal.iter().max().copied().unwrap_or(0) + 2;
@@ -348,8 +311,8 @@ fn fractional_backgrounds_are_solid_across_wide_runs_rows_and_backing_scales() {
             cfg.selection = nsh_core::color::rgb(0x1964c8).into();
             let scene = Scene {
                 snap,
-                config: cfg,
-                hits: Vec::new(),
+                config: Arc::new(cfg),
+                hits: Arc::new(Vec::new()),
                 current: 0,
             };
             let context = bitmap();
@@ -385,8 +348,8 @@ fn adjacent_background_colors_share_one_device_pixel_edge() {
         cfg.lh = 9.3 / scale as f32;
         let scene = Scene {
             snap,
-            config: cfg,
-            hits: Vec::new(),
+            config: Arc::new(cfg),
+            hits: Arc::new(Vec::new()),
             current: 0,
         };
         let context = bitmap();
@@ -454,7 +417,7 @@ fn native_text_layout_survives_repaint_and_theme_but_not_font_change() {
     let mut renderer = Renderer::default();
     renderer.draw(&context, &scene);
     let a = renderer.shape(&scene.config, "A", false, false);
-    scene.config.foreground = nsh_core::color::rgb(0x00ff00).into();
+    Arc::make_mut(&mut scene.config).foreground = nsh_core::color::rgb(0x00ff00).into();
     renderer.draw(&context, &scene);
     assert!(Rc::ptr_eq(
         &a,
@@ -464,13 +427,13 @@ fn native_text_layout_survives_repaint_and_theme_but_not_font_change() {
         &a,
         &renderer.shape(&scene.config, "A", true, false)
     ));
-    scene.config.size = 16.0;
+    Arc::make_mut(&mut scene.config).size = 16.0;
     renderer.draw(&context, &scene);
     assert!(!Rc::ptr_eq(
         &a,
         &renderer.shape(&scene.config, "A", false, false)
     ));
-    assert_eq!(renderer.fonts.len(), 1);
+    assert_eq!(renderer.fonts.iter().filter(|f| f.is_some()).count(), 1);
 }
 
 #[test]
@@ -483,11 +446,8 @@ fn native_text_cache_is_bounded_and_retains_recent_entries() {
         renderer.shape(&cfg, "hot", false, false);
     }
     assert_eq!(renderer.lines.len(), 2048);
-    assert!(renderer.text_bytes <= 256 * 1024);
+    assert!(renderer.lines.text_bytes() <= 256 * 1024);
     assert!(Rc::ptr_eq(&hot, &renderer.shape(&cfg, "hot", false, false)));
-    assert!(!renderer.lines.contains_key(&TextKey {
-        text: "scroll row 0".into(),
-        face: 0
-    }));
-    assert_eq!(renderer.fonts.len(), 1);
+    assert!(!renderer.lines.contains(0, "scroll row 0"));
+    assert_eq!(renderer.fonts.iter().filter(|f| f.is_some()).count(), 1);
 }

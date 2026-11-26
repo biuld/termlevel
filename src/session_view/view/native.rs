@@ -1,6 +1,15 @@
 use super::*;
 
 impl Display {
+    pub(super) fn wheel_rows(e: &WheelEvent, lh: f32) -> f32 {
+        let (_, dy) = e.delta.xy();
+        if e.delta.precise() {
+            dy / lh.max(1.0)
+        } else {
+            dy
+        }
+    }
+
     pub(super) fn wheel(&self, e: &WheelEvent) {
         use termlevel_ghostty_vt::raw::*;
         self.flash_scrollbar();
@@ -14,7 +23,7 @@ impl Display {
         // Report-mode wheel keeps its fractional remainder separately from the
         // history accumulator. Integer displacement is never truncated: every
         // whole row becomes a report, split across messages only by size.
-        let (oldx, oldy) = self.wheel_delta.get();
+        let (oldx, oldy) = self.local.wheel_delta.get();
         let (x, y) = (oldx + dx, oldy + dy);
         let mut events = Vec::new();
         for (amount, positive, negative) in [
@@ -40,9 +49,9 @@ impl Display {
         self.surface
             .note_wheel(matches!(report, MouseReport::Encoded));
         match report {
-            MouseReport::Encoded => self.wheel_delta.set((x - x.trunc(), y - y.trunc())),
+            MouseReport::Encoded => self.local.wheel_delta.set((x - x.trunc(), y - y.trunc())),
             MouseReport::NotReporting { held } => {
-                self.wheel_delta.set((0.0, 0.0));
+                self.local.wheel_delta.set((0.0, 0.0));
                 self.surface.wheel_history(dy, held);
             }
         }
@@ -55,19 +64,19 @@ impl Display {
             move || {
                 display.search.rev.get();
                 let output = display.surface.output_hits.get();
+                let (hits, current) = if output.is_empty() {
+                    (
+                        display.search.hits.borrow().clone(),
+                        display.search.index.get(),
+                    )
+                } else {
+                    (output, 0)
+                };
                 paint::Scene {
                     snap: display.surface.snap().get(),
-                    config: display.paint_config(),
-                    hits: if output.is_empty() {
-                        display.search.hits.borrow().clone()
-                    } else {
-                        output.clone()
-                    },
-                    current: if output.is_empty() {
-                        display.search.index.get()
-                    } else {
-                        0
-                    },
+                    config: display.paint_config.get(),
+                    hits,
+                    current,
                 }
             },
             move || SharedString::from(snap.get().text.clone()),
@@ -81,7 +90,8 @@ impl Display {
             let (col, row) = snap.frame.cursor.position.unwrap_or_default();
             let lh = display.props.line_height.get().0;
             let x = col as f32 * display.cell_width.get().0;
-            let logical = snap.count.saturating_sub(snap.frame.rows as usize) + row as usize;
+            let logical =
+                window::pinned_origin(snap.count, snap.frame.rows as usize) + row as usize;
             let y = (logical as f32 - snap.origin as f32) * lh;
             (
                 x,
@@ -94,11 +104,11 @@ impl Display {
         let value = self.value;
         let snap = self.surface.snap();
         let cw = self.cell_width;
+        let paint_config = self.paint_config;
         let (change, composition, paste) = (self.clone(), self.clone(), self.clone());
         let focused = self.focused;
         let focus_session = self.session.clone();
         let blur_session = self.session.clone();
-        let fill = self.clone();
         input()
             .font_family(move || family(props))
             .text_size(move || Length::from(props.font_size.get()))
@@ -108,11 +118,14 @@ impl Display {
             .left(move || px(anchor.get().0))
             .top(move || px(anchor.get().1))
             .w(move || {
-                let snap = snap.get();
                 let cw = cw.get().0;
-                let col = snap.frame.cursor.position.map(|(col, _)| col).unwrap_or(0);
                 let text = value.get();
                 let marked = composition_text.get();
+                if text.is_empty() && marked.is_empty() {
+                    return px(cw.max(1.0));
+                }
+                let snap = snap.get();
+                let col = snap.frame.cursor.position.map(|(col, _)| col).unwrap_or(0);
                 let size = props.font_size.get().0;
                 let font = family(props);
                 let measured = crate::runtime::terminal_text_width(&font, size, &text)
@@ -129,8 +142,8 @@ impl Display {
             .bg(move || {
                 if composing.get() {
                     AdaptiveColor::from(paint::composition_background(
-                        &fill.surface.snap().get(),
-                        &fill.paint_config(),
+                        &snap.get(),
+                        &paint_config.get(),
                     ))
                 } else {
                     AdaptiveColor::TRANSPARENT

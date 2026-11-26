@@ -1,5 +1,5 @@
 //! Workspace queries are owned independently of mounted terminal surfaces.
-use super::types::SearchRange;
+use super::{matcher, types::SearchRange};
 use crate::{
     sessions::{Session, manager},
     terminal::output::{OutputLine, OutputScan},
@@ -49,6 +49,12 @@ impl OutputSearch {
     /// Scan terminal buffers off the engine thread.
     pub async fn query(ids: Vec<String>, query: String) -> Result<OutputResults, String> {
         let run = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+        if query.trim().is_empty() {
+            return Ok(OutputResults::default());
+        }
+        if query.chars().count() > 1_024 {
+            return Err("Search text is limited to 1,024 characters.".into());
+        }
         blocking(move || scan(ids, &query, run))
             .await
             .map_err(|_| "The terminal output scan failed.".to_owned())?
@@ -72,15 +78,35 @@ impl OutputSearch {
     }
 }
 
+struct Cursor {
+    id: String,
+    session: Arc<Session>,
+    rows: usize,
+    done: bool,
+    hits: Vec<OutputMatch>,
+}
+
+/// Ensures `stop_output_scan` runs for every started session even on early return or panic.
+struct ScanGuard {
+    cursors: Vec<Cursor>,
+}
+
+impl Drop for ScanGuard {
+    fn drop(&mut self) {
+        for cursor in &self.cursors {
+            cursor
+                .session
+                .emulator
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .stop_output_scan();
+        }
+    }
+}
+
 fn scan(ids: Vec<String>, query: &str, run: u64) -> Result<OutputResults, String> {
-    let _slot = SCAN.lock().unwrap();
+    let _slot = SCAN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut result = OutputResults::default();
-    if query.trim().is_empty() {
-        return Ok(result);
-    }
-    if query.chars().count() > 1_024 {
-        return Err("Search text is limited to 1,024 characters.".into());
-    }
     let regex = RegexBuilder::new(&regex::escape(query))
         .case_insensitive(true)
         .build()
@@ -89,7 +115,7 @@ fn scan(ids: Vec<String>, query: &str, run: u64) -> Result<OutputResults, String
         return Ok(result);
     }
     let deadline = Instant::now() + TIME;
-    let mut cursors = {
+    let cursors = {
         let manager = manager().lock().unwrap();
         result.partial = ids.len() > SESSIONS;
         ids.into_iter()
@@ -111,9 +137,12 @@ fn scan(ids: Vec<String>, query: &str, run: u64) -> Result<OutputResults, String
     for cursor in &cursors {
         cursor.session.emulator.lock().unwrap().start_output_scan();
     }
+    let mut guard = ScanGuard { cursors };
     'rounds: while remaining > 0 {
-        for cursor in cursors.iter_mut().filter(|cursor| !cursor.done) {
+        for cursor in guard.cursors.iter_mut().filter(|cursor| !cursor.done) {
             let turn_start = cursor.rows;
+            // Acquire the emulator lock once per turn (up to TURN_ROWS) instead of per row.
+            let emulator = cursor.session.emulator.lock().unwrap();
             while cursor.rows - turn_start < TURN_ROWS {
                 if GENERATION.load(Ordering::Relaxed) != run {
                     break 'rounds;
@@ -128,13 +157,7 @@ fn scan(ids: Vec<String>, query: &str, run: u64) -> Result<OutputResults, String
                     break;
                 }
                 let key = KEY.fetch_add(1, Ordering::Relaxed);
-                let line = cursor
-                    .session
-                    .emulator
-                    .lock()
-                    .unwrap()
-                    .scan_output_line(&regex, key);
-                match line {
+                match emulator.scan_output_line(&regex, key) {
                     OutputScan::Done => {
                         cursor.done = true;
                         break;
@@ -164,55 +187,18 @@ fn scan(ids: Vec<String>, query: &str, run: u64) -> Result<OutputResults, String
             }
         }
     }
-    for cursor in cursors {
-        cursor.session.emulator.lock().unwrap().stop_output_scan();
-        result.matches.extend(cursor.hits);
+    for cursor in &mut guard.cursors {
+        result.matches.append(&mut cursor.hits);
     }
     Ok(result)
 }
 
-struct Cursor {
-    id: String,
-    session: Arc<Session>,
-    rows: usize,
-    done: bool,
-    hits: Vec<OutputMatch>,
-}
-
 fn excerpt(id: &str, line: OutputLine) -> OutputMatch {
-    let first = &line.ranges[0];
-    let text = &line.text;
-    let (start, end) = if text.chars().nth(240).is_none() {
-        (0, text.len())
-    } else {
-        let start = text[..first.start]
-            .char_indices()
-            .rev()
-            .nth(55)
-            .map_or(0, |(i, _)| i);
-        let end = text[first.start..]
-            .char_indices()
-            .nth(185)
-            .map_or(text.len(), |(i, _)| first.start + i);
-        (start, end)
-    };
-    let prefix = if start != 0 { "…" } else { "" };
-    let suffix = if end != text.len() { "…" } else { "" };
-    let ranges = line
-        .ranges
-        .iter()
-        .take_while(|range| range.start < end)
-        .map(|range| SearchRange {
-            start: (usize::from(start != 0) + text[start..range.start].encode_utf16().count())
-                as u32,
-            end: (usize::from(start != 0) + text[start..range.end.min(end)].encode_utf16().count())
-                as u32,
-        })
-        .collect();
+    let (text, ranges, _) = matcher::excerpt_utf16(&line.text, &line.ranges);
     OutputMatch {
         id: line.key.to_string(),
         session_id: id.to_owned(),
-        text: format!("{prefix}{}{suffix}", &text[start..end]),
+        text,
         ranges,
     }
 }

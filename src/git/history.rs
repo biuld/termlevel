@@ -4,6 +4,7 @@ use super::*;
 pub(super) fn log_sync(root: &str, scope: &str, limit: u32, skip: u32) -> RepoLog {
     log_sync_pinned(root, scope, limit, skip, None)
 }
+
 pub(super) fn log_sync_pinned(
     root: &str,
     scope: &str,
@@ -13,26 +14,11 @@ pub(super) fn log_sync_pinned(
 ) -> RepoLog {
     let (git, repo_root) = match open_repository(root) {
         Ok(repository) => repository,
-        Err(error) => {
-            return RepoLog {
-                commits: Vec::new(),
-                has_more: false,
-                truncated: false,
-                error: Some(error),
-                ..Default::default()
-            };
-        }
+        Err(error) => return RepoLog::failed(error),
     };
-    if !scope.is_empty()
-        && (!scope.starts_with("refs/") || scope.chars().any(|character| character.is_whitespace()))
+    if !scope.is_empty() && (!scope.starts_with("refs/") || scope.chars().any(char::is_whitespace))
     {
-        return RepoLog {
-            commits: Vec::new(),
-            has_more: false,
-            truncated: false,
-            error: Some("The history scope must be a full Git ref.".into()),
-            ..Default::default()
-        };
+        return RepoLog::failed("The history scope must be a full Git ref.".into());
     }
     let limit = limit.clamp(1, MAX_LOG_PAGE);
     let format_arg = "--format=%H%x00%h%x00%P%x00%an%x00%ae%x00%at%x00%x00%s";
@@ -80,23 +66,13 @@ pub(super) fn log_sync_pinned(
             let message = stderr_message(&output);
             let empty = message.contains("does not have any commits yet")
                 || message.contains("bad revision");
-            return RepoLog {
-                commits: Vec::new(),
-                has_more: false,
-                truncated: false,
-                error: (!empty).then_some(message),
-                ..Default::default()
+            return if empty {
+                RepoLog::default()
+            } else {
+                RepoLog::failed(message)
             };
         }
-        Err(error) => {
-            return RepoLog {
-                commits: Vec::new(),
-                has_more: false,
-                truncated: false,
-                error: Some(error),
-                ..Default::default()
-            };
-        }
+        Err(error) => return RepoLog::failed(error),
     };
     let complete = if output.truncated {
         let end = output
@@ -129,29 +105,37 @@ pub(super) fn log_sync_pinned(
     }
 }
 
+fn parse_commit_fields(fields: &[&str]) -> Option<RepoCommit> {
+    if fields.len() < 8 {
+        return None;
+    }
+    let oid = fields[0].trim();
+    if oid.is_empty() {
+        return None;
+    }
+    let refs = parse_refs(fields[6]);
+    let ref_count = refs.len() as u32;
+    Some(RepoCommit {
+        oid: oid.to_string(),
+        short: fields[1].trim().to_string(),
+        parents: fields[2].split_whitespace().map(str::to_string).collect(),
+        author: fields[3].to_string(),
+        email: fields[4].to_string(),
+        timestamp: fields[5].trim().parse().unwrap_or(0),
+        refs,
+        ref_count,
+        subject: fields[7].to_string(),
+    })
+}
+
 pub(super) fn parse_log(bytes: &[u8]) -> Vec<RepoCommit> {
     let text = String::from_utf8_lossy(bytes);
     let mut commits = Vec::new();
     for line in text.lines() {
         let fields: Vec<&str> = line.split('\0').collect();
-        if fields.len() < 8 {
-            continue;
+        if let Some(commit) = parse_commit_fields(&fields) {
+            commits.push(commit);
         }
-        let oid = fields[0].trim();
-        if oid.is_empty() {
-            continue;
-        }
-        commits.push(RepoCommit {
-            oid: oid.to_string(),
-            short: fields[1].trim().to_string(),
-            parents: fields[2].split_whitespace().map(str::to_string).collect(),
-            author: fields[3].to_string(),
-            email: fields[4].to_string(),
-            timestamp: fields[5].trim().parse().unwrap_or(0),
-            refs: parse_refs(fields[6]),
-            ref_count: parse_refs(fields[6]).len() as u32,
-            subject: fields[7].to_string(),
-        });
     }
     commits
 }
@@ -168,29 +152,13 @@ pub(super) fn parse_refs(value: &str) -> Vec<String> {
 pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
     let (git, repo_root) = match open_repository(root) {
         Ok(repository) => repository,
-        Err(error) => {
-            return RepoCommitDetail {
-                commit: RepoCommit::empty(oid.to_string()),
-                body: String::new(),
-                files: Vec::new(),
-                patch: String::new(),
-                truncated: false,
-                error: Some(error),
-            };
-        }
+        Err(error) => return RepoCommitDetail::failed(oid.to_string(), error),
     };
     if oid.is_empty()
         || oid.len() > 64
         || !oid.chars().all(|character| character.is_ascii_hexdigit())
     {
-        return RepoCommitDetail {
-            commit: RepoCommit::empty(oid.to_string()),
-            body: String::new(),
-            files: Vec::new(),
-            patch: String::new(),
-            truncated: false,
-            error: Some("Not a commit hash.".into()),
-        };
+        return RepoCommitDetail::failed(oid.to_string(), "Not a commit hash.".into());
     }
     let format_arg = "--format=%H%x00%h%x00%P%x00%an%x00%ae%x00%at%x00%x00%s%x00%b";
     let meta = match run_capture(
@@ -208,44 +176,12 @@ pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
         MAX_STDERR_BYTES,
     ) {
         Ok(output) if output.status.success() => output,
-        Ok(output) => {
-            return RepoCommitDetail {
-                commit: RepoCommit::empty(oid.to_string()),
-                body: String::new(),
-                files: Vec::new(),
-                patch: String::new(),
-                truncated: false,
-                error: Some(stderr_message(&output)),
-            };
-        }
-        Err(error) => {
-            return RepoCommitDetail {
-                commit: RepoCommit::empty(oid.to_string()),
-                body: String::new(),
-                files: Vec::new(),
-                patch: String::new(),
-                truncated: false,
-                error: Some(error),
-            };
-        }
+        Ok(output) => return RepoCommitDetail::failed(oid.to_string(), stderr_message(&output)),
+        Err(error) => return RepoCommitDetail::failed(oid.to_string(), error),
     };
     let meta_text = String::from_utf8_lossy(&meta.stdout);
     let fields: Vec<&str> = meta_text.split('\0').collect();
-    let commit = if fields.len() >= 9 {
-        RepoCommit {
-            oid: fields[0].trim().to_string(),
-            short: fields[1].trim().to_string(),
-            parents: fields[2].split_whitespace().map(str::to_string).collect(),
-            author: fields[3].to_string(),
-            email: fields[4].to_string(),
-            timestamp: fields[5].trim().parse().unwrap_or(0),
-            refs: parse_refs(fields[6]),
-            ref_count: parse_refs(fields[6]).len() as u32,
-            subject: fields[7].to_string(),
-        }
-    } else {
-        RepoCommit::empty(oid.to_string())
-    };
+    let commit = parse_commit_fields(&fields).unwrap_or_else(|| RepoCommit::empty(oid.to_string()));
     let body = fields
         .get(8)
         .map(|value| value.trim_end_matches(['\n', '\r']).to_string())
@@ -258,6 +194,7 @@ pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
             "--no-color",
             "--format=",
             "--name-status",
+            "-z",
             "--find-renames",
             "--first-parent",
             oid,
@@ -323,6 +260,9 @@ pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
 }
 
 pub(super) fn parse_name_status(bytes: &[u8]) -> Vec<RepoCommitFile> {
+    if bytes.contains(&0) {
+        return parse_name_status_z(bytes);
+    }
     let text = String::from_utf8_lossy(bytes);
     let mut files = Vec::new();
     for line in text.lines() {
@@ -340,6 +280,35 @@ pub(super) fn parse_name_status(bytes: &[u8]) -> Vec<RepoCommitFile> {
         } else {
             files.push(RepoCommitFile {
                 path: fields[1].to_string(),
+                old_path: None,
+                status,
+            });
+        }
+    }
+    files
+}
+
+fn parse_name_status_z(bytes: &[u8]) -> Vec<RepoCommitFile> {
+    let mut parts = bytes.split(|byte| *byte == 0);
+    let mut files = Vec::new();
+    while let Some(raw_status) = parts.next() {
+        let status_str = String::from_utf8_lossy(raw_status);
+        let status_trimmed = status_str.trim();
+        if status_trimmed.is_empty() {
+            continue;
+        }
+        let status = status_trimmed.chars().next().unwrap_or('?').to_string();
+        let Some(first) = parts.next() else { break };
+        if status == "R" || status == "C" {
+            let Some(second) = parts.next() else { break };
+            files.push(RepoCommitFile {
+                path: String::from_utf8_lossy(second).into_owned(),
+                old_path: Some(String::from_utf8_lossy(first).into_owned()),
+                status,
+            });
+        } else {
+            files.push(RepoCommitFile {
+                path: String::from_utf8_lossy(first).into_owned(),
                 old_path: None,
                 status,
             });

@@ -11,26 +11,23 @@ use std::{
     ptr::NonNull,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
 
 use block2::RcBlock;
 use nsh_core::prelude::*;
-use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
+use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
 
+use super::appkit::{self, EventMonitor};
 use crate::gestures::{DoubleTapConfig, DoubleTapDetector, DoubleTapInput, ModifierKey, Modifiers};
 
-struct Monitor(Retained<AnyObject>);
-impl Drop for Monitor {
-    fn drop(&mut self) {
-        unsafe { NSEvent::removeMonitor(&self.0) }
-    }
-}
+static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
+
 thread_local! {
-    static MONITOR: RefCell<Option<Monitor>> = const { RefCell::new(None) };
+    static MONITOR: RefCell<Option<(u64, EventMonitor)>> = const { RefCell::new(None) };
 }
 
 pub(in crate::session_view) fn install(
@@ -38,6 +35,7 @@ pub(in crate::session_view) fn install(
     gate: Arc<AtomicBool>,
     target: Arc<AtomicU8>,
 ) -> Box<dyn FnOnce()> {
+    let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
     drop(run_on_main_thread(move || {
         let started = Instant::now();
         let detector = RefCell::new(DoubleTapDetector::new(DoubleTapConfig::double_tap(
@@ -91,25 +89,23 @@ pub(in crate::session_view) fn install(
         if let Some(monitor) =
             unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) }
         {
-            MONITOR.with(|slot| *slot.borrow_mut() = Some(Monitor(monitor)));
+            MONITOR.with(|slot| *slot.borrow_mut() = Some((token, EventMonitor::new(monitor))));
         }
     }));
-    Box::new(|| {
-        drop(run_on_main_thread(|| {
-            MONITOR.with(|slot| *slot.borrow_mut() = None);
+    Box::new(move || {
+        drop(run_on_main_thread(move || {
+            MONITOR.with(|slot| {
+                let mut current = slot.borrow_mut();
+                if current.as_ref().is_some_and(|(id, _)| *id == token) {
+                    *current = None;
+                }
+            });
         }));
     })
 }
 
 fn flags(detector: &mut DoubleTapDetector, event: &NSEvent, at: Duration) -> bool {
-    let modifier = match event.keyCode() {
-        56 | 60 => Some(ModifierKey::Shift),
-        59 | 62 => Some(ModifierKey::Control),
-        58 | 61 => Some(ModifierKey::Option),
-        54 | 55 => Some(ModifierKey::Command),
-        _ => None,
-    };
-    let Some(modifier) = modifier else {
+    let Some(modifier) = appkit::modifier_key(event.keyCode()) else {
         // Caps Lock and Fn are not part of the gesture; they still cancel it.
         return detector.feed(DoubleTapInput::Other { at }).is_some();
     };

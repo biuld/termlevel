@@ -1,18 +1,19 @@
-use super::{Error, Result, Terminal, buffer, check, ptr, sys};
+use super::{Error, Formatter, Result, Terminal, buffer, check, point, ptr, sys};
 
-fn point(column: u16, row: usize, tag: sys::GhosttyPointTag) -> Result<sys::GhosttyPoint> {
-    Ok(sys::GhosttyPoint {
-        tag,
-        value: sys::GhosttyPointValue {
-            coordinate: sys::GhosttyPointCoordinate {
-                x: column,
-                y: u32::try_from(row).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?,
-            },
-        },
-    })
+pub(crate) unsafe fn link_from_ref(reference: &sys::GhosttyGridRef) -> Result<Option<String>> {
+    let bytes = buffer(|data, len, written| unsafe {
+        sys::ghostty_grid_ref_hyperlink_uri(reference, data, len, written)
+    })?;
+    if bytes.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(
+            String::from_utf8(bytes).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?,
+        ))
+    }
 }
 
-pub(super) unsafe fn link_at(
+pub(crate) unsafe fn link_at(
     terminal: sys::GhosttyTerminal,
     column: u16,
     row: usize,
@@ -23,16 +24,7 @@ pub(super) unsafe fn link_at(
     check(unsafe {
         sys::ghostty_terminal_grid_ref(terminal, point(column, row, tag)?, &mut reference)
     })?;
-    let bytes = buffer(|data, len, written| unsafe {
-        sys::ghostty_grid_ref_hyperlink_uri(&reference, data, len, written)
-    })?;
-    if bytes.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(
-            String::from_utf8(bytes).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?,
-        ))
-    }
+    unsafe { link_from_ref(&reference) }
 }
 
 impl Terminal {
@@ -140,7 +132,7 @@ impl Terminal {
             )
         })
     }
-    pub(super) fn selection(&self) -> Result<Option<sys::GhosttySelection>> {
+    pub(crate) fn selection(&self) -> Result<Option<sys::GhosttySelection>> {
         let mut selection = sys::GhosttySelection::default();
         // SAFETY: fixed key uses this exact struct; caller cannot mutate while borrowed.
         let code = unsafe {
@@ -161,18 +153,7 @@ impl Terminal {
         let Some(selection) = self.selection()? else {
             return Ok(None);
         };
-        struct Formatter(sys::GhosttyFormatter);
-        impl Drop for Formatter {
-            fn drop(&mut self) {
-                unsafe { sys::ghostty_formatter_free(self.0) }
-            }
-        }
-        let mut handle = ptr::null_mut();
-        // SAFETY: formatter cannot outlive this exclusive terminal borrow.
-        check(unsafe {
-            sys::ghostty_formatter_terminal_new(ptr::null(), &mut handle, self.handle.0)
-        })?;
-        let formatter = Formatter(handle);
+        let formatter = Formatter::new(self.handle.0)?;
         let yes = true;
         unsafe {
             check(sys::ghostty_formatter_set(

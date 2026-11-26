@@ -1,0 +1,114 @@
+import { token } from "nsh";
+
+/** Extracts a user-facing error message from an unknown thrown value. */
+export function errorMessage(error: unknown, fallback = "Request failed."): string {
+  if (error instanceof Error) return error.message;
+  return typeof error === "string" && error ? error : fallback;
+}
+
+/** Final path segment, trimming trailing slashes. */
+export function pathBasename(path: string, fallback = ""): string {
+  const trimmed = path.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return fallback;
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  return (cut >= 0 ? trimmed.slice(cut + 1) : trimmed) || trimmed;
+}
+
+/** Parent relative directory of a `/`-separated path, or `""` at root. */
+export function pathDirname(relative: string): string {
+  const slash = relative.lastIndexOf("/");
+  return slash >= 0 ? relative.slice(0, slash) : "";
+}
+
+/** Parent directories of a `/`-separated relative path, nearest last. */
+export function parentDirectories(relative: string): string[] {
+  const parts = relative.split("/");
+  const dirs: string[] = [];
+  for (let index = 0; index < parts.length - 1; index++) {
+    dirs.push(parts.slice(0, index + 1).join("/"));
+  }
+  return dirs;
+}
+
+/** Stable testID-safe slug from an arbitrary path or identifier. */
+export function slugifyId(value: string): string {
+  return value.replace(/[^a-zA-Z0-9]+/g, "-");
+}
+
+/** Maps a single-letter Git status code to its semantic theme color. */
+export function gitStatusColor(status: string): string {
+  switch (status) {
+    case "A": return token("group-green");
+    case "M":
+    case "T": return token("notification-warning");
+    case "D":
+    case "U": return token("destructive");
+    case "R":
+    case "C": return token("primary");
+    default: return token("muted-foreground");
+  }
+}
+
+/** Human-readable Git change scope label shared by Changes and Files views. */
+export function gitScopeLabel(mark: {
+  untracked: boolean;
+  conflicted: boolean;
+  staged: boolean;
+  unstaged: boolean;
+}): string {
+  if (mark.untracked) return "Untracked";
+  if (mark.conflicted) return "Conflict";
+  if (mark.staged && mark.unstaged) return "Staged + Unstaged";
+  return mark.staged ? "Staged" : "Unstaged";
+}
+
+/** Expands leading `~` or `~/` using the provided home directory. */
+function expandHomePath(path: string, home: string): string {
+  const trimmed = path.replace(/\/+$/, "");
+  if (trimmed === "~") return home.replace(/\/+$/, "");
+  if (trimmed.startsWith("~/")) return `${home.replace(/\/+$/, "")}${trimmed.slice(1)}`;
+  return trimmed;
+}
+
+function cleanRelativePath(path: string): string | null {
+  if (!path || path.startsWith("/") || path.includes("\\") || path.includes("\0")) return null;
+  const parts = path.split("/");
+  if (parts.some((part) => !part || part === "." || part === "..")) return null;
+  return path;
+}
+
+/** macOS `/tmp` and `/var` symlink aliases for lexical path matching. */
+export function macPathVariants(path: string): string[] {
+  const trimmed = path.replace(/\/+$/, "");
+  const variants = new Set([trimmed]);
+  const swap = (from: string, to: string) => {
+    if (trimmed === from || trimmed.startsWith(`${from}/`)) variants.add(to + trimmed.slice(from.length));
+  };
+  swap("/tmp", "/private/tmp");
+  swap("/var", "/private/var");
+  swap("/private/tmp", "/tmp");
+  swap("/private/var", "/var");
+  return [...variants];
+}
+
+/** Group-relative path of a repository change. Null when it is outside the group directory. */
+export function groupFilePath(repoRoot: string, groupPath: string, gitPath: string, home = ""): string | null {
+  const relative = cleanRelativePath(gitPath);
+  if (!relative) return null;
+  const group = expandHomePath(groupPath, home);
+  const repo = repoRoot.replace(/\/+$/, "");
+  if (!group || !repo) return null;
+  for (const repoPath of macPathVariants(repo)) {
+    for (const groupAbs of macPathVariants(group)) {
+      if (groupAbs === repoPath) return relative;
+      if (groupAbs.startsWith(`${repoPath}/`)) {
+        const prefix = groupAbs.slice(repoPath.length + 1);
+        if (relative === prefix) return null;
+        if (relative.startsWith(`${prefix}/`)) return cleanRelativePath(relative.slice(prefix.length + 1));
+      } else if (repoPath.startsWith(`${groupAbs}/`)) {
+        return cleanRelativePath(`${repoPath.slice(groupAbs.length + 1)}/${relative}`);
+      }
+    }
+  }
+  return null;
+}

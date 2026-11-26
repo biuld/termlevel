@@ -1,4 +1,5 @@
-import { batch, cleanup, effect, lifecycle, untracked } from "nsh";
+import { batch, cleanup, effect, untracked } from "nsh";
+import { pollWhileActive } from "../../shared/async";
 import type { GitBranches, GitLog, GitRepoStatus, GitWorktrees } from "../git-types";
 import { LOG_PAGE, errorMessage } from "./common";
 import type { HistoryState } from "./state";
@@ -221,8 +222,7 @@ export function createHistoryData(state: HistoryState) {
   effect(() => { if (props.refreshTick) { props.refreshTick(); untracked(() => { void syncRefs(); }); } });
   effect(() => { selectedOid(); cwd(); untracked(() => { void loadDetail(); }); });
   if (!props.preview && !props.refreshTick) {
-    const timer = setInterval(() => { if (lifecycle() === "active") void syncRefs(); }, 5000);
-    cleanup(() => clearInterval(timer));
+    pollWhileActive(5000, () => { void syncRefs(); });
   }
   return { reloadLog, load, loadMore, refresh };
 }

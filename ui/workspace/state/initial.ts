@@ -1,19 +1,12 @@
 import { signal } from "nsh";
 import { Runtime } from "termlevel/native";
+import { pathBasename } from "../../shared/format";
 import { nodeIds, panes, type LayoutNode, type TilingState } from "../tiling";
 import type { SessionTransport, Tab, TabGroup, WorkspaceOptions } from "./types";
 
-/** The directory's own name, which a new group uses as its title. */
-function pathName(cwd: string) {
-  const trimmed = cwd.trim().replace(/[\\/]+$/, "");
-  if (!trimmed) return "未命名分组";
-  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-  return (cut >= 0 ? trimmed.slice(cut + 1) : trimmed) || trimmed;
-}
-
 /** The home folder reads better as "Home" than as the user's short name. */
 export function groupName(cwd: string) {
-  return cwd === "~" || cwd === Runtime.home() ? "Home" : pathName(cwd);
+  return cwd === "~" || cwd === Runtime.home() ? "Home" : pathBasename(cwd, "Untitled group");
 }
 
 const DEMO_ACTIVE = "prototype";

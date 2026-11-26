@@ -1,5 +1,5 @@
 import { Text, token, View, type JSX } from "nsh";
-import { Button, Dialog } from "nsh/base";
+import { Button, Dialog, Switch, Toggle, ToggleGroup } from "nsh/base";
 import { Icon, type IconName } from "./icons";
 import { Type } from "./type";
 import { DialogKeys as NativeDialogKeys } from "termlevel/native";
@@ -19,6 +19,17 @@ export function DialogKeys(props: { dismiss: () => void }) {
 
 /** Inset field on the window floor. Same surface as a sidebar pane. */
 export const fieldClass = "h-(--height-input) rounded-(--radius-control) border border-sidebar-border bg-sidebar px-3 text-(length:--text-body) text-foreground";
+
+/** Shared resize handle styling across sidebar, files, and Git panels. */
+export const resizeHandleClass = "bg-transparent group-hover:bg-sidebar-border group-active:bg-ring";
+
+/** Shared floating overlay surface styling. */
+export const overlaySurfaceClass = "overflow-hidden rounded-(--radius-overlay) border border-border bg-popover";
+
+/** Compact ref/path tooltip constrained to the ref-tooltip token width. */
+export function RefHint(props: { label: string }) {
+  return <View class="max-w-(--width-git-ref-tooltip)"><Hint>{props.label}</Hint></View>;
+}
 
 /** Centered modal on NSH `Dialog`. The runtime supplies the layer; this draws the window floor. */
 export function AppDialog(props: {
@@ -109,4 +120,49 @@ export function Action(props: { children: JSX.Element; onPress: () => void; prim
   >
     <Text class="text-(length:--text-body) font-medium" style={{ color: token(props.destructive ? "destructive-foreground" : props.primary ? "tab-selected-foreground" : "foreground") }}>{props.children}</Text>
   </Button>;
+}
+
+/** Label + caption + right-aligned switch row shared across Settings pages. */
+export function SwitchRow(props: {
+  label: string;
+  detail: string;
+  extra?: JSX.Element;
+  testID: string;
+  accessibilityLabel?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return <View class="flex-row items-center gap-2">
+    <View class="min-w-0 flex-1 gap-0.5">
+      <Type role="body">{props.label}</Type>
+      <Type role="caption">{props.detail}</Type>
+      {props.extra}
+    </View>
+    <Switch testID={props.testID} accessibilityLabel={props.accessibilityLabel ?? props.label}
+      checked={props.checked} onChange={({ checked }) => props.onChange(checked)}
+      class="shrink-0" trackClass="h-5 w-8 rounded-full bg-muted p-0.5 checked:bg-primary transition-colors"
+      thumbClass="h-4 w-4 rounded-full bg-background checked:translate-x-3 transition-transform" />
+  </View>;
+}
+
+/** Segmented toggle bar used for mutually exclusive settings choices. */
+export function SegmentedControl<T extends string>(props: {
+  options: readonly { value: T; label: string; testID: string; accessibilityLabel: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return <ToggleGroup class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
+    <Each of={props.options}>{(option) =>
+      <Toggle testID={option().testID} accessibilityLabel={option().accessibilityLabel}
+        pressed={props.value === option().value}
+        onChange={({ pressed }) => { if (pressed) props.onChange(option().value); }}
+        class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control) aria-pressed:bg-sidebar focus-visible:ring-2 ring-sidebar-ring">
+        <Text class="font-medium" style={{
+          fontSize: token("text-label"),
+          lineHeight: token("leading-label"),
+          color: token(props.value === option().value ? "sidebar-foreground" : "muted-foreground"),
+        }}>{option().label}</Text>
+      </Toggle>
+    }</Each>
+  </ToggleGroup>;
 }
