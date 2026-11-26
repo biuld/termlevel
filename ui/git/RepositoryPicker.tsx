@@ -4,7 +4,7 @@ import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { Workspace } from "../workspace/state";
 import type { GitRepository } from "./git-types";
-import { RefHint } from "../shared/controls";
+import { Hint, RefHint } from "../shared/controls";
 
 export function RepositoryPicker(props: {
   workspace: Workspace; repositories: () => GitRepository[]; selected: () => string | null;
@@ -64,7 +64,7 @@ export function RepositoryPicker(props: {
             <Icon name="terminal" size={14} color={token("muted-foreground")} /><Type role="label">{props.manual() ? "Follow terminal" : "Following terminal"}</Type>
           </Button>
           <Button testID="git-discover-refresh" onPress={props.rescan} class="ml-auto h-7 flex-row items-center justify-center gap-1 rounded-(--radius-control) px-2 hover:bg-control-hover"><Icon name="refresh" size={14} color={token("muted-foreground")} /><Type role="label">Rescan</Type></Button>
-          <If when={!adding()}><Button testID="git-add-repository-open" accessibilityLabel="Add repository" tooltip="Add repository" onPress={() => adding.set(true)} class="h-7 w-7 flex-row items-center justify-center rounded-(--radius-control) hover:bg-control-hover"><Icon name="plus" size={15} color={token("muted-foreground")} /></Button></If>
+          <If when={!adding()}><Button testID="git-add-repository-open" accessibilityLabel="Add repository" tooltip={<Hint>Add repository</Hint>} onPress={() => adding.set(true)} class="h-7 w-7 flex-row items-center justify-center rounded-(--radius-control) hover:bg-control-hover"><Icon name="plus" size={15} color={token("muted-foreground")} /></Button></If>
         </View>
         <If when={adding()}><View class="flex-row items-center gap-2">
           <Input testID="git-add-repository-path" accessibilityLabel="Repository folder" placeholder="Add repository folder"

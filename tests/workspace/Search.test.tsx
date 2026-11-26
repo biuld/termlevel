@@ -119,3 +119,16 @@ test("working terminal search results use their group color", async () => {
     app.dispose();
   }
 });
+
+test("terminal search tooltips only show single-line runtime details without duplicating row fields", async () => {
+  const app = await open("./fixtures/MixedSearch.tsx", options);
+  try {
+    await app.waitFor("id:search-terminal-repro");
+    await app.hover("id:search-terminal-repro");
+    await app.waitUntil(() => app.texts().filter(text => text === "Working").length >= 2);
+    expect(app.texts()).not.toContain("~/demo");
+    expect(app.texts().some(text => text.includes("\n"))).toBe(false);
+  } finally {
+    app.dispose();
+  }
+});

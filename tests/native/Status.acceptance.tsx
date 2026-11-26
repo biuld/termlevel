@@ -56,7 +56,10 @@ test("native sidebar status icon, progress line and collapsed rail", async () =>
     expect(app.shows("label:Terminal progress 100%")).toBe(false);
     await app.screenshot("artifacts/native-status-blocked-no-progress.png");
     await app.hover("label:Terminal 1, Needs approval, terraform · Apply?");
-    await app.waitUntil(() => app.texts().some(text => text.includes("Needs approval") && text.includes("terraform · Apply?")));
+    await app.waitUntil(() => {
+      const texts = app.texts();
+      return texts.some(text => text.includes("Needs approval")) && texts.some(text => text.includes("terraform · Apply?"));
+    });
     await app.screenshot("artifacts/native-status-tooltip.png");
     await app.hover("id:session-toolbar");
     await app.press("label:Terminal 1, Needs approval, terraform · Apply?");

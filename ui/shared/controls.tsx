@@ -4,12 +4,49 @@ import { Icon, type IconName } from "./icons";
 import { Type } from "./type";
 import { DialogKeys as NativeDialogKeys } from "termlevel/native";
 
+const hintSurfaceClass = "rounded-(--radius-overlay) border border-border bg-popover";
+const hintShadow = () => [{ x: 0, y: 2, blur: 8, color: token("panel-shadow") }];
+
 /** A compact, opaque hint with the same surface as other popovers. */
 export function Hint(props: { children: string; lines?: number }) {
   return <Text
-    class="rounded-(--radius-overlay) border border-border bg-popover px-2 py-1 text-(length:--text-caption) text-popover-foreground"
-    style={{ numberOfLines: props.lines, boxShadow: [{ x: 0, y: 2, blur: 8, color: token("panel-shadow") }] }}
+    class={`${hintSurfaceClass} px-2.5 py-1 text-(length:--text-caption) text-popover-foreground`}
+    style={{ numberOfLines: props.lines, textOverflow: props.lines ? "ellipsis" : undefined, boxShadow: hintShadow() }}
   >{props.children}</Text>;
+}
+
+/** Structured multi-row tooltip where each row styles and truncates independently. */
+export function DetailHint(props: {
+  title: string;
+  meta?: string;
+  path?: string;
+  detail?: string;
+  titleLines?: number;
+  pathLines?: number;
+  detailLines?: number;
+}) {
+  const pathLines = () => props.pathLines ?? 1;
+  return <View
+    class={`${hintSurfaceClass} max-w-80 flex-col gap-0.5 px-3 py-1.5`}
+    style={{ boxShadow: hintShadow() }}
+  >
+    <View class="flex-row items-start justify-between gap-3">
+      <Type role="caption" tone="popover-foreground" class="min-w-0 shrink font-medium"
+        lines={props.titleLines ?? 1} overflow="ellipsis">{props.title}</Type>
+      <If when={props.meta}>
+        <Type role="caption" tone="muted-foreground" class="max-w-28 shrink-0"
+          lines={1} overflow="ellipsis">{props.meta}</Type>
+      </If>
+    </View>
+    <If when={props.path}>
+      <Type role="mono" tone="muted-foreground" lines={pathLines()}
+        overflow={pathLines() > 1 ? "ellipsis" : "ellipsis-middle"}>{props.path}</Type>
+    </If>
+    <If when={props.detail}>
+      <Type role="caption" tone="muted-foreground" lines={props.detailLines ?? 1}
+        overflow="ellipsis">{props.detail}</Type>
+    </If>
+  </View>;
 }
 
 /** Bind inside the dialog's mounted scope, after terminal input handlers. */

@@ -5,7 +5,7 @@ import { monoFont } from "../shared/fonts";
 import { errorMessage } from "../shared/format";
 import { TerminalSurface } from "../terminal/TerminalSurface";
 import type { PreviewSurface } from "../terminal/TerminalSurface";
-import { Action, DialogKeys, Hint, IconButton } from "../shared/controls";
+import { Action, DetailHint, DialogKeys, IconButton } from "../shared/controls";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import { groupColor } from "../shared/theme";
@@ -120,7 +120,14 @@ export function TilingCanvas(props: {
           <Type testID={showPath() && focused() ? "session-path" : `pane-name-${id}`}
             label={showPath() ? `Current directory ${cwd()}` : undefined}
             role="body" family={showPath() ? "mono" : "ui"} tone="muted-foreground" lines={1} class="min-w-0 flex-1"
-            tooltip={<Hint>{`${tab()?.title} · ${store.groupTitle(tab()?.groupId ?? null)} · ${props.preview ? "Demo directory" : "Current directory"}: ${cwd()}`}</Hint>}>{title()}</Type>
+            tooltip={<DetailHint
+              title={tab()?.title ?? "Terminal"}
+              meta={store.groupTitle(tab()?.groupId ?? null)}
+              path={cwd()}
+              detail={props.preview ? "Demo directory" : undefined}
+              titleLines={2}
+              pathLines={2}
+            />}>{title()}</Type>
           <If when={rt().bell}><View testID={`pane-bell-${id}`} class="h-1.5 w-1.5 rounded-full bg-primary" /></If>
         </View>
         <View class="flex-row items-center">

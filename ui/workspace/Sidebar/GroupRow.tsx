@@ -1,6 +1,6 @@
 import { signal, Text, token, View, type Signal, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { Hint } from "../../shared/controls";
+import { DetailHint } from "../../shared/controls";
 import { interfaceFont } from "../../shared/fonts";
 import { groupColor, groupLine, groupTint } from "../../shared/theme";
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
@@ -149,7 +149,12 @@ export function GroupRow(props: {
         class="relative h-(--height-group-title) min-w-0 shrink flex-row items-center justify-center focus-visible:ring-2 ring-sidebar-ring"
         classList={{ "px-(--padding-group-title)": props.expanded(), "w-(--height-group-title)": !props.expanded() }}
         style={{ ...badgeCorners(), backgroundColor: groupColor(group()?.color) }}
-        tooltip={badgeHovered() ? <Hint>{`${title()} · ${group()?.cwd ?? ""} · ${props.members(id).length} terminals`}</Hint> : undefined}>
+        tooltip={badgeHovered() ? <DetailHint
+          title={title()}
+          meta={`${props.members(id).length} ${props.members(id).length === 1 ? "terminal" : "terminals"}`}
+          path={group()?.cwd}
+          pathLines={2}
+        /> : undefined}>
         <View testID={`group-hover-${id}`} class="absolute inset-0 bg-group-hover-overlay"
           style={{ ...badgeCorners(), opacity: badgeHovered() ? 1 : 0, pointerEvents: "none" }} />
         <Text class="min-w-0 shrink text-(length:--text-body) text-group-title-foreground"

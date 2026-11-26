@@ -17,11 +17,11 @@ export function ResultSection(props: { label: string; note: string }) {
 }
 
 function ResultButton(props: {
-  testID: string; active: boolean; open: () => void; label?: string; detail?: string; children: JSX.Element;
+  testID: string; active: boolean; open: () => void; label?: string; tooltip?: JSX.Element; children: JSX.Element;
 }) {
   return <Button testID={props.testID} onPress={props.open} accessibilityLabel={props.label}
     selected={props.active}
-    tooltip={props.detail ? <View class="max-w-80"><Hint lines={4}>{props.detail}</Hint></View> : undefined}
+    tooltip={props.tooltip}
     class="h-(--height-search-row) w-full flex-row items-center gap-2.5 rounded-(--radius-tab) border px-2.5 focus-visible:ring-1 ring-ring"
     classList={{ "bg-control-selected border-search-selection-border": props.active,
       "border-transparent hover:bg-control-hover": !props.active }}>
@@ -59,10 +59,13 @@ export function TerminalResultRow(props: {
     return [current?.app, current?.detail, current?.pendingCount ? `+${current.pendingCount} pending` : ""]
       .filter(Boolean).join(" · ");
   };
+  const runtime = () => [status()?.label, idleTerminalAgent(status())?.name, progress()?.label, task()]
+    .filter(Boolean).join(" · ");
   const summary = () => [props.hit.title, props.hit.group, props.hit.cwd, status()?.label, idleTerminalAgent(status())?.name, progress()?.label, task()]
     .filter(Boolean);
   return <ResultButton testID={`search-terminal-${props.hit.id}`} open={props.open} active={props.active}
-    label={summary().join(", ")} detail={summary().join("\n")}>
+    label={summary().join(", ")}
+    tooltip={runtime() ? <View class="max-w-80"><Hint lines={1}>{runtime()}</Hint></View> : undefined}>
     <ResultIconTile>
       <TerminalStatusIcon status={status()} group={props.hit.groupColor} pinned={props.hit.pinned}
         neutralColor={token("search-icon")} indicator={props.indicator} />

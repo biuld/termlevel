@@ -1,6 +1,6 @@
 import { computed, reduceMotion, Text, token, View, type Signal } from "nsh";
 import { Button, Progress } from "nsh/base";
-import { Hint, IconButton } from "../../shared/controls";
+import { DetailHint, IconButton } from "../../shared/controls";
 import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../../shared/TerminalStatusIcon";
 import { Type } from "../../shared/type";
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
@@ -133,9 +133,10 @@ export function TabRow(props: {
     </If>
     <Button testID={`tab-${id}`} role="tab" selected={active()}
       accessibilityLabel={tabLabel()} onPress={() => store.select(id)}
-      tooltip={<View class="max-w-80"><Hint lines={2}>{[
-        shownInLayout() ? `${summary()} · ${layoutLabel()}` : summary(), detail(),
-      ].filter(Boolean).join("\n")}</Hint></View>}
+      tooltip={<DetailHint
+        title={shownInLayout() ? `${summary()} · ${layoutLabel()}` : summary()}
+        detail={detail()}
+      />}
       class="h-full min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
       style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 7 : 0 }}>
       <View class="flex-col items-center">
