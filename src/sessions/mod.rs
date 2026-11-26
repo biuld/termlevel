@@ -66,6 +66,8 @@ pub(crate) struct Session {
 
 mod events;
 mod input;
+#[cfg(target_os = "macos")]
+mod job_control;
 mod manager;
 mod pty;
 mod status;

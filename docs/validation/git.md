@@ -176,3 +176,21 @@ Uncommitted work based on `235de52`. Return, a double press, or Open in Files on
 - `./scripts/nsh test tests/files/GitStatus.test.tsx`: **5/5**. Covers mapping a repository path onto the group directory, a `~` group path, a nested repository, and `/tmp` versus `/private/tmp`.
 - `./scripts/nsh test tests/workspace/Git.test.tsx`: **3/3**. The new case opens `src/app.rs` and records the Files selection `src/app.rs` with `src` expanded. The harness keeps the Changes panel mounted, so this does not show the canvas swap itself.
 - `./scripts/nsh check`, native AppKit, and a manual open from Changes were not run.
+
+## 2026-11-26 · Branch fixtures and history at scale
+
+Uncommitted changes on `4b49c56`, with the separate terminal link-hover fix and the PTY, tiling, and lint fixes in the same tree. See the [Git architecture](../architecture/git.md) for the query and rendering paths.
+
+### Commands and tests
+
+- The branch-switch test previously failed under the machine's default `master` branch and passed with a test-process override to `main`. The fixture now declares its branch at initialization.
+- `cargo test -p termlevel-native --lib git::refs_tests::twenty_thousand_long_remote_refs_are_paged_and_unchanged_reads_send_no_rows -- --exact` passed 1/1 in 1.34 seconds. It verifies paging, unchanged revisions, annotated tag peeling, and exclusion of non-commit tag targets from commit decorations. Log is `artifacts/legacy-refs-focused.log`.
+- `./scripts/nsh test tests/workspace/GitScale.test.tsx` passed 3/3 with the original 4,000-commit fixture and assertions. The first two cases had timed out during startup. Removing the fixture heartbeat alone still failed, and the final test retained it. Logs are `artifacts/legacy-gitscale-no-timer.log` and `artifacts/legacy-gitscale-focused.log`.
+
+### Native automation
+
+- `./scripts/test-native gitscale` passed 2/2. The 20,002-ref fixture covered initial display, unchanged refresh, pagination, and ref search. The maximum observed engine heartbeat gap was 119 ms during initial load and 30 ms during refresh. Log is `artifacts/legacy-native-gitscale.log` and the JUnit report is `artifacts/git-scale-native.xml`.
+
+### Manual GUI acceptance
+
+Manual use with an external repository and cold-cache performance were not exercised.

@@ -52,10 +52,12 @@ fn twenty_thousand_long_remote_refs_are_paged_and_unchanged_reads_send_no_rows()
         "release",
         "v1",
     ]);
+    let tree = run(&["rev-parse", "HEAD^{tree}"]);
+    run(&["tag", "tree", &tree]);
     let owner = requests::Owner::default();
     let first = branch_snapshot(&owner, dir.to_str().unwrap(), "");
     assert!(first.error.is_none(), "{:?}", first.error);
-    assert_eq!(first.total, 20_002);
+    assert_eq!(first.total, 20_003);
     assert_eq!(first.branches.len(), 256);
     let mut total = first.branches.len();
     while total < first.total as usize {
@@ -85,13 +87,21 @@ fn twenty_thousand_long_remote_refs_are_paged_and_unchanged_reads_send_no_rows()
         match_refs(&owner, "long-name-19999").unwrap(),
         vec![oid.clone()]
     );
-    let last = branch_page(&owner, &first.revision, first.total - 1);
+    let last = branch_page(&owner, &first.revision, first.total - 2);
     let tag = last
         .branches
         .iter()
         .find(|branch| branch.name == "v1")
         .unwrap();
     assert_eq!(tag.target, oid);
+    assert!(tag.commit_target);
+    let tree_tag = last
+        .branches
+        .iter()
+        .find(|branch| branch.name == "tree")
+        .unwrap();
+    assert_eq!(tree_tag.target, tree);
+    assert!(!tree_tag.commit_target);
     assert!(branch_page(&owner, "stale", 0).error.is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }

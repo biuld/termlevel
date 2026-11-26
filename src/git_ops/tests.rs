@@ -26,7 +26,7 @@ fn temp_repo(name: &str) -> PathBuf {
             String::from_utf8_lossy(&output.stderr)
         );
     };
-    run(&["init", "-q"]);
+    run(&["init", "-q", "-b", "main"]);
     run(&["config", "user.email", "test@example.com"]);
     run(&["config", "user.name", "Test"]);
     std::fs::write(dir.join("tracked.txt"), "one\n").unwrap();

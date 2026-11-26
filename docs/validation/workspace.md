@@ -348,3 +348,19 @@ Based on uncommitted changes on `05399c9`. The Settings dialog's section list is
 - `./scripts/nsh check` and `./scripts/nsh build` passed.
 
 Native Settings screenshots and manual keyboard / VoiceOver acceptance for the new native controls remain unverified.
+
+## 2026-11-26 · Sidebar marker for an unfocused visible pane
+
+Uncommitted changes on `4b49c56`, with Git, PTY, lint, and the separate link-hover changes in the same tree. See the [tiling design](../design/tiling.md#sidebar-and-session-switching) for the marker.
+
+### Commands and tests
+
+- `./scripts/nsh test tests/workspace/Tiling.test.tsx --filter 'a split is its own sidebar unit'` passed 1/1 with its original assertions. The test verifies the layout marker, moving the whole split into another group, collapsing it, and switching the canvas to a different terminal. Log is `artifacts/legacy-tiling-focused.log`.
+
+### Native automation
+
+- `./scripts/test-native tiling` passed 3/3. The native fixtures cover tiled PTY geometry, IME ownership, pane moves, and the tab drop setting. The marker is visible beside the unfocused terminal in `artifacts/tiling-native-two-panes.png`. Log is `artifacts/legacy-native-tiling.log` and the JUnit report is `artifacts/tiling-native.xml`.
+
+### Manual GUI acceptance
+
+The marker's appearance and accessibility announcement were not inspected manually.

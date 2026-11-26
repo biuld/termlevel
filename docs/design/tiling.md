@@ -75,7 +75,7 @@ Core invariants:
 
 Paths use the current session's live directory. OSC 7 / ConEmu CurrentDir / iTerm2 CurrentDir update `Tab.liveCwd`; the toolbar, search, new terminal from that tab and the next save use it, falling back to the startup directory when no live value exists. Group paths still use the group's own `cwd`.
 
-The sidebar continues to highlight only the current focus session. Other displayed sessions use a lightweight pane marker and the tooltip "already shown in layout" without a second selection layer. The collapsed state expresses this through a small marker beside the icon and an accessibility description; the distinction is verified natively. Group collapse remains, and selecting a member follows the existing auto-expand rule.
+The sidebar highlights the focused session. An unfocused session that is visible on the canvas shows a small dot beside its icon. The marker and the tab tooltip describe it as “Shown in the layout” or “Shown in this group's layout”. Selecting a member still expands its group.
 
 ## Splits and sizing
 

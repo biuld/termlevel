@@ -6,8 +6,9 @@ import { monoFont } from "../../shared/fonts";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 
+import type { GraphRow } from "../commit-graph";
 import type { GitWorktree } from "../git-types";
-import { ROW_HEIGHT, type CommitRow, type FileRow, pathName, fullDate, statusColor, drawGraph, RefChip, RefHint } from "./common";
+import { ROW_HEIGHT, type FileRow, pathName, formatDate, fullDate, statusColor, drawGraph, RefChip, RefHint } from "./common";
 import type { HistoryState } from "./state";
 import type { HistoryData } from "./data";
 import type { HistoryActions } from "./actions";
@@ -16,7 +17,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
   const {
     props, branchesByRef, worktrees, commits, hasMore, logTruncated, selectedOid, detail, selectedFile,
     commitWidth, scrollOffset, scope, query, selectedWorktree, expanded, logLoading, loadingMore, detailLoading,
-    logError, graphClipped, visibleGraph, visibleRows, selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, fileRows,
+    logError, graphClipped, visibleGraph, selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, fileRows,
     selectedFileIndex, columnWidths, wide,
   } = state;
   const { loadMore } = data;
@@ -73,7 +74,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
     </Button>;
   }
 
-  function commitMenu(row: CommitRow, event: { pagePosition: { x: number; y: number } }) {
+  function commitMenu(row: GraphRow, event: { pagePosition: { x: number; y: number } }) {
     void Menu.popup([
       { label: "Copy commit hash", onSelect: () => { void Clipboard.writeText(row.commit.oid); } },
       { label: "Copy subject", onSelect: () => { void Clipboard.writeText(row.commit.subject); } },
@@ -86,7 +87,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
     ], event.pagePosition);
   }
 
-  function CommitRowView(props: { row: () => CommitRow }) {
+  function CommitRowView(props: { row: () => GraphRow }) {
     // SHA is stable while decorations and graph metadata can change.
     const row = props.row;
     const active = () => selectedOid() === row().commit.oid;
@@ -112,12 +113,12 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
         </View>
         <If when={widths().author > 0}>
           <View style={{ width: widths().author }} class="shrink-0 px-2">
-            <Type role="body" lines={1}>{row().author}</Type>
+            <Type role="body" lines={1}>{row().commit.author}</Type>
           </View>
         </If>
         <If when={widths().date > 0}>
           <View style={{ width: widths().date }} class="shrink-0 px-2">
-            <Type role="caption" tone="subtle-foreground" lines={1}>{row().date}</Type>
+            <Type role="caption" tone="subtle-foreground" lines={1}>{formatDate(row().commit.timestamp)}</Type>
           </View>
         </If>
         <If when={widths().hash > 0}>
@@ -160,11 +161,11 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
       <If when={graphClipped()}>
         <View class="shrink-0 px-3 py-1"><Type role="caption" tone="subtle-foreground">Wide graph: lanes beyond 24 share the last column. Select a branch to narrow the history.</Type></View>
       </If>
-      <If when={visibleRows().length > 0}>
+      <If when={visibleGraph().rows.length > 0}>
             <List testID="history-commits" accessibilityLabel="Commit history"
-              class="min-h-0 flex-1" each={visibleRows()} keyExtractor={row => row.commit.oid}
+              class="min-h-0 flex-1" each={visibleGraph().rows} keyExtractor={row => row.commit.oid}
               estimatedItemSize={ROW_HEIGHT}
-              initialScrollIndex={Math.min(Math.floor(scrollOffset() / ROW_HEIGHT), Math.max(0, visibleRows().length - 1))}
+              initialScrollIndex={Math.min(Math.floor(scrollOffset() / ROW_HEIGHT), Math.max(0, visibleGraph().rows.length - 1))}
               onScrollEnd={({ offset }) => scrollOffset.set(Math.max(0, offset.y))}
               footer={() => <View>
                 <If when={hasMore()}>
@@ -177,7 +178,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
               {(row) => <CommitRowView row={row} />}
             </List>
       </If>
-      <If when={visibleRows().length === 0}>
+      <If when={visibleGraph().rows.length === 0}>
         <View class="flex-1 items-center justify-center gap-2 py-8">
           <Type role="heading">{logLoading() ? "Loading commits…" : commits().length ? "No matching commits." : "No commits yet."}</Type>
           <Type role="body" tone="muted-foreground">

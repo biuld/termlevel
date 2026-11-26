@@ -3,7 +3,7 @@ import type { TreeItem } from "nsh/base";
 
 import { layoutCommits, type GraphRow } from "../commit-graph";
 import type { GitBranch, GitCommit, GitCommitDetail, GitRepoStatus, GitWorktree } from "../git-types";
-import { LANE_GAP, GRAPH_LEFT, type CommitRow, type FileRow, type HistoryProps, formatDate, patchForFile } from "./common";
+import { LANE_GAP, GRAPH_LEFT, type FileRow, type HistoryProps, patchForFile } from "./common";
 
 export function createHistoryState(props: HistoryProps) {
   const store = props.workspace;
@@ -81,15 +81,6 @@ export function createHistoryState(props: HistoryProps) {
     if (!query().trim()) return graph;
     const matches = new Set(filtered().map(commit => commit.oid));
     return { ...graph, rows: graph.rows.filter(row => matches.has(row.commit.oid)) };
-  });
-  const visibleRows = computed<CommitRow[]>(() => {
-    return visibleGraph().rows.map((row) => ({
-      ...row,
-      author: row.commit.author,
-      date: formatDate(row.commit.timestamp),
-      short: row.commit.short,
-      subject: row.commit.subject,
-    }));
   });
   const commitsByOid = computed(() => new Map(commits().map(commit => [commit.oid, commit])));
   const selectedCommit = computed(() => commitsByOid().get(selectedOid() ?? "") ?? detail()?.commit);
@@ -184,7 +175,7 @@ export function createHistoryState(props: HistoryProps) {
     error, logError, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     removeDialog, newBranchName, newBranchCheckout, branchStart, newWorktreePath,
     newWorktreeBranch, removeTarget, deleteTarget, epoch, failure, repo, filtered, visibleGraph,
-    visibleRows, selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, fileRows, selectedFileIndex,
+    selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, fileRows, selectedFileIndex,
     selectedWorktreeIndex, selectedBranchInfo, selectedBranchWorktree, canCheckout,
     canDeleteBranch, selectedWorktreeInfo, canRemoveWorktree, scopeLabel, startLabel,
     visibleGraphWidth, branchItems, branchesByRef, columnWidths, wide,

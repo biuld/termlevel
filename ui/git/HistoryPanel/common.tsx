@@ -10,13 +10,6 @@ export const ROW_HEIGHT = 30;
 export const LANE_GAP = 14;
 export const GRAPH_LEFT = 12;
 
-export interface CommitRow extends GraphRow {
-  author: string;
-  date: string;
-  short: string;
-  subject: string;
-}
-
 export interface FileRow extends GitCommitFile {
   active: boolean;
 }

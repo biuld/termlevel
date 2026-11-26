@@ -118,7 +118,7 @@ impl Session {
                     self.revision.fetch_add(1, Ordering::Release);
                 }
                 super::osc::Effect::Context(context) => {
-                    self.info.lock().unwrap().context = context;
+                    self.info.lock().unwrap().context = context.map(|context| *context);
                     self.revision.fetch_add(1, Ordering::Release);
                 }
                 super::osc::Effect::IconName(name) => {

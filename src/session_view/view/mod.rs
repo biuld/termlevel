@@ -114,19 +114,40 @@ impl Display {
         Ok(display)
     }
 
+    /// Whether a resolved link is currently under the pointer.
+    pub(super) fn link_hovered(&self) -> bool {
+        self.hover.with_untracked(Option::is_some)
+    }
+
+    fn clear_link_hover(&self) {
+        if self.link_hovered() {
+            self.hover.set(None);
+        }
+        self.surface.queue_hover(None);
+        self.cmd_hover.set(false);
+    }
+
+    fn update_surface(&self) -> bool {
+        let rules = self.rules.get_untracked();
+        let hovered_at = self
+            .hover
+            .with_untracked(|hover| hover.as_ref().map(|resolved| resolved.at));
+        let tick = self.surface.tick(&rules, hovered_at);
+        if let Some(hover) = tick.hover {
+            self.hover.set(hover);
+        }
+        tick.changed
+    }
+
     /// The single per-session frame. Output, input follow, pointer work, the
     /// cursor overlay, image animation and search all advance here; the
     /// terminal is sampled at most once.
-    /// Whether a resolved link is currently under the pointer.
-    pub(super) fn link_hovered(&self) -> bool {
-        self.hover.get_untracked().is_some()
-    }
-
     pub(super) fn frame(&self) {
         use std::sync::atomic::Ordering;
         self.synthetic_keys.set(synthetic_keys());
         if !self.props.visible.get_untracked() || self.props.input_blocked.get_untracked() {
             self.cancel_drag();
+            self.clear_link_hover();
             if !self.props.visible.get_untracked() {
                 self.scrollbar_hover.set(false);
                 return;
@@ -143,21 +164,12 @@ impl Display {
             self.surface.request_follow();
             self.reset.set(now);
         }
-        let rules = self.rules.get_untracked();
-        let tick = self.surface.tick(&rules);
-        if let Some(hover) = tick.hover {
-            self.hover.set(hover);
+        if self.cmd_hover.get() && !platform::command_down() && !platform::synthetic_keys() {
+            self.clear_link_hover();
         }
-        if tick.changed {
+        if self.update_surface() {
             self.flash_scrollbar();
             self.search.invalidate();
-            self.hover.set(None);
-            self.cmd_hover.set(false);
-        }
-        if self.cmd_hover.get() && !platform::command_down() && !platform::synthetic_keys() {
-            self.hover.set(None);
-            self.surface.queue_hover(None);
-            self.cmd_hover.set(false);
         }
         let active = self.scrollbar_hover.get()
             || self.scrollbar_grab.get().is_some()
@@ -212,8 +224,7 @@ impl Display {
                 // Showing a pane must not wait for the next tick to see the
                 // current window. This is the one capture outside the frame.
                 resumed.surface.request_capture();
-                let rules = resumed.rules.get_untracked();
-                resumed.surface.tick(&rules);
+                resumed.update_surface();
             }
         });
         let layout = self.clone();
@@ -231,6 +242,7 @@ impl Display {
             let key = (size, cw.round().max(1.0) as u32, lh.round().max(1.0) as u32);
             if previous.replace(Some(key)) != Some(key) {
                 layout.cancel_drag();
+                layout.clear_link_hover();
                 layout.session.resize_grid(size, key.1, key.2);
                 layout.surface.request_capture();
             }

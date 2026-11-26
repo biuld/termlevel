@@ -6,7 +6,7 @@ Ownership is described in the [terminal architecture](../architecture/terminal.m
 
 ## Design conclusions
 
-- Keep the 28 pt tab row: a status icon on the left, title in the middle, an optional real progress line below, and the existing layout marker / close button on the right. The collapsed sidebar keeps the same icon and a short progress line.
+- The 28 pt tab row has a status icon on the left, a title in the middle, an optional real progress line below, and a close button on the right. The collapsed sidebar keeps the same icon and a short progress line. The pane marker follows the [tiling design](tiling.md#sidebar-and-session-switching).
 - The working icon animation is selectable in Settings → Interface: three-bar equalizer (default), vinyl record, three-dot waveform or beat ring. Its color follows the folder color of the tab's group; ungrouped tabs use primary. It plays only while working and there is no progress, and Reduce Motion shows the same shape statically. The choice is saved with the workspace. Old `dashes` / `spectrum` values, unknown values and a missing field fall back to the equalizer.
 - The icon answers "how is this terminal now"; the progress line answers "how far has the task advanced"; unread records answer "which results have not been seen". The three are modeled separately.
 - Viewing by the user cannot clear program blocked state. Viewing only acknowledges existing results and reminders; it does not delete a program fact.

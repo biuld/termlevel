@@ -6,10 +6,11 @@ fn upstream_glyph_ranges_rasterize_at_supported_cell_sizes() {
         .chain('\u{1fb00}'..='\u{1fb3b}')
         .chain('\u{1fb82}'..='\u{1fb8b}')
         .chain('\u{e0b0}'..='\u{e0b3}');
+    let sizes: [(usize, usize); 4] = [(6, 18), (15, 22), (15, 42), (24, 64)];
     for ch in chars {
         assert!(supports(ch));
-        for (width, height) in [(6, 18), (15, 22), (15, 42), (24, 64)] {
-            if ('\u{e0b0}'..='\u{e0b3}').contains(&ch) && (height + 1) / 2 - 1 > width + 1 {
+        for (width, height) in sizes {
+            if ('\u{e0b0}'..='\u{e0b3}').contains(&ch) && height.div_ceil(2) - 1 > width + 1 {
                 assert!(glyph(ch, width, height, width).is_none(), "{ch:?}");
                 continue;
             }

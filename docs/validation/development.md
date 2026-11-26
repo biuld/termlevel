@@ -70,3 +70,18 @@ The user's `./scripts/nsh run` failed at the native host link stage with the fat
 Only these two regenerable caches were deleted, keeping source, artifacts, tools, and the Ghostty download cache. `CARGO_TARGET_DIR=/Users/biu/Projects/termlevel/target cargo build --manifest-path .nsh/rust/macos-host/Cargo.toml` then succeeded (including native host linking, about 5 seconds); log artifacts/macos-host-disk-recovery.log, with about 7.1 GiB free afterwards. The user's workspace was not launched and GUI acceptance is not claimed; the existing link warnings remain.
 
 Entries were translated from the consolidated validation log; failures above remain part of the record and must not be erased.
+
+## 2026-11-26 · Restoring the headless and Clippy baseline
+
+Uncommitted changes on `4b49c56`, including the separate link-hover fix. The commands used the checksum-verified Ghostty 1.0.2 archive through `GHOSTTY_VT_ARCHIVE`.
+
+### Commands and tests
+
+- `./scripts/nsh check`, `./scripts/nsh build`, and `cargo clippy --workspace --all-targets -- -D warnings` exited 0. Logs are `artifacts/legacy-final-check.log`, `artifacts/legacy-final-build.log`, and `artifacts/legacy-final-clippy.log`. The build still emits the Grok SVG `foreignObject` warning.
+- An intermediate check and Clippy run reported an ambiguous integer type in the glyph test after using `div_ceil`. The final checks use an explicitly typed fixture. The intermediate logs are `artifacts/legacy-check.log` and `artifacts/legacy-clippy.log`.
+- `./scripts/nsh test --junit artifacts/legacy-final-headless.xml` passed 418/418 in 3 minutes 49 seconds. All six cases recorded as failures in the [earlier terminal validation](terminal.md#2026-11-26--link-hover-across-terminal-redraws) passed. Log is `artifacts/legacy-final-headless.log`.
+- `cargo fmt --all -- --check` and `git diff --check` passed.
+
+### Native and manual acceptance
+
+See the [Git](git.md), [terminal](terminal.md), and [workspace](workspace.md) entries for AppKit automation and manual coverage.

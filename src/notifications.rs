@@ -51,22 +51,13 @@ fn bounded(text: &str, limit: usize) -> String {
 impl History {
     fn push(
         &mut self,
-        source: &str,
-        level: &str,
-        session_id: Option<&str>,
+        origin: (&str, &str, Option<&str>),
         title: &str,
         body: &str,
         source_title: &str,
         now: u64,
     ) -> Option<String> {
-        self.push_with_program(
-            (source, level, session_id),
-            title,
-            body,
-            now,
-            None,
-            source_title,
-        )
+        self.push_with_program(origin, title, body, now, None, source_title)
     }
 
     fn push_with_program(
@@ -171,9 +162,7 @@ pub(crate) fn record_external(
         history.remove(&previous);
     }
     let recorded = history.push(
-        "terminal",
-        level,
-        Some(session_id),
+        ("terminal", level, Some(session_id)),
         title,
         body,
         source_title,
@@ -209,7 +198,7 @@ pub(crate) fn record(
     history()
         .lock()
         .unwrap()
-        .push(source, level, session_id, title, body, source_title, now);
+        .push((source, level, session_id), title, body, source_title, now);
 }
 
 /// A status transition is keyed by record and generation, not aggregate icon.
@@ -289,9 +278,7 @@ mod tests {
         let mut history = History::default();
         for i in 0..105 {
             history.push(
-                "terminal",
-                "info",
-                Some("s1"),
+                ("terminal", "info", Some("s1")),
                 "Build",
                 &i.to_string(),
                 "",
@@ -303,7 +290,7 @@ mod tests {
         assert_eq!(history.entries.back().unwrap().body, "5");
         history.read_all();
         assert!(history.entries.iter().all(|entry| !entry.unread));
-        history.push("app", "error", Some("s1"), "Build", "104", "", 312001);
+        history.push(("app", "error", Some("s1")), "Build", "104", "", 312001);
         assert!(history.entries.front().unwrap().unread);
         assert_eq!(history.entries.front().unwrap().source, "app");
         assert_eq!(
@@ -311,24 +298,30 @@ mod tests {
             Some("s1")
         );
         history.entries.clear();
-        history.push("app", "warning", None, "Later", "", "", 400000);
+        history.push(("app", "warning", None), "Later", "", "", 400000);
         assert_eq!(history.entries.front().unwrap().id, "notice-107");
     }
     #[test]
     fn repeated_notices_coalesce_but_new_arrivals_become_unread() {
         let mut history = History::default();
-        history.push("terminal", "info", Some("s1"), "Done", "中文", "ALPHA", 1);
+        history.push(("terminal", "info", Some("s1")), "Done", "中文", "ALPHA", 1);
         history.read_all();
-        history.push("terminal", "info", Some("s1"), "Done", "中文", "ALPHA", 2);
+        history.push(("terminal", "info", Some("s1")), "Done", "中文", "ALPHA", 2);
         assert_eq!(history.entries.len(), 1);
         assert_eq!(history.entries[0].count, 2);
         assert!(history.entries[0].unread);
         assert_eq!(history.entries[0].source_title, "ALPHA");
-        history.push("terminal", "info", Some("s2"), "Done", "中文", "BETA", 3);
+        history.push(("terminal", "info", Some("s2")), "Done", "中文", "BETA", 3);
         assert_eq!(history.entries.len(), 2);
         assert_eq!(history.entries[0].source_title, "BETA");
         assert_eq!(history.entries[1].source_title, "ALPHA");
-        history.push("terminal", "info", Some("s2"), "Done", "中文", "BETA", 3000);
+        history.push(
+            ("terminal", "info", Some("s2")),
+            "Done",
+            "中文",
+            "BETA",
+            3000,
+        );
         assert_eq!(history.entries.len(), 3);
     }
 }

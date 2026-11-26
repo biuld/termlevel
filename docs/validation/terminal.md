@@ -565,3 +565,46 @@ Uncommitted changes on top of `f5fae0d`. The official `ghostty-vt-1.0.2.xcframew
 ### Unverified
 
 Manual GUI acceptance was not rerun for the new library. The unicode width change for emoji modifiers has no dedicated new fixture; existing glyph tests pass. OSC 66 text sizing is still discarded by 1.0.2 and upstream `main` (Ghostty issue #10333 remains open), so the upgrade does not close that item.
+
+## 2026-11-26 · Link hover across terminal redraws
+
+Uncommitted changes on the source tree of `4b49c56`. See the [terminal design](../design/terminal.md) for hover behavior.
+
+### Commands and tests
+
+- The first `./scripts/nsh check` and the Rust substep of the first headless run failed because the sandbox could not resolve `release.files.ghostty.org`. The first headless run was stopped with exit 130 before completion. Logs are `artifacts/link-hover-check.log` and `artifacts/link-hover-headless.log`. The reruns used the checksum-verified Ghostty 1.0.2 archive through `GHOSTTY_VT_ARCHIVE`.
+- `./scripts/nsh check` and `./scripts/nsh build` passed. Logs are `artifacts/link-hover-check-offline.log` and `artifacts/link-hover-build-offline.log`. The build emitted the existing Grok SVG `foreignObject` warning.
+- `./scripts/nsh test --junit artifacts/link-hover-headless-offline.xml` exited 1 with 412/418 passed. Log is `artifacts/link-hover-headless-offline.log`. The six failures match earlier failures in `artifacts/search-layout-headless-retry.log`.
+  - `git_ops::tests::creates_and_switches_branches` could not find branch `main`.
+  - `git::refs_tests::twenty_thousand_long_remote_refs_are_paged_and_unchanged_reads_send_no_rows` timed out.
+  - `sessions::tests::closing_allows_shell_to_hang_up_background_jobs` found a surviving background job.
+  - `GitScale.test.tsx` cases “Git scale: loaded commits and refs create only viewport rows and unchanged refs retain history” and “Git scale: search covers all loaded commits while hiding disconnected graph edges” timed out while waiting for the app to render.
+  - `Tiling.test.tsx:155`, “a split is its own sidebar unit and can move into a tab group”, failed its sidebar assertion.
+- `cargo clippy --workspace --all-targets -- -D warnings` exited 101 on lints in unchanged code. The reported lints were `too_many_arguments` at `src/notifications.rs:52`, `large_enum_variant` at `src/sessions/osc.rs:15`, `non_octal_unix_permissions` at `src/files/tests.rs:95`, and `manual_div_ceil` at `src/session_view/platform/macos/renderer/builtin_font/tests.rs:12`. Log is `artifacts/link-hover-clippy.log`.
+- `cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_arguments -A clippy::large_enum_variant -A clippy::non_octal_unix_permissions -A clippy::manual_div_ceil` passed. Log is `artifacts/link-hover-clippy-baseline.log`.
+- `cargo fmt --all -- --check` and `git diff --check` passed.
+
+### Native automation
+
+- `./scripts/test-native selection --filter 'native stationary link hover'` passed 1/1. The AppKit test used a real PTY and a stationary pointer. The tooltip stayed visible through a synchronized redraw elsewhere on the grid and closed when the link was erased. Log is `artifacts/link-hover-native.log` and the JUnit report is `artifacts/selection-native.xml`.
+
+### Manual GUI acceptance
+
+No manual Codex TUI session or physical Command-key hold and release was exercised.
+
+## 2026-11-26 · macOS PTY background job cleanup
+
+Uncommitted changes on `4b49c56`, with Git, tiling, lint, and the separate link-hover changes in the same tree. See the [terminal lifecycle](../architecture/terminal.md#lifecycle-and-concurrency) for the close behavior.
+
+### Commands and tests
+
+- Before the fix, the focused PTY test failed inside and outside the sandbox. The instrumented run showed an active `sleep` in a separate job group. Its parent changed from the shell to PID 1 and its process state was sleeping three seconds after close. Log is `artifacts/legacy-pty-diagnostic.log`.
+- `cargo test -p termlevel-native --lib sessions::tests::closing_allows_shell_to_hang_up_background_jobs -- --exact` passed 1/1 after the change. The case uses a real interactive shell and requires both the background process and the session workers to finish. Log is `artifacts/legacy-pty-job-control.log`.
+
+### Native automation
+
+- `./scripts/test-native selection --filter 'native stationary link hover'` passed 1/1 on the same tree. Log is `artifacts/legacy-native-hover.log` and the JUnit report is `artifacts/selection-native.xml`.
+
+### Manual GUI acceptance
+
+Manual closure during an active job and shell-specific behavior for jobs that ignore HUP were not exercised.

@@ -88,9 +88,9 @@ pub(super) struct SurfaceController {
 }
 
 pub(super) struct Tick {
-    /// The published window changed in a way that invalidates search and hover.
+    /// The published window changed in a way that invalidates search.
     pub changed: bool,
-    /// `Some(value)` when a queued pointer position resolved this round.
+    /// `Some(value)` when hover was cleared, resolved, or revalidated this round.
     pub hover: Option<Option<link::Resolved>>,
 }
 
@@ -213,7 +213,7 @@ impl SurfaceController {
     /// The only place that samples the terminal for display. Pointer updates,
     /// follow requests and window changes are all folded into at most one
     /// capture and publish per call.
-    pub(super) fn tick(&self, rules: &link::Rules) -> Tick {
+    pub(super) fn tick(&self, rules: &link::Rules, hovered_at: Option<(u16, usize)>) -> Tick {
         let started = Instant::now();
         let revision = self
             .session
@@ -282,12 +282,17 @@ impl SurfaceController {
             }
         }
         drop(selection_emulator);
-        let changed = self.capture();
-        if let Some((col, row)) = hover
+        let (changed, published) = self.capture();
+        let hover_at = if published {
+            hover.or(hovered_at)
+        } else {
+            hover
+        };
+        if let Some((col, row)) = hover_at
             && hover_link.is_none()
         {
-            // Resolve against the row that was actually published. OSC 8 is
-            // checked first and plain text only when the row has no link.
+            // Recheck the pointer cell against the published row even when
+            // the new window arrived without a mouse move.
             let cwd = self.session.working_directory();
             let snap = self.snap.get_untracked();
             hover_link = Some(link::resolve(&snap, col, row, &cwd, rules));
@@ -326,9 +331,10 @@ impl SurfaceController {
             hover: hover_link,
         }
     }
-    fn capture(&self) -> bool {
+    /// Returns whether search was invalidated and whether a window was published.
+    fn capture(&self) -> (bool, bool) {
         if !self.inner.borrow().demand.capture {
-            return false;
+            return (false, false);
         }
         let started = Instant::now();
         let previous = self.snap.get_untracked();
@@ -345,7 +351,7 @@ impl SurfaceController {
                 inner.held_since.get_or_insert(now);
             }
             let Some(mut user) = inner.demand.take_capture() else {
-                return false;
+                return (false, false);
             };
             inner.stats.attempted += 1;
             let begin_at = Instant::now();
@@ -415,7 +421,7 @@ impl SurfaceController {
                     self.snap.set(next);
                     self.inner.borrow_mut().stats.published += 1;
                 }
-                changed
+                (changed, !cached)
             }
             Err(error) => {
                 let mut inner = self.inner.borrow_mut();
@@ -424,7 +430,7 @@ impl SurfaceController {
                     drop(inner);
                     self.session.fail(format!("Rendering terminal: {error}"));
                 }
-                false
+                (false, false)
             }
         }
     }

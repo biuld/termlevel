@@ -372,8 +372,12 @@ impl Session {
                 .as_ref()
                 .and_then(|master| master.process_group_leader());
             let shell = self.info.lock().unwrap().pid.map(|pid| pid as libc::pid_t);
-            // Terminate foreground jobs immediately; let the shell's hangup
-            // handler clean up background jobs before the reaper's deadline.
+            #[cfg(target_os = "macos")]
+            if let Some(shell) = shell {
+                job_control::hang_up_background(shell, foreground);
+            }
+            // Terminate foreground jobs immediately and let the shell
+            // handle hangup before the reaper's deadline.
             for group in [foreground, shell].into_iter().flatten() {
                 unsafe {
                     if group > 1 && group != libc::getpgrp() {

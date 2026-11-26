@@ -66,3 +66,27 @@ test("native overlay scrollbar hovers and fades without resizing terminal column
     await app.screenshot("artifacts/native-scrollbar-overlay-idle.png");
   } finally { app.dispose(); }
 });
+
+test("native stationary link hover survives a redraw and clears when the link is removed", async () => {
+  const app = await open("./tests/terminal/fixtures/SelectionFixture.tsx", { platform: "macos", width: 900, height: 600 });
+  try {
+    const url = "https://example.com/stationary-terminal-link-hover-regression-test";
+    const hint = "⌘-click to Open in browser";
+    const showLinks = `i=0; while [ $i -lt 42 ]; do printf '%s\\r\\n' '${url}'; i=$((i+1)); done`;
+    const redraw = "printf '\\033[?2026h\\0337\\033[H\\033[2KREDRAW_%s\\0338\\033[?2026l' DONE";
+    const clear = "printf '\\033[2J\\033[HCLEAR_%s' DONE";
+    await app.type("id:selection-terminal", `${showLinks}; sleep 3; ${redraw}; sleep 3; ${clear}; sleep 20`);
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => app.texts().join("\n").split(url).length >= 8);
+    const id = app.texts().find(text => text.startsWith("SELECTION_SESSION_"))!.slice("SELECTION_SESSION_".length);
+    await app.hover(`id:terminal-grid-${id}`);
+    await app.waitUntil(() => app.texts().includes(hint));
+    expect(app.texts().some(text => text.includes("REDRAW_DONE"))).toBe(false);
+
+    await app.waitUntil(() => app.texts().some(text => text.includes("REDRAW_DONE")));
+    expect(app.texts()).toContain(hint);
+
+    await app.waitUntil(() => app.texts().some(text => text.includes("CLEAR_DONE")));
+    expect(app.texts().includes(hint)).toBe(false);
+  } finally { app.dispose(); }
+}, 20000);

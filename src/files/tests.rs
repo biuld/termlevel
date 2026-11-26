@@ -92,7 +92,7 @@ fn reports_an_unreadable_directory() {
     let locked = dir.0.join("locked");
     fs::create_dir(&locked).unwrap();
     let mut perms = fs::metadata(&locked).unwrap().permissions();
-    perms.set_mode(0);
+    perms.set_mode(0o0);
     fs::set_permissions(&locked, perms).unwrap();
     let listing = list_dir(dir.path(), "locked").unwrap();
     assert!(listing.unreadable.is_some());

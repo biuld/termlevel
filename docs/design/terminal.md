@@ -232,7 +232,7 @@ Registering the same invalidation repeatedly costs nothing; a round processes th
 | Mouse press / release (report mode) | engine | synchronous encode | same-source order with wheel and keys; request follow only |
 | Mouse press / release (host selection) | engine | synchronous selection-state change | pending drag endpoint must be applied before release |
 | Motion (report mode) | engine | synchronous encode, no merge | the 1002 / 1003 position sequence must not be silently dropped; the encoder decides output from the current mode |
-| Motion (hover link) | engine | take latest cell, at most one resolution per round | resolve against the published window row; a new capture invalidates the tooltip |
+| Motion (hover link) | engine | take latest cell, at most one resolution per round | A new published window rechecks an active hover at the pointer cell. An unchanged link keeps its tooltip, and a removed link clears it. |
 | Motion (host drag selection) | engine | take latest endpoint, apply at most once per round | proof below |
 | Wheel (report mode) | engine | synchronous lossless encode; fractional remainder kept; chunk by writer limit, no integer discard | no "old event under a new mode": never insert a terminal-state observation between event and encode |
 | Wheel (history / Shift) | engine | update integer `Window` immediately, register `capture` only | sub-row input only accumulates gesture; direction reversal is processed in arrival order, not netted |

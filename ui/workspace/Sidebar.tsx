@@ -1,6 +1,5 @@
-import { reduceMotion, keymap, Scroll, signal, Text, token, View, type GestureResponderEvent, type Point, type ViewRef, type Signal } from "nsh";
+import { reduceMotion, keymap, Scroll, signal, Text, token, View, type GestureResponderEvent, type ViewRef, type Signal } from "nsh";
 import { Button, Progress } from "nsh/base";
-import { Menu } from "nsh/desktop";
 import { Icon, type IconName } from "../shared/icons";
 import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import { Hint, IconButton } from "../shared/controls";
@@ -11,6 +10,7 @@ import { GroupEditor } from "./GroupEditor";
 import { Type } from "../shared/type";
 import type { TabDropAction } from "./workspace-snapshot";
 import { AgentIcon, agentForApp } from "./agent-icons";
+import { openSidebarTabMenu } from "./sidebar-tab-menu";
 
 type DragSlot = { ref: ViewRef; kind: "tab" | "header" | "ungrouped"; id: string | null };
 type SlotRect = { x: number; y: number; width: number; height: number };
@@ -180,27 +180,12 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
     store.patchGroup(id, { collapsed: !store.group(id)?.collapsed });
   }
 
-  const tabMenu = (id: string, at?: Point) => Menu.popup([
-    { label: "Rename terminal…", onSelect: () => actions.renameTab(id) },
-    { label: store.tab(id)?.pinned ? "Unpin terminal" : "Pin terminal", onSelect: () => store.togglePin(id) },
-    { label: store.inSplit(id) ? "Move split to group" : "Move to group", submenu: [
-      { label: "No group", checked: !store.tab(id)?.groupId, disabled: store.inSplit(id) && !store.tab(id)?.groupId, onSelect: () => store.moveTab(id, null) },
-      ...store.groups().map((g) => ({
-        label: store.groupTitle(g.id), checked: store.tab(id)?.groupId === g.id, disabled: store.inSplit(id) && store.tab(id)?.groupId === g.id,
-        onSelect: () => store.moveTab(id, g.id),
-      })),
-    ] },
-    { type: "separator" },
-    { label: "Move up", onSelect: () => store.reorder(id, -1) },
-    { label: "Move down", onSelect: () => store.reorder(id, 1) },
-    { type: "separator" },
-    { label: "Close terminal", onSelect: () => store.closeTab(id) },
-  ], at);
-
   function TabRow(row: { id: string }) {
     const id = row.id;
     const tab = () => store.tab(id);
     const active = () => store.activeId() === id && !store.canvasBlocked();
+    const shownInLayout = () => store.activeId() !== id && !!store.frameForSession(id);
+    const layoutLabel = () => store.workspaceKey() ? "Shown in this group's layout" : "Shown in the layout";
     const combining = () => drop()?.combineId === id && dragging() !== id;
     const lineBefore = () => drop()?.combineId == null && drop()?.headerId == null && drop()?.beforeId === id && dragging() !== id;
     const lineAfter = () => {
@@ -296,7 +281,7 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
       class="group relative my-0.5 h-(--height-tab) flex-row items-center rounded-(--radius-tab) hover:bg-tab-hover"
       classList={{ "mx-1": !grouped(), "bg-tab-selected hover:bg-tab-selected": active(), "bg-sidebar-accent": combining() }}
       style={{ opacity: dragging() === id ? 0.45 : 1 }}
-      onContextMenu={(e) => { void tabMenu(id, e.pagePosition); }}
+      onContextMenu={(e) => { void openSidebarTabMenu(store, id, () => actions.renameTab(id), e.pagePosition); }}
       panActivation={{ activeOffsetY: 8, activeOffsetX: 8 }}
       onResponderGrant={() => {
         dragging.set(id);
@@ -326,7 +311,9 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
       </If>
       <Button testID={`tab-${id}`} role="tab" selected={active()}
         accessibilityLabel={tabLabel()} onPress={() => store.select(id)}
-        tooltip={<View class="max-w-80"><Hint lines={2}>{[summary(), detail()].filter(Boolean).join("\n")}</Hint></View>}
+        tooltip={<View class="max-w-80"><Hint lines={2}>{[
+          shownInLayout() ? `${summary()} · ${layoutLabel()}` : summary(), detail(),
+        ].filter(Boolean).join("\n")}</Hint></View>}
         class="h-full min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
         style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 7 : 0 }}>
         <View class="flex-col items-center">
@@ -335,6 +322,10 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
             <If when={!working() && !!agent()}><AgentIcon app={agentApp() ?? ""} /></If>
             <If when={!working() && !agent()}><Icon name={statusIcon()} size={13} color={statusColor()} /></If>
           </View>
+          <If when={shownInLayout()}>
+            <View accessibilityLabel={layoutLabel()} class="absolute -right-2 top-0 h-1.5 w-1.5 rounded-full bg-icon"
+              style={{ pointerEvents: "none" }} />
+          </If>
           <If when={!props.expanded()}>{progressLine(true)}</If>
         </View>
         <If when={props.expanded()}>
