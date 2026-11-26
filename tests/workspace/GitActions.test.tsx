@@ -10,7 +10,8 @@ test("Git results appear as temporary toasts and remain in global notification h
     expect(app.texts()).toContain("Fetch complete");
     await app.waitFor("id:notifications-unread");
     await app.waitUntil(() => !app.shows("id:notification-toast"), { timeout: 7000 });
-    await app.press("id:group-termlevel");
+    await app.rightClick("id:group-termlevel");
+    await app.press("id:group-editor-open-workspace");
     await app.waitFor("id:history-pull");
     await app.press("id:history-pull");
     await app.waitFor("id:notification-toast");

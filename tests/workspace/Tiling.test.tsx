@@ -101,9 +101,9 @@ test("sidebar dragging to a pane creates a split and cancellation does not chang
   expect(app.shows("id:terminal-colors")).toBe(true);
   expect(app.shows("id:terminal-prototype")).toBe(true);
   expect(app.shows("id:tab-tab-1")).toBe(false);
-  await app.press("id:group-toggle-termlevel");
+  await app.press("id:group-termlevel");
   expect(app.shows("id:tab-colors")).toBe(false);
-  await app.press("id:group-toggle-termlevel");
+  await app.press("id:group-termlevel");
   const before = JSON.stringify(state(app).tiling.root);
   await app.dragAndHold("id:tab-home", { x: 600, y: 80 });
   await app.keyboard.press("escape"); await app.drop();
@@ -161,7 +161,7 @@ test("a split is its own sidebar unit and can move into a tab group", async () =
   expect(app.shows("id:split-unit")).toBe(false);
   expect(app.shows("id:split-unit-playground >> id:tab-home")).toBe(true);
   expect(app.shows("id:split-unit-playground >> id:tab-tab-1")).toBe(true);
-  await app.press("id:group-toggle-playground");
+  await app.press("id:group-playground");
   expect(app.shows("id:tab-home")).toBe(false);
   expect(app.shows("id:tab-tab-1")).toBe(false);
   await app.press("id:tab-prototype");
@@ -280,11 +280,9 @@ test("swap with terminal exchanges the focused pane with a terminal from another
     await app.waitFor("id:terminal-colors");
     expect(panes(state(app).tiling.root).map(p => p.sessionId)).toEqual(["prototype", "colors"]);
     expect(state(app).tiling.root.id).toBe(before.id);
-    await app.press("id:group-playground");
     await app.press("id:tab-tab-1");
     await app.waitFor("text:SWAP_PANE");
     expect(app.shows("id:terminal-tab-1")).toBe(true);
-    await app.press("id:group-termlevel");
     await app.press("id:tab-prototype");
     await app.waitFor("text:SWAP_SOURCE");
     expect(app.shows("id:terminal-colors")).toBe(true);
@@ -302,7 +300,6 @@ test("swap with a terminal in another split preserves both split layouts", async
     await app.chooseMenuItem("Swap with terminal > Color test · Playground");
     await app.waitFor("id:terminal-colors");
     expect(panes(state(app).tiling.root).map(p => p.sessionId)).toEqual(["prototype", "colors"]);
-    await app.press("id:group-playground");
     await app.press("id:tab-tab-1");
     expect(panes(state(app).tiling.root).map(p => p.sessionId)).toEqual(["tab-2", "tab-1"]);
     expect(app.shows("id:terminal-tab-1")).toBe(true);

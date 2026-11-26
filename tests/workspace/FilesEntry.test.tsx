@@ -11,7 +11,7 @@ test("the title bar and group options open Files for the current group", async (
   expect(app.texts()).toContain("Files are unavailable in preview.");
   await app.press("id:close-files-termlevel");
   expect(app.shows("id:files-tab-termlevel")).toBe(false);
-  await app.press("id:group-menu-termlevel");
+  await app.rightClick("id:group-termlevel");
   await app.press("id:group-editor-files");
   await app.waitFor("id:files-view");
   await app.press("id:workspace-ungrouped");

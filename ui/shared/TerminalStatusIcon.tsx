@@ -24,10 +24,10 @@ function agentForApp(app?: string | null) {
     ? agents[app as keyof typeof agents] : null;
 }
 
-function AgentIcon(props: { app: string }) {
+function AgentIcon(props: { app: string; size: number }) {
   const agent = () => agentForApp(props.app);
   const source = () => props.app === "opencode" && colorScheme() === "light" ? opencodeLight : agent()?.image;
-  return <Image src={source()} style={{ width: 15, height: 15, objectFit: "contain", pointerEvents: "none" }} />;
+  return <Image src={source()} style={{ width: props.size, height: props.size, objectFit: "contain", pointerEvents: "none" }} />;
 }
 
 export function idleTerminalAgent(status?: TerminalStatusInfo) {
@@ -52,6 +52,7 @@ export function TerminalStatusIcon(props: {
   active?: boolean;
   neutralColor?: string;
   testID?: string;
+  size?: number;
 }) {
   const state = () => props.status?.state;
   const working = () => state() === "working";
@@ -68,8 +69,8 @@ export function TerminalStatusIcon(props: {
   };
   return <View testID={props.testID}
     accessibilityLabel={`status-icon:${working() ? "working" : agent() ? app() : icon()}`}>
-    <If when={working()}><WorkingIndicator kind={props.indicator} color={color()} /></If>
-    <If when={!!agent()}><AgentIcon app={app()} /></If>
-    <If when={!working() && !agent()}><Icon name={icon()} size={13} color={color()} /></If>
+    <If when={working()}><WorkingIndicator kind={props.indicator} size={props.size} color={color()} /></If>
+    <If when={!!agent()}><AgentIcon app={app()} size={props.size ?? 15} /></If>
+    <If when={!working() && !agent()}><Icon name={icon()} size={props.size ?? 13} color={color()} /></If>
   </View>;
 }

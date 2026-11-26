@@ -364,3 +364,127 @@ Uncommitted changes on `4b49c56`, with Git, PTY, lint, and the separate link-hov
 ### Manual GUI acceptance
 
 The marker's appearance and accessibility announcement were not inspected manually.
+
+## 2026-11-26 · Sidebar group headers
+
+Uncommitted changes on `3676d5d` with no unrelated edits. See the [group header design](../design/ui.md#tabs-and-groups).
+
+### Commands and tests
+
+- `./scripts/nsh check` and `./scripts/nsh build` passed using the cached Ghostty 1.0.2 archive with `GHOSTTY_VT_ARCHIVE` and `CARGO_NET_OFFLINE=true`. Logs are `artifacts/group-rows-check-final.log` and `artifacts/group-rows-build-final.log`. Initial runs without the archive override failed to resolve `release.files.ghostty.org` during Cargo validation.
+- `./scripts/nsh test --junit artifacts/group-rows-headless.xml` ran 419 tests with 417 passed and 2 failed. The failures were `multiple repositories keep manual choices per group and follow cwd only when requested` and `a large repository picker is searchable and only renders viewport rows`. Those tests use fixture-specific group buttons and were corrected by restoring their original interactions. `./scripts/nsh test tests/workspace/MultiRepository.test.tsx --junit artifacts/group-rows-repository-final.xml` then passed 4/4. Logs are `artifacts/group-rows-headless-offline.log` and `artifacts/group-rows-repository-final.log`.
+- `./scripts/nsh test tests/workspace/GroupRows.test.tsx --junit artifacts/group-rows-focused-final.xml` passed 4/4. Log is `artifacts/group-rows-focused-final.log`.
+
+### Native automation
+
+- `./scripts/test-native gitlive --filter 'native group rows'` passed 1/1 after rerunning with permission to start the local NSH development server. The sandboxed attempt failed with `Operation not permitted (os error 1)`. Logs are `artifacts/group-rows-native.log` and `artifacts/group-rows-native-final.log`. Reviewed `artifacts/group-rows-expanded-native.png` and `artifacts/group-rows-compact-native.png`.
+
+### Manual GUI acceptance
+
+Manual interaction, VoiceOver and the appearance of very long group names were not tested.
+
+## 2026-11-26 · Sidebar icon sizes
+
+Uncommitted changes on `3676d5d`, with the preceding group-header changes in the same tree. See the [sidebar design](../design/ui.md#tabs-and-groups).
+
+### Commands and tests
+
+- `./scripts/nsh build` and `./scripts/nsh check` passed using the cached Ghostty 1.0.2 archive with `GHOSTTY_VT_ARCHIVE` and `CARGO_NET_OFFLINE=true`. Logs are `artifacts/sidebar-icons-build.log` and `artifacts/sidebar-icons-check.log`.
+- Sequential `./scripts/nsh test` runs passed 61/61. The files were `tests/workspace/GroupRows.test.tsx` (4), `App.test.tsx` (21), `FilesEntry.test.tsx` (1), `Tiling.test.tsx` (17), `Search.test.tsx` (9) and `tests/terminal/Status.test.tsx` (9). Logs follow `artifacts/sidebar-icons-<test name>-final.log`.
+- An initial directory invocation reported `no App.tsx`. Concurrent single-file runs also misrouted test suites, including nine fixture lookup failures in `artifacts/sidebar-icons-FilesEntry.log`. The sequential runs exercised each intended suite.
+
+### Native automation
+
+- `./scripts/test-native gitlive --filter 'native group rows'` passed 1/1. The test captures the expanded and collapsed sidebars and checks the hidden-tab count with a Git tab selected. Log is `artifacts/sidebar-icons-native-final.log`. Captures are `artifacts/sidebar-icons-expanded-native.png` and `artifacts/compact-sidebar-icons-native.png`.
+
+### Manual GUI acceptance
+
+Manual interaction and visual checks of each working indicator variant were not performed.
+
+## 2026-11-26 · Sidebar typography and proportions
+
+Uncommitted changes on `3676d5d`, with the preceding group-header and icon-size changes in the same tree. See the [sidebar design](../design/ui.md#tabs-and-groups).
+
+### Commands and tests
+
+- `./scripts/nsh build` and `./scripts/nsh check` passed using the cached Ghostty 1.0.2 archive with `GHOSTTY_VT_ARCHIVE` and `CARGO_NET_OFFLINE=true`. Logs are `artifacts/sidebar-balance-build.log` and `artifacts/sidebar-balance-check.log`.
+- Sequential `./scripts/nsh test` runs passed 35/35 across `tests/workspace/GroupRows.test.tsx` (4), `App.test.tsx` (21), `FilesEntry.test.tsx` (1) and `tests/terminal/Status.test.tsx` (9). Logs follow `artifacts/sidebar-balance-<test name>.log`. The group-row suite passed 4/4 again after the count foreground changed. Log is `artifacts/sidebar-balance-GroupRows-final.log`.
+- A relative luminance calculation across all nine group colors found minimum title contrast of 4.72:1 in light and 5.68:1 in dark. Minimum count contrast was 5.07:1 in light and 5.82:1 in dark.
+
+### Native automation
+
+- `./scripts/test-native gitlive --filter 'native group rows'` passed 1/1. The long-name capture shows an ellipsis inside the badge and the full name in the window title. Log is `artifacts/sidebar-balance-native-verified.log`. Reviewed `artifacts/sidebar-balance-expanded-native.png`, `artifacts/sidebar-balance-compact-native.png` and `artifacts/sidebar-balance-long-name-native.png`.
+- An intermediate capture timed out waiting for Escape to dismiss the editor after native paste. The final capture closes the editor through Open workspace. Failure log is `artifacts/sidebar-balance-native-final.log`.
+
+### Manual GUI acceptance
+
+Native screenshots used the dark appearance. Manual interaction, light appearance rendering and the count above 99 were not exercised.
+
+## 2026-11-26 · Smaller collapsed sidebar badges
+
+Uncommitted changes on `3676d5d`, with the preceding sidebar changes in the same tree. See the [sidebar design](../design/ui.md#tabs-and-groups).
+
+### Commands and tests
+
+- `./scripts/nsh build` and `./scripts/nsh check` passed with the cached Ghostty 1.0.2 archive. Logs are `artifacts/sidebar-compact-badges-build.log` and `artifacts/sidebar-compact-badges-check.log`.
+- `./scripts/nsh test tests/workspace/GroupRows.test.tsx` passed 4/4. Log is `artifacts/sidebar-compact-badges-test.log`.
+
+### Native automation
+
+- `./scripts/test-native gitlive --filter 'native group rows'` passed 1/1. Reviewed the collapsed group initial and count in `artifacts/sidebar-compact-badges-native.png`. Log is `artifacts/sidebar-compact-badges-native.log`.
+
+### Manual GUI acceptance
+
+Manual interaction, the light appearance, and a three-character count were not exercised.
+
+## 2026-11-26 · Group badge hover and hit area
+
+Uncommitted changes on `3676d5d`, with the preceding sidebar changes in the same tree. See the [sidebar design](../design/ui.md#tabs-and-groups).
+
+### Commands and tests
+
+- `./scripts/nsh build` and `./scripts/nsh check` passed with the cached Ghostty 1.0.2 archive. Logs are `artifacts/group-badge-hover-build.log` and `artifacts/group-badge-hover-check.log`.
+- `./scripts/nsh test tests/workspace/GroupRows.test.tsx` passed 4/4 after the keyboard handling change. The preceding pointer implementation also passed `App.test.tsx` (21/21) and `Tiling.test.tsx` (17/17). Logs follow `artifacts/group-badge-hover-<test name>.log`, with `-final` for the last group-row run.
+
+### Native automation
+
+- `./scripts/test-native gitlive --foreground --verbose --filter 'native group rows'` passed 1/1. It covers mouse activation, Space reopening the group, right-click editing and compact rendering. Reviewed `artifacts/sidebar-group-idle-native.png` and `artifacts/sidebar-group-hover-native.png`. Within the group header, all 1,354 changed pixels fell inside the badge bounds. Log is `artifacts/group-badge-hover-native-keys.log`.
+- Intermediate native runs failed to reopen the group through the default keyboard activation path. The final run passed with explicit focused-key handling. Failure logs are `artifacts/group-badge-hover-native.log`, `artifacts/group-badge-hover-native-final.log`, `artifacts/group-badge-hover-native-verified.log` and `artifacts/group-badge-hover-native-foreground.log`.
+
+### Manual GUI acceptance
+
+Manual interaction, VoiceOver, light appearance and pointer clicks at individual rounded-corner pixels were not exercised.
+
+## 2026-11-26 · Empty group badge activation
+
+Uncommitted changes on `3676d5d`, with the preceding sidebar changes in the same tree. See the [sidebar design](../design/ui.md#tabs-and-groups).
+
+### Commands and tests
+
+- `./scripts/nsh build` and `./scripts/nsh check` passed with the cached Ghostty 1.0.2 archive. Logs are `artifacts/empty-group-build.log` and `artifacts/empty-group-check.log`.
+- `./scripts/nsh test tests/workspace/GroupRows.test.tsx` passed 5/5. The preview regression closes the last terminal in a group, activates that group from both sidebar layouts, and verifies the empty page creates a terminal in that group. Log is `artifacts/empty-group-test.log`.
+
+### Native automation
+
+- `./scripts/test-native gitlive --foreground --filter 'native group rows'` passed 1/1. It verifies that a Git-only group still folds its tabs and that the group opens its empty page after those tabs are closed. Log is `artifacts/empty-group-native.log`.
+
+### Manual GUI acceptance
+
+Manual interaction and opening a real PTY from the empty page were not exercised.
+
+## 2026-11-26 · Shared group badge height
+
+Uncommitted changes on `3676d5d`, with the preceding sidebar changes in the same tree. See the [sidebar design](../design/ui.md#tabs-and-groups).
+
+### Commands and tests
+
+- `./scripts/nsh build` and `./scripts/nsh check` passed with the cached Ghostty 1.0.2 archive. Logs are `artifacts/sidebar-group-20pt-build.log` and `artifacts/sidebar-group-20pt-check.log`.
+- `./scripts/nsh test tests/workspace/GroupRows.test.tsx` passed 5/5. Log is `artifacts/sidebar-group-20pt-test.log`.
+
+### Native automation
+
+- `./scripts/test-native gitlive --foreground --filter 'native group rows'` passed 1/1. Reviewed the collapsed badge capture at `artifacts/sidebar-group-20pt-native.png`. Log is `artifacts/sidebar-group-20pt-native.log`.
+
+### Manual GUI acceptance
+
+Manual interaction and the light appearance were not exercised.

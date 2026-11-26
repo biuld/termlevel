@@ -3,6 +3,7 @@ import { Button, Progress } from "nsh/base";
 import { Icon } from "../shared/icons";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import { Hint, IconButton } from "../shared/controls";
+import { interfaceFont } from "../shared/fonts";
 import type { Workspace } from "./state";
 import { filesTabVisible, hiddenToolCount, ToolTabs, visibleGitTabs } from "./ToolTabs";
 import { groupColor, groupLine, groupTint } from "../shared/theme";
@@ -169,15 +170,11 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
     const open = () => ids().includes(store.activeId() ?? "");
     return <View testID={card.groupId ? `split-unit-${card.groupId}` : "split-unit"}
       accessibilityLabel={`Split, ${splitSessions(card.groupId).length} terminals`}
-      class="mx-1 my-1 rounded-(--radius-panel) border p-0.5"
+      class="my-1 rounded-(--radius-panel) border"
+      classList={{ "mx-1 p-0.5": props.expanded(), "mx-0.5": !props.expanded() }}
       style={{ borderColor: token(open() ? "ring" : "border") }}>
       <Each of={ids()}>{(id) => <TabRow id={id()} />}</Each>
     </View>;
-  }
-
-  function toggleGroup(id: string) {
-    if (dragMoved() || dragging()) return;
-    store.patchGroup(id, { collapsed: !store.group(id)?.collapsed });
   }
 
   function TabRow(row: { id: string }) {
@@ -256,7 +253,7 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
     return <View testID={`tab-row-${id}`}
       ref={(ref) => register(`tab:${id}`, ref ? { ref, kind: "tab", id } : null)}
       class="group relative my-0.5 h-(--height-tab) flex-row items-center rounded-(--radius-tab) hover:bg-tab-hover"
-      classList={{ "mx-1": !grouped(), "bg-tab-selected hover:bg-tab-selected": active(), "bg-sidebar-accent": combining() }}
+      classList={{ "mx-1": props.expanded() && !grouped(), "w-(--height-tab) self-center": !props.expanded(), "bg-tab-selected hover:bg-tab-selected": active(), "bg-sidebar-accent": combining() }}
       style={{ opacity: dragging() === id ? 0.45 : 1 }}
       onContextMenu={(e) => { void openSidebarTabMenu(store, id, () => actions.renameTab(id), e.pagePosition); }}
       panActivation={{ activeOffsetY: 8, activeOffsetX: 8 }}
@@ -295,6 +292,7 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
         style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 7 : 0 }}>
         <View class="flex-col items-center">
           <TerminalStatusIcon testID={`tab-status-${id}`} status={status()} group={tabGroupColor()}
+            size={token("size-sidebar-icon")}
             pinned={tab()?.pinned} active={active()} indicator={props.indicator()} />
           <If when={shownInLayout()}>
             <View accessibilityLabel={layoutLabel()} class="absolute -right-2 top-0 h-1.5 w-1.5 rounded-full bg-icon"
@@ -323,8 +321,35 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
 
   function GroupRow(row: { id: string }) {
     const id = row.id;
+    const group = () => store.group(id);
+    const title = () => store.groupTitle(id);
+    const isEmpty = () => members(id).length === 0 && !store.gitViews()[id]?.open.length && !store.files()[id]?.open;
+    function activateGroup() {
+      if (dragMoved() || dragging()) return;
+      if (isEmpty()) store.selectGroup(id);
+      else store.patchGroup(id, { collapsed: !group()?.collapsed });
+    }
     const anchor = signal<ViewRef | null>(null);
+    const badgeHovered = signal(false);
+    const badgeCorners = () => ({
+      borderRadius: props.expanded() ? token("radius-group-title") : token("height-group-title") / 2,
+      borderBottomLeftRadius: token("radius-group-corner"),
+    });
+    let badgeSize = { width: 0, height: 0 };
+    let badgePressStartedInside = true;
     let trigger: ViewRef | undefined;
+    // NSH's native hit bounds are rectangular even when the view has rounded corners.
+    function insideBadge({ x, y }: { x: number; y: number }) {
+      const { width, height } = badgeSize;
+      if (x < 0 || y < 0 || x >= width || y >= height) return false;
+      const left = x < width / 2;
+      const top = y < height / 2;
+      const corners = badgeCorners();
+      const radius = Math.min(width / 2, height / 2, left && !top ? corners.borderBottomLeftRadius : corners.borderRadius);
+      const dx = Math.max(0, radius - (left ? x : width - x));
+      const dy = Math.max(0, radius - (top ? y : height - y));
+      return dx * dx + dy * dy <= radius * radius;
+    }
     const close = (restoreFocus = false) => {
       props.groupEditor.set(null);
       if (restoreFocus) trigger?.focus();
@@ -348,44 +373,42 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
         </If>
         <View ref={(ref) => { anchor.set(ref); register(`header:${id}`, ref ? { ref, kind: "header", id } : null); }}
           testID={store.workspaceKey() === id ? `group-workspace-${id}` : undefined}
-          class="group relative flex-row items-center rounded-(--radius-control)"
-          classList={{ "mx-2": !props.expanded(), "bg-sidebar-accent": drop()?.headerId === id || store.workspaceKey() === id }}
-          style={{ marginVertical: props.expanded() ? 0 : 2 }}
-          onContextMenu={() => props.groupEditor.set(id)}>
+          class="relative h-(--height-tab) flex-row items-center rounded-(--radius-control)"
+          classList={{ "justify-start px-(--inset-group-title)": props.expanded(), "mx-2 justify-center": !props.expanded(), "bg-sidebar-accent": drop()?.headerId === id }}
+          style={{ marginVertical: props.expanded() ? 0 : 2 }}>
           <If when={drop()?.headerId === id}>
             <View testID={`drop-group-${id}`} class="absolute inset-0 rounded-(--radius-control) border border-primary" style={{ pointerEvents: "none" }} />
           </If>
-          <If when={props.expanded()}>
-            <Button testID={`group-toggle-${id}`}
-              accessibilityLabel={`${store.group(id)?.collapsed ? "Expand" : "Collapse"} ${store.groupTitle(id)}`}
-              onPress={() => toggleGroup(id)}
-              class="h-(--height-tab) w-5 shrink-0 items-center justify-center rounded-(--radius-control) hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-sidebar-ring">
-              <Icon name={store.group(id)?.collapsed ? "chevron" : "down"} size={11} color={token("subtle-foreground")} />
-            </Button>
-          </If>
-          <Button ref={(ref) => { trigger = ref; }} testID={`group-${id}`}
-            accessibilityLabel={`Open ${store.groupTitle(id)}${store.workspaceKey() === id ? ", current" : ""}`}
-            onPress={() => store.selectGroup(id)}
-            class="h-(--height-tab) min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) focus-visible:ring-2 ring-sidebar-ring"
-            style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 2 : 0 }}
-            tooltip={<Hint>{`${store.groupTitle(id)} · ${store.group(id)?.cwd ?? ""} · ${members(id).length} terminals`}</Hint>}>
-            <View accessibilityLabel={`${store.group(id)?.color ?? "blue"} group marker`} style={{
-              width: token("size-group-marker"),
-              height: token("size-group-marker"),
-              borderRadius: token("size-group-marker") / 2,
-              borderBottomLeftRadius: token("radius-group-corner"),
-              backgroundColor: groupColor(store.group(id)?.color),
-            }} />
-            <If when={props.expanded()}>
-              <Text class="min-w-0 flex-1 text-(length:--text-body) font-medium"
-                style={{ color: token("sidebar-foreground"), numberOfLines: 1 }}>{store.groupTitle(id)}</Text>
-            </If>
-          </Button>
-          <If when={props.expanded()}>
-            <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" style={{ opacity: props.groupEditor() === id ? 1 : undefined }}>
-              <IconButton icon="more" label={`Options for ${store.groupTitle(id)}`} testID={`group-menu-${id}`} onPress={() => props.groupEditor.set(props.groupEditor() === id ? null : id)} />
-            </View>
-          </If>
+          <View ref={(ref) => { trigger = ref; }} testID={`group-${id}`} role="button"
+            accessibilityLabel={`${title()}${store.workspaceKey() === id ? ", current workspace" : ""}`}
+            accessibilityState={{ expanded: isEmpty() ? undefined : !group()?.collapsed }}
+            captureKeys={["enter", "space"]}
+            onKeyDown={(event) => {
+              if (event.defaultPrevented && !event.repeat && (event.key === "Enter" || event.key === " ")) activateGroup();
+            }}
+            onLayout={({ bounds }) => { badgeSize = bounds.size; }}
+            onPressDown={(event) => { badgePressStartedInside = !event?.position || insideBadge(event.position); }}
+            onPress={(event) => {
+              if (event?.position && (!badgePressStartedInside || !insideBadge(event.position))) return;
+              if (event?.position) trigger?.focus();
+              activateGroup();
+            }}
+            onContextMenu={(event) => { if (!event.pointerType || insideBadge(event.position)) props.groupEditor.set(id); }}
+            onMouseEnter={(event) => badgeHovered.set(insideBadge(event.position))}
+            onMouseMove={(event) => badgeHovered.set(insideBadge(event.position))}
+            onMouseLeave={() => badgeHovered.set(false)}
+            class="relative h-(--height-group-title) min-w-0 shrink flex-row items-center justify-center focus-visible:ring-2 ring-sidebar-ring"
+            classList={{ "px-(--padding-group-title)": props.expanded(), "w-(--height-group-title)": !props.expanded() }}
+            style={{ ...badgeCorners(), backgroundColor: groupColor(group()?.color) }}
+            tooltip={badgeHovered() ? <Hint>{`${title()} · ${group()?.cwd ?? ""} · ${members(id).length} terminals`}</Hint> : undefined}>
+            <View testID={`group-hover-${id}`} class="absolute inset-0 bg-group-hover-overlay"
+              style={{ ...badgeCorners(), opacity: badgeHovered() ? 1 : 0, pointerEvents: "none" }} />
+            <Text class="min-w-0 shrink text-(length:--text-body) text-group-title-foreground"
+              classList={{ "font-medium": props.expanded(), "font-semibold": !props.expanded() }}
+              style={{ fontFamily: interfaceFont(), lineHeight: token("leading-body"), numberOfLines: 1, textOverflow: "ellipsis", pointerEvents: "none" }}>
+              {props.expanded() ? title() : Array.from(title())[0]}
+            </Text>
+          </View>
           <If when={props.groupEditor() === id && anchor() !== null}>
             <GroupEditor id={id} anchor={anchor()!} workspace={store} close={close} deleteGroup={() => actions.closeGroup(id)} />
           </If>
@@ -401,9 +424,12 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
           <Button testID={`group-hidden-${id}`} accessibilityLabel={`Show ${hiddenCount()} hidden tabs in ${store.groupTitle(id)}`}
             onPress={() => store.patchGroup(id, { collapsed: false })}
             class="mx-2 my-0.5 h-(--height-tab) items-center justify-center rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring">
-            <View class="h-(--height-tab) w-(--height-tab) items-center justify-center rounded-full"
+            <View class="size-(--size-sidebar-count-badge) items-center justify-center rounded-full"
               style={{ backgroundColor: groupTint(store.group(id)?.color) }}>
-              <Text class="text-(length:--text-label)" style={{ color: groupColor(store.group(id)?.color) }}>+{hiddenCount()}</Text>
+              <Text class="text-(length:--text-label) font-medium text-group-count-foreground"
+                style={{ fontFamily: interfaceFont(), lineHeight: token("leading-label"), numberOfLines: 1 }}>
+                {hiddenCount() > 99 ? "99+" : `+${hiddenCount()}`}
+              </Text>
             </View>
           </Button>
         </If>
@@ -430,9 +456,10 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
       <If when={store.workspaceKey() === ""}><View testID="ungrouped-active" class="absolute left-1 w-0.5 rounded-full bg-primary" classList={{ "bottom-1 top-1": props.expanded(), "bottom-2.5 top-2.5": !props.expanded() }} style={{ pointerEvents: "none" }} /></If>
       <Button testID="workspace-ungrouped" accessibilityLabel="Open Ungrouped workspace" onPress={store.selectUngrouped}
         tooltip={<Hint>Ungrouped</Hint>}
-        class="mx-1 h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-control) hover:bg-sidebar-accent focus-visible:ring-2 ring-sidebar-ring"
+        class="h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-control) hover:bg-sidebar-accent focus-visible:ring-2 ring-sidebar-ring"
+        classList={{ "mx-1": props.expanded(), "w-(--height-tab) self-center": !props.expanded() }}
         style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 9 : 0 }}>
-        <Icon name="ungrouped" size={13} color={token(store.workspaceKey() === "" ? "icon-active" : "icon")} />
+        <Icon name="ungrouped" size={token("size-sidebar-icon")} color={token(store.workspaceKey() === "" ? "icon-active" : "icon")} />
         <If when={props.expanded()}><Type role="label" tone={store.workspaceKey() === "" ? "foreground" : "muted-foreground"} class="min-w-0 flex-1">UNGROUPED</Type></If>
       </Button>
       </View>
@@ -452,9 +479,10 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
       <Each of={store.groups().map((g) => g.id)}>{(id) => <GroupRow id={id()} />}</Each>
 
       <Button testID="new-terminal" accessibilityLabel="New terminal" onPress={actions.newTerminal}
-        class="mx-1 mb-2 h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-tab) px-2 hover:bg-sidebar-accent focus-visible:ring-2 ring-sidebar-ring"
+        class="mb-2 h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-tab) px-2 hover:bg-sidebar-accent focus-visible:ring-2 ring-sidebar-ring"
+        classList={{ "mx-1": props.expanded(), "w-(--height-tab) self-center": !props.expanded() }}
         style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 8 : 0 }}>
-        <Icon name="plus" size={13} />
+        <Icon name="plus" size={token("size-sidebar-icon")} />
         <If when={props.expanded()}>
           <Text class="flex-1 text-(length:--text-label) text-muted-foreground">New terminal</Text>
           <Text class="text-(length:--text-caption) text-subtle-foreground">{keymap.label("mod+t")}</Text>
