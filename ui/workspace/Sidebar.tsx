@@ -1,4 +1,4 @@
-import { reduceMotion, keymap, Scroll, signal, Text, token, View, type GestureResponderEvent, type ViewRef, type Signal } from "nsh";
+import { effect, reduceMotion, keymap, Scroll, signal, Text, token, View, type GestureResponderEvent, type ViewRef, type Signal } from "nsh";
 import { Button, Progress } from "nsh/base";
 import { Icon } from "../shared/icons";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
@@ -9,7 +9,7 @@ import { filesTabVisible, hiddenToolCount, ToolTabs, visibleGitTabs } from "./To
 import { groupColor, groupLine, groupTint } from "../shared/theme";
 import { GroupEditor } from "./GroupEditor";
 import { Type } from "../shared/type";
-import type { TabDropAction } from "./workspace-snapshot";
+import type { SidebarPosition, TabDropAction } from "./workspace-snapshot";
 import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../shared/TerminalStatusIcon";
 import { openSidebarTabMenu } from "./sidebar-tab-menu";
 
@@ -27,7 +27,7 @@ export interface SidebarActions {
   toggleSidebar(): void;
 }
 
-export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; groupEditor: Signal<string | null>; expanded: () => boolean; indicator: () => WorkingIndicatorKind; tabDropAction: Signal<TabDropAction> }) {
+export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; groupEditor: Signal<string | null>; position: SidebarPosition; expanded: () => boolean; indicator: () => WorkingIndicatorKind; tabDropAction: Signal<TabDropAction> }) {
   const store = props.workspace;
   const actions = props.actions;
   const members = (groupId: string | null) => store.tabs().filter((t) => t.groupId === groupId).sort((a, b) => Number(b.pinned) - Number(a.pinned));
@@ -43,6 +43,10 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
   const panel = signal<ViewRef | null>(null);
   const dragMoved = signal(false);
   const measureEpoch = signal({ n: 0 });
+  effect(() => {
+    props.position;
+    requestAnimationFrame(scheduleMeasure);
+  });
 
   const register = (key: string, slot: DragSlot | null) => {
     const map = slots();
@@ -410,7 +414,8 @@ export function Sidebar(props: { workspace: Workspace; actions: SidebarActions; 
             </Text>
           </View>
           <If when={props.groupEditor() === id && anchor() !== null}>
-            <GroupEditor id={id} anchor={anchor()!} workspace={store} close={close} deleteGroup={() => actions.closeGroup(id)} />
+            <GroupEditor id={id} anchor={anchor()!} placement={props.position === "left" ? "right" : "left"}
+              workspace={store} close={close} deleteGroup={() => actions.closeGroup(id)} />
           </If>
         </View>
         <If when={shownSplit().length > 0 || visibleMembers().length > 0 || visibleGit().length > 0 || visibleFiles()}>

@@ -6,7 +6,7 @@ import { Type } from "../shared/type";
 import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import { LinksSettings } from "./LinksSettings";
 
-import type { LinkEditor, LinkRule, TabDropAction, TerminalIdentity } from "../workspace/workspace-snapshot";
+import type { LinkEditor, LinkRule, SidebarPosition, TabDropAction, TerminalIdentity } from "../workspace/workspace-snapshot";
 
 const pages = [
   { id: "appearance", label: "Appearance" },
@@ -50,6 +50,7 @@ export function SettingsDialog(props: {
   open: boolean;
   dismiss: () => void;
   appearance: Signal<"system" | "light" | "dark">;
+  sidebarPosition: Signal<SidebarPosition>;
   fontSize: Signal<number>;
   version: string;
   preview: boolean;
@@ -117,6 +118,20 @@ export function SettingsDialog(props: {
                 }</Each>
               </ToggleGroup>
               <Type role="caption">Applies immediately. Open terminals stay mounted.</Type>
+            </View>
+            <View class="gap-2">
+              <Type role="body">Sidebar position</Type>
+              <ToggleGroup class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
+                <Each of={["left", "right"] as const}>{(side) =>
+                  <Toggle testID={`sidebar-position-${side()}`}
+                    accessibilityLabel={`Show sidebar on the ${side()}`}
+                    pressed={props.sidebarPosition() === side()}
+                    onChange={({ pressed }) => { if (pressed) props.sidebarPosition.set(side()); }}
+                    class="h-(--height-tab) flex-1 items-center justify-center rounded-(--radius-control) aria-pressed:bg-sidebar focus-visible:ring-2 ring-sidebar-ring">
+                    <Type role="label" tone={props.sidebarPosition() === side() ? "foreground" : "muted-foreground"}>{side() === "left" ? "Left" : "Right"}</Type>
+                  </Toggle>
+                }</Each>
+              </ToggleGroup>
             </View>
             <View class="gap-3">
               <View class="gap-1">

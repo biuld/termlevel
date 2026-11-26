@@ -14,12 +14,12 @@ Every session is a real PTY. Rust owns the process and the terminal state, using
 
 ### Organize sessions, not windows
 
-- Vertical tabs inspired by Firefox, with a resizable and collapsible sidebar.
+- Vertical tabs inspired by Firefox, with a resizable and collapsible sidebar that can sit on either edge.
 - Create, close, rename, pin, reorder and find terminals. Pinned terminals stay at the top of their group or in Ungrouped.
 - Tab groups with nine colors, a Firefox-style inline group editor and per-group working directories.
 - Drag tabs to reorder them, move them between groups, or turn one into a new group.
 - Collapse a group without stopping anything in it. The terminal keeps running and keeps its session ID.
-- The whole workspace — groups, tab order, pinned state, split layout, selection, sidebar width, font size, scrollback limit, font and appearance — is restored on restart.
+- The whole workspace — groups, tab order, pinned state, split layout, selection, sidebar position and width, font size, scrollback limit, font and appearance — is restored on restart.
 
 ### Watch several terminals at once
 

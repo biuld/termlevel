@@ -8,6 +8,52 @@ const options = {
   modules: { "termlevel/native": { "Runtime.previewMode": true } },
 };
 
+test("sidebar position persists and the right divider grows inward", async () => {
+  const app = await open("./fixtures/RestoreFixture.tsx", options);
+  let saved: string;
+  try {
+    await app.press("id:empty-new-terminal");
+    await app.type("id:terminal-session-1", "echo sidebar-keeps-output");
+    await app.keyboard.press("enter");
+    expect(app.count("id:toggle-sidebar")).toBe(1);
+    expect(app.shows("id:global-actions >> id:toggle-sidebar")).toBe(false);
+    await app.press("id:settings");
+    await app.press("id:sidebar-position-right");
+    await app.press("label:Close settings");
+    expect(app.count("id:toggle-sidebar")).toBe(1);
+    expect(app.shows("id:global-actions >> id:toggle-sidebar")).toBe(true);
+    await app.waitUntil(() => JSON.parse(app.storage().workspace).sidebarPosition === "right");
+    const width = JSON.parse(app.storage().workspace).sidebarWidth;
+    await app.drag("label:Resize terminal sidebar", { x: -45 });
+    await app.waitUntil(() => JSON.parse(app.storage().workspace).sidebarWidth > width + 30);
+    await app.press("id:toggle-sidebar");
+    await app.hover("id:sidebar-panel");
+    await app.waitFor("id:sidebar-heading");
+    await app.hover("id:session-toolbar");
+    expect(app.shows("id:sidebar-heading")).toBe(false);
+    await app.press("id:toggle-sidebar");
+    await app.waitFor("text:sidebar-keeps-output");
+    expect(app.count("id:terminal-session-1")).toBe(1);
+    await app.waitUntil(() => JSON.parse(app.storage().workspace).expanded === true);
+    saved = app.storage().workspace;
+  } finally { app.dispose(); }
+
+  const restored = await open("./fixtures/RestoreFixture.tsx", { ...options, storage: { workspace: saved } });
+  try {
+    await restored.waitFor("id:terminal-session-1");
+    expect(restored.shows("id:global-actions >> id:toggle-sidebar")).toBe(true);
+    const width = JSON.parse(saved).sidebarWidth;
+    await restored.drag("label:Resize terminal sidebar", { x: 35 });
+    await restored.waitUntil(() => JSON.parse(restored.storage().workspace).sidebarWidth < width - 20);
+    await restored.press("id:settings");
+    await restored.press("id:sidebar-position-left");
+    await restored.waitUntil(() => JSON.parse(restored.storage().workspace).sidebarPosition === "left");
+    await restored.press("label:Close settings");
+    expect(restored.count("id:toggle-sidebar")).toBe(1);
+    expect(restored.shows("id:global-actions >> id:toggle-sidebar")).toBe(false);
+  } finally { restored.dispose(); }
+});
+
 test("a first launch is empty and its terminal starts in the home folder", async () => {
   const app = await open("./fixtures/RestoreFixture.tsx", options);
   await app.waitFor("id:empty-state");

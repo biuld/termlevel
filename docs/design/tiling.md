@@ -63,12 +63,12 @@ Core invariants:
 
 | Entry | Result |
 |---|---|
-| Click a tab in the current group that is already in the layout | The whole right side becomes this group's split, and the corresponding pane is focused |
-| Click a tab in the current group that is not in the layout | The whole right side becomes this terminal. If the group has a split, its tree stays; clicking a tab in the split again brings the whole block back |
-| Click a tab in another group | The whole right side becomes that group: its full split if the tab is in it, otherwise only this terminal |
+| Click a tab in the current group that is already in the layout | The canvas shows this group's split, and the corresponding pane is focused |
+| Click a tab in the current group that is not in the layout | The canvas shows this terminal. If the group has a split, its tree stays; clicking a tab in the split again brings the whole block back |
+| Click a tab in another group | The canvas shows that group: its full split if the tab is in it, otherwise only this terminal |
 | Search and select a session | Same rule as clicking its tab |
 | `⌘1…⌘9`, Ctrl+Tab and other existing session switching | Same selection action; never implicitly adds a pane |
-| `⌘T` and existing global new-terminal entries | Create and select a session; the whole right side becomes the new terminal. Existing splits stay in the sidebar |
+| `⌘T` and existing global new-terminal entries | Create and select a session; the canvas shows the new terminal. Existing splits stay in the sidebar |
 | Select or create a session when there is no layout | Create one pane and focus it |
 
 "New terminal" and "split new terminal" are distinct actions. Existing global new-terminal grouping rules are unchanged; a split-created terminal belongs to the current pane session's group and does not inherit pinned state.
@@ -242,7 +242,7 @@ The following criteria are not yet fully verified.
 
 - Splitting right and then splitting the right pane down produces the expected three-pane layout; changing one ratio does not rearrange unrelated subtrees.
 - After repeated splitting, swapping, edge moves, collapse and close, there are no duplicate session references, empty Splits, invalid focus targets or orphaned sessions.
-- Selecting a tab in the split shows the whole group split on the right with focus on that tab. Selecting a tab outside the split replaces the right side with that terminal while the split tree remains. Group collapse, in-group reordering and renaming do not change the group layout. Cross-group drop onto the canvas joins the current group.
+- Selecting a tab in the split shows the whole group split in the canvas with focus on that tab. Selecting a tab outside the split shows that terminal in the canvas while the split tree remains. Group collapse, in-group reordering and renaming do not change the group layout. Cross-group drop onto the canvas joins the current group.
 - Closing a non-focused session does not steal focus; closing a whole group performs one final focus selection; closing the last session reaches the empty state.
 - Zoom / restore and too-narrow / restore preserve the tree and user ratios. A disabled split is rejected before creating a process.
 - Drag-and-drop at the center, four edges, onto itself, outside the window, at infeasible sizes and with Escape cancel all produce the defined result.

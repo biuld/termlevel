@@ -16,6 +16,7 @@ export type TerminalIdentity = "termlevel" | "ghostty";
 export type TabDropAction = "group" | "split";
 
 export type Appearance = "system" | "light" | "dark";
+export type SidebarPosition = "left" | "right";
 
 export type LinkEditor = "system" | "files" | "zed" | "custom";
 
@@ -48,6 +49,7 @@ export interface PersistedGroup {
 export interface SnapshotPreferences {
   terminalIdentity: TerminalIdentity;
   appearance: Appearance;
+  sidebarPosition: SidebarPosition;
   interfaceFont: string;
   monoFont: string;
   workingIndicator: WorkingIndicatorKind;
@@ -72,6 +74,7 @@ export interface WorkspaceSnapshot {
   gitRepositories?: RepositoryPreferences;
   expanded: boolean;
   sidebarWidth: number | null;
+  sidebarPosition?: SidebarPosition;
   fontSize: number | null;
   scrollback: number | null;
   terminalIdentity: TerminalIdentity;
@@ -308,6 +311,7 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
     gitRepositories: parseRepositoryPreferences(document.gitRepositories, groupIds),
     expanded: document.expanded !== false,
     sidebarWidth: finite(document.sidebarWidth),
+    sidebarPosition: document.sidebarPosition === "right" ? "right" : "left",
     fontSize: finite(document.fontSize),
     scrollback: finite(document.scrollback),
     tabDropAction: document.tabDropAction === "split" ? "split" : "group",

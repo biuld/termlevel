@@ -20,7 +20,7 @@ import { Type } from "../shared/type";
 import { applyFonts, interfaceFont, monoFont } from "../shared/fonts";
 import { writeWorkspaceSnapshot } from "../workspace/persistence";
 import { createWorkspace, type Workspace } from "../workspace/state";
-import type { Appearance, TabDropAction, TerminalIdentity, WorkspaceSnapshot } from "../workspace/workspace-snapshot";
+import type { Appearance, SidebarPosition, TabDropAction, TerminalIdentity, WorkspaceSnapshot } from "../workspace/workspace-snapshot";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import type { PreviewSurface } from "../terminal/TerminalSurface";
 
@@ -88,6 +88,7 @@ export function WorkspaceApp(props: {
   const findQuery = signal("");
   const searchOpen = signal(false);
   const appearance = signal<Appearance>(props.snapshot?.appearance ?? "system");
+  const sidebarPosition = signal<SidebarPosition>(props.snapshot?.sidebarPosition ?? "left");
   const tabDropAction = signal<TabDropAction>(props.snapshot?.tabDropAction ?? "group");
   const workingIndicator = signal<WorkingIndicatorKind>(props.snapshot?.workingIndicator ?? "bars");
   effect(() => { setColorScheme(appearance()); });
@@ -98,7 +99,7 @@ export function WorkspaceApp(props: {
   let lastSaved = "";
   const serializedWorkspace = () => JSON.stringify(store.snapshot({
     terminalIdentity: terminalIdentity(), appearance: appearance(), interfaceFont: interfaceFont(), monoFont: monoFont(),
-    workingIndicator: workingIndicator(), tabDropAction: tabDropAction(),
+    workingIndicator: workingIndicator(), tabDropAction: tabDropAction(), sidebarPosition: sidebarPosition(),
     systemNotifications: systemNotifications(),
   }));
   async function flushWorkspace() {
@@ -152,6 +153,11 @@ export function WorkspaceApp(props: {
     if (canOpenSearch()) searchOpen.set(true);
   }
   const sidebarHovered = signal(false);
+  const sidebarOnRight = () => sidebarPosition() === "right";
+  effect(() => {
+    sidebarPosition();
+    sidebarHovered.set(false);
+  });
   const sidebarLayoutWidth = signal(store.sidebarWidth() + token("gap-pane") / 2);
   const sidebarOpen = () => store.expanded() || sidebarHovered() || editingGroup() !== null;
   const sidebarFloating = () => !store.expanded() && sidebarOpen();
@@ -267,15 +273,16 @@ export function WorkspaceApp(props: {
   const terminalMatches = (needle: string) => store.tabs().filter((tab) =>
     `${tab.title} ${tab.liveCwd ?? tab.cwd} ${store.groupTitle(tab.groupId)}`.toLowerCase().includes(needle.toLowerCase()));
   const searchResults = () => terminalMatches(query());
+  const sidebarToggle = () => <IconButton circle icon={sidebarOnRight() ? "sidebarRight" : "sidebar"}
+    label={store.expanded() ? "Collapse sidebar" : "Expand sidebar"} testID="toggle-sidebar" onPress={actions.toggleSidebar} />;
   return <TerminalEngine class="relative flex-1 bg-chrome font-sans text-foreground"
     onLayout={({ bounds }) => { if (windowHeight() !== bounds.size.height) windowHeight.set(bounds.size.height); if (windowWidth() !== bounds.size.width) windowWidth.set(bounds.size.width); }}>
     <View testID="window-toolbar" desktop={{ windowDrag: true }}
       class="relative h-(--height-titlebar) shrink-0 flex-row items-center"
       style={{ paddingLeft: titleBar().left + token("gap-pane"), paddingRight: titleBar().right + token("gap-pane") }}>
-      <View desktop={{ windowDrag: false }}>
-        <IconButton circle icon="sidebar" label={store.expanded() ? "Collapse sidebar" : "Expand sidebar"}
-          testID="toggle-sidebar" onPress={actions.toggleSidebar} />
-      </View>
+      <If when={!sidebarOnRight()}>
+        <View desktop={{ windowDrag: false }}>{sidebarToggle()}</View>
+      </If>
       <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
         <Type role="label">{store.filesShowing() ? `Files · ${titleGroup()}` : store.canvasBlocked() ? `${store.activeGitView() === "changes" ? "Changes" : "History"} · ${titleGroup()}` : "Termlevel"}</Type>
       </View>
@@ -302,10 +309,12 @@ export function WorkspaceApp(props: {
           </If>
         </View>
         <IconButton icon="settings" label="Settings" testID="settings" onPress={actions.settings} />
+        <If when={sidebarOnRight()}>{sidebarToggle()}</If>
       </View>
     </View>
     <View class="min-h-0 flex-1 px-(--gap-pane) pb-(--gap-pane)">
       <ResizablePanelGroup class="min-h-0 flex-1"
+        style={{ flexDirection: sidebarOnRight() ? "row-reverse" : "row" }}
         disabled={!store.expanded()}
         handleClass={store.expanded() ? "bg-transparent group-hover:bg-sidebar-border group-active:bg-ring" : "bg-transparent"}
         handleAccessibilityLabel="Resize terminal sidebar">
@@ -318,7 +327,10 @@ export function WorkspaceApp(props: {
             onLayout={({ bounds }) => sidebarLayoutWidth.set(bounds.size.width)} />
         </ResizablePanel>
         <ResizablePanel minSize={320}>
-          <View class="h-full min-w-0 flex-1" style={{ paddingLeft: token("gap-pane") / 2 }}>
+          <View class="h-full min-w-0 flex-1" style={{
+            paddingLeft: sidebarOnRight() ? 0 : token("gap-pane") / 2,
+            paddingRight: sidebarOnRight() ? token("gap-pane") / 2 : 0,
+          }}>
             <TilingCanvas workspace={store} preview={preview} rename={actions.renameTab} newGroup={actions.newGroup}
               git={git} files={files} previewSurface={props.previewSurface} notify={notifications.publish} finding={finding} findQuery={findQuery} />
           </View>
@@ -345,7 +357,8 @@ export function WorkspaceApp(props: {
       style={{
         top: token("height-titlebar"),
         bottom: token("gap-pane"),
-        left: token("gap-pane"),
+        left: sidebarOnRight() ? undefined : token("gap-pane"),
+        right: sidebarOnRight() ? token("gap-pane") : undefined,
         width: store.expanded() ? sidebarLayoutWidth() - token("gap-pane") / 2 : sidebarOpen() ? store.sidebarWidth() : token("width-sidebar-collapsed"),
         zIndex: 10,
         // All navigation states share one surface; elevation signals an overlay.
@@ -353,9 +366,10 @@ export function WorkspaceApp(props: {
         borderWidth: sidebarFloating() ? 1 : 0,
         borderColor: token("sidebar-border"),
         borderRadius: token("radius-panel"),
-        boxShadow: sidebarFloating() ? [{ x: 6, y: 0, blur: 28, color: token("panel-shadow") }] : [],
+        boxShadow: sidebarFloating() ? [{ x: sidebarOnRight() ? -6 : 6, y: 0, blur: 28, color: token("panel-shadow") }] : [],
       }}>
-      <Sidebar workspace={store} actions={actions} groupEditor={editingGroup} expanded={sidebarOpen} indicator={workingIndicator} tabDropAction={tabDropAction} />
+      <Sidebar workspace={store} actions={actions} groupEditor={editingGroup} position={sidebarPosition()}
+        expanded={sidebarOpen} indicator={workingIndicator} tabDropAction={tabDropAction} />
     </View>
 
     <AppDialog testID="name-dialog" open={editor() !== null} label={editor()?.title ?? "Edit name"} title={editor()?.title}
@@ -442,7 +456,7 @@ export function WorkspaceApp(props: {
     </If>
     <ModifierGestures modifier="shift" active={!preview}
       onDoubleTap={({ modifier }) => { if (modifier === "shift") openSearch(); }} />
-    <SettingsDialog open={settings()} dismiss={() => settings.set(false)} appearance={appearance}
+    <SettingsDialog open={settings()} dismiss={() => settings.set(false)} appearance={appearance} sidebarPosition={sidebarPosition}
       terminalIdentity={terminalIdentity} fontSize={store.fontSize} version={version} preview={preview} scrollback={store.scrollback} clipboardRead={store.clipboardRead}
       workingIndicator={workingIndicator} tabDropAction={tabDropAction}
       openLinkEditor={store.openLinkEditor} openLinkCommand={store.openLinkCommand}

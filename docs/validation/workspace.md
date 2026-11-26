@@ -488,3 +488,37 @@ Uncommitted changes on `3676d5d`, with the preceding sidebar changes in the same
 ### Manual GUI acceptance
 
 Manual interaction and the light appearance were not exercised.
+
+## 2026-11-26 · Right-side sidebar setting
+
+Uncommitted changes on `8e11fa3`, with no unrelated edits. See [sidebar placement](../design/ui.md#design-direction).
+
+### Commands and tests
+
+- `./scripts/nsh build` and `./scripts/nsh check` passed with the cached Ghostty 1.0.2 archive. Logs are `artifacts/sidebar-position-build.log` and `artifacts/sidebar-position-check.log`.
+- Sequential `./scripts/nsh test` runs passed 67/67 across the workspace suites `App.test.tsx` (22), `Persistence.test.tsx` (15), `Snapshot.test.tsx` (8), `GroupRows.test.tsx` (5) and `Tiling.test.tsx` (17). The tests cover switching edges, right-side resizing, hover, tab drop targets, persisted placement, restoring placement and retained terminal output. Logs follow `artifacts/sidebar-position-<suite>.log`.
+
+### Native automation
+
+- `./scripts/test-native settings --foreground` passed 2/2. The right-side case resizes the divider, opens and dismisses the hover overlay, and runs commands before and after moving the sidebar in the same PTY. Reviewed `artifacts/sidebar-position-right-native.png` and `artifacts/sidebar-position-right-overlay-native.png`. Log is `artifacts/sidebar-position-native-final.log`.
+
+### Manual GUI acceptance
+
+Manual interaction, right-side group editor placement, and VoiceOver were not exercised.
+
+## 2026-11-26 · Title-bar sidebar toggle follows placement
+
+Uncommitted changes on `8e11fa3`, including the preceding right-side sidebar setting. See the [window bar design](../design/ui.md#design-direction).
+
+### Commands and tests
+
+- `./scripts/nsh build` and `./scripts/nsh check` passed with the cached Ghostty 1.0.2 archive. Logs are `artifacts/sidebar-toggle-position-build.log` and `artifacts/sidebar-toggle-position-check.log`.
+- `./scripts/nsh test tests/workspace/Persistence.test.tsx --filter 'sidebar position persists'` passed 1/1. It checks the toggle when switching edges, after restore, and after switching back. Log is `artifacts/sidebar-toggle-position-test.log`.
+
+### Native automation
+
+- `./scripts/test-native settings --foreground --filter 'Sidebar moves right'` passed 1/1, including use of the relocated toggle and the right-side hover overlay. Reviewed `artifacts/sidebar-toggle-left-native.png` and `artifacts/sidebar-toggle-right-native.png`. Log is `artifacts/sidebar-toggle-position-native.log`.
+
+### Manual GUI acceptance
+
+Manual interaction and VoiceOver were not exercised.

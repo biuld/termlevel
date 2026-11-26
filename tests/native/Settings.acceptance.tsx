@@ -1,5 +1,37 @@
 import { expect, open, test } from "nsh/test";
 
+test("Sidebar moves right with its divider, hover overlay, and running terminal", async () => {
+  const app = await open("./tests/terminal/fixtures/SettingsFixture.tsx", {
+    platform: "macos", width: 1200, height: 780, colorScheme: "dark",
+  });
+  try {
+    await app.type("id:session-panel", "printf 'SIDEBAR_%s\\n' BEFORE");
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("SIDEBAR_BEFORE")));
+    expect(app.shows("id:global-actions >> id:toggle-sidebar")).toBe(false);
+    await app.screenshot("artifacts/sidebar-toggle-left-native.png");
+    await app.press("id:settings");
+    await app.press("id:sidebar-position-right");
+    await app.press("label:Close settings");
+    expect(app.shows("id:global-actions >> id:toggle-sidebar")).toBe(true);
+    await app.drag("label:Resize terminal sidebar", { x: -48 });
+    await app.screenshot("artifacts/sidebar-toggle-right-native.png");
+    await app.press("id:toggle-sidebar");
+    await app.hover("id:sidebar-panel");
+    await app.waitFor("id:sidebar-heading");
+    await app.screenshot("artifacts/sidebar-toggle-right-overlay-native.png");
+    await app.hover("id:session-toolbar");
+    await app.waitUntil(() => !app.shows("id:sidebar-heading"));
+    await app.type("id:session-panel", "printf 'SIDEBAR_%s\\n' AFTER");
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("SIDEBAR_AFTER")));
+    expect(app.texts().some((text) => text.includes("SIDEBAR_BEFORE"))).toBe(true);
+  } finally {
+    try { await app.window("main").pressClose(); } catch (error) { if (!String(error).includes("the host left")) throw error; }
+    app.dispose();
+  }
+});
+
 test("Appearance combines theme, indicator and interface font settings", async () => {
   const app = await open("./tests/terminal/fixtures/SettingsFixture.tsx", {
     platform: "macos", width: 1200, height: 780, colorScheme: "dark",

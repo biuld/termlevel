@@ -15,6 +15,7 @@ const paths = {
   up: "M5 15L12 8L19 15",
   down: "M5 9L12 16L19 9",
   sidebar: "M4 4H20V20H4Z M10 4V20",
+  sidebarRight: "M4 4H20V20H4Z M14 4V20",
   folder: "M3 6H10L12 8H21V19H3Z",
   folderPlus: "M3 6H10L12 8H21V19H3Z M12 11V17 M9 14H15",
   finder: "M4 5H20V19H4Z M8 9V11 M16 9V11 M8 14.5C10 16.5 14 16.5 16 14.5",

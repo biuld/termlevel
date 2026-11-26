@@ -10,6 +10,7 @@ import type { Workspace } from "./state";
 export function GroupEditor(props: {
   id: string;
   anchor: ViewRef;
+  placement: "left" | "right";
   workspace: Workspace;
   close: (restoreFocus?: boolean) => void;
   deleteGroup: () => void;
@@ -20,7 +21,7 @@ export function GroupEditor(props: {
   effect(() => nameInput?.focus());
 
   return <Overlay testID="group-editor" role="dialog" accessibilityLabel="Edit tab group"
-    anchor={props.anchor} placement="right" align="start" offset={8} margin={8}
+    anchor={props.anchor} placement={props.placement} align="start" offset={8} margin={8}
     onPressOutside={() => props.close(false)} onCancel={() => props.close(true)}
     class="w-(--width-group-editor) rounded-(--radius-overlay) border border-border bg-popover p-3"
     style={{

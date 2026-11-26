@@ -31,6 +31,7 @@ test("a stored document is accepted, deduplicated and normalized", () => {
     dashboards: ["group-1", "missing", "group-1"],
     expanded: false,
     sidebarWidth: 240.5,
+    sidebarPosition: "right",
     fontSize: "large",
     scrollback: 20000,
     appearance: "dark",
@@ -65,6 +66,7 @@ test("a stored document is accepted, deduplicated and normalized", () => {
   expect(snapshot!.dashboards).toEqual(["group-1"]);
   expect(snapshot!.expanded).toBe(false);
   expect(snapshot!.sidebarWidth).toBe(240.5);
+  expect(snapshot!.sidebarPosition).toBe("right");
   expect(snapshot!.fontSize).toBe(null);
   expect(snapshot!.scrollback).toBe(20000);
   expect(snapshot!.appearance).toBe("dark");
@@ -98,6 +100,7 @@ test("an empty versioned document is valid, and broken or newer ones are ignored
   expect(empty!.dashboards).toEqual([]);
   expect(empty!.expanded).toBe(true);
   expect(empty!.appearance).toBe("system");
+  expect(empty!.sidebarPosition).toBe("left");
 
   expect(parseSnapshot("{not json")).toBe(null);
   expect(parseSnapshot("[]")).toBe(null);

@@ -370,6 +370,20 @@ test("dragging a terminal onto a group keeps its session and shows the drop targ
   expect(app.count("id:terminal-colors")).toBe(1);
 });
 
+test("moving the sidebar to the right updates its tab drop targets", async () => {
+  const app = await open("./fixtures/PreviewApp.tsx", options);
+  try {
+    await app.press("id:settings");
+    await app.press("id:sidebar-position-right");
+    await app.press("label:Close settings");
+    await app.dragAndHold("id:tab-colors", { y: -130 });
+    await app.waitFor("id:drop-group-termlevel");
+    await app.drop();
+    await app.press("id:group-termlevel");
+    expect(app.shows("id:tab-colors")).toBe(false);
+  } finally { app.dispose(); }
+});
+
 test("dragging onto a collapsed group opens it there and a sideways drag does not move the terminal", async () => {
   const app = await open("./fixtures/PreviewApp.tsx", options);
   await app.type("id:terminal-prototype", "echo stayed-put");
