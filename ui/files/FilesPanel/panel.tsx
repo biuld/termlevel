@@ -13,14 +13,8 @@ import { buildFileTree, isMarker } from "../tree";
 import type { DirectoryListing, FilesTransport } from "../types";
 import { startDirectoryWatch } from "../watch";
 import {
-  createBufferStore,
-  createEditorFind,
-  createEditorLeaveGuard,
-  EditorDock,
-  EditorFindBar,
-  EditorStatusBar,
-  isVirtualTab,
-  LeaveDialog,
+  createBufferStore, createEditorFind, createEditorLeaveGuard,
+  EditorDock, EditorFindBar, EditorStatusBar, isVirtualTab, LeaveDialog,
 } from "../editor";
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
 import { EditorSidebar } from "./EditorSidebar";
@@ -268,12 +262,18 @@ export function FilesPanel(props: {
     const scope = scopeKey();
     const expanded = props.expanded;
     if (scope !== seenRoot) {
+      const switchedGroup = seenRoot !== "";
       seenRoot = scope;
       listings.set({});
       watchNotes.set({});
       gitMarks.set(emptyGitOverlay());
-      virtualTabs.set([]);
-      activeVirtual.set(null);
+      if (switchedGroup) {
+        virtualTabs.set([]);
+        activeVirtual.set(null);
+        if (mode() === "history" && props.git && gitBridge) {
+          untracked(() => gitBridge.openHistoryTab());
+        }
+      }
       generations.clear();
       rootError.set("");
     }
