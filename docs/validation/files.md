@@ -8,6 +8,7 @@
 | 2026-11-25 | Files.relative and editor reveal |
 | 2026-11-27 | Multi-tab DockArea editor and unified StandaloneEditor |
 | 2026-11-27 | Unified 3-in-1 group Editor (Files, Changes and History) |
+| 2026-11-28 | Zed-style History tab, Changed files tree view, and tab-bar alignment |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -94,3 +95,20 @@ Based on uncommitted changes on `24d444e`. Merged per-group Files, Git Changes, 
 ### Unverified
 
 - Native macOS AppKit automation (`tests/native/GitLive.acceptance.tsx`, `tests/screenshots/Preview.acceptance.tsx`) and manual GUI acceptance of the 3-mode sidebar resizing, Commit Detail nested splits inside `DockArea`, preview tab double-click pinning, and live Git operations remain unverified.
+
+## 2026-11-28 · Zed-style History tab, Changed files tree view, and tab-bar alignment
+
+Based on uncommitted changes on `4534709`. Moved the Commit Graph into a wide `History` tab (`\0history`) inside the right-hand `DockArea` with a collapsible Commit Detail inspector and a shared Tree / Flat list `CommitChangedFiles` browser, while refocusing the left `History` sidebar on full-height Branches / Tags & Worktrees navigation. Clicking a changed file in the Commit Detail inspector opens or reuses a full-width Commit Diff preview tab (`\0commit\0preview`) in `DockArea` with Unified / Split layout and Pin support. Fixed top-bar border alignment (`h-[35px]` tabs inside the 36 pt `DockArea` tab bar and `h-7` sub-headers) and removed the redundant patch-header Open button when embedded in `DockArea`.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed.
+- `./scripts/nsh test tests/files/UnifiedWorkspace.test.tsx`: **1/1 passed** (covering the wide `History` tab, Branches / Worktrees sidebar, collapsible Commit Detail inspector, Changed files tree, and Commit Diff preview + pin flow).
+- `./scripts/nsh test tests/workspace/History.test.tsx`: **7/7 passed** (including Tree / Flat list toggle in `CommitChangedFiles`).
+- `./scripts/nsh test tests/workspace/App.test.tsx`: **22/22 passed**.
+- `./scripts/nsh test tests/workspace/Persistence.test.tsx`: **15/15 passed**.
+
+### Unverified
+
+- Full native macOS AppKit automation (`tests/native/GitLive.acceptance.tsx`) and manual GUI verification of every narrow/wide History resize transition remain unverified.

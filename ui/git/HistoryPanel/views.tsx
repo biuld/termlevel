@@ -7,7 +7,7 @@ import { Type } from "../../shared/type";
 
 import type { GraphRow } from "../commit-graph";
 import type { GitWorktree } from "../git-types";
-import { ROW_HEIGHT, pathName, formatDate, drawGraph, RefChip, RefHint } from "./common";
+import { COMPACT_ROW_HEIGHT, ROW_HEIGHT, pathName, formatDate, drawGraph, RefChip, RefHint } from "./common";
 import { createHistoryDetailViews } from "./detail-views";
 import type { HistoryState } from "./state";
 import type { HistoryData } from "./data";
@@ -122,6 +122,14 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
     const picked = () => selectedOidSet().has(row().commit.oid);
     const multi = () => selectedOids().length > 1;
     const widths = columnWidths;
+    const compact = () => widths().compact;
+    const rowHeight = () => compact() ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
+    const extraRefs = () => Math.max(0, (row().commit.refCount ?? row().commit.refs.length) - 2);
+    const extraRefsHint = () => {
+      const hidden = row().commit.refs.slice(2);
+      return hidden.length ? hidden.join("\n") : "Select this commit to inspect all references.";
+    };
+    const showCompactDate = () => row().commit.refs.length === 0 || widths().width >= 320;
     return <View class="w-full" onContextMenu={(event) => commitMenu(row(), event)}>
       <View testID={`history-commit-row-${row().commit.short}`} class="w-full">
         <View testID={`history-commit-${row().commit.short}`}
@@ -129,36 +137,60 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
           accessibilityLabel={`${row().commit.short} ${row().commit.subject}`}
           accessibilityState={{ selected: picked() }}
           onPress={(event) => selectCommit(row().commit.oid, event.modifiers)}
-          class={`relative h-[30px] w-full shrink-0 flex-row items-center border-b border-border ${primary() ? "bg-primary/20" : picked() ? "bg-primary/12" : ""} hover:bg-tab-selected active:bg-control-pressed`}>
+          style={{ height: rowHeight() }}
+          class={`relative w-full shrink-0 flex-row items-center border-b border-border ${primary() ? "bg-primary/20" : picked() ? "bg-primary/12" : ""} hover:bg-tab-selected active:bg-control-pressed`}>
           <If when={multi() && picked()}>
             <View class="absolute bottom-0 left-0 top-0 w-0.5 bg-primary" style={{ pointerEvents: "none" }} />
           </If>
-          <Canvas style={{ width: widths().graph, height: ROW_HEIGHT }}
-            draw={(cx, size) => drawGraph(cx, size, row(), visibleGraph().maxLanes, !query().trim())} />
-          <View class="min-w-0 flex-1 flex-row items-center gap-1.5 px-2">
-            <Type role="body" class="min-w-0 flex-1" lines={1}>{row().commit.subject}</Type>
-            <View class="min-w-0 max-w-[45%] shrink flex-row items-center gap-1">
-              <Each of={row().commit.refs.slice(0, 2)}>{(ref) => <RefChip label={ref()} compact />}</Each>
-              <If when={(row().commit.refCount ?? row().commit.refs.length) > 2}>
-                <Type role="caption" tone="subtle-foreground" class="shrink-0"
-                  tooltip={<Hint>Select this commit and use Branches or Tags to inspect its references.</Hint>}>{`+${(row().commit.refCount ?? row().commit.refs.length) - 2}`}</Type>
-              </If>
-            </View>
-          </View>
-          <If when={widths().author > 0}>
-            <View style={{ width: widths().author }} class="shrink-0 px-2">
-              <Type role="body" lines={1}>{row().commit.author}</Type>
+          <Canvas style={{ width: widths().graph, height: rowHeight() }}
+            draw={(cx, size) => drawGraph(cx, size, row(), visibleGraph().maxLanes, !query().trim(), compact() ? 15 : size.height / 2)} />
+          <If when={compact()}>
+            <View class="min-w-0 flex-1 flex-col justify-center gap-0.5 pl-1 pr-2.5">
+              <Type role="body" class="min-w-0" lines={1}>{row().commit.subject}</Type>
+              <View class="min-w-0 flex-row items-center gap-1.5">
+                <If when={row().commit.refs.length > 0}>
+                  <View class="min-w-0 shrink flex-row items-center gap-1">
+                    <Each of={row().commit.refs.slice(0, 2)}>{(ref) => <RefChip label={ref()} />}</Each>
+                    <If when={extraRefs() > 0}>
+                      <Type role="caption" tone="subtle-foreground" class="shrink-0"
+                        tooltip={<Hint>{extraRefsHint()}</Hint>}>{`+${extraRefs()}`}</Type>
+                    </If>
+                  </View>
+                </If>
+                <View class="min-w-0 flex-1" />
+                <Type role="mono" family="mono" tone="subtle-foreground" class="shrink-0" lines={1}>{row().commit.short}</Type>
+                <If when={showCompactDate()}>
+                  <Type role="caption" tone="subtle-foreground" class="shrink-0" lines={1}>{formatDate(row().commit.timestamp)}</Type>
+                </If>
+              </View>
             </View>
           </If>
-          <If when={widths().date > 0}>
-            <View style={{ width: widths().date }} class="shrink-0 px-2">
-              <Type role="caption" tone="subtle-foreground" lines={1}>{formatDate(row().commit.timestamp)}</Type>
+          <If when={!compact()}>
+            <View class="min-w-0 flex-1 flex-row items-center gap-1.5 px-2">
+              <Type role="body" class="min-w-0 flex-1" lines={1}>{row().commit.subject}</Type>
+              <View class="min-w-0 max-w-[45%] shrink flex-row items-center gap-1">
+                <Each of={row().commit.refs.slice(0, 2)}>{(ref) => <RefChip label={ref()} compact />}</Each>
+                <If when={extraRefs() > 0}>
+                  <Type role="caption" tone="subtle-foreground" class="shrink-0"
+                    tooltip={<Hint>{extraRefsHint()}</Hint>}>{`+${extraRefs()}`}</Type>
+                </If>
+              </View>
             </View>
-          </If>
-          <If when={widths().hash > 0}>
-            <View style={{ width: widths().hash }} class="shrink-0 px-2">
-              <Type role="mono" family="mono" tone="subtle-foreground" lines={1}>{row().commit.short}</Type>
-            </View>
+            <If when={widths().author > 0}>
+              <View style={{ width: widths().author }} class="shrink-0 px-2">
+                <Type role="body" lines={1}>{row().commit.author}</Type>
+              </View>
+            </If>
+            <If when={widths().date > 0}>
+              <View style={{ width: widths().date }} class="shrink-0 px-2">
+                <Type role="caption" tone="subtle-foreground" lines={1}>{formatDate(row().commit.timestamp)}</Type>
+              </View>
+            </If>
+            <If when={widths().hash > 0}>
+              <View style={{ width: widths().hash }} class="shrink-0 px-2">
+                <Type role="mono" family="mono" tone="subtle-foreground" lines={1}>{row().commit.short}</Type>
+              </View>
+            </If>
           </If>
         </View>
       </View>
@@ -166,6 +198,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
   }
 
   function CommitPane() {
+    const rowHeight = () => columnWidths().compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
     return <View class="h-full min-h-0 flex-col"
       onLayout={({ bounds }) => {
         const next = Math.round(bounds.size.width);
@@ -193,19 +226,21 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
             onPress={clearMultiSelection} />
         </View>
       </If>
-      <View class="h-[26px] shrink-0 flex-row items-center border-b border-border">
-        <View style={{ width: columnWidths().graph }} />
-        <View class="min-w-0 flex-1 px-2"><Type role="label">Commit</Type></View>
-        <If when={columnWidths().author > 0}>
-          <View style={{ width: columnWidths().author }} class="shrink-0 px-2"><Type role="label">Author</Type></View>
-        </If>
-        <If when={columnWidths().date > 0}>
-          <View style={{ width: columnWidths().date }} class="shrink-0 px-2"><Type role="label">Date</Type></View>
-        </If>
-        <If when={columnWidths().hash > 0}>
-          <View style={{ width: columnWidths().hash }} class="shrink-0 px-2"><Type role="label">Hash</Type></View>
-        </If>
-      </View>
+      <If when={!columnWidths().compact}>
+        <View class="h-[26px] shrink-0 flex-row items-center border-b border-border">
+          <View style={{ width: columnWidths().graph }} />
+          <View class="min-w-0 flex-1 px-2"><Type role="label">Commit</Type></View>
+          <If when={columnWidths().author > 0}>
+            <View style={{ width: columnWidths().author }} class="shrink-0 px-2"><Type role="label">Author</Type></View>
+          </If>
+          <If when={columnWidths().date > 0}>
+            <View style={{ width: columnWidths().date }} class="shrink-0 px-2"><Type role="label">Date</Type></View>
+          </If>
+          <If when={columnWidths().hash > 0}>
+            <View style={{ width: columnWidths().hash }} class="shrink-0 px-2"><Type role="label">Hash</Type></View>
+          </If>
+        </View>
+      </If>
       <If when={!!query().trim()}>
         <View class="shrink-0 px-3 py-1"><Type role="caption" tone="subtle-foreground">Connections are hidden while filtering commits.</Type></View>
       </If>
@@ -215,8 +250,8 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
       <If when={visibleGraph().rows.length > 0}>
         <List testID="history-commits" accessibilityLabel="Commit history"
           class="min-h-0 flex-1" each={visibleGraph().rows} keyExtractor={row => row.commit.oid}
-          estimatedItemSize={ROW_HEIGHT}
-          initialScrollIndex={Math.min(Math.floor(scrollOffset() / ROW_HEIGHT), Math.max(0, visibleGraph().rows.length - 1))}
+          estimatedItemSize={rowHeight()}
+          initialScrollIndex={Math.min(Math.floor(scrollOffset() / rowHeight()), Math.max(0, visibleGraph().rows.length - 1))}
           onScrollEnd={({ offset }) => scrollOffset.set(Math.max(0, offset.y))}
           footer={() => <View>
             <If when={hasMore()}>

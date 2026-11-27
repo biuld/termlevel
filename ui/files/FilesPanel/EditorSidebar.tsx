@@ -108,7 +108,6 @@ export function EditorSidebar(props: {
         <IconButton icon="refresh" label="Refresh changes" testID="dashboard-refresh" tooltipPlacement="bottom" onPress={props.onRefreshChanges} />
       </If>
       <If when={props.mode === "history"}>
-        <IconButton icon="search" label="Search loaded commits" testID="history-search-open" tooltipPlacement="bottom" onPress={props.onToggleHistorySearch} />
         <IconButton icon="refresh" label="Refresh history" testID="history-refresh" tooltipPlacement="bottom" onPress={props.onRefreshHistory} />
       </If>
     </View>

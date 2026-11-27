@@ -80,7 +80,6 @@ test("Editor reads the real repository through the system git CLI", async () => 
     await app.press("id:toggle-sidebar");
     await app.wait(600);
     await app.screenshot("artifacts/dashboard-history-live.png");
-    await app.press("id:history-toggle-refs");
     await app.press("id:history-tab-worktrees");
     await app.wait(400);
     await app.screenshot("artifacts/dashboard-history-worktrees.png");

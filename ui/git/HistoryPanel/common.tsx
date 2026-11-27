@@ -10,6 +10,7 @@ import type { Workspace } from "../../workspace/state";
 
 export const LOG_PAGE = 200;
 export const ROW_HEIGHT = 30;
+export const COMPACT_ROW_HEIGHT = 46;
 export const LANE_GAP = 14;
 export const GRAPH_LEFT = 12;
 
@@ -163,8 +164,15 @@ export function laneColor(lane: number) {
   return token(LANE_TOKENS[lane % LANE_TOKENS.length]);
 }
 
-export function drawGraph(cx: CanvasContext, size: { width: number; height: number }, row: GraphRow, lanes = 1, connections = true) {
-  const mid = size.height / 2;
+export function drawGraph(
+  cx: CanvasContext,
+  size: { width: number; height: number },
+  row: GraphRow,
+  lanes = 1,
+  connections = true,
+  nodeY?: number,
+) {
+  const mid = nodeY ?? size.height / 2;
   const gap = Math.min(LANE_GAP, (size.width - GRAPH_LEFT - 10) / Math.max(1, lanes - 1));
   const x = (lane: number) => GRAPH_LEFT + (connections ? lane : 0) * gap;
   const line = (lane: number, from: number, to: number, color: string) => {

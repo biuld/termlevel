@@ -30,7 +30,13 @@ export function ChangesSidebar(props: {
     const open = state.expanded().includes(entry.id);
     const testID = `change-${slugifyId(entry.id)}`;
     return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-      style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}>
+      style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}
+      onPress={(event) => {
+        if (!item) return;
+        state.select(entry.id);
+        props.onSelectChange(item.path);
+        if (event.clickCount >= 2) props.onOpenSource(item.path);
+      }}>
       <If when={entry.folder}>
         <Icon name={open ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
         <Icon name="folder" size={13} color={token("icon")} />

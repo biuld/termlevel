@@ -164,7 +164,7 @@ export function createHistoryState(props: HistoryProps) {
     if (full) return branches().find((branch) => branch.fullName === full)?.name ?? full;
     return status()?.branch ?? "HEAD";
   });
-  const visibleGraphWidth = computed(() => query().trim() ? 46 : Math.max(46, GRAPH_LEFT + Math.max(1, visibleGraph().maxLanes) * LANE_GAP + 10));
+  const visibleGraphWidth = computed(() => query().trim() ? 32 : Math.max(28, GRAPH_LEFT + Math.max(1, visibleGraph().maxLanes) * LANE_GAP + 4));
 
   const branchesByRef = computed(() => new Map(branches().map(branch => [branch.fullName, branch])));
 
@@ -189,8 +189,11 @@ export function createHistoryState(props: HistoryProps) {
 
   const columnWidths = computed(() => {
     const width = commitWidth() || store.canvasSize().width || 1200;
+    const compact = width < 500;
     return {
-      graph: Math.min(visibleGraphWidth(), Math.max(46, width * 0.25)),
+      compact,
+      width,
+      graph: Math.min(visibleGraphWidth(), Math.max(compact ? 28 : 46, width * 0.25)),
       author: width >= 500 ? 110 : 0,
       date: width >= 680 ? 100 : 0,
       hash: width >= 800 ? 74 : 0,

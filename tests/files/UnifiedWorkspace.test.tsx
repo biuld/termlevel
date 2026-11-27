@@ -52,27 +52,39 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.waitFor("id:files-editor");
     expect(app.value("id:files-editor")).toContain("export const version = 1;");
 
-    // Switch to History mode; toggle Branches & Worktrees drawer; preview & pin commits.
+    // Switch to History mode: left sidebar shows full-height Branches & Worktrees,
+    // right DockArea automatically opens the wide History graph tab + Commit inspector.
     await app.press("id:editor-mode-history");
     await app.waitFor("id:history-panel");
-    expect(app.shows("id:history-refs-drawer")).toBe(false);
-    await app.press("id:history-toggle-refs");
-    await app.waitFor("id:history-refs-drawer");
+    await app.waitFor("id:editor-tab-history");
+    await app.waitFor("id:history-tab-pane");
     await app.press("id:history-tab-worktrees");
     await app.waitFor("id:history-worktree-list");
-    await app.press("id:history-toggle-refs");
-    expect(app.shows("id:history-refs-drawer")).toBe(false);
+    await app.press("id:history-tab-branches");
 
     await app.waitFor("id:history-commit-aaaaaaa");
     expect(app.texts()).not.toContain("Git query cancelled.");
     await app.press("id:history-commit-aaaaaaa");
+    await app.waitFor("id:history-commit-inspector");
+    await app.waitFor("id:history-file-src-util-ts");
+
+    // Clicking a changed file in the Commit inspector opens the Commit Diff preview tab in DockArea.
+    await app.press("id:history-file-src-util-ts");
     await app.waitFor("id:editor-tab-commit-preview");
+    await app.waitFor("id:commit-diff-unified");
     await app.waitFor("id:commit-pin-tab");
     await app.press("id:commit-pin-tab");
     await app.waitUntil(() => !app.shows("id:editor-tab-commit-preview"));
 
-    // Click another commit to reuse the commit preview slot.
+    // Return to the History graph tab, close inspector, then pick another commit to re-open it.
+    await app.press("id:editor-tab-history");
+    await app.waitFor("id:history-close-inspector");
+    await app.press("id:history-close-inspector");
+    expect(app.shows("id:history-commit-inspector")).toBe(false);
     await app.press("id:history-commit-bbbbbbb");
+    await app.waitFor("id:history-commit-inspector");
+    await app.waitFor("id:history-file-README-md");
+    await app.press("id:history-file-README-md");
     await app.waitFor("id:editor-tab-commit-preview");
 
     // Return to README.md tab and verify unsaved draft survived all mode switches.

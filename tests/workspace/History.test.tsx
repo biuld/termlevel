@@ -103,6 +103,14 @@ test("the history view renders branches, worktrees, commits and a patch", async 
   await app.waitUntil(() => app.texts().some((text) => text.includes("No text diff for this file")));
   await app.press("id:history-file-ui-git-HistoryPanel-panel-tsx");
   await app.waitUntil(() => app.texts().some((text) => text.includes("import { DataTable }")));
+  // Toggle Changed files between default tree view and flat list view.
+  expect(app.texts()).toContain("panel.tsx");
+  await app.press("id:history-file-view-toggle");
+  await app.press("id:history-file-src-git-rs");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("No text diff for this file")));
+  await app.press("id:history-file-view-toggle");
+  await app.press("id:history-file-ui-git-HistoryPanel-panel-tsx");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("import { DataTable }")));
   await app.setViewport(700, 700);
   await app.waitFor("id:history-detail-narrow");
   expect(app.shows("id:history-detail-wide")).toBe(false);

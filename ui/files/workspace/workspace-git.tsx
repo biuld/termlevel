@@ -1,4 +1,5 @@
 import { cleanup, signal, token, View, type Signal } from "nsh";
+import type { DiffLayout } from "nsh/base";
 import { IconButton } from "../../shared/controls";
 import { gitScopeLabel, gitStatusColor, pathBasename } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
@@ -11,8 +12,10 @@ import type { Workspace } from "../../workspace/state";
 import {
   COMMIT_PREVIEW_TAB,
   DIFF_PREVIEW_TAB,
+  HISTORY_TAB,
   isCommitTab,
   isDiffTab,
+  isHistoryTab,
   parsePinnedCommitTab,
   parsePinnedDiffTab,
   pinnedCommitTabId,
@@ -25,6 +28,7 @@ import { ChangesSidebar, type ChangesState } from "./ChangesSidebar";
 import { CommitDetailToolbar, LiveCommitDetailPane, PinnedCommitDetailPane } from "./CommitDetailPane";
 import { createGroupGitContext, type GroupGitContext } from "./git-context";
 import { createHistoryController, HistorySidebar, type HistoryController } from "./HistorySidebar";
+import { HistoryTabPane, HistoryTabToolbar } from "./HistoryTabPane";
 
 function GitSessionBinder(props: {
   workspace: Workspace;
@@ -103,9 +107,12 @@ export function createWorkspaceGitBridge(input: {
     : null;
   const changesState = signal<ChangesState | null>(null);
   const historyCtrl = signal<HistoryController | null>(null);
+  const inspectorOpen = signal(true);
+  const commitDiffLayout = signal<DiffLayout>("unified");
 
+  const openHistoryTab = () => input.openVirtualTab(HISTORY_TAB);
   const openDiffPreview = () => input.openVirtualTab(DIFF_PREVIEW_TAB);
-  const openCommitPreview = () => input.openVirtualTab(COMMIT_PREVIEW_TAB);
+  const openCommitDiffPreview = () => input.openVirtualTab(COMMIT_PREVIEW_TAB);
 
   function pinTab(id: string) {
     if (id === DIFF_PREVIEW_TAB) {
@@ -119,7 +126,8 @@ export function createWorkspaceGitBridge(input: {
       const h = historyCtrl();
       const root = h?.state.status()?.root ?? gitCtx?.selected();
       const oid = h?.state.selectedOid();
-      if (root && oid) input.replaceTab(id, pinnedCommitTabId(root, oid));
+      const path = h?.state.selectedFile() ?? undefined;
+      if (root && oid) input.replaceTab(id, pinnedCommitTabId(root, oid, path));
     }
   }
 
@@ -139,6 +147,20 @@ export function createWorkspaceGitBridge(input: {
 
   const customTab: CustomTabAdapter = {
     describe(id) {
+      if (id === HISTORY_TAB) {
+        const h = historyCtrl();
+        const root = h?.state.status()?.root ?? gitCtx?.selected();
+        const repoTitle = root ? pathBasename(root, "History") : "History";
+        const scope = h?.state.scope() ? h.state.scopeLabel() : "History";
+        return {
+          title: repoTitle,
+          detail: scope,
+          tooltip: root ? `Git History · ${root}` : "Git History",
+          icon: "gitBranch",
+          preview: false,
+          testID: "editor-tab-history",
+        };
+      }
       if (id === DIFF_PREVIEW_TAB) {
         const path = changesState()?.change()?.path;
         return {
@@ -163,11 +185,12 @@ export function createWorkspaceGitBridge(input: {
       if (id === COMMIT_PREVIEW_TAB) {
         const commit = historyCtrl()?.state.detail()?.commit;
         const oid = historyCtrl()?.state.selectedOid();
+        const file = historyCtrl()?.state.selectedFile();
         const short = commit?.short ?? (oid ? oid.slice(0, 7) : "Commit");
         return {
-          title: short,
-          detail: commit ? commit.subject.slice(0, 20) : "History",
-          tooltip: commit ? `${commit.short} · ${commit.subject}` : "Commit detail",
+          title: file ? pathBasename(file, file) : short,
+          detail: short,
+          tooltip: file ? `${short} · ${file}` : commit ? `${commit.short} · ${commit.subject}` : "Commit diff",
           icon: "gitCommit",
           preview: true,
           testID: "editor-tab-commit-preview",
@@ -175,10 +198,11 @@ export function createWorkspaceGitBridge(input: {
       }
       const pinnedCommit = parsePinnedCommitTab(id);
       if (pinnedCommit) {
+        const short = pinnedCommit.oid.slice(0, 7);
         return {
-          title: pinnedCommit.oid.slice(0, 7),
-          detail: "Commit",
-          tooltip: `Commit · ${pinnedCommit.oid}`,
+          title: pinnedCommit.path ? pathBasename(pinnedCommit.path, pinnedCommit.path) : short,
+          detail: short,
+          tooltip: pinnedCommit.path ? `${short} · ${pinnedCommit.path}` : `Commit · ${pinnedCommit.oid}`,
           icon: "gitCommit",
           preview: false,
         };
@@ -192,6 +216,13 @@ export function createWorkspaceGitBridge(input: {
         onPress={() => openDiffForRelativeFile(relativePath)} />;
     },
     renderToolbar(id) {
+      if (id === HISTORY_TAB) {
+        return <HistoryTabToolbar
+          history={historyCtrl}
+          preview={input.preview}
+          inspectorOpen={inspectorOpen}
+          onToggleInspector={() => inspectorOpen.update((v) => !v)} />;
+      }
       if (id === DIFF_PREVIEW_TAB) {
         const s = () => changesState();
         return <ChangeDiffToolbar
@@ -214,6 +245,8 @@ export function createWorkspaceGitBridge(input: {
       if (id === COMMIT_PREVIEW_TAB) {
         const h = () => historyCtrl();
         return <CommitDetailToolbar
+          layout={commitDiffLayout}
+          onLayout={(next) => commitDiffLayout.set(next)}
           canOpenFile={() => !!h()?.state.selectedFileInfo()}
           onOpenFile={() => {
             const path = h()?.state.selectedFileInfo()?.path;
@@ -227,9 +260,27 @@ export function createWorkspaceGitBridge(input: {
           preview
           onPin={() => pinTab(id)} />;
       }
+      const pinnedCommit = parsePinnedCommitTab(id);
+      if (pinnedCommit) {
+        return <CommitDetailToolbar
+          layout={commitDiffLayout}
+          onLayout={(next) => commitDiffLayout.set(next)}
+          canOpenFile={() => !!pinnedCommit.path}
+          onOpenFile={() => {
+            if (pinnedCommit.path) openRepoFileInFiles(input.workspace, pinnedCommit.path, pinnedCommit.repoRoot);
+          }} />;
+      }
       return null;
     },
     renderPanel(id) {
+      if (id === HISTORY_TAB) {
+        return <HistoryTabPane
+          history={historyCtrl}
+          preview={input.preview}
+          inspectorOpen={inspectorOpen}
+          onCloseInspector={() => inspectorOpen.set(false)}
+          onInspectFileDiff={() => openCommitDiffPreview()} />;
+      }
       if (id === DIFF_PREVIEW_TAB) {
         return <LiveChangeDiffPane changes={changesState} />;
       }
@@ -241,13 +292,13 @@ export function createWorkspaceGitBridge(input: {
           refreshTick={() => gitCtx?.refreshTick() ?? 0} />;
       }
       if (id === COMMIT_PREVIEW_TAB) {
-        return <LiveCommitDetailPane history={historyCtrl} />;
+        return <LiveCommitDetailPane history={historyCtrl} layout={commitDiffLayout} />;
       }
       const pinnedCommit = parsePinnedCommitTab(id);
       if (pinnedCommit) {
         return <PinnedCommitDetailPane git={input.git}
-          repoRoot={pinnedCommit.repoRoot} oid={pinnedCommit.oid}
-          onOpenFile={(root, path) => { openRepoFileInFiles(input.workspace, path, root); }} />;
+          repoRoot={pinnedCommit.repoRoot} oid={pinnedCommit.oid} path={pinnedCommit.path}
+          layout={commitDiffLayout} />;
       }
       return null;
     },
@@ -255,6 +306,13 @@ export function createWorkspaceGitBridge(input: {
 
   function statusFor(activeId: string | null): CustomStatusInfo | null {
     if (!activeId) return null;
+    if (isHistoryTab(activeId)) {
+      const h = historyCtrl();
+      if (!h) return { label: "History", meta: "Git" };
+      const count = h.state.commits().length;
+      const scope = h.state.scope() ? h.state.scopeLabel() : (h.state.status()?.branch ?? "All branches");
+      return { label: `History · ${scope}`, meta: `${count} commits loaded` };
+    }
     if (isDiffTab(activeId)) {
       if (activeId === DIFF_PREVIEW_TAB) {
         const item = changesState()?.change();
@@ -272,14 +330,17 @@ export function createWorkspaceGitBridge(input: {
     if (isCommitTab(activeId)) {
       if (activeId === COMMIT_PREVIEW_TAB) {
         const item = historyCtrl()?.state.detail();
-        if (!item) return { label: "History", meta: "Commit" };
+        const file = historyCtrl()?.state.selectedFile();
+        if (!item) return { label: "History", meta: "Commit Diff" };
         return {
-          label: `${item.commit.short} · ${item.commit.subject}`,
-          meta: `${item.files.length} files`,
+          label: file ? `${item.commit.short} · ${file}` : `${item.commit.short} · ${item.commit.subject}`,
+          meta: commitDiffLayout() === "split" ? "Split" : "Unified",
         };
       }
       const pinned = parsePinnedCommitTab(activeId);
-      return pinned ? { label: pinned.oid.slice(0, 7), meta: "Commit · Pinned" } : null;
+      return pinned
+        ? { label: pinned.path ? `${pinned.oid.slice(0, 7)} · ${pinned.path}` : pinned.oid.slice(0, 7), meta: "Commit · Pinned" }
+        : null;
     }
     return null;
   }
@@ -296,7 +357,7 @@ export function createWorkspaceGitBridge(input: {
           notify={input.notify}
           refreshTick={gitCtx.refreshTick}
           rescan={gitCtx.rescan}
-          onCommitChosen={() => openCommitPreview()}
+          onCommitChosen={() => inspectorOpen.set(true)}
           changesOut={changesState}
           historyOut={historyCtrl} />}
       </Each>
@@ -321,7 +382,8 @@ export function createWorkspaceGitBridge(input: {
 
   function renderHistorySidebar() {
     if (!gitCtx) return null;
-    return <HistorySidebar workspace={input.workspace} gitCtx={gitCtx} history={historyCtrl} preview={input.preview} />;
+    return <HistorySidebar workspace={input.workspace} gitCtx={gitCtx} history={historyCtrl} preview={input.preview}
+      onOpenHistoryTab={openHistoryTab} />;
   }
 
   return {
@@ -333,14 +395,16 @@ export function createWorkspaceGitBridge(input: {
     Host,
     renderChangesSidebar,
     renderHistorySidebar,
+    openHistoryTab,
     openDiffPreview,
-    openCommitPreview,
+    openCommitDiffPreview,
     hasGitChanges: () => (changesState()?.changes().length ?? 0) > 0,
     refreshChanges: () => changesState()?.refresh(),
     refreshHistory: () => historyCtrl()?.data.refresh(),
     toggleHistorySearch: () => {
       const h = historyCtrl();
       if (!h) return;
+      openHistoryTab();
       if (h.state.searchOpen()) {
         h.state.searchOpen.set(false);
         h.state.query.set("");

@@ -1,37 +1,21 @@
 import { Clipboard, Scroll, Text, token, View } from "nsh";
-import { Button, DiffView, ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { DiffView, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Menu } from "nsh/desktop";
-import { Hint, IconButton, resizeHandleClass } from "../../shared/controls";
+import { IconButton, resizeHandleClass } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
-import { slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 
 import type { GitCommitFile } from "../git-types";
-import { fileLineStats, fullDate, RefChip, statusColor } from "./common";
+import { fullDate, RefChip, statusColor } from "./common";
+import { CommitChangedFiles, LineDelta } from "./CommitChangedFiles";
 import type { HistoryState } from "./state";
 import type { HistoryActions } from "./actions";
-
-function LineDelta(props: { additions: number; deletions: number; binary?: boolean; testID?: string }) {
-  return <View testID={props.testID} class="shrink-0 flex-row items-center gap-1">
-    <If when={!!props.binary}>
-      <Type role="caption" family="mono" tone="subtle-foreground">bin</Type>
-    </If>
-    <If when={!props.binary}>
-      <Text style={{ fontFamily: monoFont(), fontSize: token("text-caption"), color: token("group-green") }}>
-        {`+${props.additions}`}
-      </Text>
-      <Text style={{ fontFamily: monoFont(), fontSize: token("text-caption"), color: token("destructive") }}>
-        {`-${props.deletions}`}
-      </Text>
-    </If>
-  </View>;
-}
 
 export function createHistoryDetailViews(state: HistoryState, actions: HistoryActions) {
   const {
     props, detail, selectedFile, detailLoading, exporting,
-    selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, selectedFileIndex,
+    selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo,
     commitStats, selectedFileStats,
   } = state;
   const { exportSelectedPatch, copySelectedPatch, openHistoryFile } = actions;
@@ -90,90 +74,20 @@ export function createHistoryDetailViews(state: HistoryState, actions: HistoryAc
     ], event.pagePosition);
   }
 
-  function FileRowView(rowProps: { file: () => GitCommitFile }) {
-    const file = rowProps.file;
-    const active = () => selectedFile() === file().path;
-    const slug = () => slugifyId(file().path);
-    const stats = () => {
-      const current = detail();
-      return current ? fileLineStats(file(), current.patch) : null;
-    };
-    return <View class="group w-full" onContextMenu={(event) => fileMenu(file(), event)}>
-      <View
-        testID={`history-file-${slug()}`}
-        role="button"
-        accessibilityLabel={file().path}
-        accessibilityState={{ selected: active() }}
-        onPress={(event) => {
-          selectedFile.set(file().path);
-          if (event.clickCount >= 2) openHistoryFile(file().path);
-        }}
-        class="h-6 w-full flex-row items-center gap-1.5 px-3 hover:bg-tab-selected active:bg-control-pressed">
-        <Text style={{
-          width: 12, textAlign: "center", fontFamily: monoFont(),
-          fontSize: token("text-caption"), color: statusColor(file().status),
-        }}>{file().status}</Text>
-        <Type role="caption" family="mono" tone={active() ? "foreground" : "muted-foreground"} class="min-w-0 flex-1" lines={1}>
-          {file().oldPath ? `${file().oldPath} → ${file().path}` : file().path}
-        </Type>
-        <If when={!!stats()}>
-          <LineDelta testID={`history-file-stats-${slug()}`}
-            additions={stats()!.additions} deletions={stats()!.deletions} binary={stats()!.binary} />
-        </If>
-        <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
-          style={{ opacity: active() ? 1 : undefined }}>
-          <Button testID={`history-file-open-${slug()}`} accessibilityLabel="Open in Files"
-            tooltip={<Hint>Open in Files</Hint>}
-            onPress={() => openHistoryFile(file().path)}
-            class="h-5 w-5 shrink-0 items-center justify-center rounded-(--radius-control) hover:bg-control-hover active:bg-control-pressed focus-visible:ring-1 ring-ring">
-            <Icon name="files" size={12} color={token("icon")} />
-          </Button>
-        </View>
-      </View>
-    </View>;
-  }
-
   function ChangedFiles() {
-    return <If when={detail()}>{(item) =>
-      <View class="h-full min-h-0 flex-col border-t border-border">
-        <View class="h-(--height-status) shrink-0 flex-row items-center gap-2 px-3">
-          <Type role="label" class="min-w-0 flex-1">Changed files</Type>
-          <If when={!!commitStats()}>
-            <LineDelta additions={commitStats()!.additions} deletions={commitStats()!.deletions} />
-          </If>
-          <Type role="mono">{`${item().files.length}`}</Type>
-        </View>
-        <If when={item().files.length > 0}>
-          <Scroll class="min-h-0 flex-1" contentClass="flex-col py-1">
-            <View class="relative flex-col">
-              <Each of={item().files} key={(file) => file.path}>
-                {(file) => <FileRowView file={file} />}
-              </Each>
-              <If when={selectedFileIndex() >= 0}>
-                <View class="absolute left-0 right-0 bg-primary/20"
-                  style={{
-                    top: selectedFileIndex() * 24,
-                    height: 24,
-                    pointerEvents: "none",
-                    zIndex: 1,
-                  }} />
-              </If>
-            </View>
-          </Scroll>
-        </If>
-        <If when={item().files.length === 0}>
-          <View class="flex-1 items-center justify-center">
-            <Type role="caption" tone="subtle-foreground">No changed paths reported.</Type>
-          </View>
-        </If>
-      </View>
-    }</If>;
+    return <CommitChangedFiles
+      detail={detail}
+      selectedFile={selectedFile}
+      commitStats={commitStats}
+      onSelectFile={(path) => selectedFile.set(path)}
+      onOpenFile={openHistoryFile}
+      onContextMenu={fileMenu} />;
   }
 
-  function PatchPane() {
+  function PatchPane(paneProps: { topBorder?: boolean; showOpenButton?: boolean } = {}) {
     return <If when={detail()}>{(item) =>
-      <View class="h-full min-h-0 flex-col border-t border-border">
-        <View class="h-(--height-status) shrink-0 flex-row items-center gap-1.5 border-b border-border px-3">
+      <View class={`h-full min-h-0 flex-col ${paneProps.topBorder !== false ? "border-t border-border" : ""}`}>
+        <View class="h-7 shrink-0 flex-row items-center gap-1.5 border-b border-border px-3">
           <Icon name="file" size={12} color={token("icon")} />
           <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}>
             {selectedFile() ?? "Commit patch"}
@@ -182,8 +96,10 @@ export function createHistoryDetailViews(state: HistoryState, actions: HistoryAc
             <LineDelta additions={selectedFileStats()!.additions} deletions={selectedFileStats()!.deletions} binary={selectedFileStats()!.binary} />
           </If>
           <If when={!!selectedFileInfo()}>
-            <IconButton icon="files" label="Open in Files" testID="history-open-file"
-              onPress={() => openHistoryFile(selectedFileInfo()!.path)} />
+            <If when={paneProps.showOpenButton !== false}>
+              <IconButton icon="files" label="Open in Files" testID="history-open-file"
+                onPress={() => openHistoryFile(selectedFileInfo()!.path)} />
+            </If>
             <Text style={{
               fontFamily: monoFont(), fontSize: token("text-caption"),
               color: statusColor(selectedFileInfo()!.status),
@@ -245,8 +161,8 @@ export function createHistoryDetailViews(state: HistoryState, actions: HistoryAc
     </View>;
   }
 
-  function DetailNarrow() {
-    return <View testID="history-detail-narrow" class="h-full min-h-0 flex-col border-t border-border">
+  function DetailNarrow(narrowProps: { embedded?: boolean } = {}) {
+    return <View testID="history-detail-narrow" class={`h-full min-h-0 flex-col ${narrowProps.embedded ? "" : "border-t border-border"}`}>
       <If when={!detail() && !detailLoading()}><DetailEmpty /></If>
       <If when={detailLoading() && !detail()}><DetailLoadingState /></If>
       <If when={!!detail()}>
@@ -259,7 +175,7 @@ export function createHistoryDetailViews(state: HistoryState, actions: HistoryAc
               <ChangedFiles />
             </View>
           </ResizablePanel>
-          <ResizablePanel minSize={240}><PatchPane /></ResizablePanel>
+          <ResizablePanel minSize={240}><PatchPane topBorder={false} showOpenButton={!narrowProps.embedded} /></ResizablePanel>
         </ResizablePanelGroup>
       </If>
     </View>;

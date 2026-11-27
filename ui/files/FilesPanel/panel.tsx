@@ -173,6 +173,15 @@ export function FilesPanel(props: {
     })
     : null;
 
+  let lastPanelMode: EditorPanelMode | null = null;
+  effect(() => {
+    const currentMode = mode();
+    if (currentMode === "history" && lastPanelMode !== "history" && props.git && gitBridge) {
+      untracked(() => gitBridge.openHistoryTab());
+    }
+    lastPanelMode = currentMode;
+  });
+
   const guard = createEditorLeaveGuard({
     buffers,
     unsavedSignal: props.filesUnsaved,
@@ -356,6 +365,7 @@ export function FilesPanel(props: {
   const selectMode = (next: EditorPanelMode) => {
     if (next !== "files") gitActivated.set(true);
     props.onPanelMode?.(next);
+    if (next === "history" && props.git && gitBridge) gitBridge.openHistoryTab();
   };
 
   return <View testID="files-panel" class="h-full min-h-0 flex-col">

@@ -8,8 +8,10 @@ export { createEditorLeaveGuard, type ExternalLeaveSignal } from "./leave-guard"
 export {
   COMMIT_PREVIEW_TAB,
   DIFF_PREVIEW_TAB,
+  HISTORY_TAB,
   isCommitTab,
   isDiffTab,
+  isHistoryTab,
   isPreviewTab,
   isVirtualTab,
   parsePinnedCommitTab,

@@ -142,8 +142,8 @@ export function EditorDock(props: EditorDockProps) {
     return <View ref={(ref) => { node = ref; }}
       testID={info().testID ?? `editor-tab-${slug}`}
       accessibilityLabel={info().tooltip ?? info().title}
-      tooltip={<Hint>{info().tooltip ?? info().title}</Hint>}
-      class="group h-(--height-toolbar) flex-row items-center gap-1.5 pl-3 pr-1.5"
+      tooltip={<Hint placement="bottom">{info().tooltip ?? info().title}</Hint>}
+      class="group h-[35px] flex-row items-center gap-1.5 pl-3 pr-1.5"
       onPress={(event) => {
         props.onSelectTab(id);
         if (event.clickCount >= 2 && info().preview) props.customTab?.onPinTab?.(id);
@@ -335,7 +335,7 @@ export function EditorDock(props: EditorDockProps) {
         groupClass="bg-terminal-background"
         tabBarClass="flex-row h-(--height-toolbar) items-center justify-between bg-editor-tab-bar border-b border-border"
         tabBarStyle={{ paddingLeft: leading() ? 36 : 0 }}
-        tabClass="h-(--height-toolbar) cursor-pointer border-r border-border/60 selected:bg-editor-tab-active hover:bg-tab-hover"
+        tabClass="h-[35px] cursor-pointer border-r border-border/60 selected:bg-editor-tab-active hover:bg-tab-hover"
         contentClass="bg-terminal-background"
         dropIndicatorClass="bg-primary/15 border border-ring"
         handleClass={resizeHandleClass}
