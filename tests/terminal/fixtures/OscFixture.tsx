@@ -1,10 +1,12 @@
-import { mount, token } from "nsh";
+import { cleanup, mount, token } from "nsh";
 import { Notifications, Runtime, Sessions } from "termlevel/native";
 import { createWorkspace } from "../../../ui/workspace/state";
 import { WorkspaceApp } from "../../../ui/app/WorkspaceApp";
 
 // Real shell with production persistence, for OSC 7 live-directory tests.
 mount(() => {
+  Sessions.shutdown();
+  cleanup(() => Sessions.shutdown());
   Notifications.clear();
   const workspace = createWorkspace({
     cwd: Runtime.cwd(), list: Sessions.list,

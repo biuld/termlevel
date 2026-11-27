@@ -103,7 +103,7 @@ impl Display {
         self.cancel_drag();
         self.local.drag_mods.set(e.modifiers);
         if e.modifiers.cmd {
-            if self.session.emulator.lock().unwrap().render_held() {
+            if self.session.render_held() {
                 return;
             }
             if let Some(resolved) = self.resolve_link_at(e.position) {
@@ -125,23 +125,26 @@ impl Display {
         // A new host selection owns the pointer; a queued endpoint from an
         // earlier gesture must not extend it on the next frame.
         self.surface.queue_drag(None);
-        let mut emu = self.session.emulator.lock().unwrap();
-        if emu.render_held() {
+        if self.session.render_held() {
             return;
         }
-        emu.clear_selection();
         if e.clicks >= 3 {
-            let last = emu.columns().saturating_sub(1);
-            emu.select((0, at.1), (last, at.1), false, false);
+            let last = self
+                .surface
+                .snap()
+                .get_untracked()
+                .frame
+                .cols
+                .saturating_sub(1);
+            self.session.select((0, at.1), (last, at.1), false, false);
             self.local.drag.set(None)
         } else if e.clicks == 2 {
-            emu.select(at, at, false, true);
+            self.session.select(at, at, false, true);
             self.local.drag.set(None)
         } else {
-            emu.select(at, at, e.modifiers.alt, false);
+            self.session.select(at, at, e.modifiers.alt, false);
             self.local.drag.set(Some(at))
         }
-        drop(emu);
         self.surface.request_capture();
     }
     pub(super) fn motion(&self, e: &MouseEvent) {
@@ -229,31 +232,25 @@ impl Display {
         // a click clears it.
         self.surface.queue_drag(None);
         let action = release_action(started, at);
-        let mut emu = self.session.emulator.lock().unwrap();
-        if emu.render_held() {
+        if self.session.render_held() {
             self.local.drag.set(None);
             return;
         }
         match action {
-            Some(false) => emu.clear_selection(),
-            Some(true) => emu.extend_selection(at, e.modifiers.alt),
+            Some(false) => self.session.clear_selection(),
+            Some(true) => self.session.extend_selection(at, e.modifiers.alt),
             None => {}
         }
         if action.is_some() {
-            drop(emu);
             self.surface.request_capture();
         }
         self.local.drag.set(None);
     }
     pub(super) fn copy(&self) {
-        let text = {
-            let mut emu = self.session.emulator.lock().unwrap();
-            if emu.render_held() {
-                return;
-            }
-            emu.selection_text()
-        };
-        if let Some(text) = text {
+        if self.session.render_held() {
+            return;
+        }
+        if let Some(text) = self.session.selection_text() {
             drop(set_clipboard(text));
         }
     }
@@ -280,12 +277,10 @@ impl Display {
                     ..Default::default()
                 },
                 move |_| {
-                    let mut emu = all.session.emulator.lock().unwrap();
-                    if emu.render_held() {
+                    if all.session.render_held() {
                         return;
                     }
-                    emu.select_all();
-                    drop(emu);
+                    all.session.select_all();
                     all.surface.request_capture();
                 },
             );

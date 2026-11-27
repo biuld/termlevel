@@ -4,10 +4,10 @@ use super::{
     link, paint, platform, scroll::Scrollbar, surface::SurfaceController, window,
 };
 use crate::{
-    sessions::{MouseReport, Session},
-    terminal::{GridRun, SearchHit},
+    sessions::{MouseReport, SessionHandle},
+    terminal::SearchHit,
 };
-use nsh_base::{TerminalColor, TerminalEmulator, TerminalSize, input, theme};
+use nsh_base::{TerminalColor, TerminalSize, input, theme};
 use nsh_core::element::desktop::{MenuItem, popup_menu_at};
 use nsh_core::prelude::*;
 use std::{
@@ -37,7 +37,7 @@ struct DisplayState {
 
 #[derive(Clone)]
 pub(super) struct Display {
-    session: Arc<Session>,
+    session: Arc<SessionHandle>,
     props: SessionTerminalProps,
     pub input: ElementRef,
     cursor_ref: ElementRef,
@@ -72,7 +72,7 @@ pub(super) use search::Search;
 use {interaction::release_action, links::file_link, native::whole_rows};
 
 impl Display {
-    pub fn new(session: Arc<Session>, props: SessionTerminalProps) -> Result<Self, String> {
+    pub fn new(session: Arc<SessionHandle>, props: SessionTerminalProps) -> Result<Self, String> {
         let cell_width = computed(move || {
             Points(crate::runtime::terminal_cell_width(
                 &family(props),
@@ -236,12 +236,7 @@ impl Display {
             let elapsed_ms = now
                 .saturating_duration_since(self.local.started)
                 .as_millis() as u64;
-            let mut emulator = self.session.emulator.lock().unwrap();
-            if emulator.tick_images(elapsed_ms) {
-                self.surface.request_capture();
-            } else if emulator.next_image_frame().is_none() {
-                self.session.check_images.store(false, Ordering::Release);
-            }
+            self.surface.tick_images(elapsed_ms);
         }
         self.search.step();
     }

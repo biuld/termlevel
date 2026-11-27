@@ -1,4 +1,4 @@
-import { mount, token } from "nsh";
+import { cleanup, mount, token } from "nsh";
 import { Runtime, Sessions } from "termlevel/native";
 import { createWorkspace } from "../../../ui/workspace/state";
 import { WorkspaceApp } from "../../../ui/app/WorkspaceApp";
@@ -6,6 +6,8 @@ import { WorkspaceApp } from "../../../ui/app/WorkspaceApp";
 // Exercise the production workspace with a deterministic real shell. User
 // shell profiles/history are covered by separate native acceptance runs.
 mount(() => {
+  Sessions.shutdown();
+  cleanup(() => Sessions.shutdown());
   const workspace = createWorkspace({
     cwd: Runtime.cwd(), list: Sessions.list,
     open: (cwd) => Sessions.open(cwd, token("terminal-foreground"), token("terminal-background"), "/bin/sh"),

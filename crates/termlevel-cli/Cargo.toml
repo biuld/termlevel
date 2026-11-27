@@ -1,0 +1,23 @@
+[package]
+name = "termlevel-cli"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "termlevel"
+path = "src/main.rs"
+
+[dependencies]
+termlevel-core = { path = "../termlevel-core", version = "=0.1.0" }
+termlevel-protocol = { path = "../termlevel-protocol", version = "=0.1.0" }
+hyper-util = { version = "0.1", features = ["tokio"] }
+libc = "0.2"
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "process", "signal", "io-std", "io-util", "time", "macros"] }
+tonic = { version = "0.13", default-features = false, features = ["codegen", "prost", "transport", "zstd"] }
+tower = "0.5"
+
+[dev-dependencies]
+tokio-stream = "0.1"

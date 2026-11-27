@@ -1,0 +1,315 @@
+//! `termlevel` CLI: gRPC terminal multiplexer daemon, stdio proxy, and session management.
+
+mod client;
+mod daemon;
+
+use std::{env, path::PathBuf, process::ExitCode};
+use termlevel_protocol::pb::{Empty, SessionId, SessionOpenRequest};
+
+fn usage() -> &'static str {
+    "\
+Usage: termlevel <command> [options]
+
+Commands:
+  daemon [--socket <path>] [--foreground]
+      Run the persistent gRPC terminal multiplexer daemon.
+  proxy [--socket <path>]
+      Ensure the local daemon is running and bridge stdin/stdout to it
+      (for SSH remote gRPC transport).
+  ls [--json] [--socket <path>]
+      List active and retained sessions in the daemon.
+  new [--cwd <dir>] [--shell <path>] [--identity <id>] [--json] [--socket <path>]
+      Open a new terminal session in the daemon.
+  kill <session-id> [--socket <path>]
+      Close a terminal session and terminate its process group.
+  status [--json] [--socket <path>]
+      Show daemon status, protocol version, and session count.
+  shutdown [--socket <path>]
+      Terminate all sessions and stop the daemon.
+"
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("termlevel: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), String> {
+    let mut args = env::args().skip(1);
+    let Some(command) = args.next() else {
+        print!("{}", usage());
+        return Ok(());
+    };
+    let rest: Vec<String> = args.collect();
+    match command.as_str() {
+        "-h" | "--help" | "help" => {
+            print!("{}", usage());
+            Ok(())
+        }
+        "-V" | "--version" => {
+            println!("termlevel {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        "daemon" => cmd_daemon(&rest),
+        "proxy" => cmd_proxy(&rest),
+        "ls" | "list" => cmd_ls(&rest),
+        "new" | "open" => cmd_new(&rest),
+        "kill" | "close" => cmd_kill(&rest),
+        "status" => cmd_status(&rest),
+        "shutdown" => cmd_shutdown(&rest),
+        other => Err(format!("unknown command '{other}'\n\n{}", usage())),
+    }
+}
+
+fn parse_socket_and_flags(args: &[String]) -> Result<(PathBuf, bool, bool, Vec<String>), String> {
+    let mut socket: Option<PathBuf> = None;
+    let mut json = false;
+    let mut foreground = false;
+    let mut positional = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--socket" => {
+                i += 1;
+                let value = args.get(i).ok_or("--socket requires a path")?;
+                socket = Some(PathBuf::from(value));
+            }
+            "--json" => json = true,
+            "--foreground" => foreground = true,
+            other if other.starts_with('-') => return Err(format!("unknown option '{other}'")),
+            other => positional.push(other.to_owned()),
+        }
+        i += 1;
+    }
+    Ok((
+        socket.unwrap_or_else(daemon::default_socket_path),
+        json,
+        foreground,
+        positional,
+    ))
+}
+
+fn build_rt() -> Result<tokio::runtime::Runtime, String> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|e| format!("create tokio runtime: {e}"))
+}
+
+fn cmd_daemon(args: &[String]) -> Result<(), String> {
+    let (socket, _, foreground, positional) = parse_socket_and_flags(args)?;
+    if !positional.is_empty() {
+        return Err(format!("unexpected argument '{}'", positional[0]));
+    }
+    if foreground {
+        build_rt()?.block_on(daemon::run_foreground(&socket))
+    } else {
+        daemon::spawn_background(&socket)
+    }
+}
+
+fn cmd_proxy(args: &[String]) -> Result<(), String> {
+    let (socket, _, _, positional) = parse_socket_and_flags(args)?;
+    if !positional.is_empty() {
+        return Err(format!("unexpected argument '{}'", positional[0]));
+    }
+    build_rt()?.block_on(async {
+        let stream = daemon::connect_or_spawn(&socket).await?;
+        client::run_proxy(stream).await
+    })
+}
+
+fn cmd_ls(args: &[String]) -> Result<(), String> {
+    let (socket, json, _, positional) = parse_socket_and_flags(args)?;
+    if !positional.is_empty() {
+        return Err(format!("unexpected argument '{}'", positional[0]));
+    }
+    let sessions = build_rt()?.block_on(async {
+        let Some(mut cli) = client::try_connect(&socket).await? else {
+            return Ok::<_, String>(Vec::new());
+        };
+        let list = cli
+            .sessions
+            .list(Empty {})
+            .await
+            .map_err(|e| e.message().to_owned())?
+            .into_inner()
+            .sessions;
+        Ok(list)
+    })?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&sessions).map_err(|e| e.to_string())?
+        );
+        return Ok(());
+    }
+    if sessions.is_empty() {
+        println!("No active sessions.");
+        return Ok(());
+    }
+    for s in sessions {
+        let cwd = s.current_cwd.as_deref().unwrap_or(&s.cwd);
+        let label = s.status.as_ref().map(|st| st.label.as_str()).unwrap_or("");
+        let status = if !label.is_empty() {
+            format!(" [{label}]")
+        } else {
+            String::new()
+        };
+        println!(
+            "{}\t{}\t{}\t{}{}",
+            s.id,
+            s.state,
+            if s.title.is_empty() { "-" } else { &s.title },
+            cwd,
+            status
+        );
+    }
+    Ok(())
+}
+
+fn cmd_new(args: &[String]) -> Result<(), String> {
+    let mut socket: Option<PathBuf> = None;
+    let mut cwd: Option<String> = None;
+    let mut shell: Option<String> = None;
+    let mut identity: Option<String> = None;
+    let mut json = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--socket" => {
+                i += 1;
+                socket = Some(PathBuf::from(
+                    args.get(i).ok_or("--socket requires a path")?,
+                ));
+            }
+            "--cwd" => {
+                i += 1;
+                cwd = Some(args.get(i).ok_or("--cwd requires a path")?.clone());
+            }
+            "--shell" => {
+                i += 1;
+                shell = Some(args.get(i).ok_or("--shell requires a path")?.clone());
+            }
+            "--identity" => {
+                i += 1;
+                identity = Some(args.get(i).ok_or("--identity requires a value")?.clone());
+            }
+            "--json" => json = true,
+            other => return Err(format!("unknown argument '{other}'")),
+        }
+        i += 1;
+    }
+    let socket = socket.unwrap_or_else(daemon::default_socket_path);
+    let cwd = cwd.unwrap_or_else(|| {
+        env::current_dir()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| "~".into())
+    });
+    let info = build_rt()?.block_on(async {
+        let mut cli = client::connect_or_spawn(&socket).await?;
+        cli.sessions
+            .open(SessionOpenRequest {
+                cwd,
+                foreground: None,
+                background: None,
+                shell,
+                identity,
+            })
+            .await
+            .map(|r| r.into_inner())
+            .map_err(|e| e.message().to_owned())
+    })?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?
+        );
+    } else {
+        println!("{}", info.id);
+    }
+    Ok(())
+}
+
+fn cmd_kill(args: &[String]) -> Result<(), String> {
+    let (socket, _, _, positional) = parse_socket_and_flags(args)?;
+    let session_id = positional
+        .first()
+        .ok_or("kill requires a <session-id>")?
+        .clone();
+    build_rt()?.block_on(async {
+        let Some(mut cli) = client::try_connect(&socket).await? else {
+            return Err("daemon is not running".into());
+        };
+        cli.sessions
+            .close(SessionId { session_id })
+            .await
+            .map_err(|e| e.message().to_owned())?;
+        Ok(())
+    })
+}
+
+fn cmd_status(args: &[String]) -> Result<(), String> {
+    let (socket, json, _, positional) = parse_socket_and_flags(args)?;
+    if !positional.is_empty() {
+        return Err(format!("unexpected argument '{}'", positional[0]));
+    }
+    let status = build_rt()?.block_on(async {
+        let Some(mut cli) = client::try_connect(&socket).await? else {
+            return Ok::<_, String>(None);
+        };
+        let status = cli
+            .daemon
+            .get_status(Empty {})
+            .await
+            .map_err(|e| e.message().to_owned())?
+            .into_inner();
+        Ok(Some(status))
+    })?;
+    let Some(status) = status else {
+        if json {
+            println!("{{\"running\":false,\"socket\":{:?}}}", socket.display());
+        } else {
+            println!("Daemon not running ({}).", socket.display());
+        }
+        return Ok(());
+    };
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&status).map_err(|e| e.to_string())?
+        );
+    } else {
+        println!(
+            "running pid={} version={} protocol={} sessions={} scrollback={} socket={}",
+            status.daemon_pid,
+            status.daemon_version,
+            status.protocol_version,
+            status.session_count,
+            status.scrollback,
+            socket.display()
+        );
+    }
+    Ok(())
+}
+
+fn cmd_shutdown(args: &[String]) -> Result<(), String> {
+    let (socket, _, _, positional) = parse_socket_and_flags(args)?;
+    if !positional.is_empty() {
+        return Err(format!("unexpected argument '{}'", positional[0]));
+    }
+    build_rt()?.block_on(async {
+        let Some(mut cli) = client::try_connect(&socket).await? else {
+            println!("Daemon is not running.");
+            return Ok(());
+        };
+        let _ = cli.daemon.stop(Empty {}).await;
+        Ok(())
+    })
+}

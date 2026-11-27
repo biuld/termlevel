@@ -51,7 +51,7 @@ impl Display {
         e: &ContextMenuEvent,
         cx: Scope<super::SessionTerminalEvent>,
     ) -> bool {
-        let reporting = !e.modifiers.shift && self.session.emulator.lock().unwrap().mouse_enabled();
+        let reporting = !e.modifiers.shift && self.session.mouse_enabled();
         if reporting && !e.modifiers.cmd {
             return false;
         }

@@ -172,10 +172,7 @@ mod tests {
         let mut emulator = GhosttyEmulator::new(TerminalSize::new(12, 1), 10);
         // Gray across the row, then leave the cursor inside that run.
         emulator.feed(b"\x1b[48;2;40;42;46m> prompt    \x1b[4D");
-        let snap = emulator
-            .begin_window(&mut Window::default(), false, None)
-            .unwrap()
-            .finish();
+        let snap = emulator.capture_snap(&mut Window::default());
         assert_eq!(
             nsh_core::Rgba::from(composition_background(&snap, &cfg)),
             nsh_core::Rgba::from(resolve_color(TerminalColor::Rgb(40, 42, 46)))
@@ -183,10 +180,7 @@ mod tests {
 
         let mut plain = GhosttyEmulator::new(TerminalSize::new(12, 1), 10);
         plain.feed(b"hi");
-        let snap = plain
-            .begin_window(&mut Window::default(), false, None)
-            .unwrap()
-            .finish();
+        let snap = plain.capture_snap(&mut Window::default());
         assert_eq!(
             nsh_core::Rgba::from(composition_background(&snap, &cfg)),
             nsh_core::Rgba::from(cfg.background)

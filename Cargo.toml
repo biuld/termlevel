@@ -6,16 +6,32 @@ license = "Apache-2.0"
 publish = false
 
 [workspace]
-members = ["crates/ghostty-vt-sys", "crates/ghostty-vt"]
-default-members = [".", "crates/ghostty-vt-sys", "crates/ghostty-vt"]
+members = [
+    "crates/ghostty-vt-sys",
+    "crates/ghostty-vt",
+    "crates/termlevel-protocol",
+    "crates/termlevel-core",
+    "crates/termlevel-cli",
+]
+default-members = [
+    ".",
+    "crates/ghostty-vt-sys",
+    "crates/ghostty-vt",
+    "crates/termlevel-protocol",
+    "crates/termlevel-core",
+    "crates/termlevel-cli",
+]
 resolver = "3"
 
 [dependencies]
 termlevel-ghostty-vt = { path = "crates/ghostty-vt", version = "=0.1.0" }
+termlevel-protocol = { path = "crates/termlevel-protocol", version = "=0.1.0" }
+termlevel-core = { path = "crates/termlevel-core", version = "=0.1.0" }
 base64 = "=0.22.1"
 grep-matcher = "=0.1.10"
 grep-regex = "=0.1.15"
 grep-searcher = "=0.1.18"
+hyper-util = { version = "0.1", features = ["tokio"] }
 ignore = "0.4"
 libc = "0.2"
 notify = { version = "=8.2.0", default-features = false, features = ["macos_kqueue"] }
@@ -26,6 +42,10 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 shell-words = "1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "sync", "time", "io-util"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+tonic = { version = "0.13", default-features = false, features = ["codegen", "prost", "router", "transport", "zstd"] }
+tower = "0.5"
 unicode-width = "0.2"
 url = "2.5"
 

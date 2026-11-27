@@ -1,0 +1,618 @@
+syntax = "proto3";
+
+package termlevel.v1;
+
+message Empty {}
+
+message BoolValue {
+  bool value = 1;
+}
+
+message U32Value {
+  uint32 value = 1;
+}
+
+message U64Value {
+  uint64 value = 1;
+}
+
+message StringValue {
+  string value = 1;
+}
+
+message OptionalString {
+  optional string value = 1;
+}
+
+message SessionId {
+  string session_id = 1;
+}
+
+message Rgb {
+  uint32 r = 1;
+  uint32 g = 2;
+  uint32 b = 3;
+}
+
+message TerminalSize {
+  uint32 cols = 1;
+  uint32 rows = 2;
+}
+
+// ---------- Daemon ----------
+
+message DaemonStatus {
+  uint32 protocol_version = 1;
+  string daemon_version = 2;
+  uint32 daemon_pid = 3;
+  uint64 session_count = 4;
+  uint64 scrollback = 5;
+  repeated string capabilities = 6;
+}
+
+message ScrollbackValue {
+  uint64 lines = 1;
+}
+
+message ClipboardPolicy {
+  bool allow_read = 1;
+}
+
+message PingRequest {
+  uint64 nonce = 1;
+}
+
+message PingReply {
+  uint64 nonce = 1;
+  uint32 daemon_pid = 2;
+}
+
+service DaemonService {
+  rpc GetStatus(Empty) returns (DaemonStatus);
+  rpc Stop(Empty) returns (Empty);
+  rpc GetScrollback(Empty) returns (ScrollbackValue);
+  rpc SetScrollback(ScrollbackValue) returns (Empty);
+  rpc SetClipboardRead(ClipboardPolicy) returns (Empty);
+  rpc Ping(PingRequest) returns (PingReply);
+}
+
+// ---------- Session Metadata & Input ----------
+
+message ProgressInfo {
+  string state = 1;
+  optional uint32 percent = 2;
+}
+
+message ActivityInfo {
+  string state = 1;
+  string id = 2;
+  uint64 version = 3;
+  bool unread = 4;
+  uint32 pending_count = 5;
+  optional string kind = 6;
+  optional string app = 7;
+  optional string title = 8;
+  optional string message = 9;
+  optional uint32 percent = 10;
+}
+
+message ResolvedProgress {
+  string source = 1;
+  string state = 2;
+  optional uint32 percent = 3;
+  bool indeterminate = 4;
+  bool animate = 5;
+  string label = 6;
+}
+
+message TerminalStatusInfo {
+  string state = 1;
+  string label = 2;
+  optional string detail = 3;
+  optional string app = 4;
+  optional string agent_app = 5;
+  uint32 pending_count = 6;
+  optional ResolvedProgress progress = 7;
+}
+
+message SessionContext {
+  string id = 1;
+  string kind = 2;
+  optional string user = 3;
+  optional string hostname = 4;
+  optional string cwd = 5;
+  optional string comm = 6;
+  optional string cmdline = 7;
+  optional string session = 8;
+  optional string container = 9;
+  optional string vm = 10;
+  optional uint64 pid = 11;
+  optional string exit = 12;
+  optional uint64 status = 13;
+  optional string signal = 14;
+}
+
+message UserVar {
+  string name = 1;
+  string value = 2;
+}
+
+message SessionInfo {
+  string id = 1;
+  string cwd = 2;
+  optional string current_cwd = 3;
+  string title = 4;
+  string icon_name = 5;
+  string state = 6;
+  optional uint32 exit_code = 7;
+  optional string error = 8;
+  optional string input_warning = 9;
+  optional uint32 pid = 10;
+  optional ProgressInfo progress = 11;
+  optional ActivityInfo activity = 12;
+  optional SessionContext context = 13;
+  string comment = 14;
+  repeated UserVar user_vars = 15;
+  string mouse_shape = 16;
+  bool at_prompt = 17;
+  string shell_phase = 18;
+  optional string last_command = 19;
+  optional int32 last_exit_code = 20;
+  uint64 status_revision = 21;
+  TerminalStatusInfo status = 22;
+}
+
+message SessionList {
+  repeated SessionInfo sessions = 1;
+}
+
+message SessionOpenRequest {
+  string cwd = 1;
+  optional string foreground = 2;
+  optional string background = 3;
+  optional string shell = 4;
+  optional string identity = 5;
+}
+
+message AcknowledgeRequest {
+  string session_id = 1;
+  uint64 observed_revision = 2;
+}
+
+message SessionEvent {
+  string session_id = 1;
+  uint64 revision = 2;
+  uint64 bells = 3;
+  uint64 input_epoch = 4;
+  bool check_images = 5;
+  bool render_held = 6;
+  bool mouse_enabled = 7;
+  bool removed = 8;
+  optional SessionInfo info = 9;
+}
+
+message KeyInput {
+  uint32 key = 1;
+  uint32 action = 2;
+  uint32 modifiers = 3;
+  uint32 consumed_modifiers = 4;
+  string text = 5;
+  optional uint32 unshifted_codepoint = 6;
+  bool composing = 7;
+}
+
+message MouseInput {
+  uint32 action = 1;
+  optional uint32 button = 2;
+  uint32 modifiers = 3;
+  float x = 4;
+  float y = 5;
+  bool any_button_pressed = 6;
+}
+
+message MouseEventRepeat {
+  MouseInput event = 1;
+  uint32 count = 2;
+}
+
+message MouseReportsRequest {
+  string session_id = 1;
+  bool shift = 2;
+  repeated MouseEventRepeat events = 3;
+  uint32 cell_width = 4;
+  uint32 line_height = 5;
+}
+
+message MouseReportReply {
+  bool encoded = 1;
+  bool render_held = 2;
+}
+
+enum PasteKind {
+  PASTE_KIND_CLIPBOARD = 0;
+  PASTE_KIND_TEXT = 1;
+}
+
+message SelectionStart {
+  uint32 start_col = 1;
+  uint64 start_row = 2;
+  uint32 end_col = 3;
+  uint64 end_row = 4;
+  bool rectangle = 5;
+  bool word = 6;
+}
+
+message SelectionExtend {
+  uint32 end_col = 1;
+  uint64 end_row = 2;
+  bool rectangle = 3;
+}
+
+message ResizeCommand {
+  TerminalSize size = 1;
+  uint32 cell_width = 2;
+  uint32 line_height = 3;
+}
+
+message SetColorsCommand {
+  optional string foreground = 1;
+  optional string background = 2;
+}
+
+message PasteCommand {
+  string text = 1;
+  PasteKind kind = 2;
+}
+
+// Fire-and-forget ordered input & state commands sent on a single client stream.
+message InputCommand {
+  string session_id = 1;
+  oneof payload {
+    KeyInput key = 2;
+    string text = 3;
+    bytes raw = 4;
+    PasteCommand paste = 5;
+    bool focus = 6;
+    ResizeCommand resize = 7;
+    SetColorsCommand colors = 8;
+    SelectionStart selection_start = 9;
+    SelectionExtend selection_extend = 10;
+    Empty selection_all = 11;
+    Empty selection_clear = 12;
+  }
+}
+
+message DragDropRequest {
+  string session_id = 1;
+  repeated string uris = 2;
+}
+
+message FailSessionRequest {
+  string session_id = 1;
+  string error = 2;
+}
+
+// ---------- Search ----------
+
+message SearchHit {
+  uint64 line = 1;
+  uint32 col = 2;
+  uint32 cols = 3;
+}
+
+message SearchRange {
+  uint32 start = 1;
+  uint32 end = 2;
+}
+
+message OutputMatch {
+  string id = 1;
+  string session_id = 2;
+  string text = 3;
+  repeated SearchRange ranges = 4;
+}
+
+message OutputResults {
+  repeated OutputMatch matches = 1;
+  bool partial = 2;
+}
+
+message SearchQueryRequest {
+  string session_id = 1;
+  string query = 2;
+}
+
+message SearchStepReply {
+  bool ready = 1;
+  repeated SearchHit hits = 2;
+}
+
+message SearchUnicodeBatchRequest {
+  string session_id = 1;
+  string query = 2;
+  uint64 start_row = 3;
+  uint64 limit_rows = 4;
+}
+
+message SearchUnicodeBatchReply {
+  repeated SearchHit hits = 1;
+  uint64 next_row = 2;
+  uint64 total_rows = 3;
+}
+
+message OutputSearchQueryRequest {
+  repeated string ids = 1;
+  string query = 2;
+}
+
+message OutputSearchRevealRequest {
+  string session_id = 1;
+  string hit = 2;
+}
+
+message DebugModesReply {
+  uint32 bits = 1;
+  bool alternate = 2;
+}
+
+message DebugInputProbeReply {
+  uint64 count = 1;
+  uint64 wait_ns = 2;
+  uint64 total_ns = 3;
+}
+
+service SessionService {
+  rpc Open(SessionOpenRequest) returns (SessionInfo);
+  rpc List(Empty) returns (SessionList);
+  rpc GetInfo(SessionId) returns (SessionInfo);
+  rpc Close(SessionId) returns (Empty);
+  rpc Acknowledge(AcknowledgeRequest) returns (Empty);
+  rpc Shutdown(Empty) returns (Empty);
+  rpc Settled(Empty) returns (BoolValue);
+
+  rpc StreamInput(stream InputCommand) returns (Empty);
+  rpc WatchSessions(Empty) returns (stream SessionEvent);
+
+  rpc ReportMouse(MouseReportsRequest) returns (MouseReportReply);
+  rpc DragDrop(DragDropRequest) returns (BoolValue);
+  rpc GetSelectionText(SessionId) returns (OptionalString);
+  rpc FailSession(FailSessionRequest) returns (Empty);
+
+  rpc SearchClear(SessionId) returns (Empty);
+  rpc SearchAsciiStep(SearchQueryRequest) returns (SearchStepReply);
+  rpc SearchUnicodeBatch(SearchUnicodeBatchRequest) returns (SearchUnicodeBatchReply);
+  rpc OutputSearchQuery(OutputSearchQueryRequest) returns (OutputResults);
+  rpc OutputSearchCancel(Empty) returns (Empty);
+  rpc OutputSearchReveal(OutputSearchRevealRequest) returns (Empty);
+  rpc ClearOutputFocus(SessionId) returns (Empty);
+
+  rpc DebugColumns(SessionId) returns (U32Value);
+  rpc DebugOutput(SessionId) returns (StringValue);
+  rpc DebugModes(SessionId) returns (DebugModesReply);
+  rpc DebugInputProbe(SessionId) returns (DebugInputProbeReply);
+}
+
+// ---------- Viewport Streaming (Delta + Style Palette + ACK Backpressure) ----------
+
+// Packed color: 0 = default, (1 << 24) | index = 256-palette, (2 << 24) | (r<<16|g<<8|b) = RGB.
+// Style flags bitmask: bit0=bold, bit1=dim, bit2=italic, bit3=underline,
+// bit4=strikethrough, bit5=inverse, bit6=hidden.
+message PackedStyle {
+  uint32 fg = 1;
+  uint32 bg = 2;
+  uint32 flags = 3;
+}
+
+message PackedRun {
+  uint32 col = 1;
+  uint32 cells = 2;
+  string text = 3;
+  uint32 style_index = 4;
+  bool selected = 5;
+  optional string hyperlink = 6;
+}
+
+message PackedRow {
+  repeated PackedRun runs = 1;
+}
+
+message DirtyRow {
+  uint32 row = 1;
+  PackedRow content = 2;
+}
+
+message FullRows {
+  repeated PackedRow rows = 1;
+}
+
+message PatchRows {
+  // Positive: shift existing viewport rows up by N lines (content scrolled down).
+  // Negative: shift existing viewport rows down by |N| lines.
+  int32 scroll_delta = 1;
+  repeated DirtyRow dirty = 2;
+}
+
+message CursorSnapshot {
+  bool visible = 1;
+  bool blinking = 2;
+  uint32 style = 3;
+  bool has_position = 4;
+  uint32 col = 5;
+  uint32 row = 6;
+  optional Rgb color = 7;
+}
+
+message ImagePlacement {
+  uint32 id = 1;
+  uint64 generation = 2;
+  uint32 layer = 3;
+  int32 z = 4;
+  int32 column = 5;
+  int32 row = 6;
+  uint32 columns = 7;
+  uint32 rows = 8;
+  uint32 offset_x = 9;
+  uint32 offset_y = 10;
+  uint32 width = 11;
+  uint32 height = 12;
+  uint32 source_x = 13;
+  uint32 source_y = 14;
+  uint32 source_width = 15;
+  uint32 source_height = 16;
+}
+
+message OutputHitsList {
+  repeated SearchHit hits = 1;
+}
+
+message ViewportSubscribe {
+  string session_id = 1;
+  uint64 origin = 2;
+  bool pinned = 3;
+}
+
+message ViewportSeek {
+  uint64 origin = 1;
+  bool pinned = 2;
+  bool user = 3;
+}
+
+message ViewportCommand {
+  oneof payload {
+    ViewportSubscribe subscribe = 1;
+    ViewportSeek seek = 2;
+    uint64 ack_seq = 3;
+    uint64 tick_images_ms = 4;
+  }
+}
+
+message ViewportUpdate {
+  uint64 seq = 1;
+  uint64 frame_id = 2;
+  uint32 cols = 3;
+  uint32 rows = 4;
+  uint64 origin = 5;
+  uint64 count = 6;
+  bool pinned = 7;
+  bool alternate = 8;
+  bool render_held = 9;
+  bool mouse_enabled = 10;
+  CursorSnapshot cursor = 11;
+  repeated PackedStyle styles = 12;
+  oneof delta {
+    FullRows full = 13;
+    PatchRows patch = 14;
+  }
+  repeated ImagePlacement images = 15;
+  optional OutputHitsList output_hits = 16;
+  optional uint64 reveal_origin = 17;
+}
+
+message FetchImageRequest {
+  string session_id = 1;
+  uint32 id = 2;
+  uint64 generation = 3;
+}
+
+message ImageData {
+  uint32 id = 1;
+  uint64 generation = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  bytes rgba = 5;
+}
+
+service ViewportService {
+  rpc WatchViewport(stream ViewportCommand) returns (stream ViewportUpdate);
+  rpc FetchImage(FetchImageRequest) returns (ImageData);
+}
+
+// ---------- Notifications ----------
+
+message ProgramNotice {
+  string record_id = 1;
+  uint64 version = 2;
+  optional string kind = 3;
+  optional string app = 4;
+  optional string title = 5;
+  optional string message = 6;
+}
+
+message GitNotice {
+  string action = 1;
+  string group_id = 2;
+  string repo = 3;
+  optional string branch = 4;
+}
+
+message Notice {
+  string id = 1;
+  string source = 2;
+  string level = 3;
+  optional string session_id = 4;
+  string title = 5;
+  string body = 6;
+  uint64 created_at = 7;
+  bool unread = 8;
+  uint32 count = 9;
+  optional ProgramNotice program = 10;
+  optional GitNotice git = 11;
+  string source_title = 12;
+}
+
+message NoticeList {
+  uint64 revision = 1;
+  repeated Notice notices = 2;
+}
+
+message DismissNoticeRequest {
+  string id = 1;
+}
+
+message ReportNoticeRequest {
+  string level = 1;
+  string title = 2;
+  string body = 3;
+}
+
+message ReportGitNoticeRequest {
+  string level = 1;
+  string action = 2;
+  string group_id = 3;
+  string repo = 4;
+  optional string branch = 5;
+  string title = 6;
+  string body = 7;
+}
+
+service NotificationService {
+  rpc GetRevision(Empty) returns (U64Value);
+  rpc List(Empty) returns (NoticeList);
+  rpc WatchNotifications(Empty) returns (stream NoticeList);
+  rpc ReadAll(Empty) returns (Empty);
+  rpc Clear(Empty) returns (Empty);
+  rpc Dismiss(DismissNoticeRequest) returns (Empty);
+  rpc Report(ReportNoticeRequest) returns (Empty);
+  rpc ReportGit(ReportGitNoticeRequest) returns (Empty);
+}
+
+// ---------- Reverse Host Bridge (OSC 52/5522 Clipboard) ----------
+
+message HostRequest {
+  uint64 id = 1;
+  oneof payload {
+    bool clipboard_read_granted = 2;
+    string clipboard_write_text = 3;
+  }
+}
+
+message HostResponse {
+  uint64 id = 1;
+  bool ok = 2;
+  string error = 3;
+  optional string clipboard_text = 4;
+}
+
+service HostBridgeService {
+  rpc Attach(stream HostResponse) returns (stream HostRequest);
+}

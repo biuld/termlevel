@@ -18,23 +18,27 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `ui/notifications/` | Notification-history subscription, macOS system banners, panel and rows. |
 | `ui/terminal/` | Native terminal display and find bar. |
 | `ui/shared/` | Stateless controls, icons, fonts, text roles and theme mapping. |
-| `src/` | Rust application crate: native exports, runtime, session ownership, terminal adaptation and platform integration. |
+| `src/` | Rust application crate (`termlevel-native`): native NSH exports, `CoreClient` daemon transport, terminal presentation and platform integration. |
+| `src/core_client/` | Async `tokio` + `tonic` gRPC client (Unix domain socket + daemon auto-spawn, `WatchViewport` delta stream, `StreamInput`, `WatchSessions`, `WatchNotifications`, reverse `HostBridgeService` clipboard bridge, image cache, `SessionHandle`). |
 | `src/files/` | Single-level listings, bounded text reads and saves, expanded-directory watches and file actions. |
-| `src/search/` | Bounded searches over group files and retained workspace terminal output. |
+| `src/search/` | Bounded searches over group files and daemon-backed terminal output search forwarding. |
 | `src/gestures/` | Platform-independent modifier double-tap detection. |
 | `src/git_discovery/` | Shared repository directories, context discovery and directory watches. |
 | `src/git/` | Read-only Git CLI, read leases and per-view read state. |
 | `src/git_ops/` | Explicit Git operations: fetch, pull, push, checkout, branch and worktree management. |
-| `src/terminal/` | Ghostty emulator adapter, grid access, retained output scanning and result anchors. |
-| `src/sessions/` | Session API, PTY and process ownership, and the bounded input queue. |
-| `src/session_view/` | Display control, input policy, rendering and the platform backend. |
+| `src/sessions.rs` | NSH `Sessions` module forwarding explicit session operations to `termlevel daemon`. |
+| `src/terminal.rs` | Client viewport types and the deterministic preview `TerminalEngine` wrapper. |
+| `src/session_view/` | Display control, input policy, rendering and the platform backend backed by `SessionHandle`. |
+| `crates/termlevel-protocol/` | `.proto` gRPC service/message definitions (`prost` + `tonic` + `zstd`), packed style palette and row-level viewport delta encoder/decoder (zero UI/PTY/Ghostty dependencies). |
+| `crates/termlevel-core/` | Headless multiplexing core: `SessionManager`, PTY/process ownership, Ghostty VT emulation, OSC status/notifications, output search and async `tokio` + `tonic` gRPC server. |
+| `crates/termlevel-cli/` | Standalone `termlevel` CLI binary: `daemon`, `proxy` (stdio HTTP/2 byte bridge for future SSH remote transport), `ls`, `new`, `kill`, `status` and `shutdown`. |
 | `crates/ghostty-vt/` | Independent memory-safe wrapper around libghostty-vt. |
 | `crates/ghostty-vt-sys/` | Official C ABI, headers, bindings and prebuilt-library build. |
 | `tests/` | Headless tests, native acceptance tests and protocol probes. |
 | `scripts/` | Pinned tooling and validation entry points. |
 | `assets/` | Committed product assets. |
 
-The stable entry points are `App.tsx`, `ui/app/WorkspaceApp.tsx`, `src/lib.rs`, `src/sessions/mod.rs` and `src/session_view/`. Their contracts and data flow belong in [architecture](architecture/README.md), not here.
+The stable entry points are `App.tsx`, `ui/app/WorkspaceApp.tsx`, `src/lib.rs`, `src/sessions.rs`, `src/session_view/`, `crates/termlevel-protocol/src/lib.rs`, `crates/termlevel-core/src/lib.rs` and `crates/termlevel-cli/src/main.rs`. Their contracts and data flow belong in [architecture](architecture/README.md), not here.
 
 TSX application wiring lives in `app`; workspace state and operations live in `workspace`; the terminal view lives in `terminal`; stateless presentation lives in `shared`. Components use PascalCase; state and utility modules use lower-case and hyphens. Keep the existing two-space TSX indentation and avoid whole-file formatting rewrites during moves.
 
@@ -52,8 +56,9 @@ TSX:
 Rust:
 
 - `src/lib.rs` only registers exports and native components.
-- `SessionManager` in `src/sessions/manager.rs` owns the PTY, child process and worker threads. Only explicit session operations create or close processes.
-- `src/terminal/` adapts Ghostty state to the application. `src/session_view/` owns display and interaction. Platform objects live only under `session_view/platform/`. `src/gestures/` holds only the platform-independent detector; the AppKit monitor lives under `session_view/platform/macos/`.
+- `SessionManager` in `crates/termlevel-core/src/sessions/manager.rs` owns the PTY, child process, Ghostty VT emulator and worker threads inside `termlevel daemon`. Only explicit session operations create or close processes.
+- `crates/termlevel-protocol` and `crates/termlevel-core` carry zero NSH, QuickJS or AppKit dependencies. `src/core_client/` bridges the NSH macOS client to `termlevel daemon` over a local Unix domain socket (or an isolated in-process `UnixStream::pair()` during `scripts/nsh test` when `TERMLEVEL_DAEMON_SOCKET` is unset).
+- `src/session_view/` owns display and interaction through `SessionHandle`. Platform objects live only under `session_view/platform/`. `src/gestures/` holds only the platform-independent detector; the AppKit monitor lives under `session_view/platform/macos/`.
 - `crates/ghostty-vt` and `crates/ghostty-vt-sys` do not depend on NSH, the PTY layer or the application. Pass owned data across threads; handle synchronization and callback rules are in [crates/ghostty-vt/THREADING.md](../crates/ghostty-vt/THREADING.md).
 - Add a module where its responsibility belongs; a shared mechanism has one owner. Do not add a crate per component.
 

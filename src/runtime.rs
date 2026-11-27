@@ -18,7 +18,7 @@ impl Runtime {
 
     /// Lines of scrollback a terminal keeps. Older lines drop off the top.
     pub fn scrollback_limit() -> u32 {
-        crate::sessions::manager().lock().unwrap().scrollback() as u32
+        crate::sessions::scrollback_limit() as u32
     }
 
     /// Smallest scrollback setting.

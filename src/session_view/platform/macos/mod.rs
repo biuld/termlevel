@@ -11,7 +11,7 @@ mod view;
 
 use crate::{
     session_view::{paint::Scene, presentation},
-    sessions::Session,
+    sessions::SessionHandle,
 };
 use nsh_core::prelude::*;
 use std::sync::{
@@ -31,7 +31,7 @@ pub(in crate::session_view) fn surface(
 }
 
 pub(in crate::session_view) fn install_input(
-    session: Arc<Session>,
+    session: Arc<SessionHandle>,
     active: Prop<bool>,
     cw: Memo<Points>,
     lh: Prop<Points>,

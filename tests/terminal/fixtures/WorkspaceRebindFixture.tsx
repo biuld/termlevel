@@ -16,6 +16,7 @@ function WorkspaceRebindFixture(props: { workspace: Workspace }) {
 }
 
 mount(() => {
+  Sessions.shutdown();
   const workspace = createWorkspace({
     cwd: Runtime.cwd(), list: Sessions.list,
     open: (cwd) => Sessions.open(cwd, token("terminal-foreground"), token("terminal-background"), "/bin/sh"),

@@ -69,10 +69,7 @@ fn resolve_with(text: &str, needle: &str, cwd: &Path, rules: &Rules) -> Option<R
 fn snapshot(bytes: &[u8]) -> Arc<WindowSnap> {
     let mut emulator = crate::terminal::GhosttyEmulator::new(TerminalSize::new(80, 2), 100);
     emulator.feed(bytes);
-    emulator
-        .begin_window(&mut Window::default(), false, None)
-        .unwrap()
-        .finish()
+    emulator.capture_snap(&mut Window::default())
 }
 
 #[test]

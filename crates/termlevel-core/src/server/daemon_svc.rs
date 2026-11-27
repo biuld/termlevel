@@ -1,0 +1,73 @@
+use super::CoreHost;
+use std::sync::Arc;
+use termlevel_protocol::{
+    PROTOCOL_VERSION,
+    pb::{
+        ClipboardPolicy, DaemonStatus, Empty, PingReply, PingRequest, ScrollbackValue,
+        daemon_service_server::DaemonService,
+    },
+};
+use tonic::{Request, Response, Status};
+
+pub(super) struct DaemonSvc(pub(super) Arc<CoreHost>);
+
+#[tonic::async_trait]
+impl DaemonService for DaemonSvc {
+    async fn get_status(&self, _req: Request<Empty>) -> Result<Response<DaemonStatus>, Status> {
+        let mgr = self.0.sessions.lock().unwrap();
+        Ok(Response::new(DaemonStatus {
+            protocol_version: PROTOCOL_VERSION,
+            daemon_version: env!("CARGO_PKG_VERSION").into(),
+            daemon_pid: std::process::id(),
+            session_count: mgr.len() as u64,
+            scrollback: mgr.scrollback() as u64,
+            capabilities: vec![
+                "terminal".into(),
+                "viewport-delta".into(),
+                "notifications".into(),
+                "output-search".into(),
+                "clipboard-bridge".into(),
+            ],
+        }))
+    }
+
+    async fn stop(&self, _req: Request<Empty>) -> Result<Response<Empty>, Status> {
+        self.0.request_stop();
+        Ok(Response::new(Empty {}))
+    }
+
+    async fn get_scrollback(
+        &self,
+        _req: Request<Empty>,
+    ) -> Result<Response<ScrollbackValue>, Status> {
+        let lines = self.0.sessions.lock().unwrap().scrollback() as u64;
+        Ok(Response::new(ScrollbackValue { lines }))
+    }
+
+    async fn set_scrollback(
+        &self,
+        req: Request<ScrollbackValue>,
+    ) -> Result<Response<Empty>, Status> {
+        let lines = req.into_inner().lines as usize;
+        let (lines, sessions) = self.0.sessions.lock().unwrap().set_scrollback_limit(lines);
+        for session in sessions {
+            session.set_scrollback(lines);
+        }
+        Ok(Response::new(Empty {}))
+    }
+
+    async fn set_clipboard_read(
+        &self,
+        req: Request<ClipboardPolicy>,
+    ) -> Result<Response<Empty>, Status> {
+        self.0.clipboard.allow_read(req.into_inner().allow_read);
+        Ok(Response::new(Empty {}))
+    }
+
+    async fn ping(&self, req: Request<PingRequest>) -> Result<Response<PingReply>, Status> {
+        Ok(Response::new(PingReply {
+            nonce: req.into_inner().nonce,
+            daemon_pid: std::process::id(),
+        }))
+    }
+}

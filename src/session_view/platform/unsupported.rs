@@ -1,6 +1,6 @@
 //! Explicit extension point for a future native terminal backend. This is a
 //! placeholder, not a renderer or a claim of working non-macOS PTY support.
-use crate::{session_view::paint::Scene, sessions::Session};
+use crate::{session_view::paint::Scene, sessions::SessionHandle};
 use nsh_core::prelude::*;
 use std::sync::{
     Arc,
@@ -24,7 +24,7 @@ pub(in crate::session_view) fn surface(
 }
 
 pub(in crate::session_view) fn install_input(
-    _session: Arc<Session>,
+    _session: Arc<SessionHandle>,
     _active: Prop<bool>,
     _cw: Memo<Points>,
     _lh: Prop<Points>,

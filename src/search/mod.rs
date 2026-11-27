@@ -6,7 +6,7 @@
 
 mod matcher;
 pub(crate) mod output;
-mod types;
+pub(crate) mod types;
 mod walk;
 
 #[cfg(test)]

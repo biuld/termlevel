@@ -92,20 +92,12 @@ impl NativeInputProbe {
 
     /// Current PTY grid width for checking layout stability during overlays.
     pub fn columns(session_id: String) -> Result<u32, String> {
-        let session = crate::sessions::manager()
-            .lock()
-            .unwrap()
-            .get(&session_id)?;
-        Ok(session.emulator.lock().unwrap().columns() as u32)
+        crate::core_client::client().debug_columns(session_id)
     }
 
     /// Reads the tracked selected text without changing the system clipboard.
     pub fn selection(session_id: String) -> Result<Option<String>, String> {
-        let session = crate::sessions::manager()
-            .lock()
-            .unwrap()
-            .get(&session_id)?;
-        Ok(session.emulator.lock().unwrap().selection_text())
+        crate::core_client::client().selection_text(session_id)
     }
 
     /// Number of actual drawRect calls in the app-owned terminal NSView.
@@ -254,16 +246,7 @@ impl NativeInputProbe {
 
     /// Reads the Rust model to distinguish marked text from PTY echo.
     pub fn output(session_id: String) -> Result<String, String> {
-        use nsh_base::TerminalEmulator;
-        let session = crate::sessions::manager()
-            .lock()
-            .unwrap()
-            .get(&session_id)?;
-        let emu = session.emulator.lock().unwrap();
-        Ok((0..emu.line_count())
-            .map(|i| emu.line(i).text())
-            .collect::<Vec<_>>()
-            .join("\n"))
+        crate::core_client::client().debug_output(session_id)
     }
     /// Operates on the focused AppKit field editor. Native tests only.
     pub async fn edit(action: String, text: String) -> Result<InputSnapshot, String> {

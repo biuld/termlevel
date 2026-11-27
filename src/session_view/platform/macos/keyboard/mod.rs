@@ -7,7 +7,7 @@ mod keymap;
 mod mouse;
 
 use super::appkit::{self, EventMonitor};
-use crate::sessions::Session;
+use crate::sessions::SessionHandle;
 use nsh_core::prelude::*;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
@@ -81,7 +81,7 @@ pub(super) fn set_physical_keys(value: bool) {
 
 struct Entry {
     gate: Arc<AtomicBool>,
-    session: Weak<Session>,
+    session: Weak<SessionHandle>,
     input_id: String,
     grid_id: String,
     metrics: Arc<Mutex<(f32, f32)>>,
@@ -165,7 +165,7 @@ fn handle_event(event: &NSEvent) -> bool {
 }
 
 pub(super) fn install(
-    session: Arc<Session>,
+    session: Arc<SessionHandle>,
     active: Prop<bool>,
     cw: Memo<Points>,
     lh: Prop<Points>,
@@ -282,7 +282,7 @@ fn claim_field(window: &NSWindow, input_id: &str) -> bool {
 
 fn process(
     event: &NSEvent,
-    weak: &Weak<Session>,
+    weak: &Weak<SessionHandle>,
     input_id: &str,
     grid_id: &str,
     held: &mut HashMap<u16, Option<char>>,

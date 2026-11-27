@@ -190,7 +190,7 @@ emulator → control → status → info
 ```
 
 - No thread may hold `emulator` while synchronously waiting for the main thread. The main thread holds it only briefly while encoding current input and cloning the scene `Arc`.
-- The [PTY module](../../src/sessions/pty.rs) holds `emulator` across both PTY resize and grid resize.
+- The [PTY module](../../crates/termlevel-core/src/sessions/pty.rs) holds `emulator` across both PTY resize and grid resize.
 - The scene slot lock is only used to replace or clone `Arc<Scene>`. Painting holds neither the slot lock nor `emulator`.
 
 ### Controller state

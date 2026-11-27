@@ -1,0 +1,204 @@
+//! NSH native session service backed by `termlevel daemon` via `CoreClient`.
+
+use crate::core_client::client;
+use nsh_core::prelude::*;
+
+pub(crate) use crate::core_client::SessionHandle;
+pub(crate) use termlevel_core::sessions::home_directory;
+
+/// Result of routing pointer/wheel events to the terminal's mouse reporter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MouseReport {
+    Encoded,
+    NotReporting { held: bool },
+}
+
+/// Latest OSC 9;4 snapshot for one terminal.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProgressInfo {
+    pub state: String,
+    pub percent: Option<u32>,
+}
+
+/// Aggregate OSC 7501 state for one terminal.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ActivityInfo {
+    pub state: String,
+    pub id: String,
+    pub version: u64,
+    pub unread: bool,
+    pub pending_count: u32,
+    pub kind: Option<String>,
+    pub app: Option<String>,
+    pub title: Option<String>,
+    pub message: Option<String>,
+    pub percent: Option<u32>,
+}
+
+/// One resolved presentation, shared by the sidebar, tooltip and accessibility.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct TerminalStatusInfo {
+    pub state: String,
+    pub label: String,
+    pub detail: Option<String>,
+    pub app: Option<String>,
+    pub agent_app: Option<String>,
+    pub pending_count: u32,
+    pub progress: Option<ResolvedProgress>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ResolvedProgress {
+    pub source: String,
+    pub state: String,
+    pub percent: Option<u32>,
+    pub indeterminate: bool,
+    pub animate: bool,
+    pub label: String,
+}
+
+/// One OSC 3008 hierarchical context.
+#[derive(Debug, Clone, PartialEq, Eq, Default, JsObject)]
+pub struct SessionContext {
+    pub id: String,
+    pub kind: String,
+    pub user: Option<String>,
+    pub hostname: Option<String>,
+    pub cwd: Option<String>,
+    pub comm: Option<String>,
+    pub cmdline: Option<String>,
+    pub session: Option<String>,
+    pub container: Option<String>,
+    pub vm: Option<String>,
+    pub pid: Option<u64>,
+    pub exit: Option<String>,
+    pub status: Option<u64>,
+    pub signal: Option<String>,
+}
+
+/// One OSC 1337 SetUserVar value.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct UserVar {
+    pub name: String,
+    pub value: String,
+}
+
+/// Low-frequency session metadata. No terminal output crosses this interface.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SessionInfo {
+    pub id: String,
+    pub cwd: String,
+    pub current_cwd: Option<String>,
+    pub title: String,
+    pub icon_name: String,
+    pub state: String,
+    pub exit_code: Option<u32>,
+    pub error: Option<String>,
+    pub input_warning: Option<String>,
+    pub pid: Option<u32>,
+    pub progress: Option<ProgressInfo>,
+    pub activity: Option<ActivityInfo>,
+    pub context: Option<SessionContext>,
+    pub comment: String,
+    pub user_vars: Vec<UserVar>,
+    pub mouse_shape: String,
+    pub at_prompt: bool,
+    pub shell_phase: String,
+    pub last_command: Option<String>,
+    pub last_exit_code: Option<i32>,
+    pub status_revision: u64,
+    pub status: TerminalStatusInfo,
+}
+
+fn error_session_info(cwd: String, error: String) -> SessionInfo {
+    SessionInfo {
+        id: format!("session-error-{}", std::process::id()),
+        cwd,
+        current_cwd: None,
+        title: String::new(),
+        icon_name: String::new(),
+        state: "error".into(),
+        exit_code: None,
+        error: Some(error.clone()),
+        input_warning: None,
+        pid: None,
+        progress: None,
+        activity: None,
+        context: None,
+        comment: String::new(),
+        user_vars: Vec::new(),
+        mouse_shape: "text".into(),
+        at_prompt: false,
+        shell_phase: "unknown".into(),
+        last_command: None,
+        last_exit_code: None,
+        status_revision: 0,
+        status: TerminalStatusInfo {
+            state: "hostError".into(),
+            label: "Terminal error".into(),
+            detail: Some(error),
+            ..Default::default()
+        },
+    }
+}
+
+pub(crate) fn scrollback_limit() -> usize {
+    client().get_scrollback()
+}
+
+/// Explicit process operations forwarded to `termlevel daemon`.
+#[module]
+pub struct Sessions;
+
+#[module]
+impl Sessions {
+    /// Opens a real PTY in the daemon using the user's login shell.
+    pub fn open(
+        cwd: String,
+        foreground: Option<String>,
+        background: Option<String>,
+        shell: Option<String>,
+        identity: Option<String>,
+    ) -> SessionInfo {
+        match client().open_session(cwd.clone(), foreground, background, shell, identity) {
+            Ok(info) => info,
+            Err(error) => error_session_info(cwd, error),
+        }
+    }
+
+    /// Existing sessions in the daemon for reattach after window close or UI reload.
+    pub fn list() -> Vec<SessionInfo> {
+        client().list_sessions()
+    }
+
+    /// Terminates a session and removes its identity. Safe to call twice.
+    pub fn close(id: String) {
+        client().close_session(id);
+    }
+
+    /// Marks done, blocked and error program status as seen by the user.
+    pub fn acknowledge(id: String, observed_revision: u64) {
+        client().acknowledge_session(id, observed_revision);
+    }
+
+    /// Terminates all sessions in the daemon explicitly.
+    pub fn shutdown() {
+        client().shutdown_sessions();
+    }
+
+    /// Whether explicitly closed sessions have reaped their child and stopped I/O.
+    pub fn settled() -> bool {
+        client().sessions_settled()
+    }
+
+    /// Allows terminal programs to read the system clipboard via OSC52.
+    pub fn set_clipboard_read(allow: bool) {
+        crate::clipboard::allow_read(allow);
+        client().set_clipboard_read(allow);
+    }
+
+    /// Lines kept above the screen. Applies to open sessions and the next one opened.
+    pub fn set_scrollback(lines: u32) {
+        client().set_scrollback(u64::from(lines));
+    }
+}

@@ -1,10 +1,12 @@
-import { mount, signal, Text, token, View } from "nsh";
+import { cleanup, mount, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { NativeInputProbe, Runtime, Sessions } from "termlevel/native";
 import { createWorkspace } from "../../../ui/workspace/state";
 import { WorkspaceApp } from "../../../ui/app/WorkspaceApp";
 
 mount(() => {
+  Sessions.shutdown();
+  cleanup(() => Sessions.shutdown());
   const workspace = createWorkspace({ cwd: Runtime.cwd(), list: Sessions.list,
     open: cwd => Sessions.open(cwd, token("terminal-foreground"), token("terminal-background"), "/bin/sh"), close: Sessions.close });
   // A real fixture starts with one shell; the app itself starts empty.

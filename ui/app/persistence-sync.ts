@@ -1,6 +1,5 @@
 import { cleanup, effect, untracked } from "nsh";
 import { Application, type currentWindow } from "nsh/desktop";
-import { Sessions } from "termlevel/native";
 import { writeWorkspaceSnapshot } from "../workspace/persistence";
 import type { Workspace } from "../workspace/state";
 import { serializeSnapshot, type SnapshotPreferences } from "../workspace/workspace-snapshot";
@@ -12,7 +11,7 @@ export function installPersistenceSync(options: {
   preview: boolean;
   preferences: () => SnapshotPreferences;
 }) {
-  const { store, win, persist, preview, preferences } = options;
+  const { store, win, persist, preferences } = options;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSaved = "";
   let dirty = false;
@@ -47,9 +46,10 @@ export function installPersistenceSync(options: {
     });
   }
 
+  // Closing the window or quitting the UI detaches without terminating daemon-owned
+  // sessions; reopening Termlevel reattaches by saved session ID.
   const offClose = win.on("close", () => {
     void flush();
-    if (!preview) Sessions.shutdown();
   });
 
   // Own application quit interception at the app root so mounted editors never
@@ -61,13 +61,6 @@ export function installPersistenceSync(options: {
 
   const offQuit = Application.on("quit", async () => {
     await flush();
-    if (preview) return;
-    Sessions.shutdown();
-    // NSH allows at most 200 ms for quit cleanup. Children get a brief
-    // hangup grace period in Rust; wait for reaping within that budget.
-    for (let attempt = 0; attempt < 30 && !Sessions.settled(); attempt++) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 5));
-    }
   });
 
   cleanup(() => {

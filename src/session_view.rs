@@ -16,7 +16,7 @@ pub(crate) mod window;
 
 pub(crate) use gestures::ModifierGestures;
 
-use crate::sessions::{SessionInfo, manager};
+use crate::{core_client::client, sessions::SessionInfo};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -149,7 +149,7 @@ pub fn SessionTerminal(
     cx: Scope<SessionTerminalEvent>,
 ) -> impl IntoElement {
     let id = props.session_id.get_untracked().to_string();
-    let session = match manager().lock().unwrap().get(&id) {
+    let session = match client().get_handle(&id) {
         Ok(session) => session,
         Err(error) => return view().child(text(error)).into_element(),
     };
@@ -179,8 +179,8 @@ pub fn SessionTerminal(
     let link_hovered = Cell::new(false);
     let refresh = display.clone();
     set_interval(Duration::from_millis(16), move || {
-        // The only frame scheduler: capture, pointer work, blink, image
-        // animation and search all advance here, at most one snapshot each.
+        // The only frame scheduler: pushed viewport frames, pointer work, blink,
+        // image animation and search all advance here with zero polling RPCs.
         refresh.frame();
         // Hover can change without output, so report it before the revision
         // early-return. A hidden or blocked pane drops the hand cursor.

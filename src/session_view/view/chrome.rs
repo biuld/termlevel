@@ -106,7 +106,7 @@ impl Display {
                     .on_wheel(move |e: &WheelEvent| {
                         wheel.flash_scrollbar();
                         let rows = Display::wheel_rows(e, props.line_height.get_untracked().0);
-                        let held = wheel.session.emulator.lock().unwrap().render_held();
+                        let held = wheel.session.render_held();
                         wheel.surface.wheel_history(rows, held);
                     })
                     .child(

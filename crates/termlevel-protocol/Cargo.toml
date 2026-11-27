@@ -1,0 +1,15 @@
+[package]
+name = "termlevel-protocol"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+prost = "0.13"
+serde = { version = "1", features = ["derive"] }
+tonic = { version = "0.13", default-features = false, features = ["codegen", "prost", "transport", "zstd"] }
+
+[build-dependencies]
+protoc-bin-vendored = "3"
+tonic-build = { version = "0.13", default-features = false, features = ["prost", "transport"] }

@@ -9,12 +9,24 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use termlevel_ghostty_vt::{CLIPBOARD_LIMIT, Clipboard, Error, Result, raw};
+use termlevel_ghostty_vt::{CLIPBOARD_LIMIT, Error, Result, raw};
 static ALLOW_READ: AtomicBool = AtomicBool::new(false);
 pub(crate) fn allow_read(value: bool) {
     ALLOW_READ.store(value, Ordering::Release);
 }
-pub(crate) struct SystemClipboard;
+
+pub(crate) fn read_clipboard(granted: bool) -> std::result::Result<String, String> {
+    if !granted && !ALLOW_READ.load(Ordering::Acquire) {
+        return Err("clipboard read denied".into());
+    }
+    helper(true, "").map_err(|_| "clipboard read failed".into())
+}
+
+pub(crate) fn write_clipboard(text: &str) -> std::result::Result<(), String> {
+    helper(false, text)
+        .map(|_| ())
+        .map_err(|_| "clipboard write failed".into())
+}
 fn rejected() -> Error {
     Error(raw::GHOSTTY_REJECTED)
 }
@@ -93,26 +105,6 @@ fn run_helper(mut command: Command, read: bool, text: &str) -> Result<String> {
     }
     String::from_utf8(bytes).map_err(|_| rejected())
 }
-impl Clipboard for SystemClipboard {
-    fn read(&self) -> Result<String> {
-        if !ALLOW_READ.load(Ordering::Acquire) {
-            return Err(rejected());
-        }
-        helper(true, "")
-    }
-    fn read_granted(&self) -> Result<String> {
-        // A Kitty paste event carries a grant for the program's follow-up
-        // read, so the user's own paste action already authorized it.
-        helper(true, "")
-    }
-    fn mimes(&self) -> Vec<String> {
-        vec!["text/plain".into()]
-    }
-    fn write(&self, text: &str) -> Result<()> {
-        helper(false, text).map(|_| ())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::{path::PathBuf, process::Command};

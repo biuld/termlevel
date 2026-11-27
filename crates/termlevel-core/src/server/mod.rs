@@ -1,0 +1,151 @@
+//! Async `tokio` + `tonic` gRPC server hosting `CoreHost` over Unix sockets or duplex streams.
+#![allow(clippy::result_large_err)]
+
+mod daemon_svc;
+mod notice_bridge_svc;
+mod session_svc;
+mod viewport_svc;
+
+use crate::{
+    bridge::ClipboardRouter, notifications::NotificationStore, output_search::OutputSearcher,
+    sessions::SessionManager,
+};
+use std::{
+    io,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+use termlevel_protocol::{
+    MAX_GRPC_MESSAGE_BYTES,
+    pb::{
+        SessionEvent, daemon_service_server::DaemonServiceServer,
+        host_bridge_service_server::HostBridgeServiceServer,
+        notification_service_server::NotificationServiceServer,
+        session_service_server::SessionServiceServer,
+        viewport_service_server::ViewportServiceServer,
+    },
+};
+use tokio::sync::{Notify, broadcast};
+use tokio_stream::{Stream, wrappers::UnixListenerStream};
+use tonic::{
+    codec::CompressionEncoding,
+    transport::{Server, server::Connected},
+};
+
+/// Root owner of all sessions, notifications, clipboard routing, and output search.
+pub struct CoreHost {
+    pub sessions: Mutex<SessionManager>,
+    pub notifications: Arc<NotificationStore>,
+    pub clipboard: Arc<ClipboardRouter>,
+    pub output_search: Arc<OutputSearcher>,
+    pub session_events: broadcast::Sender<SessionEvent>,
+    stopping: AtomicBool,
+    stop_notify: Arc<Notify>,
+}
+
+impl Default for CoreHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CoreHost {
+    pub fn new() -> Self {
+        let notifications = Arc::new(NotificationStore::default());
+        let clipboard = Arc::new(ClipboardRouter::default());
+        let (session_events, _) = broadcast::channel(512);
+        let sessions = Mutex::new(SessionManager::new(
+            notifications.clone(),
+            clipboard.clone(),
+            session_events.clone(),
+        ));
+        Self {
+            sessions,
+            notifications,
+            clipboard,
+            output_search: Arc::new(OutputSearcher::default()),
+            session_events,
+            stopping: AtomicBool::new(false),
+            stop_notify: Arc::new(Notify::new()),
+        }
+    }
+
+    pub fn request_stop(&self) {
+        if !self.stopping.swap(true, Ordering::AcqRel) {
+            let sessions = self.sessions.lock().unwrap().take_all_for_shutdown();
+            for session in sessions {
+                session.close();
+            }
+            self.stop_notify.notify_waiters();
+        }
+    }
+
+    pub fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::Acquire)
+    }
+
+    pub async fn stopped(&self) {
+        let notified = self.stop_notify.notified();
+        if self.is_stopping() {
+            return;
+        }
+        notified.await;
+    }
+}
+
+/// Serve all gRPC services over any `tonic` incoming stream (Unix socket or in-process duplex).
+pub async fn serve_incoming<I, IO, IE>(
+    host: Arc<CoreHost>,
+    incoming: I,
+) -> Result<(), tonic::transport::Error>
+where
+    I: Stream<Item = Result<IO, IE>>,
+    IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Connected + Unpin + Send + 'static,
+    IE: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let daemon = DaemonServiceServer::new(daemon_svc::DaemonSvc(host.clone()))
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd);
+    let session = SessionServiceServer::new(session_svc::SessionSvc(host.clone()))
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd);
+    let viewport = ViewportServiceServer::new(viewport_svc::ViewportSvc(host.clone()))
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd);
+    let notification = NotificationServiceServer::new(notice_bridge_svc::NoticeSvc(host.clone()))
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd);
+    let bridge = HostBridgeServiceServer::new(notice_bridge_svc::HostBridgeSvc(host.clone()))
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd);
+
+    let shutdown = host.clone();
+    Server::builder()
+        .add_service(daemon)
+        .add_service(session)
+        .add_service(viewport)
+        .add_service(notification)
+        .add_service(bridge)
+        .serve_with_incoming_shutdown(incoming, async move {
+            shutdown.stopped().await;
+        })
+        .await
+}
+
+/// Serve all gRPC services on a `tokio::net::UnixListener` until `host.request_stop()`.
+#[cfg(unix)]
+pub async fn serve_unix_listener(
+    host: Arc<CoreHost>,
+    listener: tokio::net::UnixListener,
+) -> io::Result<()> {
+    let incoming = UnixListenerStream::new(listener);
+    serve_incoming(host, incoming)
+        .await
+        .map_err(|e| io::Error::other(e.to_string()))
+}

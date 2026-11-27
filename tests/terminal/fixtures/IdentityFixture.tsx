@@ -1,4 +1,4 @@
-import { mount, signal, Text, View } from "nsh";
+import { cleanup, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Sessions } from "termlevel/native";
 import { loadWorkspaceSnapshot } from "../../../ui/workspace/persistence";
@@ -7,6 +7,8 @@ import { WorkspaceApp } from "../../../ui/app/WorkspaceApp";
 
 // Keep production session creation in WorkspaceApp; expose IDs only for targeting.
 mount(() => {
+  Sessions.shutdown();
+  cleanup(() => Sessions.shutdown());
   const ids = signal("[]");
   const loaded = signal<{ snapshot: WorkspaceSnapshot | null } | null>(null);
   void loadWorkspaceSnapshot().then(snapshot => loaded.set({ snapshot }));

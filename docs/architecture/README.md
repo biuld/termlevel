@@ -20,26 +20,30 @@ Termlevel is a macOS terminal workspace built as an NSH mixed project: TSX provi
 │ Sidebar · TilingCanvas · GroupEditor · FilesPanel · GitPanel / HistoryPanel      │
 │ NotificationPanel · Settings · SearchPanel                                      │
 └───────────────────────────────┬─────────────────────────────────────────────────┘
-                                │ termlevel/native exports
-                                │ workspace calls → Rust; low-frequency metadata → TSX
-                                │ (in-process Rust bindings, not RPC)
+                                │ termlevel/native exports (in-process NSH bindings)
 ┌───────────────────────────────▼─────────────────────────────────────────────────┐
-│ Rust application crate (`src/`)                                                  │
-│  SessionManager      session_view      Git reads        GitOps                   │
-│  (PTY + processes)   (presentation)    (`src/git/`)     (explicit writes)        │
-│  git_discovery       Files             Notifications                             │
-│  Search                                                                           │
+│ Rust GUI client (`src/`)                                                         │
+│  CoreClient     session_view (AppKit)    Git / GitOps / git_discovery    Files   │
+│  Clipboard      Search (files)                                                   │
 └───────────────────────────────┬─────────────────────────────────────────────────┘
-                                │
-                 PTY + Ghostty terminal state        AppKit NSView terminal surface
+                                │ gRPC over HTTP/2 + Protobuf + zstd (Unix socket / proxy stdio)
+                                │ WatchViewport deltas · StreamInput · WatchSessions/Notifications
+                                │ FetchImage (RGBA) · HostBridgeService (reverse clipboard)
+┌───────────────────────────────▼─────────────────────────────────────────────────┐
+│ `termlevel` CLI / daemon (`crates/termlevel-cli` + `crates/termlevel-core`)     │
+│  SessionManager (PTY + processes)   GhosttyEmulator (VT + grid + scrollback)    │
+│  OSC status & Notifications         OutputSearch                                │
+└─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- `SessionManager` owns PTY sessions, child processes and their worker threads. TSX calls explicit `Sessions.open`, `Sessions.close`, `Sessions.list` and `Sessions.shutdown` operations; it never owns a process. Terminal presentation lives in `session_view`, which binds an existing session by stable ID and draws through a native AppKit view.
+- `termlevel daemon` (`crates/termlevel-core` + `crates/termlevel-cli`) owns PTY sessions, child processes, Ghostty terminal state, OSC metadata, notification history and workspace terminal output search independently of the UI process. Closing the window or quitting the UI detaches without killing running sessions; reopening the app reattaches to surviving sessions by stable ID.
+- `src/core_client/` connects the macOS UI client to the local daemon over a Unix domain socket via `tokio` + `tonic` gRPC (auto-spawning `termlevel daemon` when needed), consumes push-driven `WatchViewport` delta frames, `WatchSessions` and `WatchNotifications` streams, sends non-blocking input over `StreamInput`, fetches Kitty image pixels lazily via `FetchImage`, and handles reverse `HostBridgeService` requests such as OSC 52/5522 clipboard access. `termlevel proxy` bridges stdin/stdout to the daemon socket so future SSH remote transport reuses the same HTTP/2 gRPC protocol unchanged.
+- TSX calls explicit `Sessions.open`, `Sessions.close`, `Sessions.list` and `Sessions.shutdown` operations; it never owns a process. Terminal presentation lives in `session_view`, which binds a daemon session through `SessionHandle` and draws through a native AppKit view.
 - Git reads are centralized in `src/git/`, explicit writes in `src/git_ops/`, and repository discovery and directory watching in `src/git_discovery/`. The system `git` CLI supplies data; Termlevel does not embed a Git implementation.
 - Files is a group-scoped tool view backed by `src/files/`. The Files architecture is documented in [files.md](files.md).
-- Search is the Search Everywhere surface: open terminals and their retained output across the workspace, plus text in the selected group's files. Double Shift opens it. Each result reveals the corresponding tab, buffer position or file line. The search architecture is documented in [search.md](search.md).
-- Notifications are owned by `src/notifications.rs` in the host process, independently of session views.
-- The terminal data path, session lifecycle and platform boundary are described in [terminal.md](terminal.md). Workspace state, tiling and persistence are described in [workspace.md](workspace.md).
+- Search is the Search Everywhere surface: open terminals and their retained output across the daemon (`OutputSearch`), plus text in the selected group's files. Double Shift opens it. Each result reveals the corresponding tab, buffer position or file line. The search architecture is documented in [search.md](search.md).
+- Notification history is owned by `NotificationStore` inside `termlevel-core` independently of UI window lifetime, and exposed to TSX through `src/notifications.rs`.
+- The terminal data path, daemon protocol, session lifecycle and platform boundary are described in [terminal.md](terminal.md). Workspace state, tiling and persistence are described in [workspace.md](workspace.md).
 
 The UI never receives terminal byte chunks or cell grids. Rust publishes bounded, low-frequency metadata to TSX, such as titles, run/exit/error state, bells and OSC-derived program status, progress and working directory.
 

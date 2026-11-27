@@ -2,6 +2,7 @@
 
 mod admission;
 mod clipboard;
+mod core_client;
 mod dialog_keys;
 mod files;
 mod gestures;

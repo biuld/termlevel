@@ -1,5 +1,6 @@
 import { cleanup, keymap, platform } from "nsh";
-import { Menu } from "nsh/desktop";
+import { Application, Menu } from "nsh/desktop";
+import { Sessions } from "termlevel/native";
 import type { SidebarActions } from "../workspace/Sidebar";
 import type { Workspace } from "../workspace/state";
 
@@ -57,12 +58,23 @@ export function installMenusAndKeys(options: {
     for (const remove of unbind) remove();
   });
 
+  async function quitAndCloseAllSessions() {
+    if (!store.requestAppQuit()) return;
+    Sessions.shutdown();
+    for (let attempt = 0; attempt < 30 && !Sessions.settled(); attempt++) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+    }
+    Application.quit();
+  }
+
   Menu.setApplicationMenu([
     platform.os === "macos" && { label: "Termlevel", submenu: [
       { label: "About Termlevel", onSelect: actions.settings },
       { label: "Settings…", shortcut: "mod+,", onSelect: actions.settings },
       { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "showAll" },
-      { type: "separator" }, { role: "quit" },
+      { type: "separator" },
+      { role: "quit" },
+      { label: "Quit and Close All Sessions", onSelect: () => { void quitAndCloseAllSessions(); } },
     ] },
     { label: "File", submenu: [
       { label: "New terminal", shortcut: "mod+t", onSelect: actions.newTerminal },

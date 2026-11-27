@@ -1,7 +1,7 @@
 //! Auxiliary mouse buttons (middle / back / forward) forwarded to Ghostty.
 
 use super::{super::appkit, keymap};
-use crate::sessions::{MouseReport, Session};
+use crate::sessions::{MouseReport, SessionHandle};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
 use std::sync::{Mutex, Weak};
@@ -9,7 +9,7 @@ use termlevel_ghostty_vt::raw::*;
 
 pub(super) fn process_mouse(
     event: &NSEvent,
-    weak: &Weak<Session>,
+    weak: &Weak<SessionHandle>,
     grid_id: &str,
     metrics: &Mutex<(f32, f32)>,
 ) -> bool {

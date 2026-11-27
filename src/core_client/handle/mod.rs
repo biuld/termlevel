@@ -1,0 +1,417 @@
+//! Client-side handle to a daemon-owned terminal session backed by async gRPC streams.
+
+mod viewport;
+
+pub(crate) use viewport::ViewportSubscription;
+
+use super::{CoreClient, session_client};
+use crate::{
+    sessions::{MouseReport, SessionInfo},
+    terminal::SearchHit,
+};
+use nsh_base::TerminalSize;
+use std::{
+    path::PathBuf,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+};
+use termlevel_protocol::pb::{
+    self, DragDropRequest, Empty, FailSessionRequest, InputCommand, KeyInput, MouseEventRepeat,
+    MouseInput, MouseReportsRequest, PasteCommand, PasteKind, ResizeCommand, SearchQueryRequest,
+    SearchUnicodeBatchRequest, SelectionExtend, SelectionStart, SessionEvent, SessionId,
+    SessionInfo as PbSessionInfo, SetColorsCommand, TerminalSize as PbSize,
+    input_command::Payload as InputPayload,
+};
+
+pub(crate) struct SessionHandle {
+    pub(super) id: String,
+    pub(super) client: &'static CoreClient,
+    info: Mutex<SessionInfo>,
+    pub(crate) revision: AtomicU64,
+    pub(crate) bells: AtomicU64,
+    pub(crate) input_epoch: AtomicU64,
+    pub(crate) check_images: AtomicBool,
+    pub(super) render_held: AtomicBool,
+    pub(super) mouse_enabled: AtomicBool,
+}
+
+impl SessionHandle {
+    pub(crate) fn new(client: &'static CoreClient, info: PbSessionInfo) -> Self {
+        let id = info.id.clone();
+        Self {
+            id,
+            client,
+            info: Mutex::new(info.into()),
+            // Start at 1 so newly mounted views immediately emit initial StatusChange.
+            revision: AtomicU64::new(1),
+            bells: AtomicU64::new(0),
+            input_epoch: AtomicU64::new(0),
+            check_images: AtomicBool::new(false),
+            render_held: AtomicBool::new(false),
+            mouse_enabled: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn apply_session_event(&self, event: SessionEvent) {
+        self.bells.store(event.bells, Ordering::Release);
+        self.input_epoch.store(event.input_epoch, Ordering::Release);
+        self.check_images
+            .store(event.check_images, Ordering::Release);
+        self.render_held.store(event.render_held, Ordering::Release);
+        self.mouse_enabled
+            .store(event.mouse_enabled, Ordering::Release);
+        if let Some(info) = event.info {
+            *self.info.lock().unwrap() = info.into();
+        }
+        // Store revision last with Release so readers observe the updated info/counters.
+        let prev = self.revision.load(Ordering::Acquire);
+        self.revision
+            .store(event.revision.max(prev + 1), Ordering::Release);
+    }
+
+    pub(crate) fn info(&self) -> SessionInfo {
+        self.info.lock().unwrap().clone()
+    }
+
+    pub(crate) fn refresh_info(&self) -> Result<SessionInfo, String> {
+        let ch = self.client.channel()?;
+        let session_id = self.id.clone();
+        let info: SessionInfo = self.client.runtime().block_on(async move {
+            session_client(ch)
+                .get_info(SessionId { session_id })
+                .await
+                .map(|r| r.into_inner().into())
+                .map_err(|e| e.message().to_owned())
+        })?;
+        *self.info.lock().unwrap() = info.clone();
+        Ok(info)
+    }
+
+    pub(crate) fn render_held(&self) -> bool {
+        self.render_held.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn mouse_enabled(&self) -> bool {
+        self.mouse_enabled.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_colors(&self, foreground: Option<&str>, background: Option<&str>) {
+        self.send_input(InputPayload::Colors(SetColorsCommand {
+            foreground: foreground.map(str::to_owned),
+            background: background.map(str::to_owned),
+        }));
+    }
+
+    pub(crate) fn resize_grid(&self, size: TerminalSize, cw: u32, lh: u32) {
+        self.send_input(InputPayload::Resize(ResizeCommand {
+            size: Some(PbSize {
+                cols: u32::from(size.cols),
+                rows: u32::from(size.rows),
+            }),
+            cell_width: cw,
+            line_height: lh,
+        }));
+    }
+
+    pub(crate) fn text_input(&self, text: &str) {
+        self.input_epoch.fetch_add(1, Ordering::Release);
+        self.send_input(InputPayload::Text(text.to_owned()));
+    }
+
+    pub(crate) fn key_input(&self, event: &termlevel_ghostty_vt::KeyEvent<'_>) {
+        if event.action != termlevel_ghostty_vt::raw::GHOSTTY_KEY_ACTION_RELEASE {
+            self.input_epoch.fetch_add(1, Ordering::Release);
+        }
+        self.send_input(InputPayload::Key(KeyInput {
+            key: event.key,
+            action: event.action,
+            modifiers: u32::from(event.modifiers),
+            consumed_modifiers: u32::from(event.consumed_modifiers),
+            text: event.text.to_owned(),
+            unshifted_codepoint: event.unshifted_codepoint.map(u32::from),
+            composing: event.composing,
+        }));
+    }
+
+    pub(crate) fn paste(&self, text: &str) {
+        self.input_epoch.fetch_add(1, Ordering::Release);
+        self.send_input(InputPayload::Paste(PasteCommand {
+            text: text.to_owned(),
+            kind: PasteKind::Clipboard as i32,
+        }));
+    }
+
+    pub(crate) fn paste_text(&self, text: &str) {
+        self.input_epoch.fetch_add(1, Ordering::Release);
+        self.send_input(InputPayload::Paste(PasteCommand {
+            text: text.to_owned(),
+            kind: PasteKind::Text as i32,
+        }));
+    }
+
+    pub(crate) fn focus_input(&self, focused: bool) {
+        self.send_input(InputPayload::Focus(focused));
+    }
+
+    pub(crate) fn select(
+        &self,
+        start: (u16, usize),
+        end: (u16, usize),
+        rectangle: bool,
+        word: bool,
+    ) {
+        self.send_input(InputPayload::SelectionStart(SelectionStart {
+            start_col: u32::from(start.0),
+            start_row: start.1 as u64,
+            end_col: u32::from(end.0),
+            end_row: end.1 as u64,
+            rectangle,
+            word,
+        }));
+    }
+
+    pub(crate) fn extend_selection(&self, end: (u16, usize), rectangle: bool) {
+        self.send_input(InputPayload::SelectionExtend(SelectionExtend {
+            end_col: u32::from(end.0),
+            end_row: end.1 as u64,
+            rectangle,
+        }));
+    }
+
+    pub(crate) fn select_all(&self) {
+        self.send_input(InputPayload::SelectionAll(Empty {}));
+    }
+
+    pub(crate) fn clear_selection(&self) {
+        self.send_input(InputPayload::SelectionClear(Empty {}));
+    }
+
+    fn send_input(&self, payload: InputPayload) {
+        self.client.send_input(InputCommand {
+            session_id: self.id.clone(),
+            payload: Some(payload),
+        });
+    }
+
+    pub(crate) fn mouse_reports(
+        &self,
+        shift: bool,
+        events: &[(termlevel_ghostty_vt::MouseEvent, usize)],
+        cw: u32,
+        lh: u32,
+    ) -> MouseReport {
+        if shift || !self.mouse_enabled.load(Ordering::Acquire) {
+            return MouseReport::NotReporting {
+                held: self.render_held(),
+            };
+        }
+        let Ok(ch) = self.client.channel() else {
+            return MouseReport::NotReporting {
+                held: self.render_held(),
+            };
+        };
+        let converted = events
+            .iter()
+            .map(|(ev, count)| MouseEventRepeat {
+                event: Some(MouseInput {
+                    action: ev.action,
+                    button: ev.button,
+                    modifiers: u32::from(ev.modifiers),
+                    x: ev.x,
+                    y: ev.y,
+                    any_button_pressed: ev.any_button_pressed,
+                }),
+                count: *count as u32,
+            })
+            .collect();
+        let req = MouseReportsRequest {
+            session_id: self.id.clone(),
+            shift,
+            events: converted,
+            cell_width: cw,
+            line_height: lh,
+        };
+        match self
+            .client
+            .runtime()
+            .block_on(async move { session_client(ch).report_mouse(req).await })
+        {
+            Ok(resp) => {
+                let r = resp.into_inner();
+                self.render_held.store(r.render_held, Ordering::Release);
+                if r.encoded {
+                    MouseReport::Encoded
+                } else {
+                    MouseReport::NotReporting {
+                        held: r.render_held,
+                    }
+                }
+            }
+            Err(_) => MouseReport::NotReporting {
+                held: self.render_held(),
+            },
+        }
+    }
+
+    pub(crate) fn drag_drop(&self, uris: &[String]) -> bool {
+        let Ok(ch) = self.client.channel() else {
+            return false;
+        };
+        let req = DragDropRequest {
+            session_id: self.id.clone(),
+            uris: uris.to_vec(),
+        };
+        self.client.runtime().block_on(async move {
+            session_client(ch)
+                .drag_drop(req)
+                .await
+                .is_ok_and(|r| r.into_inner().value)
+        })
+    }
+
+    pub(crate) fn selection_text(&self) -> Option<String> {
+        let ch = self.client.channel().ok()?;
+        let session_id = self.id.clone();
+        self.client.runtime().block_on(async move {
+            session_client(ch)
+                .get_selection_text(SessionId { session_id })
+                .await
+                .ok()
+                .and_then(|r| r.into_inner().value)
+        })
+    }
+
+    pub(crate) fn fail(&self, error: String) {
+        let Ok(ch) = self.client.channel() else {
+            return;
+        };
+        let req = FailSessionRequest {
+            session_id: self.id.clone(),
+            error,
+        };
+        let _ = self
+            .client
+            .runtime()
+            .block_on(async move { session_client(ch).fail_session(req).await });
+    }
+
+    pub(crate) fn clear_search(&self) {
+        let Ok(ch) = self.client.channel() else {
+            return;
+        };
+        let session_id = self.id.clone();
+        let _ = self.client.runtime().block_on(async move {
+            session_client(ch)
+                .search_clear(SessionId { session_id })
+                .await
+        });
+    }
+
+    pub(crate) fn clear_output_focus(&self) {
+        let Ok(ch) = self.client.channel() else {
+            return;
+        };
+        let session_id = self.id.clone();
+        let _ = self.client.runtime().block_on(async move {
+            session_client(ch)
+                .clear_output_focus(SessionId { session_id })
+                .await
+        });
+    }
+
+    pub(crate) fn search_ascii_step(&self, query: &str) -> Result<Option<Vec<SearchHit>>, String> {
+        let ch = self.client.channel()?;
+        let req = SearchQueryRequest {
+            session_id: self.id.clone(),
+            query: query.to_owned(),
+        };
+        let reply = self.client.runtime().block_on(async move {
+            session_client(ch)
+                .search_ascii_step(req)
+                .await
+                .map(|r| r.into_inner())
+                .map_err(|e| e.message().to_owned())
+        })?;
+        Ok(reply.ready.then(|| convert_hits(reply.hits)))
+    }
+
+    pub(crate) fn search_unicode_batch(
+        &self,
+        query: &str,
+        start_row: usize,
+        limit_rows: usize,
+    ) -> Result<(Vec<SearchHit>, usize, usize), String> {
+        let ch = self.client.channel()?;
+        let req = SearchUnicodeBatchRequest {
+            session_id: self.id.clone(),
+            query: query.to_owned(),
+            start_row: start_row as u64,
+            limit_rows: limit_rows as u64,
+        };
+        let reply = self.client.runtime().block_on(async move {
+            session_client(ch)
+                .search_unicode_batch(req)
+                .await
+                .map(|r| r.into_inner())
+                .map_err(|e| e.message().to_owned())
+        })?;
+        Ok((
+            convert_hits(reply.hits),
+            reply.next_row as usize,
+            reply.total_rows as usize,
+        ))
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn debug_modes(&self) -> Option<(u8, bool)> {
+        let ch = self.client.channel().ok()?;
+        let session_id = self.id.clone();
+        self.client.runtime().block_on(async move {
+            session_client(ch)
+                .debug_modes(SessionId { session_id })
+                .await
+                .ok()
+                .map(|r| {
+                    let v = r.into_inner();
+                    (v.bits as u8, v.alternate)
+                })
+        })
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn input_probe(&self) -> (u64, u64, u64) {
+        let Ok(ch) = self.client.channel() else {
+            return (0, 0, 0);
+        };
+        let session_id = self.id.clone();
+        self.client.runtime().block_on(async move {
+            session_client(ch)
+                .debug_input_probe(SessionId { session_id })
+                .await
+                .ok()
+                .map(|r| {
+                    let v = r.into_inner();
+                    (v.count, v.wait_ns, v.total_ns)
+                })
+                .unwrap_or((0, 0, 0))
+        })
+    }
+
+    pub(crate) fn working_directory(&self) -> PathBuf {
+        let info = self.info.lock().unwrap();
+        let current = info.current_cwd.as_deref().filter(|cwd| !cwd.is_empty());
+        PathBuf::from(current.unwrap_or(&info.cwd))
+    }
+}
+
+pub(super) fn convert_hits(hits: Vec<pb::SearchHit>) -> Vec<SearchHit> {
+    hits.into_iter()
+        .map(|h| SearchHit {
+            line: h.line as usize,
+            col: h.col as usize,
+            cols: h.cols as usize,
+        })
+        .collect()
+}
