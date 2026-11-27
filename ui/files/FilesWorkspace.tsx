@@ -18,7 +18,9 @@ export function FilesWorkspace(props: {
   };
   return <FilesPanel root={store.group(groupId())?.cwd ?? ""}
     showHidden={!!state()?.showHidden}
+    treeOpen={state()?.treeOpen !== false}
     expanded={state()?.expanded ?? []}
+    openTabs={state()?.openTabs ?? []}
     selected={state()?.selected ?? null}
     reveal={reveal()}
     onRevealed={store.clearFilesReveal}
@@ -26,10 +28,16 @@ export function FilesWorkspace(props: {
     git={props.git}
     notify={props.notify}
     onShowHidden={(value) => store.patchFiles(groupId(), { showHidden: value })}
+    onTreeOpen={(value) => store.patchFiles(groupId(), { treeOpen: value })}
     onExpanded={(paths) => store.patchFiles(groupId(), { expanded: paths })}
-    onSelected={(path) => store.patchFiles(groupId(), { selected: path })}
+    onOpenTab={(path) => store.openFilesTab(groupId(), path)}
+    onSelectTab={(path) => store.patchFiles(groupId(), { selected: path })}
+    onCloseTab={(path) => store.closeFilesTab(groupId(), path)}
+    onReorderTabs={(paths) => store.patchFiles(groupId(), { openTabs: paths })}
+    onCloseFiles={() => store.closeFiles(groupId())}
     onOpenTerminal={(cwd) => store.addTab(groupId(), true, cwd)}
     filesUnsaved={store.filesUnsaved}
     filesLeave={store.filesLeave}
-    releaseFiles={store.releaseFiles} />;
+    releaseFiles={store.releaseFiles}
+    registerEditorTarget={store.registerEditorTarget} />;
 }

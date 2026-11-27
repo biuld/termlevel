@@ -52,7 +52,8 @@ test("an outside path opens the ungrouped standalone editor without requiring gr
   expect(await openFileAt(store, transport(outside, true), "prototype", fileLink("/tmp/main.ts"))).toBe(true);
   expect(store.workspaceKey()).toBe("");
   expect(store.editorShowing()).toBe(true);
-  expect(store.standaloneEditor().path).toBe("/tmp/main.ts");
+  expect(store.standaloneEditor().activePath).toBe("/tmp/main.ts");
+  expect(store.standaloneEditor().openTabs).toEqual(["/tmp/main.ts"]);
   expect(store.files()["termlevel"]?.showing).not.toBe(true);
   const reveal = store.standaloneRevealState();
   expect(reveal?.path).toBe("/tmp/main.ts");
@@ -61,7 +62,8 @@ test("an outside path opens the ungrouped standalone editor without requiring gr
 
   const ungroupedTab = store.addTab(null, true, "/tmp");
   expect(await openFileAt(store, transport(outside, true), ungroupedTab, fileLink("/etc/hosts"))).toBe(true);
-  expect(store.standaloneEditor().path).toBe("/etc/hosts");
+  expect(store.standaloneEditor().activePath).toBe("/etc/hosts");
+  expect(store.standaloneEditor().openTabs).toEqual(["/tmp/main.ts", "/etc/hosts"]);
   expect(store.editorShowing()).toBe(true);
 });
 
@@ -72,13 +74,14 @@ test("an outside path without standalone support or an unavailable transport doe
   expect(await openFileAt(store, undefined, "prototype", fileLink("/proj/main.ts"))).toBe(false);
 });
 
-test("a dirty Files buffer blocks a different selection", async () => {
+test("opening a link while another tab is dirty opens a new tab without discarding it", async () => {
   const store = createWorkspace();
   store.openFiles("termlevel");
   store.patchFiles("termlevel", { selected: "other.ts" });
   store.filesUnsaved.set(true);
-  expect(await openFileAt(store, transport(inside), "prototype", fileLink("/proj/src/main.ts"))).toBe(false);
-  expect(store.files()["termlevel"].selected).toBe("other.ts");
+  expect(await openFileAt(store, transport(inside), "prototype", fileLink("/proj/src/main.ts"))).toBe(true);
+  expect(store.files()["termlevel"].selected).toBe("src/main.ts");
+  expect(store.files()["termlevel"].openTabs).toEqual(["other.ts", "src/main.ts"]);
 });
 
 test("a path whose ancestors exceed the expansion cap is rejected", async () => {

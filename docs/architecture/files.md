@@ -16,9 +16,9 @@ Opening a changed file from Changes or History also opens Files. Return or a dou
 
 ## Ungrouped standalone editor
 
-Files also provides an ungrouped, folder-less editor mode (`StandaloneEditor`) that is not attached to any group directory. It lives under `UNGROUPED` in the sidebar when open (`standalone-editor-tab`) and displays only the editor or preview surface without a folder tree.
+Files also provides an ungrouped, folder-less multi-tab editor mode (`StandaloneEditor`) that is not attached to any group directory. It lives under `UNGROUPED` in the sidebar when open (`standalone-editor-tab`, with a tab count badge when multiple files are open) and reuses the same shared `DockArea` multi-tab editor surface (`ui/files/editor/`) without a folder tree.
 
-Terminal file links targeting an ungrouped session or a path outside the current group directory open directly in the ungrouped editor and jump to the requested line and column. Users can also pick a local file directly from the title-bar Files menu while in `UNGROUPED` (`Files.pickFile`). The standalone APIs (`Files.readAbsolute`, `Files.saveAbsolute`, `Files.previewUrlAbsolute`, `Files.revealAbsolute` and `Files.openWithDefaultAppAbsolute`) share the same 512 KiB size limit, binary/UTF-8 guards, and modification-time + byte-length save checks as group Files, while resolving an explicit absolute regular file path without requiring group-directory containment. Unsaved edits guard closing, switching away, opening another standalone file, and quitting. The ungrouped editor state is ephemeral and is not persisted across restarts.
+Terminal file links targeting an ungrouped session or a path outside the current group directory, out-of-group Git History files, and local files chosen via `Files.pickFile` open as tabs in the ungrouped editor and jump to the requested line and column without discarding unsaved edits in other tabs. The standalone APIs (`Files.readAbsolute`, `Files.saveAbsolute`, `Files.previewUrlAbsolute`, `Files.revealAbsolute` and `Files.openWithDefaultAppAbsolute`) share the same 512 KiB size limit, binary/UTF-8 guards, and modification-time + byte-length save checks as group Files, while resolving an explicit absolute regular file path without requiring group-directory containment. Closing a dirty tab prompts to save or discard that tab; closing or hiding the view or quitting guards all dirty tabs. Closing the last standalone tab closes the ungrouped editor view. The ungrouped editor state is ephemeral and is not persisted across restarts.
 
 `openFiles` selects the group, clears that group's selected Git view, and sets the group's Files state to open and showing. `openGitView` hides Files before selecting Changes or History. Open Git tabs remain available; the two tool views are mutually exclusive only as the canvas-covering view.
 
@@ -98,7 +98,7 @@ Markdown and HTML open in the editor and offer a Preview / Edit toggle. NSH Text
 
 ## Tree model
 
-The root path appears in the toolbar and is not a Tree row. Top-level rows are the root's direct children. Every ID is a root-relative path joined with `/`; the root's own ID is the empty string and appears only in state.
+The root path is not a Tree row and is not repeated in the tree header; top-level rows are the root's direct children. Every ID is a root-relative path joined with `/`; the root's own ID is the empty string and appears only in state.
 
 An unloaded directory or symlink row receives one disabled child marker `parent/\0pending` labelled "Loading…", so `Tree` still treats it as a folder and keeps its chevron. Expanding the row lists that level and replaces the marker with real children. A level with no visible children gets `parent/\0empty` labelled "Empty folder" for the same reason. NUL cannot occur in a real path.
 
@@ -118,11 +118,17 @@ The expanded set is capped at 64 paths (`MAX_EXPANDED`). `rememberExpanded` keep
 
 `FileText` carries `text`, `binary`, `truncated`, `lossy`, `bytes` and `modifiedMs`. The panel edits only when the file is text within the limit. Binary, oversized and lossy files outside the media preview types show an explanation and an action to open the default application: "This file is binary. Open it with the default app.", "This file is larger than 512 KiB." or "This file is not valid UTF-8."
 
-The panel keeps one buffer per group. `text() !== saved()` is the dirty state. When the buffer is dirty, selecting another file, hiding or closing Files, or quitting prompts to keep editing, discard or save. Deleting the group shows its own destructive confirmation and warns that unsaved edits will be discarded. The toolbar shows Save only while an editable buffer is dirty and disables it while saving.
+The Files and StandaloneEditor views share the multi-tab `DockArea` editor workspace in `ui/files/editor/`:
+
+- `buffer-store.ts` keeps an independent reactive buffer per open tab path (`Map<path, BufferEntry>`). Switching tabs or opening another file from the tree, Git Changes, Git History, Search Everywhere, or terminal links adds or activates that tab without discarding unsaved edits in other tabs.
+- `EditorDock.tsx` renders NSH `DockArea` (`compact={false}`) with tab reordering, drag-to-split panes, middle-click close, tab context menus (close, close others, split right/down, merge pane, reveal, default app, copy path, reload), and per-pane preview/save/find actions.
+- `EditorFindBar.tsx` provides inline Find & Replace (`⌘F`) backed by NSH `Editor`'s native search and replace APIs. `⌘S` saves the active dirty tab, `⌘W` closes the active tab (or the Files view when no tabs are open), and `⌘\` toggles the file tree in group Files.
+- `EditorStatusBar.tsx` renders a 24 pt bottom strip with the active path, Git status scope, modified indicator, language, encoding/mode, and monospace `tabular-nums` cursor position.
+- `LeaveDialog.tsx` and `leave-guard.ts` prompt on closing a single dirty tab (Save / Discard / Keep editing) and on hiding, closing, or quitting with one or more dirty tabs (Save all / Discard all / Keep editing). Deleting a group shows its own destructive confirmation and warns that unsaved edits will be discarded.
 
 `Files.save` re-checks the path and the regular-file constraint. It rejects the save when the file's modification time in milliseconds or its length differs from the values returned when the file was opened: "The file changed on disk. Reload it before saving." It also refuses files over 512 KiB. The write is a whole-file `std::fs::write` of the UTF-8 buffer, followed by a fresh read that becomes the new saved state. There is no temporary-file rename.
 
-If a watched parent directory changes while the selected buffer is clean, the panel reloads the file. A dirty buffer is kept; a later save is rejected by the modification check when the disk changed.
+If a watched parent directory changes, any clean open tab in that directory reloads from disk. Dirty tabs are preserved; a later save is rejected by the modification check when the disk changed.
 
 ## Git status
 
@@ -167,14 +173,16 @@ files?: Record<string, {
   open: boolean;
   showing: boolean;
   showHidden: boolean;
+  treeOpen: boolean;        // defaults to true when absent
   expanded: string[];       // at most 64, relative to the group root
-  selected: string | null;  // relative to the group root
+  openTabs: string[];       // at most 32, relative to the group root
+  selected: string | null;  // active tab, relative to the group root
 }>
 ```
 
-`open` means the sidebar tab exists; `showing` means Files currently covers the canvas. Both are saved so an open but hidden tab survives. Listings, file contents, unsaved buffers, watch handles and absolute expansion state are not persisted. The root comes from the group's current `cwd` at each launch.
+`open` means the sidebar tab exists; `showing` means Files currently covers the canvas; `treeOpen` remembers whether the collapsible file tree pane is visible. Listings, file contents, unsaved buffers, split arrangements, watch handles and absolute expansion state are not persisted. The root comes from the group's current `cwd` at each launch.
 
-Parsing keeps only groups that still exist. `open`, `showing` and `showHidden` are true only when the stored value is exactly `true`, and `showing` is forced false unless `open` is true. Expanded and selected paths pass a lexical check: a non-empty string, no NUL, not absolute and no `..` component; duplicates are removed and the first 64 expanded paths are kept.
+Parsing keeps only groups that still exist. `open`, `showing` and `showHidden` are true only when the stored value is exactly `true`, `showing` is forced false unless `open` is true, and `treeOpen` defaults to `true` unless stored as `false`. Expanded, `openTabs` and `selected` paths pass a lexical check: a non-empty string, no NUL, not absolute and no `..` component; duplicates are removed, the first 64 expanded paths and first 32 open tabs are kept, and legacy snapshots with only `selected` hydrate `openTabs` from it.
 
 The parser does not compare saved paths with the group's new root. A retained expanded path that no longer exists produces an unreadable marker when listed; a retained selected path that no longer exists leaves the editor empty. An absent `files` field means no Files view has ever been opened for that group. Unknown fields elsewhere in the document are ignored, so adding `files` does not require a schema bump.
 

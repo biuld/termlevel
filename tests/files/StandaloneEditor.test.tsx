@@ -10,23 +10,46 @@ const options = {
 
 test("the ungrouped standalone editor opens, saves, guards unsaved edits, and closes", async () => {
   const app = await open("./fixtures/StandaloneEditorFixture.tsx", options);
-  await app.waitFor("id:editor-view");
-  await app.waitFor("id:standalone-editor");
-  await app.waitFor("id:standalone-editor-tab");
-  expect(app.texts()).toContain("Editor · notes.md");
-  expect(app.texts()).toContain("/tmp/notes.md");
+  try {
+    await app.waitFor("id:editor-view");
+    await app.waitFor("id:standalone-editor");
+    await app.waitFor("id:standalone-editor-tab");
+    expect(app.texts()).toContain("Editor · notes.md");
+    expect(app.texts()).toContain("/tmp/notes.md");
 
-  await app.press("id:standalone-preview-toggle");
-  await app.waitFor("id:file-text-preview");
-  await app.press("id:standalone-preview-toggle");
-  await app.waitFor("id:standalone-editor");
+    await app.press("id:standalone-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+    await app.press("id:standalone-preview-toggle");
+    await app.waitFor("id:standalone-editor");
 
-  await app.type("id:standalone-editor", "!");
-  await app.waitFor("id:standalone-save");
-  await app.press("id:standalone-close");
-  await app.waitFor("id:standalone-discard");
-  await app.press("id:standalone-save-leave");
-  await app.waitUntil(() => !app.shows("id:editor-view"));
-  expect(app.shows("id:standalone-editor-tab")).toBe(false);
-  app.dispose();
+    await app.type("id:standalone-editor", "!");
+    await app.waitFor("id:standalone-save");
+    await app.press("id:standalone-close");
+    await app.waitFor("id:standalone-discard");
+    await app.press("id:standalone-save-leave");
+    await app.waitUntil(() => !app.shows("id:editor-view"));
+    expect(app.shows("id:standalone-editor-tab")).toBe(false);
+  } finally { app.dispose(); }
+});
+
+test("the standalone editor supports multiple tabs with independent dirty state", async () => {
+  const app = await open("./fixtures/StandaloneEditorFixture.tsx", options);
+  try {
+    await app.waitFor("id:standalone-editor");
+    await app.type("id:standalone-editor", "edited ");
+    await app.waitFor("id:editor-tab-dirty--tmp-notes-md");
+
+    await app.press("id:standalone-open-file");
+    await app.waitFor("id:editor-tab--etc-hosts");
+    await app.waitFor("id:standalone-editor-count");
+    expect(app.texts()).toContain("2");
+    expect(app.texts()).toContain("/etc/hosts");
+
+    // Closing the clean tab keeps the dirty first tab open with its line-2 reveal edit.
+    await app.press("id:editor-tab-close--etc-hosts");
+    await app.waitUntil(() => !app.shows("id:editor-tab--etc-hosts"));
+    expect(app.shows("id:editor-tab-dirty--tmp-notes-md")).toBe(true);
+    expect(app.texts()).toContain("edited Line two");
+    expect(app.texts()).toContain("Ln 2, Col 8");
+  } finally { app.dispose(); }
 });

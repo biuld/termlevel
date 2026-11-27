@@ -29,6 +29,7 @@ mount(() => {
     revealAbsolute: async () => {},
     openWithDefaultApp: async () => {},
     openWithDefaultAppAbsolute: async () => {},
+    pickFile: async () => "/etc/hosts",
     trash: async () => {},
   };
   store.openEditorFile("/tmp/notes.md", 2, 1);

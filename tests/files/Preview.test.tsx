@@ -14,7 +14,10 @@ test("Markdown switches between the editor and the rendered unsaved text", async
     await app.press("id:files-preview-toggle");
     await app.waitFor("id:files-editor");
     await app.press("id:file-notes-txt");
-    await app.waitFor("text:Discard unsaved changes?");
+    await app.waitFor("id:editor-tab-notes-txt");
+    expect(app.shows("id:editor-tab-dirty-readme-md")).toBe(true);
+    await app.press("id:editor-tab-close-readme-md");
+    await app.waitFor("text:Save changes to readme.md?");
   } finally { app.dispose(); }
 });
 

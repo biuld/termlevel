@@ -16,9 +16,14 @@ export function installMenusAndKeys(options: {
   // Application shortcuts use Command on macOS, preserving shell Control keys.
   const shortcuts: Record<string, () => void> = {
     "mod+t": actions.newTerminal,
+    "mod+s": () => {
+      if (store.editorShowing() || store.filesShowing()) store.editorActions.save();
+    },
+    "mod+\\": () => {
+      if (store.filesShowing()) store.editorActions.toggleTree?.();
+    },
     "mod+w": () => {
-      if (store.editorShowing()) { store.closeEditor(); return; }
-      if (store.filesShowing()) { store.closeFiles(store.workspaceKey()); return; }
+      if (store.editorShowing() || store.filesShowing()) { store.editorActions.closeActiveTab(); return; }
       const view = store.activeGitView();
       if (view) { store.closeGitView(store.workspaceKey(), view); return; }
       const id = store.activeId();
@@ -65,8 +70,9 @@ export function installMenusAndKeys(options: {
       { label: "New terminal", shortcut: "mod+t", onSelect: actions.newTerminal },
       { label: "New group…", shortcut: "mod+shift+g", onSelect: actions.newGroup },
       { label: "Files", onSelect: openCurrentFiles },
+      { label: "Save", shortcut: "mod+s", onSelect: shortcuts["mod+s"] },
       { type: "separator" },
-      { label: "Close terminal", shortcut: "mod+w", onSelect: shortcuts["mod+w"] },
+      { label: "Close terminal or tab", shortcut: "mod+w", onSelect: shortcuts["mod+w"] },
     ] },
     { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
     { label: "View", submenu: [

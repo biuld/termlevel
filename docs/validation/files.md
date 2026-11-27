@@ -5,6 +5,8 @@
 | 2026-11-18 | Git marks on rows already listed |
 | 2026-11-19 | File previews and default application fallback |
 | 2026-11-19 | File toolbar save action |
+| 2026-11-25 | Files.relative and editor reveal |
+| 2026-11-27 | Multi-tab DockArea editor and unified StandaloneEditor |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -57,3 +59,21 @@ Based on uncommitted changes on `4249bcb`. `Files.relative(root, absolute)` cano
 - The editor caret/scroll position has no headless query; native acceptance is still required. Binary, oversized and media targets clear the reveal and keep the existing note or default-app action.
 
 Manual GUI acceptance of the caret position, scroll animation and dirty-buffer behavior remains unverified.
+
+## 2026-11-27 · Multi-tab DockArea editor and unified StandaloneEditor
+
+Based on uncommitted changes. Group Files and the ungrouped `StandaloneEditor` now share one NSH `DockArea` multi-tab editor core (`ui/files/editor/`) with a single-row 36 pt header, collapsible compact 24 pt file tree with vertical indent guides, independent per-tab buffers, single-tab and multi-tab dirty close guards, inline Find & Replace (`⌘F`), `⌘S` save, `⌘W` active-tab close, `⌘\` tree toggle, and a 24 pt status bar.
+
+### Commands
+
+- `./scripts/nsh check`: passed (Rust check + TypeScript check + native crate build).
+- `./scripts/nsh build`: passed (regenerated `.nsh/types` from `theme.json` tokens and bundled `App.tsx`).
+- `./scripts/nsh test`: **439/439 passed** across all Rust and headless TSX suites, including:
+  - `tests/files/DockLayout.test.ts` (4/4): `syncLayout`, `splitPane`, `closeGroup`, basename disambiguation, and language labels.
+  - `tests/files/MultiTab.test.tsx` (1/1): multi-tab editing without cross-tab blocking, collapsible file tree, inline find bar, status bar path/language/position, and multi-dirty `Save all` close guard.
+  - `tests/files/StandaloneEditor.test.tsx` (2/2): single-file and multi-tab standalone editing, sidebar count badge, line-2 reveal, and independent dirty state.
+  - `tests/files/Actions.test.tsx`, `tests/files/Preview.test.tsx`, `tests/files/OpenAt.test.tsx`, `tests/files/Tree.test.tsx`, `tests/files/GitMark.test.tsx`, `tests/files/GitStatus.test.tsx`, `tests/files/GitHunks.test.tsx`, and `tests/workspace/Snapshot.test.tsx` (`openTabs` and `treeOpen` persistence and legacy snapshot hydration).
+
+### Unverified
+
+- Native macOS AppKit automation and manual GUI acceptance of `DockArea` drag-to-split gestures, tab bar horizontal scrolling, tree right-edge drag resizing, light/dark surface contrast, and `⌘S` / `⌘F` / `⌘W` / `⌘\` keyboard routing remain unverified.

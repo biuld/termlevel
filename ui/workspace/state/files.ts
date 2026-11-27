@@ -2,6 +2,7 @@ import { signal, type Signal } from "nsh";
 import { parentDirectories } from "../../shared/format";
 
 const MAX_EXPANDED = 64;
+const MAX_OPEN_TABS = 32;
 
 function mergeExpanded(previous: readonly string[], next: readonly string[]): string[] {
   const seen = new Set<string>();
@@ -21,17 +22,25 @@ function mergeExpanded(previous: readonly string[], next: readonly string[]): st
   return kept.slice(0, MAX_EXPANDED);
 }
 
+function addTab(tabs: readonly string[], path: string): string[] {
+  if (tabs.includes(path)) return [...tabs];
+  const next = [...tabs, path];
+  return next.length > MAX_OPEN_TABS ? next.slice(next.length - MAX_OPEN_TABS) : next;
+}
+
 /** Persisted file view for one group. Listings and unsaved text stay in memory. */
 export interface FilesState {
   open: boolean;
   showing: boolean;
   showHidden: boolean;
+  treeOpen: boolean;
   expanded: string[];
+  openTabs: string[];
   selected: string | null;
 }
 
 export function emptyFiles(): FilesState {
-  return { open: false, showing: false, showHidden: false, expanded: [], selected: null };
+  return { open: false, showing: false, showHidden: false, treeOpen: true, expanded: [], openTabs: [], selected: null };
 }
 
 /** A one-shot request to reveal a file position in the Files editor. */
@@ -82,27 +91,47 @@ export function createFiles(initial: Record<string, FilesState>) {
       reveal.set({ id, path, line, column, nonce: ++revealNonce });
     },
     /**
-     * Opens a group-relative path in Files, expanding parent directories and
-     * guarding unsaved edits in another file. Returns false when blocked.
+     * Opens a group-relative path as a tab in Files, expanding parent
+     * directories and requesting an editor reveal.
      */
     openRelative(id: string, relative: string, line?: number, column?: number): boolean {
-      const state = files()[id];
-      if (unsaved() && state?.showing && state.selected && state.selected !== relative) return false;
+      const state = current(id);
       const parents = parentDirectories(relative);
       if (parents.length > MAX_EXPANDED) return false;
-      const expanded = mergeExpanded(state?.expanded ?? [], [...(state?.expanded ?? []), ...parents]);
+      const expanded = mergeExpanded(state.expanded, [...state.expanded, ...parents]);
       if (!parents.every((parent) => expanded.includes(parent))) return false;
       const hidden = relative.split("/").some((part) => part.startsWith("."));
       write(id, {
-        ...current(id),
+        ...state,
         open: true,
         showing: true,
+        openTabs: addTab(state.openTabs, relative),
         selected: relative,
         expanded,
-        ...(hidden || state?.showHidden ? { showHidden: true } : {}),
+        ...(hidden || state.showHidden ? { showHidden: true } : {}),
       });
       reveal.set({ id, path: relative, line, column, nonce: ++revealNonce });
       return true;
+    },
+    /** Opens or activates a relative file path as a tab without leaving Files. */
+    openTab(id: string, relative: string) {
+      const state = current(id);
+      write(id, {
+        ...state,
+        openTabs: addTab(state.openTabs, relative),
+        selected: relative,
+      });
+    },
+    /** Removes a tab from the group's open tabs and picks a neighbor if active. */
+    closeTab(id: string, relative: string) {
+      const state = current(id);
+      const index = state.openTabs.indexOf(relative);
+      if (index < 0 && state.selected !== relative) return;
+      const openTabs = state.openTabs.filter((item) => item !== relative);
+      const selected = state.selected === relative
+        ? (openTabs[Math.min(index, openTabs.length - 1)] ?? null)
+        : state.selected;
+      write(id, { ...state, openTabs, selected });
     },
     clearReveal() {
       reveal.set(null);
@@ -128,7 +157,12 @@ export function createFiles(initial: Record<string, FilesState>) {
       applyClose(id);
     },
     patch(id: string, patch: Partial<FilesState>) {
-      write(id, { ...current(id), ...patch });
+      const state = current(id);
+      const next: FilesState = { ...state, ...patch };
+      if (patch.selected && !next.openTabs.includes(patch.selected)) {
+        next.openTabs = addTab(next.openTabs, patch.selected);
+      }
+      write(id, next);
     },
     forget(id: string) {
       files.update((all) => {

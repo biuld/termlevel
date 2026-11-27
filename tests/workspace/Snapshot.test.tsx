@@ -84,9 +84,24 @@ test("a file view is kept when its paths stay under the group", () => {
     },
   }));
   expect(snapshot!.files?.["group-1"]).toEqual({
-    open: true, showing: true, showHidden: true, expanded: ["src"], selected: "src/main.ts",
+    open: true, showing: true, showHidden: true, treeOpen: true, expanded: ["src"], openTabs: ["src/main.ts"], selected: "src/main.ts",
   });
   expect(snapshot!.files?.missing).toBe(undefined);
+
+  const multi = parseSnapshot(JSON.stringify({
+    version: 1,
+    groups: [{ id: "group-1", title: "work", cwd: "/work", color: "blue", collapsed: false }],
+    files: {
+      "group-1": {
+        open: true, showing: true, showHidden: false, treeOpen: false,
+        expanded: [], openTabs: ["a.ts", "../bad", "b.ts", "a.ts"], selected: "b.ts",
+      },
+    },
+  }));
+  expect(multi!.files?.["group-1"]).toEqual({
+    open: true, showing: true, showHidden: false, treeOpen: false,
+    expanded: [], openTabs: ["a.ts", "b.ts"], selected: "b.ts",
+  });
 });
 
 test("an empty versioned document is valid, and broken or newer ones are ignored", () => {

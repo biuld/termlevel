@@ -33,6 +33,15 @@ The find bar floats over the upper-right corner of the active terminal grid, ben
 
 The UI defaults to the platform font `system-ui`. `SF Pro Text` is not an installed family and must not be used as `font-sans`. Settings choose an installed UI font and the monospace font shared by terminal and toolbar paths. The toolbar path uses body size with the terminal monospace font and has no separate size; shortcuts use the chosen monospace font at caption size. Type roles follow the table below. Icon buttons are 26 pt, action buttons 28 pt and inputs 30 pt.
 
+## Files and multi-tab editor
+
+Files and the ungrouped standalone editor share one multi-tab `DockArea` layout while keeping Termlevel's 40 pt window bar, 12 pt panel corners and Fleet palette tokens (`editor-tab-bar`, `editor-tab-active`, `editor-statusbar`, `height-tree-row` 24 pt, `height-statusbar` 24 pt).
+
+- **Single-row 36 pt top bar:** In group Files, the collapsible file tree header (collapse tree on the left; show hidden and refresh on the right, without repeating the root path) aligns on the same 36 pt horizontal row as the editor tab bar (`DockArea`). Collapsing the tree (`⌘\` or the header button) keeps the expand-tree button anchored in the same top-left corner of the tab bar without unmounting open tabs or splits.
+- **Compact file tree:** Directory rows use 24 pt height with 1 px vertical indentation guides, Git status letters and folder change dots. The right edge drags between 180 pt and 420 pt.
+- **Tabs and splits:** Open files appear as tabs with automatic parent-folder disambiguation when basenames collide. Unsaved edits show a warning dot in place of the close glyph without shifting tab width. Tabs support middle-click close, drag reordering, drag-to-split panes, and per-pane preview/save/find/tab-menu actions.
+- **Inline find and 24 pt status bar:** `⌘F` opens an inline Find & Replace bar above the 24 pt status bar. The status bar shows the active path and Git scope on the left, and modified state, language, encoding/preview mode and monospace `tabular-nums` cursor coordinates on the right.
+
 ## Dialogs and settings
 
 Centered dialogs use the NSH 0.7.1 `Dialog`. The runtime only supplies the layer and close behavior; the application paints the appearance: the base is the window `chrome`, with the same radius as a pane, a `sidebar-border` ring, a light shadow and a uniform `bg-scrim` beneath. There is no glass and no white popover card. A short title sits on the left of the 36 pt title bar with the close button on the right. Confirm-delete puts the question in the content area and uses `alertdialog`. The primary action uses the selected-tab color, cancel is text without a background, and delete keeps the destructive color. Inputs are inset fields in the sidebar color. Escape and clicking the scrim close. The group editor remains an `Overlay` anchored to the group header, not this dialog.

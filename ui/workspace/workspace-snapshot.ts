@@ -105,7 +105,9 @@ export interface FilesView {
   open: boolean;
   showing: boolean;
   showHidden: boolean;
+  treeOpen: boolean;
   expanded: string[];
+  openTabs: string[];
   selected: string | null;
 }
 
@@ -288,12 +290,25 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
       if (expanded.length === 64) break;
       if (relative && !expanded.includes(relative)) expanded.push(relative);
     }
-    const selected = filePath(state.selected);
+    const openTabs: string[] = [];
+    if (Array.isArray(state.openTabs)) for (const path of state.openTabs) {
+      const relative = filePath(path);
+      if (openTabs.length === 32) break;
+      if (relative && !openTabs.includes(relative)) openTabs.push(relative);
+    }
+    let selected = filePath(state.selected);
+    if (selected && !openTabs.includes(selected)) {
+      if (openTabs.length < 32) openTabs.push(selected);
+      else openTabs[openTabs.length - 1] = selected;
+    }
+    if (!selected && openTabs.length > 0) selected = openTabs[0];
     files[id] = {
       open: state.open === true,
       showing: state.showing === true && state.open === true,
       showHidden: state.showHidden === true,
+      treeOpen: state.treeOpen !== false,
       expanded,
+      openTabs,
       selected,
     };
   }

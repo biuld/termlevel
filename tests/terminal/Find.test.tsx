@@ -30,7 +30,9 @@ test("settings changes the scrollback limit and lists the shortcuts", async () =
   await app.press("id:scrollback-more");
   await app.waitUntil(() => app.texts().some((text) => text.includes("10,000")));
   await app.press("id:settings-shortcuts");
-  expect(app.texts()).toContain("Close terminal");
+  expect(app.texts()).toContain("Close terminal or editor tab");
+  expect(app.texts()).toContain("Save file");
+  expect(app.texts()).toContain("Toggle file tree");
   expect(app.texts()).toContain("Previous terminal");
-  expect(app.texts()).toContain("Find in terminal");
+  expect(app.texts()).toContain("Find in terminal or file");
 });

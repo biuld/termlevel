@@ -48,7 +48,9 @@ const workingIndicators: { id: WorkingIndicatorKind; label: string; detail: stri
 
 const shortcuts: { label: string; keys?: string; literal?: string }[] = [
   { label: "New terminal", keys: "mod+t" },
-  { label: "Close terminal", keys: "mod+w" },
+  { label: "Close terminal or editor tab", keys: "mod+w" },
+  { label: "Save file", keys: "mod+s" },
+  { label: "Toggle file tree", keys: "mod+\\" },
   { label: "Split right", keys: "mod+d" },
   { label: "Split down", keys: "mod+shift+d" },
   { label: "Focus pane (use any arrow)", keys: "mod+alt+right" },
@@ -56,7 +58,7 @@ const shortcuts: { label: string; keys?: string; literal?: string }[] = [
   { label: "Maximize / restore pane", keys: "mod+shift+enter" },
   { label: "New group", keys: "mod+shift+g" },
   { label: "Find terminal", keys: "mod+k" },
-  { label: "Find in terminal", keys: "mod+f" },
+  { label: "Find in terminal or file", keys: "mod+f" },
   { label: "Search everywhere", literal: "Double Shift" },
   { label: "Open link under pointer", keys: "mod+shift+o" },
   { label: "Toggle sidebar", keys: "mod+b" },

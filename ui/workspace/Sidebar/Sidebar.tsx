@@ -107,20 +107,27 @@ export function Sidebar(props: {
             <If when={props.expanded()}><Type role="label" tone={store.workspaceKey() === "" ? "foreground" : "muted-foreground"} class="min-w-0 flex-1">UNGROUPED</Type></If>
           </Button>
         </View>
-        <If when={store.standaloneEditor().open && !!store.standaloneEditor().path}>
+        <If when={store.standaloneEditor().open && store.standaloneEditor().openTabs.length > 0}>
           <View class="group relative my-0.5 h-(--height-tab) flex-row items-center rounded-(--radius-tab) hover:bg-tab-hover"
             classList={{ "mx-1": props.expanded(), "w-(--height-tab) self-center": !props.expanded(), "bg-tab-selected hover:bg-tab-selected": store.editorShowing() }}>
             <Button testID="standalone-editor-tab" role="tab" selected={store.editorShowing()}
-              accessibilityLabel={`Editor ${pathBasename(store.standaloneEditor().path ?? "")}`}
+              accessibilityLabel={`Editor ${pathBasename(store.standaloneEditor().activePath ?? "")}`}
               onPress={store.showEditor}
-              tooltip={<Hint>{`Editor · ${store.standaloneEditor().path ?? ""}`}</Hint>}
+              tooltip={<Hint>{store.standaloneEditor().openTabs.length > 1
+                ? `Editor · ${store.standaloneEditor().openTabs.length} open files`
+                : `Editor · ${store.standaloneEditor().activePath ?? ""}`}</Hint>}
               class="h-full min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
               style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 7 : 0 }}>
               <Icon name="file" size={token("size-sidebar-icon")} color={token(store.editorShowing() ? "icon-active" : "icon")} />
               <If when={props.expanded()}>
                 <Text class="min-w-0 flex-1 text-(length:--text-body) text-sidebar-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
-                  {pathBasename(store.standaloneEditor().path ?? "")}
+                  {pathBasename(store.standaloneEditor().activePath ?? "")}
                 </Text>
+                <If when={store.standaloneEditor().openTabs.length > 1}>
+                  <Text testID="standalone-editor-count" class="shrink-0 rounded-(--radius-control) bg-muted px-1 text-(length:--text-caption) text-muted-foreground tabular-nums">
+                    {String(store.standaloneEditor().openTabs.length)}
+                  </Text>
+                </If>
               </If>
             </Button>
             <If when={props.expanded()}>

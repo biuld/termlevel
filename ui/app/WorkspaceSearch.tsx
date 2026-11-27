@@ -58,7 +58,7 @@ export function WorkspaceSearch(props: {
     searchTerminals={terminals} openTerminal={openTerminal} indicator={props.indicator}
     close={props.close} openResult={(path, line, column) => {
       if (!group() || !revealInFiles(store, group(), path, line, column)) {
-        props.report("Could not open search result", "Save the file open in Files first, or select a group.");
+        props.report("Could not open search result", "Select a group to open files in Files.");
         return;
       }
       props.close();

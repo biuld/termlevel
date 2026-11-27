@@ -17,6 +17,13 @@ import type { SessionTransport, Tab, TabGroup, WorkspaceOptions } from "./types"
 export type { SessionTransport, Tab, TabActivity, TabGroup, TabProgress, TabStatus, WorkspaceOptions } from "./types";
 export type { TabRuntime } from "./runtime";
 
+export interface EditorCommandTarget {
+  save(): void;
+  find(): void;
+  closeActiveTab(): void;
+  toggleTree?(): void;
+}
+
 export function createWorkspace(transport?: SessionTransport, options: WorkspaceOptions = {}) {
   const { snapshot, groups, tabs, NO_LAYOUT, layoutKey, layouts, initialActiveId, workspaceKey, ...counters } = initialWorkspace(transport, options);
   let { sequence, layoutSequence } = counters;
@@ -39,6 +46,17 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   const savedFiles = snapshot?.files ?? {};
   const fileViews = createFiles({});
   const standalone = createStandaloneEditor();
+  let activeEditorTarget: EditorCommandTarget | null = null;
+  const registerEditorTarget = (target: EditorCommandTarget) => {
+    activeEditorTarget = target;
+    return () => { if (activeEditorTarget === target) activeEditorTarget = null; };
+  };
+  const editorActions: EditorCommandTarget = {
+    save: () => activeEditorTarget?.save(),
+    find: () => activeEditorTarget?.find(),
+    closeActiveTab: () => activeEditorTarget?.closeActiveTab(),
+    toggleTree: () => activeEditorTarget?.toggleTree?.(),
+  };
   const activeGitView = computed(() => gitViews()[workspaceKey()]?.selected ?? null);
   const filesShowing = computed(() => !!fileViews.files()[workspaceKey()]?.showing);
   const editorShowing = computed(() => workspaceKey() === "" && standalone.state().showing);
@@ -412,10 +430,13 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     tabs, groups, activeId, activeTab, expanded, sidebarWidth, fontSize, scrollback, clipboardRead, workspaceKey, snapshot: snapshotFile,
     ...links,
     ...repositories, gitViews, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles, revealFileInGroup,
+    openFilesTab: fileViews.openTab, closeFilesTab: fileViews.closeTab,
     patchFiles: fileViews.patch, filesUnsaved: fileViews.unsaved, filesLeave: fileViews.leave, releaseFiles: fileViews.release, filesReveal: fileViews.revealFile, filesRevealState: fileViews.reveal, clearFilesReveal: fileViews.clearReveal,
     standaloneEditor: standalone.state, editorShowing, openEditorFile, showEditor, closeEditor,
+    selectStandaloneTab: standalone.selectTab, closeStandaloneTab: standalone.closeTab, setStandaloneTabs: standalone.setTabs,
     standaloneUnsaved: standalone.unsaved, standaloneLeave: standalone.leave, releaseStandaloneEditor: standalone.release,
     standaloneRevealState: standalone.reveal, clearStandaloneReveal: standalone.clearReveal,
+    registerEditorTarget, editorActions,
     canvasBlocked, selectGroup, selectUngrouped, openGitView, closeGitView,
     tiling, paneList, inputBlocked, cellWidth, canvasSize, setCanvasSize, paneMinimum, fullGeometry, constrained, projected,
     paneForSession, frameForSession,

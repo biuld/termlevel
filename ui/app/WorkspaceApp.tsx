@@ -131,7 +131,12 @@ export function WorkspaceApp(props: {
     if (!hasModalOpen()) searchOpen.set(true);
   }
   function openFindInTerminal() {
-    if (!hasModalOpen() && !store.canvasBlocked()) finding.set(true);
+    if (hasModalOpen()) return;
+    if (store.filesShowing() || store.editorShowing()) {
+      store.editorActions.find();
+      return;
+    }
+    if (!store.canvasBlocked()) finding.set(true);
   }
 
   const sidebarHovered = signal(false);
@@ -157,7 +162,7 @@ export function WorkspaceApp(props: {
     title: "Termlevel", titleBar: { style: "hidden", height: token("height-titlebar") },
     minSize: { width: 640, height: 420 },
   });
-  const editorTitle = () => pathBasename(store.standaloneEditor().path ?? "") || "Editor";
+  const editorTitle = () => pathBasename(store.standaloneEditor().activePath ?? "") || "Editor";
   effect(() => win.set({
     title: store.editorShowing()
       ? `${editorTitle()} — Editor — Termlevel`
