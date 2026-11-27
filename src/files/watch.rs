@@ -181,9 +181,8 @@ fn directory_to_watch(root: &str, relative: &str) -> Result<PathBuf, String> {
     if !meta.is_dir() {
         return Err("The path is not a folder.".into());
     }
-    resolved
-        .canonicalize()
-        .map_err(|_| "The folder is unavailable.".to_owned())
+    // `resolve_within` already canonicalizes `root` and any symlink components.
+    Ok(resolved)
 }
 
 #[cfg(target_os = "macos")]

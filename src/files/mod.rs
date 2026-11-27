@@ -9,15 +9,19 @@ mod watch;
 use crate::admission::Pool;
 use nsh_core::prelude::*;
 
-const SLOTS: usize = 2;
-static POOL: Pool = Pool::new(SLOTS);
+const INTERACTIVE_SLOTS: usize = 2;
+const BACKGROUND_SLOTS: usize = 2;
+/// User-initiated reads, saves and file actions stay separate from bulk directory
+/// listings and watch updates so restoring many expanded folders cannot head-of-line
+/// block opening or saving the active file.
+static INTERACTIVE_POOL: Pool = Pool::new(INTERACTIVE_SLOTS);
+static BACKGROUND_POOL: Pool = Pool::new(BACKGROUND_SLOTS);
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct FileEntry {
     pub name: String,
     pub kind: String,
     pub hidden: bool,
-    pub bytes: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
@@ -43,10 +47,11 @@ pub struct FileText {
     pub modified_ms: u64,
 }
 
-async fn off_thread<T: Send + 'static>(
+async fn run_on<T: Send + 'static>(
+    pool: &'static Pool,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    let permit = POOL.acquire().await;
+    let permit = pool.acquire().await;
     match blocking(move || {
         let _permit = permit;
         work()
@@ -58,6 +63,18 @@ async fn off_thread<T: Send + 'static>(
     }
 }
 
+async fn off_thread<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    run_on(&INTERACTIVE_POOL, work).await
+}
+
+async fn background<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    run_on(&BACKGROUND_POOL, work).await
+}
+
 /// File view operations. Paths are relative to the group directory.
 #[module]
 pub struct Files;
@@ -66,7 +83,7 @@ pub struct Files;
 impl Files {
     /// One directory level under `root`. `directory` is relative and may be empty.
     pub async fn list(root: String, directory: String) -> Result<DirectoryListing, String> {
-        off_thread(move || list::list_dir(&root, &directory)).await
+        background(move || list::list_dir(&root, &directory)).await
     }
 
     /// Read a text file, or report that it is binary or larger than 512 KiB.
@@ -195,7 +212,7 @@ impl Files {
         root: String,
         directories: Vec<String>,
     ) -> Result<Vec<WatchNote>, String> {
-        off_thread(move || Ok(watch::install(id, &root, &directories))).await
+        background(move || Ok(watch::install(id, &root, &directories))).await
     }
 
     /// Relative directories whose coalesced events are ready to list again.

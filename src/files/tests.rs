@@ -52,7 +52,7 @@ fn sorts_directories_before_files_and_marks_hidden() {
     assert!(listing.entries[1].hidden);
     assert!(!listing.entries[2].hidden);
     assert_eq!(listing.entries[0].kind, "directory");
-    assert_eq!(listing.entries[2].bytes, Some(1));
+    assert_eq!(listing.entries[2].kind, "file");
 }
 
 #[test]

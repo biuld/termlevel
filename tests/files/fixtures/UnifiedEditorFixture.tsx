@@ -140,15 +140,15 @@ const toFileText = (text: string): FileText => ({
 const listings: Record<string, DirectoryListing> = {
   "": {
     entries: [
-      { name: "src", kind: "directory", hidden: false, bytes: null },
-      { name: "README.md", kind: "file", hidden: false, bytes: 42 },
+      { name: "src", kind: "directory", hidden: false },
+      { name: "README.md", kind: "file", hidden: false },
     ],
     truncated: false,
   },
   src: {
     entries: [
-      { name: "app.ts", kind: "file", hidden: false, bytes: 26 },
-      { name: "util.ts", kind: "file", hidden: false, bytes: 24 },
+      { name: "app.ts", kind: "file", hidden: false },
+      { name: "util.ts", kind: "file", hidden: false },
     ],
     truncated: false,
   },

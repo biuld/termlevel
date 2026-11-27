@@ -70,12 +70,9 @@ pub(crate) fn locate(root: &str, relative: &str) -> Result<Located, String> {
             }
             current = target;
         } else if meta.is_dir() {
-            current = next
-                .canonicalize()
-                .map_err(|_| "The folder is unavailable.".to_owned())?;
-            if !within(&root, &current) {
-                return Err("The path leaves this folder.".into());
-            }
+            // `current` is already canonical and within `root`, `name` is a single normal
+            // component, and `symlink_metadata` confirmed `next` is a real directory.
+            current = next;
         } else if last {
             return Ok(Located { path: next, root });
         } else {

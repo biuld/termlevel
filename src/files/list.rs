@@ -14,7 +14,6 @@ struct RawEntry {
     name: String,
     kind: &'static str,
     hidden: bool,
-    dir_entry: DirEntry,
 }
 
 pub(crate) fn list_dir(root: &str, relative: &str) -> Result<DirectoryListing, String> {
@@ -63,13 +62,11 @@ pub(crate) fn list_dir(root: &str, relative: &str) -> Result<DirectoryListing, S
     });
     let truncated = overflow || raw.len() > MAX_ENTRIES;
     raw.truncate(MAX_ENTRIES);
-    // Defer `stat` until after truncation so large directories never stat dropped rows.
+    // Avoid per-entry `stat` syscalls: DirEntry::file_type() is already sufficient
+    // for tree rows and avoids up to 5,000 extra metadata calls per folder.
     let entries = raw
         .into_iter()
         .map(|entry| FileEntry {
-            bytes: (entry.kind == "file")
-                .then(|| entry.dir_entry.metadata().ok().map(|meta| meta.len()))
-                .flatten(),
             name: entry.name,
             kind: entry.kind.to_owned(),
             hidden: entry.hidden,
@@ -118,6 +115,5 @@ fn raw_entry_of(item: DirEntry) -> Option<RawEntry> {
         hidden: name.starts_with('.'),
         name,
         kind,
-        dir_entry: item,
     })
 }

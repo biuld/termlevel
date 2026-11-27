@@ -3,7 +3,6 @@ export interface FileEntry {
   name: string;
   kind: string;
   hidden: boolean;
-  bytes?: number | null;
 }
 
 export interface DirectoryListing {
