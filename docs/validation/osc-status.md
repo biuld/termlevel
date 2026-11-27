@@ -9,6 +9,7 @@
 | 2026-11-15 | Configurable working indicator |
 | 2026-11-18 | OSC 7501 idle agent icons |
 | 2026-11-18 | OSC 7501 agent identity across status updates |
+| 2026-11-27 | OSC 7501 idle agent icon for Antigravity |
 
 ## 2026-11-15 · Sidebar terminal status and progress (OSC 7501 / OSC 9;4)
 
@@ -289,3 +290,22 @@ Uncommitted changes on top of `577e637`.
 ### Unverified
 
 Drag-out, remote drops, image data, directory handles and a real Kitty-aware program were not tested. Coordinates in the `t=M` event are fixed at zero because the native drop path does not pass a cell position. A program that disables OSC 72 mid-drop and the fallback to shell paste after a refusal are covered by code inspection only.
+
+## 2026-11-27 · OSC 7501 idle agent icon for Antigravity
+
+Uncommitted changes on top of `829c4ed` (headless and Rust checks ran on `591d60b` before unrelated commits `fc414e9` and `829c4ed`; native acceptance ran on `829c4ed`). Added the official full-color `assets/agents/antigravity.svg` icon (from [Google Antigravity press assets](https://antigravity.google/press/)) and registered `antigravity` in `is_agent_app` and `TerminalStatusIcon`.
+
+### Commands and real PTY tests
+
+- Local PTY probe of `/opt/homebrew/bin/agy` (Antigravity CLI 1.5.18) in an isolated temporary `HOME` (signed-out state): confirmed the automatic `OSC 7501;?` capability query and, with `AGY_CLI_OSC7501=on`, captured `\x1b]7501;state=blocked:kind=auth:app=antigravity:msg=U2lnbiBpbiByZXF1aXJlZA==\x07`.
+- `./scripts/nsh check` passed (exit 0).
+- `./scripts/nsh build`, `./scripts/nsh test tests/terminal/Status.test.tsx` (9/9, covering `app=antigravity` in a controlled `/bin/sh` real PTY), `cargo test -p termlevel-native sessions:: --lib` (46/46), `cargo fmt --all -- --check`, and `git diff --check` passed (run in sandbox with `DEVELOPER_DIR=/Library/Developer/CommandLineTools`).
+
+### Native automation
+
+- `./scripts/test-native status --filter 'native sidebar shows idle agent icons'` timed out after 30 s inside the sandbox and passed 1/1 outside the sandbox.
+- Reviewed `artifacts/native-agent-antigravity.png`: the dark native sidebar renders the full-color Antigravity mark cleanly with no SVG warnings for `antigravity.svg` (the existing Grok `<foreignObject>` warning remains).
+
+### Unverified
+
+Signed-in interactive `agy` sessions (`idle`, `working`, `done`, `clear` and exit) inside a live Termlevel GUI window, light theme rendering, pinned/grouped tabs, and manual VoiceOver / GUI acceptance remain unverified.

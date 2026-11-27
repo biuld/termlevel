@@ -9,5 +9,6 @@ These are third-party product marks used to identify the program that sent an OS
 | `grok.svg` | [Grok website favicon](https://grok.com/images/favicon.svg) |
 | `pi.svg` | [Pi official logo](https://pi.dev/logo-auto.svg) |
 | `opencode-dark.svg`, `opencode-light.svg` | [OpenCode brand resources](https://opencode.ai/brand), logo for dark / light backgrounds |
+| `antigravity.svg` | [Google Antigravity press assets](https://antigravity.google/press/), full-color icon (`antigravity-icon__full-color.svg`), downloaded 2026-11-27 |
 
 The original SVGs are bundled as image assets. Native NSH ignores the Grok SVG's browser-only `foreignObject` backdrop effect; the underlying mark and background remain visible.

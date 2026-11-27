@@ -171,7 +171,7 @@ impl AgentSource {
 pub(super) fn is_agent_app(app: &str) -> bool {
     matches!(
         app,
-        "codex" | "claude-code" | "grok" | "grok-build" | "pi" | "opencode"
+        "codex" | "claude-code" | "grok" | "grok-build" | "pi" | "opencode" | "antigravity"
     )
 }
 

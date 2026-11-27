@@ -9,6 +9,7 @@ import grok from "../../assets/agents/grok.svg";
 import pi from "../../assets/agents/pi.svg";
 import opencodeDark from "../../assets/agents/opencode-dark.svg";
 import opencodeLight from "../../assets/agents/opencode-light.svg";
+import antigravity from "../../assets/agents/antigravity.svg";
 
 const agents = {
   codex: { name: "Codex", image: codex },
@@ -17,6 +18,7 @@ const agents = {
   "grok-build": { name: "Grok", image: grok },
   pi: { name: "Pi", image: pi },
   opencode: { name: "OpenCode", image: opencodeDark },
+  antigravity: { name: "Antigravity", image: antigravity },
 } as const;
 
 function agentForApp(app?: string | null) {

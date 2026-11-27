@@ -43,7 +43,7 @@ test("agent identity survives task updates and switches on a recognized app repo
 test("other recognized agents select their icon and terminal reset clears it", async () => {
   const app = await open("./fixtures/StatusFixture.tsx", options);
   try {
-    for (const [id, name] of [["grok", "Grok"], ["grok-build", "Grok"], ["pi", "Pi"], ["opencode", "OpenCode"]]) {
+    for (const [id, name] of [["grok", "Grok"], ["grok-build", "Grok"], ["pi", "Pi"], ["opencode", "OpenCode"], ["antigravity", "Antigravity"]]) {
       await emit(app, `printf '\\033]7501;state=idle:app=${id}\\007'`);
       await app.waitFor(`label:Terminal 1, Idle, ${name}`);
       await app.waitFor(`label:status-icon:${id}`);

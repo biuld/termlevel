@@ -51,7 +51,7 @@ Every session is a real PTY. Rust owns the process and the terminal state, using
 - Desktop notifications from OSC 9 and OSC 777, plus BEL alerts, collected in an in-app notification history and mirrored to macOS system notifications when enabled in Settings.
 - Program status from OSC 7501 (working, blocked, done, error) and real progress from OSC 9;4, shown on the tab.
 - Shell prompt state from OSC 133.
-- Agent icons for idle Codex, Claude Code, Grok, Pi and OpenCode sessions.
+- Agent icons for idle Codex, Claude Code, Grok, Pi, OpenCode and Antigravity sessions.
 - A configurable working indicator, with a static version when Reduce Motion is enabled.
 
 ### Git inside the workspace
