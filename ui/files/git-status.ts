@@ -24,10 +24,12 @@ export interface GitOverlay {
   deleted: ReadonlyMap<string, readonly string[]>;
   /** Path of the group directory inside the repository. Empty at the repo root. */
   prefix: string | null;
+  /** Canonical repository root when the group lives inside a Git repository. */
+  repoRoot?: string | null;
 }
 
 export function emptyGitOverlay(): GitOverlay {
-  return { files: new Map(), folders: new Set(), deleted: new Map(), prefix: null };
+  return { files: new Map(), folders: new Set(), deleted: new Map(), prefix: null, repoRoot: null };
 }
 
 /** Repository path of a group-relative file. Null when the group is outside the repo. */
@@ -70,7 +72,7 @@ export function gitOverlay(changes: readonly GitChange[], repoRoot: string, grou
   for (const names of deleted.values()) {
     names.sort((left, right) => left.toLowerCase().localeCompare(right.toLowerCase()) || (left < right ? -1 : left > right ? 1 : 0));
   }
-  return { files, folders, deleted, prefix };
+  return { files, folders, deleted, prefix, repoRoot: repoRoot || null };
 }
 
 /** Poll Git status for the file tree. A missing status call leaves the tree unmarked. */
@@ -78,9 +80,10 @@ export function startGitStatus(input: {
   status?: (root: string) => Promise<GitRepoStatus>;
   root: () => string;
   absolute: () => Promise<string>;
+  paused?: () => boolean;
   onOverlay: (overlay: GitOverlay) => void;
-}): { refresh: () => void; stop: () => void } {
-  if (!input.status) return { refresh: () => {}, stop: () => {} };
+}): { refresh: () => void; applyRepoStatus: (repo: GitRepoStatus | null) => void; stop: () => void } {
+  if (!input.status) return { refresh: () => {}, applyRepoStatus: () => {}, stop: () => {} };
   const status = input.status;
   let stopped = false;
   let generation = 0;
@@ -103,6 +106,15 @@ export function startGitStatus(input: {
     });
     return cachedAbsolute;
   };
+  const applyRepoStatus = (repo: GitRepoStatus | null) => {
+    if (stopped || !repo) return;
+    const token = ++generation;
+    const root = input.root();
+    void resolveAbsolute(root).then((groupPath) => {
+      if (stopped || token !== generation || input.root() !== root) return;
+      publish(!repo.repo || repo.error ? emptyGitOverlay() : gitOverlay(repo.changes, repo.root ?? "", groupPath));
+    }).catch(() => {});
+  };
   const load = () => {
     const token = ++generation;
     const root = input.root();
@@ -115,12 +127,13 @@ export function startGitStatus(input: {
   };
   const tick = () => {
     if (stopped) return;
-    if (lifecycle() === "active") load();
+    if (lifecycle() === "active" && !input.paused?.()) load();
     timer = setTimeout(tick, 3000);
   };
   timer = setTimeout(tick, 0);
   return {
     refresh: load,
+    applyRepoStatus,
     stop: () => {
       stopped = true;
       generation++;
@@ -134,7 +147,7 @@ function overlaySignature(overlay: GitOverlay): string {
     .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
     .map(([path, mark]) => `${path}:${mark.status}:${mark.staged ? 1 : 0}:${mark.unstaged ? 1 : 0}:${mark.untracked ? 1 : 0}:${mark.conflicted ? 1 : 0}:${mark.deleted ? 1 : 0}`)
     .join("\n");
-  return `${files}\n${[...overlay.folders].sort().join("\n")}`;
+  return `${overlay.prefix ?? ""}\0${files}\n${[...overlay.folders].sort().join("\n")}`;
 }
 
 function groupPathOf(prefix: string, gitPath: string): string | null {

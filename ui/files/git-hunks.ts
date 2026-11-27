@@ -1,6 +1,7 @@
-import { cleanup, effect, token } from "nsh";
+import { cleanup, effect, token, untracked } from "nsh";
 import type { EditorDecoration } from "nsh/base";
 import type { GitDiffMode } from "../git/git-types";
+import type { BufferEntry } from "./editor/buffer-store";
 import { repoPath, type PathGit } from "./git-status";
 
 /** Added or replaced lines in the working tree. `end` is exclusive. */
@@ -88,61 +89,62 @@ function mark(start: number, end: number, color: string, removed: boolean): Edit
   };
 }
 
-/** Reload line marks from `git diff HEAD` while the buffer matches disk. */
+/** Reload line marks from `git diff HEAD` while the buffer matches disk, caching per entry. */
 export function watchGitHunks(input: {
   diff?: (root: string, path: string, mode: GitDiffMode) => Promise<string>;
   root: () => string;
-  path: () => string | null;
+  entry: () => BufferEntry | undefined;
   mark: () => PathGit | undefined;
   prefix: () => string | null;
-  saved: () => string;
-  clean: () => boolean;
-  editable: () => boolean;
-  onMarks: (marks: EditorDecoration[]) => void;
 }): void {
+  const cachedKey = new WeakMap<BufferEntry, string>();
   let generation = 0;
   let disposed = false;
-  let shown = false;
-  let loaded: string | null | undefined;
   cleanup(() => {
     disposed = true;
     generation++;
   });
-  const clear = () => {
+  const clearEntry = (target: BufferEntry | undefined) => {
     generation++;
-    if (!shown) return;
-    shown = false;
-    input.onMarks([]);
+    if (!target) return;
+    cachedKey.delete(target);
+    if (untracked(target.lineMarks).length > 0) target.lineMarks.set([]);
   };
   effect(() => {
-    const path = input.path();
+    const target = input.entry();
     const mark = input.mark();
-    const editable = input.editable();
-    const switched = loaded !== undefined && loaded !== path;
-    loaded = path;
-    if (switched) clear();
-    if (!input.diff || !path || !mark || !editable || mark.conflicted || mark.deleted) {
-      clear();
+    if (!input.diff || !target || !mark || mark.conflicted || mark.deleted) {
+      clearEntry(target);
       return;
     }
-    if (!input.clean()) return;
-    const disk = input.saved();
-    const gitPath = repoPath(input.prefix(), path);
+    const editable = target.isLoaded() && !target.readOnly() && !target.fileNote() && !target.loading();
+    if (!editable) {
+      clearEntry(target);
+      return;
+    }
+    if (target.dirty()) {
+      clearEntry(target);
+      return;
+    }
+    const disk = target.saved();
+    const gitPath = repoPath(input.prefix(), target.path);
     if (!gitPath) {
-      clear();
+      clearEntry(target);
       return;
     }
     const mode: GitDiffMode = mark.untracked ? "untracked" : "head";
     const root = input.root();
+    const key = `${root}\0${gitPath}\0${mode}\0${mark.status}:${mark.staged ? 1 : 0}:${mark.unstaged ? 1 : 0}\0${disk}`;
+    if (cachedKey.get(target) === key) return;
     const tokenId = ++generation;
     const diff = input.diff;
     void diff(root, gitPath, mode).then((patch) => {
-      if (disposed || tokenId !== generation || !input.clean() || input.path() !== path || input.saved() !== disk) return;
-      shown = true;
-      input.onMarks(diffDecorations(patch));
+      if (disposed || tokenId !== generation || target.dirty() || untracked(target.saved) !== disk) return;
+      cachedKey.set(target, key);
+      target.lineMarks.set(diffDecorations(patch));
     }).catch(() => {
-      if (disposed || tokenId !== generation || !input.clean() || input.path() !== path) return;
-      clear();
+      if (disposed || tokenId !== generation || target.dirty()) return;
+      clearEntry(target);
     });
   });
 }

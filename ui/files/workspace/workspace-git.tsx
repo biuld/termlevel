@@ -1,14 +1,13 @@
-import { cleanup, signal, token, View, type Signal } from "nsh";
+import { cleanup, computed, effect, signal, token, untracked, View } from "nsh";
 import type { DiffLayout } from "nsh/base";
 import { IconButton } from "../../shared/controls";
 import { gitScopeLabel, gitStatusColor, pathBasename } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
-import { Type } from "../../shared/type";
 import { createChangesState } from "../../git/changes-state";
 import type { GitTransport } from "../../git/git-types";
 import { openChangeInFiles, openRepoFileInFiles } from "../../git/open-in-files";
-import type { RepositorySession } from "../../git/repository-session";
 import type { Workspace } from "../../workspace/state";
+import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import {
   COMMIT_PREVIEW_TAB,
   DIFF_PREVIEW_TAB,
@@ -30,85 +29,141 @@ import { createGroupGitContext, type GroupGitContext } from "./git-context";
 import { createHistoryController, HistorySidebar, type HistoryController } from "./HistorySidebar";
 import { HistoryTabPane, HistoryTabToolbar } from "./HistoryTabPane";
 
-function GitSessionBinder(props: {
-  workspace: Workspace;
-  git: GitTransport;
-  session: RepositorySession;
-  preview: boolean;
-  notify: NotifyFn;
-  refreshTick: () => number;
-  rescan: () => void;
-  onCommitChosen: (oid: string) => void;
-  changesOut: Signal<ChangesState | null>;
-  historyOut: Signal<HistoryController | null>;
-}) {
-  const changesBase = props.git.fork?.() ?? props.git;
-  if (changesBase !== props.git) cleanup(() => changesBase.dispose?.());
-  const changesGit: GitTransport = {
-    ...changesBase,
-    fork: undefined,
-    status: async (root) => {
-      const result = await changesBase.status(root);
-      if (result.repo && !result.error) {
-        props.workspace.updateRepositorySummary(root, {
-          branch: result.branch ?? "detached",
-          changes: result.changes.length,
-          conflicts: result.changes.filter((change) => change.conflicted).length,
-        });
-      }
-      return result;
-    },
-  };
-  const changes = createChangesState({
-    workspace: props.workspace,
-    git: changesGit,
-    session: props.session,
-    preview: props.preview,
-    root: () => props.session.root,
-    refreshTick: props.refreshTick,
-    rescan: props.rescan,
-  });
-  const history = createHistoryController({
-    workspace: props.workspace,
-    git: props.session.git,
-    session: props.session,
-    preview: props.preview,
-    root: () => props.session.root,
-    refreshTick: props.refreshTick,
-    rescan: props.rescan,
-    notify: props.notify,
-    onCommitChosen: props.onCommitChosen,
-  });
-  props.changesOut.set(changes);
-  props.historyOut.set(history);
-  cleanup(() => {
-    if (props.changesOut() === changes) props.changesOut.set(null);
-    if (props.historyOut() === history) props.historyOut.set(null);
-  });
-  return <View style={{ display: "none" }} />;
-}
-
 /**
- * Coordinates the shared Git repository context, Changes & History controllers,
- * and multi-kind DockArea tab adapters for one group Editor workspace.
+ * Coordinates the shared Git repository context, lazily-mounted Changes &
+ * History controllers, and multi-kind DockArea tab adapters for one group
+ * Editor workspace without hidden DOM binder nodes.
  */
 export function createWorkspaceGitBridge(input: {
   workspace: Workspace;
   git?: GitTransport;
   preview: boolean;
   notify: NotifyFn;
+  mode: () => EditorPanelMode;
+  virtualTabs: () => readonly string[];
+  activeTabId: () => string | null;
   openVirtualTab: (id: string) => void;
   replaceTab: (fromId: string, toId: string) => void;
   fileHasGitChange: (relativePath: string) => boolean;
   gitRepoPrefix: () => string | null;
+  gitRepoRoot: () => string | null;
 }) {
-  const gitCtx: GroupGitContext | null = input.git
-    ? createGroupGitContext({ workspace: input.workspace, git: input.git, preview: input.preview })
-    : null;
+  const gitCtx = signal<GroupGitContext | null>(null);
   const changesState = signal<ChangesState | null>(null);
   const historyCtrl = signal<HistoryController | null>(null);
   const inspectorOpen = signal(true);
   const commitDiffLayout = signal<DiffLayout>("unified");
+
+  const changesNeeded = computed(() =>
+    input.mode() === "changes" || input.virtualTabs().some(isDiffTab),
+  );
+  const historyNeeded = computed(() =>
+    input.mode() === "history" || input.virtualTabs().some((id) => isHistoryTab(id) || isCommitTab(id)),
+  );
+  const gitNeeded = computed(() => !!input.git && (changesNeeded() || historyNeeded()));
+
+  // Lazily own the repository catalog and background scheduler only while Git UI
+  // or Git virtual tabs are actually open, so pure Files mode runs zero discovery/fetch polls.
+  effect(() => {
+    if (!gitNeeded() || !input.git) {
+      gitCtx.set(null);
+      return;
+    }
+    const git = input.git;
+    untracked(() => {
+      const ctx = createGroupGitContext({ workspace: input.workspace, git, preview: input.preview });
+      gitCtx.set(ctx);
+      cleanup(() => {
+        if (untracked(gitCtx) === ctx) gitCtx.set(null);
+      });
+    });
+  });
+
+  const activeSession = computed(() => gitCtx()?.session() ?? null);
+  const changesSessionKey = computed(() => {
+    if (!changesNeeded()) return "";
+    const s = activeSession();
+    return s ? `${s.group}\0${s.root}` : "";
+  });
+  const historySessionKey = computed(() => {
+    if (!historyNeeded()) return "";
+    const s = activeSession();
+    return s ? `${s.group}\0${s.root}` : "";
+  });
+
+  // Changes controller boots only when Changes sidebar or a Diff tab is active.
+  effect(() => {
+    const key = changesSessionKey();
+    if (!key || !input.git) {
+      changesState.set(null);
+      return;
+    }
+    const git = input.git;
+    untracked(() => {
+      const ctx = gitCtx();
+      const session = ctx?.session();
+      if (!ctx || !session) return;
+      const changesBase = git.fork?.() ?? git;
+      if (changesBase !== git) cleanup(() => changesBase.dispose?.());
+      const changesGit: GitTransport = {
+        ...changesBase,
+        fork: undefined,
+        status: async (root) => {
+          const result = await changesBase.status(root);
+          if (result.repo && !result.error) {
+            input.workspace.updateRepositorySummary(root, {
+              branch: result.branch ?? "detached",
+              changes: result.changes.length,
+              conflicts: result.changes.filter((change) => change.conflicted).length,
+            });
+          }
+          return result;
+        },
+      };
+      const changes = createChangesState({
+        workspace: input.workspace,
+        git: changesGit,
+        session,
+        preview: input.preview,
+        root: () => session.root,
+        refreshTick: ctx.refreshTick,
+        rescan: ctx.rescan,
+      });
+      changesState.set(changes);
+      cleanup(() => {
+        if (untracked(changesState) === changes) changesState.set(null);
+      });
+    });
+  });
+
+  // History controller boots independently only when History sidebar or a History/Commit tab is active.
+  effect(() => {
+    const key = historySessionKey();
+    if (!key || !input.git) {
+      historyCtrl.set(null);
+      return;
+    }
+    untracked(() => {
+      const ctx = gitCtx();
+      const session = ctx?.session();
+      if (!ctx || !session) return;
+      const history = createHistoryController({
+        workspace: input.workspace,
+        git: session.git,
+        session,
+        preview: input.preview,
+        root: () => session.root,
+        refreshTick: ctx.refreshTick,
+        rescan: ctx.rescan,
+        notify: input.notify,
+        onCommitChosen: () => inspectorOpen.set(true),
+      });
+      historyCtrl.set(history);
+      cleanup(() => {
+        if (untracked(historyCtrl) === history) historyCtrl.set(null);
+      });
+    });
+  });
 
   const openHistoryTab = () => input.openVirtualTab(HISTORY_TAB);
   const openDiffPreview = () => input.openVirtualTab(DIFF_PREVIEW_TAB);
@@ -117,14 +172,14 @@ export function createWorkspaceGitBridge(input: {
   function pinTab(id: string) {
     if (id === DIFF_PREVIEW_TAB) {
       const s = changesState();
-      const root = s?.status()?.root ?? gitCtx?.selected();
+      const root = s?.status()?.root ?? gitCtx()?.selected();
       const path = s?.change()?.path;
       if (root && path) input.replaceTab(id, pinnedDiffTabId(root, path));
       return;
     }
     if (id === COMMIT_PREVIEW_TAB) {
       const h = historyCtrl();
-      const root = h?.state.status()?.root ?? gitCtx?.selected();
+      const root = h?.state.status()?.root ?? gitCtx()?.selected();
       const oid = h?.state.selectedOid();
       const path = h?.state.selectedFile() ?? undefined;
       if (root && oid) input.replaceTab(id, pinnedCommitTabId(root, oid, path));
@@ -141,7 +196,7 @@ export function createWorkspaceGitBridge(input: {
       openDiffPreview();
       return;
     }
-    const root = s?.status()?.root ?? gitCtx?.selected();
+    const root = s?.status()?.root ?? gitCtx()?.selected() ?? input.gitRepoRoot();
     if (root) input.openVirtualTab(pinnedDiffTabId(root, gitPath));
   }
 
@@ -149,7 +204,7 @@ export function createWorkspaceGitBridge(input: {
     describe(id) {
       if (id === HISTORY_TAB) {
         const h = historyCtrl();
-        const root = h?.state.status()?.root ?? gitCtx?.selected();
+        const root = h?.state.status()?.root ?? gitCtx()?.selected();
         const repoTitle = root ? pathBasename(root, "History") : "History";
         const scope = h?.state.scope() ? h.state.scopeLabel() : "History";
         return {
@@ -289,7 +344,8 @@ export function createWorkspaceGitBridge(input: {
         return <PinnedChangeDiffPane git={input.git}
           repoRoot={pinnedDiff.repoRoot} path={pinnedDiff.path}
           layout={() => changesState()?.diffLayout() ?? "unified"}
-          refreshTick={() => gitCtx?.refreshTick() ?? 0} />;
+          refreshTick={() => gitCtx()?.refreshTick() ?? 0}
+          active={() => input.activeTabId() === id} />;
       }
       if (id === COMMIT_PREVIEW_TAB) {
         return <LiveCommitDetailPane history={historyCtrl} layout={commitDiffLayout} />;
@@ -345,45 +401,28 @@ export function createWorkspaceGitBridge(input: {
     return null;
   }
 
-  function Host(hostProps: { active: () => boolean }) {
-    if (!gitCtx || !input.git) return null;
-    return <If when={hostProps.active()}>
-      <Each of={gitCtx.session() ? [gitCtx.session()!] : []} key={(entry) => `${entry.group}\0${entry.root}`}>
-        {(entry) => <GitSessionBinder
-          workspace={input.workspace}
-          git={input.git!}
-          session={entry()}
-          preview={input.preview}
-          notify={input.notify}
-          refreshTick={gitCtx.refreshTick}
-          rescan={gitCtx.rescan}
-          onCommitChosen={() => inspectorOpen.set(true)}
-          changesOut={changesState}
-          historyOut={historyCtrl} />}
-      </Each>
-    </If>;
-  }
-
   function renderChangesSidebar() {
-    if (!gitCtx) {
-      return <View class="flex-1 items-center justify-center px-4">
-        <Type role="body" tone="muted-foreground" class="text-center">Git is unavailable in preview.</Type>
-      </View>;
-    }
-    return <ChangesSidebar workspace={input.workspace} gitCtx={gitCtx} changes={changesState} preview={input.preview}
-      onSelectChange={() => openDiffPreview()}
-      onOpenSource={(path) => {
-        const root = changesState()?.status()?.root ?? gitCtx.selected();
-        if (!openChangeInFiles(input.workspace, path, root) && root) {
-          openRepoFileInFiles(input.workspace, path, root);
-        }
-      }} />;
+    return <View class="min-h-0 flex-1 flex-col">
+      <If when={gitCtx()}>{(ctx) =>
+        <ChangesSidebar workspace={input.workspace} gitCtx={ctx()} changes={changesState} preview={input.preview}
+          onSelectChange={() => openDiffPreview()}
+          onOpenSource={(path) => {
+            const root = changesState()?.status()?.root ?? ctx().selected();
+            if (!openChangeInFiles(input.workspace, path, root) && root) {
+              openRepoFileInFiles(input.workspace, path, root);
+            }
+          }} />
+      }</If>
+    </View>;
   }
 
   function renderHistorySidebar() {
-    if (!gitCtx) return null;
-    return <HistorySidebar workspace={input.workspace} gitCtx={gitCtx} history={historyCtrl} preview={input.preview}
-      onOpenHistoryTab={openHistoryTab} />;
+    return <View class="min-h-0 flex-1 flex-col">
+      <If when={gitCtx()}>{(ctx) =>
+        <HistorySidebar workspace={input.workspace} gitCtx={ctx()} history={historyCtrl} preview={input.preview}
+          onOpenHistoryTab={openHistoryTab} />
+      }</If>
+    </View>;
   }
 
   return {
@@ -392,13 +431,13 @@ export function createWorkspaceGitBridge(input: {
     historyCtrl,
     customTab,
     statusFor,
-    Host,
     renderChangesSidebar,
     renderHistorySidebar,
     openHistoryTab,
     openDiffPreview,
     openCommitDiffPreview,
     hasGitChanges: () => (changesState()?.changes().length ?? 0) > 0,
+    liveRepoStatus: () => changesState()?.status() ?? historyCtrl()?.state.status() ?? null,
     refreshChanges: () => changesState()?.refresh(),
     refreshHistory: () => historyCtrl()?.data.refresh(),
     toggleHistorySearch: () => {

@@ -66,9 +66,9 @@ export function FilesPanel(props: {
   const treeWidth = signal(260);
   const virtualTabs = signal<string[]>([]);
   const activeVirtual = signal<string | null>(null);
-  const gitActivated = signal(false);
   const generations = new Map<string, number>();
   let refreshGit = () => {};
+  let applyExternalGitStatus = (_repo: import("../../git/git-types").GitRepoStatus | null) => {};
   let seenRoot = "";
   let alive = true;
   cleanup(() => { alive = false; });
@@ -79,12 +79,6 @@ export function FilesPanel(props: {
   const activeFilePath = computed(() => {
     const id = activeTabId();
     return id && !isVirtualTab(id) ? id : null;
-  });
-
-  effect(() => {
-    if (mode() === "changes" || mode() === "history" || virtualTabs().length > 0) {
-      gitActivated.set(true);
-    }
   });
 
   // Selecting or revealing a real file externally (from search, link, or Git) clears activeVirtual.
@@ -132,7 +126,6 @@ export function FilesPanel(props: {
   const find = createEditorFind();
 
   function openVirtualTab(id: string) {
-    gitActivated.set(true);
     if (!virtualTabs().includes(id)) virtualTabs.update((tabs) => [...tabs, id]);
     activeVirtual.set(id);
   }
@@ -170,10 +163,14 @@ export function FilesPanel(props: {
       git: props.git,
       preview: !!props.preview,
       notify: props.notify,
+      mode,
+      virtualTabs,
+      activeTabId,
       openVirtualTab,
       replaceTab,
       fileHasGitChange: (path) => gitMarks().files.has(path),
       gitRepoPrefix: () => gitMarks().prefix,
+      gitRepoRoot: () => gitMarks().repoRoot ?? null,
     })
     : null;
 
@@ -198,18 +195,9 @@ export function FilesPanel(props: {
   watchGitHunks({
     diff: props.git ? (root, path, diffMode) => props.git!.diff(root, path, diffMode) : undefined,
     root: () => props.root,
-    path: activeFilePath,
+    entry: activeEntry,
     mark: () => selectedGit(),
     prefix: () => gitMarks().prefix,
-    saved: () => activeEntry()?.saved() ?? "",
-    clean: () => !activeEntry()?.dirty(),
-    editable: () => {
-      const current = activeEntry();
-      return !!current && !current.readOnly() && !current.fileNote() && !current.loading();
-    },
-    onMarks: (marks) => {
-      activeEntry()?.lineMarks.set(marks);
-    },
   });
 
   if (props.registerEditorTarget) {
@@ -288,14 +276,27 @@ export function FilesPanel(props: {
     gitMarks.set(emptyGitOverlay());
     if (!props.transport) return;
     const transport = props.transport;
+    // Pause independent 3s status polling while the Git bridge is actively polling
+    // status for Changes/History, and mirror its live status into the file tree overlay.
     const git = startGitStatus({
       status: props.git ? (directory) => props.git!.status(directory) : undefined,
       root: () => root,
       absolute: () => transport.absolute(root, ""),
+      paused: () => !!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl()),
       onOverlay: (overlay) => gitMarks.set(overlay),
     });
     refreshGit = git.refresh;
-    cleanup(() => { refreshGit = () => {}; git.stop(); });
+    applyExternalGitStatus = git.applyRepoStatus;
+    cleanup(() => {
+      refreshGit = () => {};
+      applyExternalGitStatus = () => {};
+      git.stop();
+    });
+  });
+
+  effect(() => {
+    const live = gitBridge?.liveRepoStatus() ?? null;
+    if (live) untracked(() => applyExternalGitStatus(live));
   });
 
   effect(() => {
@@ -370,13 +371,11 @@ export function FilesPanel(props: {
   const endResize = () => { dragStart = null; };
 
   const selectMode = (next: EditorPanelMode) => {
-    if (next !== "files") gitActivated.set(true);
     props.onPanelMode?.(next);
     if (next === "history" && props.git && gitBridge) gitBridge.openHistoryTab();
   };
 
   return <View testID="files-panel" class="h-full min-h-0 flex-col">
-    <If when={!!gitBridge}>{() => gitBridge!.Host({ active: gitActivated })}</If>
     <View class="min-h-0 flex-1 flex-row">
       <If when={props.treeOpen}>
         <EditorSidebar

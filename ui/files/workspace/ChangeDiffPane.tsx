@@ -113,6 +113,7 @@ export function PinnedChangeDiffPane(props: {
   path: string;
   layout: () => DiffLayout;
   refreshTick: () => number;
+  active: () => boolean;
 }) {
   const git = props.git ? scopedGit(props.git) : undefined;
   const mode = signal<GitDiffMode>("head");
@@ -121,11 +122,18 @@ export function PinnedChangeDiffPane(props: {
   const error = signal("");
   let disposed = false;
   let gen = 0;
+  let loadedKey = "";
   cleanup(() => { disposed = true; gen++; });
 
   effect(() => {
     const currentMode = mode();
-    props.refreshTick();
+    const tick = props.refreshTick();
+    const isActive = props.active();
+    // Skip periodic background refreshes for inactive pinned diff tabs; catch up once activated.
+    if (!isActive && loadedKey !== "") return;
+    const nextKey = `${currentMode}:${tick}`;
+    if (nextKey === loadedKey) return;
+    loadedKey = nextKey;
     if (!git) {
       loading.set(false);
       error.set("Git is unavailable.");

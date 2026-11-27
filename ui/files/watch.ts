@@ -1,6 +1,7 @@
+import { effect, lifecycle } from "nsh";
 import type { FilesTransport, WatchNote } from "./types";
 
-/** Poll expanded-directory watches. Missing transport methods leave refresh manual. */
+/** Poll expanded-directory watches while active. Missing transport methods leave refresh manual. */
 export function startDirectoryWatch(input: {
   transport: FilesTransport;
   root: () => string;
@@ -37,19 +38,36 @@ export function startDirectoryWatch(input: {
     });
   };
 
-  const tick = () => {
+  const pollNow = () => {
     if (stopped) return;
-    sync();
     try {
       const changed = watchPoll(id);
       if (changed.length) input.onChanged(changed);
     } catch {
       // The refresh button still reloads listings.
     }
+  };
+
+  // Re-arm watches reactively when root or expanded directories change instead of
+  // rebuilding the key string on every 200 ms poll tick.
+  effect(() => {
+    input.root();
+    input.expanded();
+    sync();
+  });
+
+  // Pause polling while the app is inactive and poll once when returning to active.
+  effect(() => {
+    if (lifecycle() === "active") pollNow();
+  });
+
+  const tick = () => {
+    if (stopped) return;
+    if (lifecycle() === "active") pollNow();
     timer = setTimeout(tick, 200);
   };
 
-  timer = setTimeout(tick, 0);
+  timer = setTimeout(tick, 200);
   return () => {
     stopped = true;
     if (timer !== undefined) clearTimeout(timer);
