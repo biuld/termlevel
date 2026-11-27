@@ -52,6 +52,13 @@ export function installPersistenceSync(options: {
     if (!preview) Sessions.shutdown();
   });
 
+  // Own application quit interception at the app root so mounted editors never
+  // race on global quitRequest state or call Application.quit() out of turn.
+  Application.setQuitRequestOptions({ mainWindowClose: true });
+  const offQuitRequest = Application.on("quitRequest", () => {
+    if (store.requestAppQuit()) Application.quit();
+  });
+
   const offQuit = Application.on("quit", async () => {
     await flush();
     if (preview) return;
@@ -69,6 +76,8 @@ export function installPersistenceSync(options: {
       saveTimer = undefined;
     }
     offClose();
+    offQuitRequest();
+    Application.setQuitRequestOptions({ mainWindowClose: false });
     offQuit();
   });
 }

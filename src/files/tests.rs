@@ -141,6 +141,24 @@ fn reads_text_and_rejects_a_stale_save() {
 }
 
 #[test]
+fn rejects_saving_text_past_the_size_limit() {
+    let dir = TempDir::new();
+    fs::write(dir.0.join("small.txt"), "hi").unwrap();
+    let read = read_file(dir.path(), "small.txt").unwrap();
+    let oversized = "a".repeat(super::content::MAX_BYTES as usize + 1);
+    let err = save_file(
+        dir.path(),
+        "small.txt",
+        &oversized,
+        read.modified_ms,
+        read.bytes,
+    )
+    .unwrap_err();
+    assert_eq!(err, "The file is too large to save here.");
+    assert_eq!(fs::read_to_string(dir.0.join("small.txt")).unwrap(), "hi");
+}
+
+#[test]
 fn treats_a_nul_as_binary() {
     let dir = TempDir::new();
     fs::write(dir.0.join("blob"), [b'a', 0, b'b']).unwrap();

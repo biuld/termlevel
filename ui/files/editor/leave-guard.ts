@@ -4,7 +4,7 @@ import type { BufferStore } from "./buffer-store";
 import type { PendingEditorLeave } from "./LeaveDialog";
 
 export interface ExternalLeaveSignal {
-  action: "hide" | "close";
+  action: "hide" | "close" | "quit";
 }
 
 /**
@@ -15,6 +15,7 @@ export interface ExternalLeaveSignal {
 export function createEditorLeaveGuard(input: {
   buffers: BufferStore;
   unsavedSignal: Signal<boolean>;
+  dirtyPathsSignal?: Signal<ReadonlySet<string>>;
   leaveSignal: Signal<ExternalLeaveSignal | null>;
   releaseLeave: () => void;
   closeTab: (path: string) => void;
@@ -24,30 +25,22 @@ export function createEditorLeaveGuard(input: {
   const pending = signal<PendingEditorLeave | null>(null);
   let queuedCloseTabs: string[] = [];
 
-  effect(() => { input.unsavedSignal.set(input.buffers.hasDirty()); });
-  cleanup(() => input.unsavedSignal.set(false));
-
   effect(() => {
-    const leave = input.leaveSignal();
-    if (!leave || untracked(() => pending()?.kind === "quit")) return;
-    pending.set({ kind: leave.action });
-    confirmDiscard.set(true);
+    const dirty = input.buffers.dirtyPaths();
+    input.unsavedSignal.set(dirty.length > 0);
+    input.dirtyPathsSignal?.set(new Set(dirty));
+  });
+  cleanup(() => {
+    input.unsavedSignal.set(false);
+    input.dirtyPathsSignal?.set(new Set());
   });
 
   effect(() => {
-    Application.setQuitRequestOptions({ mainWindowClose: true });
-    const stop = Application.on("quitRequest", () => {
-      if (!untracked(input.buffers.hasDirty)) {
-        Application.quit();
-        return;
-      }
-      pending.set({ kind: "quit" });
-      confirmDiscard.set(true);
-    });
-    cleanup(() => {
-      stop();
-      Application.setQuitRequestOptions({ mainWindowClose: false });
-    });
+    const leave = input.leaveSignal();
+    if (!leave) return;
+    if (leave.action !== "quit" && untracked(() => pending()?.kind === "quit")) return;
+    pending.set({ kind: leave.action });
+    confirmDiscard.set(true);
   });
 
   function requestCloseTab(path: string) {

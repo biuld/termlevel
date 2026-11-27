@@ -27,6 +27,7 @@ import { EditorSidebar } from "./EditorSidebar";
 
 export function FilesPanel(props: {
   workspace?: Workspace;
+  groupId?: string;
   preview?: boolean;
   root: string;
   showHidden: boolean;
@@ -51,6 +52,7 @@ export function FilesPanel(props: {
   onCloseFiles: () => void;
   onOpenTerminal: (cwd: string) => void;
   filesUnsaved: Signal<boolean>;
+  filesDirtyPaths?: Signal<ReadonlySet<string>>;
   filesLeave: Signal<FilesLeave | null>;
   releaseFiles: () => void;
   registerEditorTarget?: (target: EditorCommandTarget) => () => void;
@@ -106,8 +108,9 @@ export function FilesPanel(props: {
     }
   });
 
+  const scopeKey = () => `${props.groupId ?? ""}\0${props.root}`;
   const buffers = createBufferStore({
-    scopeKey: () => props.root,
+    scopeKey,
     openTabs: () => props.openTabs.filter((id) => !isVirtualTab(id)),
     reveal: () => props.reveal,
     onRevealed: props.onRevealed,
@@ -185,7 +188,8 @@ export function FilesPanel(props: {
   const guard = createEditorLeaveGuard({
     buffers,
     unsavedSignal: props.filesUnsaved,
-    leaveSignal: props.filesLeave as Signal<{ action: "hide" | "close" } | null>,
+    dirtyPathsSignal: props.filesDirtyPaths,
+    leaveSignal: props.filesLeave as Signal<{ action: "hide" | "close" | "quit" } | null>,
     releaseLeave: props.releaseFiles,
     closeTab: closeAnyTab,
   });
@@ -258,13 +262,15 @@ export function FilesPanel(props: {
   }
 
   effect(() => {
-    const root = props.root;
+    const scope = scopeKey();
     const expanded = props.expanded;
-    if (root !== seenRoot) {
-      seenRoot = root;
+    if (scope !== seenRoot) {
+      seenRoot = scope;
       listings.set({});
       watchNotes.set({});
       gitMarks.set(emptyGitOverlay());
+      virtualTabs.set([]);
+      activeVirtual.set(null);
       generations.clear();
       rootError.set("");
     }

@@ -50,6 +50,7 @@ export function StandaloneEditor(props: {
   const guard = createEditorLeaveGuard({
     buffers,
     unsavedSignal: store.standaloneUnsaved,
+    dirtyPathsSignal: store.standaloneDirtyPaths,
     leaveSignal: store.standaloneLeave,
     releaseLeave: store.releaseStandaloneEditor,
     closeTab: store.closeStandaloneTab,

@@ -157,27 +157,67 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     layouts.update((all) => ({ ...all, [key]: state }));
   }
 
+  function leaveActiveEditor(
+    target: { kind: "files"; id: string } | { kind: "standalone" } | { kind: "terminal" },
+    proceed: () => void,
+  ): boolean {
+    if (editorShowing() && target.kind !== "standalone" && standalone.unsaved()) {
+      return standalone.hide(proceed);
+    }
+    const currentKey = workspaceKey();
+    if (
+      filesShowing()
+      && currentKey
+      && !(target.kind === "files" && target.id === currentKey)
+      && fileViews.unsaved()
+    ) {
+      return fileViews.hide(currentKey, proceed);
+    }
+    proceed();
+    return true;
+  }
+
+  function requestAppQuit(): boolean {
+    if (editorShowing() && standalone.unsaved()) {
+      standalone.leave.set({ action: "quit" });
+      return false;
+    }
+    const currentKey = workspaceKey();
+    if (filesShowing() && currentKey && fileViews.unsaved()) {
+      fileViews.leave.set({ id: currentKey, action: "quit" });
+      return false;
+    }
+    return true;
+  }
+
   function selectGroup(id: string) {
     if (!group(id)) return;
-    batch(() => {
-      standalone.hide();
-      workspaceKey.set(id);
-      patchGroup(id, { collapsed: false });
-      if (!fileViews.files()[id]?.showing && !layoutOf(id).root) {
-        const first = tabs().find((item) => item.groupId === id);
-        if (first) select(first.id);
-      }
+    leaveActiveEditor({ kind: "files", id }, () => {
+      batch(() => {
+        standalone.hide();
+        workspaceKey.set(id);
+        patchGroup(id, { collapsed: false });
+        if (!fileViews.files()[id]?.showing && !layoutOf(id).root) {
+          const first = tabs().find((item) => item.groupId === id);
+          if (first) applySelect(first.id, true);
+        }
+      });
     });
   }
 
   function selectUngrouped() {
-    batch(() => {
-      standalone.hide();
-      workspaceKey.set("");
-      if (!layoutOf("").root) {
-        const first = tabs().find((item) => !item.groupId);
-        if (first) select(first.id);
-      }
+    if (workspaceKey() === "" && !editorShowing()) return;
+    leaveActiveEditor({ kind: "terminal" }, () => {
+      batch(() => {
+        standalone.hide();
+        const oldKey = workspaceKey();
+        if (oldKey) fileViews.hide(oldKey);
+        workspaceKey.set("");
+        if (!layoutOf("").root) {
+          const first = tabs().find((item) => !item.groupId);
+          if (first) applySelect(first.id, true);
+        }
+      });
     });
   }
 
@@ -187,21 +227,27 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
 
   function openFiles(id = workspaceKey(), mode?: EditorPanelMode) {
     if (!group(id)) return;
-    batch(() => {
-      selectGroup(id);
-      standalone.hide();
-      fileViews.show(id, mode);
+    leaveActiveEditor({ kind: "files", id }, () => {
+      batch(() => {
+        standalone.hide();
+        workspaceKey.set(id);
+        patchGroup(id, { collapsed: false });
+        fileViews.show(id, mode);
+      });
     });
   }
 
   function revealFileInGroup(id: string, relative: string, line?: number, column?: number): boolean {
     if (!id || !group(id)) return false;
     let opened = false;
-    batch(() => {
-      if (!standalone.hide()) return;
-      if (!fileViews.openRelative(id, relative, line, column)) return;
-      opened = true;
-      selectGroup(id);
+    leaveActiveEditor({ kind: "files", id }, () => {
+      batch(() => {
+        standalone.hide();
+        if (!fileViews.openRelative(id, relative, line, column)) return;
+        opened = true;
+        workspaceKey.set(id);
+        patchGroup(id, { collapsed: false });
+      });
     });
     return opened;
   }
@@ -209,31 +255,27 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   function openEditorFile(path: string, line?: number, column?: number): boolean {
     if (!path) return false;
     let opened = false;
-    batch(() => {
-      const key = workspaceKey();
-      if (key && filesShowing() && fileViews.unsaved()) {
-        fileViews.hide(key);
-        return;
-      }
-      if (!standalone.openFile(path, line, column)) return;
-      opened = true;
-      if (key) fileViews.hide(key);
-      workspaceKey.set("");
+    leaveActiveEditor({ kind: "standalone" }, () => {
+      batch(() => {
+        const key = workspaceKey();
+        if (key) fileViews.hide(key);
+        if (!standalone.openFile(path, line, column)) return;
+        opened = true;
+        workspaceKey.set("");
+      });
     });
     return opened;
   }
 
   function showEditor() {
     if (!standalone.state().open) return;
-    batch(() => {
-      const key = workspaceKey();
-      if (key && filesShowing() && fileViews.unsaved()) {
-        fileViews.hide(key);
-        return;
-      }
-      if (key) fileViews.hide(key);
-      workspaceKey.set("");
-      standalone.show();
+    leaveActiveEditor({ kind: "standalone" }, () => {
+      batch(() => {
+        const key = workspaceKey();
+        if (key) fileViews.hide(key);
+        workspaceKey.set("");
+        standalone.show();
+      });
     });
   }
 
@@ -249,15 +291,17 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     fileViews.close(id);
   }
 
-  function select(id: string, acknowledge = true) {
+  function applySelect(id: string, acknowledge: boolean) {
     const currentTab = tabStructural(id);
     if (!currentTab) return;
     const observedRevision = runtime.peek(id).statusRevision;
     batch(() => {
+      const previousKey = workspaceKey();
       const key = layoutKey(currentTab.groupId);
       standalone.hide();
       if (key && gitViews()[key]?.selected) gitViews.update((all) => ({ ...all, [key]: { ...all[key], selected: null } }));
-      if (key) fileViews.hide(key);
+      if (previousKey) fileViews.hide(previousKey);
+      if (key && key !== previousKey) fileViews.hide(key);
       if (workspaceKey() !== key) workspaceKey.set(key);
       const state = layoutOf(key);
       const open = panes(state.root);
@@ -285,6 +329,11 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       if (currentTab.groupId) patchGroup(currentTab.groupId, { collapsed: false });
     });
     if (acknowledge && observedRevision != null) Sessions.acknowledge(id, observedRevision);
+  }
+
+  function select(id: string, acknowledge = true) {
+    if (!tabStructural(id)) return;
+    leaveActiveEditor({ kind: "terminal" }, () => applySelect(id, acknowledge));
   }
 
   function addTab(groupId: string | null = null, focus = true, directory = "") {
@@ -345,7 +394,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       tabs.update((all) => all.filter((t) => !closing.has(t.id)));
       for (const key of keys) tilingOps.pruneLayout(key, closing);
       // A background shell exiting must not replace the open Editor view.
-      if (filesShowing()) return;
+      if (filesShowing() || editorShowing()) return;
       const active = layoutOf(workspaceKey());
       const still = panes(active.root);
       if (still.length) {
@@ -411,12 +460,12 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     ...links,
     ...repositories, gitViews, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles, revealFileInGroup,
     openFilesTab: fileViews.openTab, closeFilesTab: fileViews.closeTab, setFilesMode: fileViews.setMode,
-    patchFiles: fileViews.patch, filesUnsaved: fileViews.unsaved, filesLeave: fileViews.leave, releaseFiles: fileViews.release, filesReveal: fileViews.revealFile, filesRevealState: fileViews.reveal, clearFilesReveal: fileViews.clearReveal,
+    patchFiles: fileViews.patch, filesUnsaved: fileViews.unsaved, filesDirtyPaths: fileViews.dirtyPaths, filesLeave: fileViews.leave, releaseFiles: fileViews.release, filesReveal: fileViews.revealFile, filesRevealState: fileViews.reveal, clearFilesReveal: fileViews.clearReveal,
     standaloneEditor: standalone.state, editorShowing, openEditorFile, showEditor, closeEditor,
     selectStandaloneTab: standalone.selectTab, closeStandaloneTab: standalone.closeTab, setStandaloneTabs: standalone.setTabs,
-    standaloneUnsaved: standalone.unsaved, standaloneLeave: standalone.leave, releaseStandaloneEditor: standalone.release,
+    standaloneUnsaved: standalone.unsaved, standaloneDirtyPaths: standalone.dirtyPaths, standaloneLeave: standalone.leave, releaseStandaloneEditor: standalone.release,
     standaloneRevealState: standalone.reveal, clearStandaloneReveal: standalone.clearReveal,
-    registerEditorTarget, editorActions,
+    registerEditorTarget, editorActions, requestAppQuit,
     canvasBlocked, selectGroup, selectUngrouped, openGitView, closeGitView,
     tiling, paneList, inputBlocked, cellWidth, canvasSize, setCanvasSize, paneMinimum, fullGeometry, constrained, projected,
     paneForSession, frameForSession,

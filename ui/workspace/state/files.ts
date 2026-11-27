@@ -23,10 +23,15 @@ function mergeExpanded(previous: readonly string[], next: readonly string[]): st
   return kept.slice(0, MAX_EXPANDED);
 }
 
-function addTab(tabs: readonly string[], path: string): string[] {
+function addTab(tabs: readonly string[], path: string, dirty: ReadonlySet<string>): string[] {
   if (tabs.includes(path)) return [...tabs];
   const next = [...tabs, path];
-  return next.length > MAX_OPEN_TABS ? next.slice(next.length - MAX_OPEN_TABS) : next;
+  while (next.length > MAX_OPEN_TABS) {
+    const victim = next.findIndex((item) => item !== path && !dirty.has(item));
+    if (victim < 0) break;
+    next.splice(victim, 1);
+  }
+  return next;
 }
 
 /** Persisted unified Editor view for one group. Listings and unsaved text stay in memory. */
@@ -55,11 +60,12 @@ export interface FilesReveal {
 }
 
 /** A leave that waits until unsaved edits are saved or discarded. */
-export type FilesLeave = { id: string; action: "hide" | "close" };
+export type FilesLeave = { id: string; action: "hide" | "close" | "quit"; then?: () => void };
 
 export function createFiles(initial: Record<string, FilesState>) {
   const files = signal(initial);
   const unsaved = signal(false);
+  const dirtyPaths = signal<ReadonlySet<string>>(new Set());
   const leave = signal<FilesLeave | null>(null);
   const reveal = signal<FilesReveal | null>(null);
   let revealNonce = 0;
@@ -67,10 +73,10 @@ export function createFiles(initial: Record<string, FilesState>) {
     files.update((all) => ({ ...all, [id]: next }));
   };
   const current = (id: string) => files()[id] ?? emptyFiles();
-  const blocked = (id: string, action: FilesLeave["action"]) => {
+  const blocked = (id: string, action: "hide" | "close", then?: () => void) => {
     const old = files()[id];
     if (!unsaved() || !old?.showing) return false;
-    leave.set({ id, action });
+    leave.set({ id, action, then });
     return true;
   };
   const applyHide = (id: string) => {
@@ -86,6 +92,7 @@ export function createFiles(initial: Record<string, FilesState>) {
   return {
     files: files as Signal<Record<string, FilesState>>,
     unsaved,
+    dirtyPaths,
     leave,
     reveal,
     /** Requests one editor reveal; the nonce makes the same path retrigger. */
@@ -107,7 +114,7 @@ export function createFiles(initial: Record<string, FilesState>) {
         ...state,
         open: true,
         showing: true,
-        openTabs: addTab(state.openTabs, relative),
+        openTabs: addTab(state.openTabs, relative, dirtyPaths()),
         selected: relative,
         expanded,
         ...(hidden || state.showHidden ? { showHidden: true } : {}),
@@ -120,7 +127,7 @@ export function createFiles(initial: Record<string, FilesState>) {
       const state = current(id);
       write(id, {
         ...state,
-        openTabs: addTab(state.openTabs, relative),
+        openTabs: addTab(state.openTabs, relative, dirtyPaths()),
         selected: relative,
       });
     },
@@ -142,10 +149,12 @@ export function createFiles(initial: Record<string, FilesState>) {
     release() {
       const request = leave();
       unsaved.set(false);
+      dirtyPaths.set(new Set());
       leave.set(null);
       if (!request) return;
       if (request.action === "close") applyClose(request.id);
-      else applyHide(request.id);
+      else if (request.action === "hide") applyHide(request.id);
+      request.then?.();
     },
     show(id: string, mode?: EditorPanelMode) {
       const state = current(id);
@@ -155,19 +164,23 @@ export function createFiles(initial: Record<string, FilesState>) {
       const state = current(id);
       write(id, { ...state, panelMode: mode });
     },
-    hide(id: string) {
-      if (blocked(id, "hide")) return;
+    hide(id: string, then?: () => void): boolean {
+      if (blocked(id, "hide", then)) return false;
       applyHide(id);
+      then?.();
+      return true;
     },
-    close(id: string) {
-      if (blocked(id, "close")) return;
+    close(id: string, then?: () => void): boolean {
+      if (blocked(id, "close", then)) return false;
       applyClose(id);
+      then?.();
+      return true;
     },
     patch(id: string, patch: Partial<FilesState>) {
       const state = current(id);
       const next: FilesState = { ...state, ...patch };
       if (patch.selected && !next.openTabs.includes(patch.selected)) {
-        next.openTabs = addTab(next.openTabs, patch.selected);
+        next.openTabs = addTab(next.openTabs, patch.selected, dirtyPaths());
       }
       write(id, next);
     },

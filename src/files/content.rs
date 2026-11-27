@@ -105,7 +105,7 @@ fn save_regular_file(
     if modified_ms(meta) != modified_ms_seen || meta.len() != bytes_seen {
         return Err("The file changed on disk. Reload it before saving.".into());
     }
-    if meta.len() > MAX_BYTES {
+    if meta.len() > MAX_BYTES || text.len() as u64 > MAX_BYTES {
         return Err("The file is too large to save here.".into());
     }
     std::fs::write(file, text.as_bytes()).map_err(|_| "The file cannot be saved.".to_owned())?;

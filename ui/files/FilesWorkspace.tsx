@@ -19,6 +19,7 @@ export function FilesWorkspace(props: {
     return request?.id === groupId() ? request : null;
   };
   return <FilesPanel workspace={store}
+    groupId={groupId()}
     preview={props.preview}
     root={store.group(groupId())?.cwd ?? ""}
     showHidden={!!state()?.showHidden}
@@ -43,6 +44,7 @@ export function FilesWorkspace(props: {
     onCloseFiles={() => store.closeFiles(groupId())}
     onOpenTerminal={(cwd) => store.addTab(groupId(), true, cwd)}
     filesUnsaved={store.filesUnsaved}
+    filesDirtyPaths={store.filesDirtyPaths}
     filesLeave={store.filesLeave}
     releaseFiles={store.releaseFiles}
     registerEditorTarget={store.registerEditorTarget} />;
