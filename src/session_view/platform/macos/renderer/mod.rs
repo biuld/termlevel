@@ -114,6 +114,7 @@ impl Renderer {
             }
             _ => (0, snap.rows.len()),
         };
+        let rows_to_draw = snap.rows.iter().enumerate().take(end_row).skip(first_row);
 
         let c = Some(context);
         CGContext::save_g_state(c);
@@ -134,8 +135,8 @@ impl Renderer {
         // especially where each wide grapheme owns a separate text run.
         CGContext::save_g_state(c);
         CGContext::set_should_antialias(c, false);
-        for row in first_row..end_row {
-            let mut spans = snap.rows[row].iter().peekable();
+        for (row, spans) in rows_to_draw.clone() {
+            let mut spans = spans.iter().peekable();
             let row_y = row as f64 * lh;
             while let Some(span) = spans.next() {
                 if let Some(bg) = paint::run_background(span, cfg) {
@@ -181,9 +182,9 @@ impl Renderer {
             .size
             .width
             .abs();
-        for row in first_row..end_row {
+        for (row, spans) in rows_to_draw {
             let row_y = row as f64 * lh;
-            for span in &snap.rows[row] {
+            for span in spans {
                 let style = span.run.style;
                 if style.hidden || span.run.text.is_empty() || span.cells == 0 {
                     continue;

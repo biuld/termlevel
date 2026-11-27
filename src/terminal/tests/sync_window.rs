@@ -134,6 +134,35 @@ fn synchronized_snapshot_does_not_consume_another_renderers_dirty_rows() {
 }
 
 #[test]
+fn consecutive_sync_holds_preserve_the_last_displayed_frame() {
+    use crate::session_view::window::Window;
+    let mut term = emulator(20, 3, 10);
+    let mut window = Window::default();
+
+    term.feed(b"header\r\n\x1b[?2026h");
+    let first_hold = term.capture_window(&mut window, false, None).unwrap();
+    assert_eq!(window_text(&first_hold, 1), "");
+
+    term.feed(b"streamed text\x1b[?2026l");
+    let displayed = term
+        .capture_window(&mut window, false, Some(&first_hold))
+        .unwrap();
+    assert_eq!(window_text(&displayed, 1), "streamed text");
+
+    term.feed(b"\x1b[?2026h\r\x1b[2K");
+    let second_hold = term
+        .capture_window(&mut window, false, Some(&displayed))
+        .unwrap();
+    assert_eq!(second_hold.text, displayed.text);
+
+    term.feed(b"more text\x1b[?2026l");
+    let committed = term
+        .capture_window(&mut window, false, Some(&second_hold))
+        .unwrap();
+    assert_eq!(window_text(&committed, 1), "more text");
+}
+
+#[test]
 fn a_hold_started_after_output_in_the_same_chunk_keeps_history_bounded() {
     let mut term = emulator(20, 2, 2);
     term.feed(b"zero\r\none\r\ntwo\r\nthree\r\nfour\x1b[?2026hheld");

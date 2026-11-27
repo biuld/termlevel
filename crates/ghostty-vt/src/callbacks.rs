@@ -285,7 +285,6 @@ pub(crate) unsafe extern "C" fn on_hold(
     let events = unsafe { &mut *userdata.cast::<Events>() };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
         events.held = if held {
-            events.hold_generation = events.hold_generation.wrapping_add(1);
             let mut total_rows = 0usize;
             check(unsafe {
                 sys::ghostty_terminal_get(
@@ -300,7 +299,7 @@ pub(crate) unsafe extern "C" fn on_hold(
                 Some(renderer) => renderer,
                 None => events.hold_renderer.insert(render::RenderState::new()?),
             };
-            let frame = unsafe { renderer.capture_raw(terminal) }?;
+            let frame = unsafe { renderer.capture_raw(terminal, &mut events.hold_generation) }?;
             Some(RenderHold {
                 frame: std::sync::Arc::new(frame),
                 total_rows,

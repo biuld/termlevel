@@ -350,7 +350,7 @@ impl Terminal {
         unsafe { &*self.events.get() }.held.as_ref()
     }
 
-    /// Changes when a hold callback captures native dirty state. A separate
+    /// Changes when a native render update consumes dirty state. A separate
     /// incremental renderer must rebuild after this counter changes.
     pub fn render_hold_generation(&self) -> u64 {
         // SAFETY: callbacks are synchronous; this !Sync borrow cannot overlap one.

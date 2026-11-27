@@ -72,14 +72,12 @@ impl RenderState {
         }
         self.sync_owner(terminal)?;
         // SAFETY: exclusive terminal and render state access for the snapshot.
-        check(unsafe { sys::ghostty_render_state_update(self.state.0, terminal.handle.0) })?;
-        let frame = self.read_frame(terminal.handle.0);
-        // Native updates consume terminal dirty flags. Other render-state
-        // owners must rebuild before their next capture; this one stays warm.
-        terminal.events.get_mut().hold_generation =
-            terminal.events.get_mut().hold_generation.wrapping_add(1);
-        self.hold_generation = terminal.render_hold_generation();
-        frame
+        unsafe {
+            self.capture_raw(
+                terminal.handle.0,
+                &mut terminal.events.get_mut().hold_generation,
+            )
+        }
     }
 
     /// Capture history images at an absolute native screen row, then restore
@@ -142,10 +140,22 @@ impl RenderState {
         result
     }
 
-    /// Read-only native capture used inside the synchronous render-hold callback.
-    pub(crate) unsafe fn capture_raw(&mut self, terminal: sys::GhosttyTerminal) -> Result<Frame> {
+    /// Also used inside the synchronous render-hold callback, whose renderer
+    /// is dedicated to a single terminal.
+    pub(crate) unsafe fn capture_raw(
+        &mut self,
+        terminal: sys::GhosttyTerminal,
+        generation: &mut u64,
+    ) -> Result<Frame> {
+        if self.hold_generation != *generation {
+            self.state = State::new()?;
+        }
         // SAFETY: caller owns serialized access to the live terminal.
         check(unsafe { sys::ghostty_render_state_update(self.state.0, terminal) })?;
+        // Native updates consume terminal dirty flags. Other render-state
+        // owners must rebuild before their next capture; this one stays warm.
+        *generation = generation.wrapping_add(1);
+        self.hold_generation = *generation;
         self.read_frame(terminal)
     }
 

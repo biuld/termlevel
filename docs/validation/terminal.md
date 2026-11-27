@@ -608,3 +608,44 @@ Uncommitted changes on `4b49c56`, with Git, tiling, lint, and the separate link-
 ### Manual GUI acceptance
 
 Manual closure during an active job and shell-specific behavior for jobs that ignore HUP were not exercised.
+
+## 2026-11-27 · Stale rows during synchronized streaming
+
+Uncommitted change based on `591d60b`. The regression captures a held frame, displays streamed text after the first commit, and starts a second hold in which the program clears the line. At the second hold boundary the original code published a blank row in place of the already displayed text. The fix keeps the last complete frame visible until the new text commits. See the [synchronized output path](../architecture/terminal.md#data-path).
+
+### Commands
+
+- The isolated `cargo test --manifest-path <checkout>/crates/ghostty-vt/Cargo.toml --test stream_regression` probe passed on `c401a79`, failed on its child `692210e` with an empty row in place of `streamed text`, and passed with the working-tree fix. All three runs used the same probe and Ghostty 1.0.2 archive. The probe is saved as `artifacts/stream-render-revision-probe.rs`, and the logs are `artifacts/stream-render-revision-{c401a79,692210e,fixed}.log`.
+- `cargo test -p termlevel-native consecutive_sync_holds_preserve_the_last_displayed_frame` failed before the fix with the blank row described above. See `artifacts/stream-render-before.log`.
+- `cargo test --workspace` passed 254 tests, including the new regression and the existing synchronized text, image and cursor tests. See `artifacts/stream-render-rust.log`.
+- `./scripts/nsh check` initially failed because the sandbox could not resolve the Ghostty release host. It passed using the cached Ghostty 1.0.2 archive and `CARGO_NET_OFFLINE=true`. See `artifacts/stream-render-check.log` and `artifacts/stream-render-check-offline.log`.
+- `./scripts/nsh test --junit artifacts/stream-render-headless.xml` passed 428/428. See `artifacts/stream-render-headless.log`.
+- `./scripts/nsh build` passed. See `artifacts/stream-render-build.log`.
+- `cargo fmt --all -- --check` and `git diff --check` passed. Strict Clippy (`cargo clippy --workspace --all-targets -- -D warnings`) failed on two existing `needless_range_loop` diagnostics in the AppKit renderer at lines 137 and 184. See `artifacts/stream-render-clippy.log`.
+
+### Native automation
+
+- `./scripts/test-native scroll --filter 'native scroll publishes completed frames between consecutive sync transactions'` first failed before the test opened its window because the sandbox blocked the local development server. The retry with local AppKit access passed 1/1 against a real PTY. See `artifacts/stream-render-native.log`, `artifacts/stream-render-native-sandbox.xml`, `artifacts/stream-render-native-retry.log`, and `artifacts/scroll-native.xml`.
+- The native trace recorded 16 to 24 cached captures per two-second interval during steady probe output, with 100 to 109 publications per interval. See `artifacts/stream-render-native-surface.log`. The trace describes one run of the scroll probe.
+
+### Manual GUI acceptance
+
+Streaming in a live Codex conversation and comparative frame timing remain unverified.
+
+## 2026-11-27 · AppKit renderer row iteration
+
+Uncommitted change based on `591d60b` with the synchronized streaming fix in the same working tree. Background and glyph drawing now iterate the selected rows with their original viewport indices. This addresses the two `needless_range_loop` diagnostics recorded above.
+
+### Commands
+
+- `cargo clippy --workspace --all-targets -- -D warnings` passed. See `artifacts/renderer-rows-clippy.log`.
+- `./scripts/nsh check`, `cargo fmt --all -- --check`, and `git diff --check` passed. See `artifacts/renderer-rows-check.log` for NSH output.
+- `./scripts/nsh test --junit artifacts/renderer-rows-headless.xml` passed 428/428, including the AppKit bitmap drawing tests. `./scripts/nsh build` passed. See `artifacts/renderer-rows-headless.log` and `artifacts/renderer-rows-build.log`.
+
+### Native automation
+
+- `./scripts/test-native protocols --filter 'native continuous backgrounds across Chinese and styled ASCII runs'` passed 1/1 in AppKit with a real PTY. The captured bands span mixed Chinese and ASCII runs. See `artifacts/renderer-rows-native.log`, `artifacts/protocols-native.xml`, and `artifacts/native-continuous-backgrounds.png`.
+
+### Manual GUI acceptance
+
+Manual GUI acceptance was not performed for this change.
