@@ -1,4 +1,4 @@
-import { SNAPSHOT_VERSION, type GitView, type SnapshotPreferences, type WorkspaceSnapshot } from "../workspace-snapshot";
+import { SNAPSHOT_VERSION, type SnapshotPreferences, type WorkspaceSnapshot } from "../workspace-snapshot";
 import type { RepositoryPreferences } from "../repository-preferences";
 import type { TilingState } from "../tiling";
 import type { FilesState } from "./files";
@@ -12,7 +12,6 @@ export function buildWorkspaceSnapshot(input: {
   activeTabId: string | null;
   workspaceKey: string;
   repositoryPreferences: RepositoryPreferences;
-  gitViews: Record<string, { open: GitView[]; selected: GitView | null }>;
   files: Record<string, FilesState>;
   expanded: boolean;
   sidebarWidth: number;

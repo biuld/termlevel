@@ -7,7 +7,7 @@ import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import { buildPathTree } from "../changes-tree";
 import type { GitCommitDetail, GitCommitFile } from "../git-types";
-import { fileLineStats, statusColor } from "./common";
+import { patchLineStatsByFile, statusColor } from "./common";
 
 export function LineDelta(props: { additions: number; deletions: number; binary?: boolean; testID?: string }) {
   return <View testID={props.testID} class="shrink-0 flex-row items-center gap-1">
@@ -42,6 +42,25 @@ export function CommitChangedFiles(props: {
   const viewMode = signal<"tree" | "list">("tree");
   const expanded = signal<string[]>([]);
   const fileTree = computed(() => buildPathTree(props.detail()?.files ?? []));
+  const expandedSet = computed(() => new Set(expanded()));
+  const statsByPath = computed(() => {
+    const current = props.detail();
+    const map = new Map<string, { additions: number; deletions: number; binary: boolean }>();
+    if (!current) return map;
+    let parsed: Map<string, { additions: number; deletions: number }> | null = null;
+    for (const file of current.files) {
+      if (file.binary) {
+        map.set(file.path, { additions: 0, deletions: 0, binary: true });
+      } else if (typeof file.additions === "number" || typeof file.deletions === "number") {
+        map.set(file.path, { additions: file.additions ?? 0, deletions: file.deletions ?? 0, binary: false });
+      } else {
+        if (!parsed) parsed = patchLineStatsByFile(current.patch);
+        const found = parsed.get(file.path);
+        if (found) map.set(file.path, { ...found, binary: false });
+      }
+    }
+    return map;
+  });
 
   // Auto-expand every directory when switching to a different commit.
   let seenOid = "";
@@ -63,7 +82,7 @@ export function CommitChangedFiles(props: {
 
   function renderTreeItem(entry: TreeEntry) {
     const file = fileTree().byId.get(entry.id);
-    const open = expanded().includes(entry.id);
+    const open = expandedSet().has(entry.id);
     const guides = Array.from({ length: entry.depth }, (_, idx) => idx);
     if (!file) {
       return <View class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
@@ -79,10 +98,7 @@ export function CommitChangedFiles(props: {
     }
     const slug = slugifyId(file.path);
     const active = () => props.selectedFile() === file.path;
-    const stats = () => {
-      const current = props.detail();
-      return current ? fileLineStats(file, current.patch) : null;
-    };
+    const stats = () => statsByPath().get(file.path) ?? null;
     const displayName = file.oldPath
       ? `${pathBasename(file.oldPath, file.oldPath)} → ${entry.label}`
       : entry.label;
@@ -106,10 +122,10 @@ export function CommitChangedFiles(props: {
       }}>{file.status}</Text>
       <Type role="caption" family="mono" tone={active() ? "foreground" : "muted-foreground"}
         class="min-w-0 flex-1" lines={1}>{displayName}</Type>
-      <If when={!!stats()}>
+      <If when={stats()}>{(s) =>
         <LineDelta testID={`${prefix}-stats-${slug}`}
-          additions={stats()!.additions} deletions={stats()!.deletions} binary={stats()!.binary} />
-      </If>
+          additions={s().additions} deletions={s().deletions} binary={s().binary} />
+      }</If>
       <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
         style={{ opacity: active() ? 1 : undefined }}>
         <Button testID={`${prefix}-open-${slug}`} accessibilityLabel="Open in Files"
@@ -126,10 +142,7 @@ export function CommitChangedFiles(props: {
     const file = rowProps.file;
     const active = () => props.selectedFile() === file().path;
     const slug = () => slugifyId(file().path);
-    const stats = () => {
-      const current = props.detail();
-      return current ? fileLineStats(file(), current.patch) : null;
-    };
+    const stats = () => statsByPath().get(file().path) ?? null;
     return <View class="group w-full" onContextMenu={(event) => props.onContextMenu?.(file(), event)}>
       <View testID={`${prefix}-${slug()}`} role="button"
         accessibilityLabel={file().path} accessibilityState={{ selected: active() }}
@@ -145,10 +158,10 @@ export function CommitChangedFiles(props: {
         <Type role="caption" family="mono" tone={active() ? "foreground" : "muted-foreground"} class="min-w-0 flex-1" lines={1}>
           {file().oldPath ? `${file().oldPath} → ${file().path}` : file().path}
         </Type>
-        <If when={!!stats()}>
+        <If when={stats()}>{(s) =>
           <LineDelta testID={`${prefix}-stats-${slug()}`}
-            additions={stats()!.additions} deletions={stats()!.deletions} binary={stats()!.binary} />
-        </If>
+            additions={s().additions} deletions={s().deletions} binary={s().binary} />
+        }</If>
         <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
           style={{ opacity: active() ? 1 : undefined }}>
           <Button testID={`${prefix}-open-${slug()}`} accessibilityLabel="Open in Files"

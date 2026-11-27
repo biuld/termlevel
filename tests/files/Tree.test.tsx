@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { buildFileTree, rememberExpanded } from "../../ui/files/tree";
+import { buildFileTree, isMarker, rememberExpanded } from "../../ui/files/tree";
 import type { DirectoryListing } from "../../ui/files/types";
 
 const root: DirectoryListing = {
@@ -25,18 +25,24 @@ test("hidden files stay out until the switch is on", () => {
   expect(shown.items.map((item) => item.label)).toEqual(["src", ".env", "readme.md"]);
 });
 
-test("a watch failure is a row on that folder", () => {
+test("a watch failure is a marker row on that folder and never collides with a file named watch", () => {
   const open = buildFileTree(
-    { "": root, src: { entries: [], truncated: false, unreadable: null } },
+    {
+      "": root,
+      src: { entries: [{ name: "watch", kind: "file", hidden: false }], truncated: false, unreadable: null },
+    },
     ["src"],
     false,
     { src: "This folder cannot be watched." },
   );
   expect(open.items[0].children?.map((item) => item.label)).toEqual([
     "This folder cannot be watched.",
-    "Empty folder",
+    "watch",
   ]);
   expect(open.items[0].children?.[0].disabled).toBe(true);
+  expect(isMarker(open.items[0].children![0].id)).toBe(true);
+  expect(isMarker(open.items[0].children![1].id)).toBe(false);
+  expect(open.items[0].children![0].id).not.toBe(open.items[0].children![1].id);
 });
 
 test("expanded paths keep the newest ones when the cap is reached", () => {

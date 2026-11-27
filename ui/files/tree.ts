@@ -8,6 +8,7 @@ const PENDING = "\0pending";
 const EMPTY = "\0empty";
 const TRUNCATED = "\0truncated";
 const ERROR = "\0error";
+const WATCH = "\0watch";
 /** Splits the visible name from a Git suffix. Tree redraws a row only when its entry changes, so the suffix is what makes an already listed row pick up a later status. */
 const GIT_MARK = "\u200b";
 
@@ -52,9 +53,10 @@ export function buildFileTree(
   git: GitOverlay | undefined = undefined,
 ): FileTree {
   const entries = new Map<string, FileEntry>();
+  const expandedSet = new Set(expanded);
   const annotate = (dir: string, items: TreeItem[]): TreeItem[] => {
     const note = watchNotes[dir];
-    return note ? [marker(dir, "watch", note), ...items] : items;
+    return note ? [marker(dir, WATCH, note), ...items] : items;
   };
   const titled = (name: string, id: string, folder: boolean) => {
     const file = git?.files.get(id);
@@ -76,7 +78,7 @@ export function buildFileTree(
         return {
           id,
           label: titled(entry.name, id, true),
-          children: expanded.includes(id) ? children(id) : [marker(id, PENDING, "Loading…")],
+          children: expandedSet.has(id) ? children(id) : [marker(id, PENDING, "Loading…")],
         };
       }
       return { id, label: titled(entry.name, id, false) };

@@ -60,7 +60,7 @@ export interface FilesReveal {
 }
 
 /** A leave that waits until unsaved edits are saved or discarded. */
-export type FilesLeave = { id: string; action: "hide" | "close" | "quit"; then?: () => void };
+export type FilesLeave = { id: string; action: "hide" | "close" | "switch" | "quit"; then?: () => void };
 
 export function createFiles(initial: Record<string, FilesState>) {
   const files = signal(initial);
@@ -73,7 +73,7 @@ export function createFiles(initial: Record<string, FilesState>) {
     files.update((all) => ({ ...all, [id]: next }));
   };
   const current = (id: string) => files()[id] ?? emptyFiles();
-  const blocked = (id: string, action: "hide" | "close", then?: () => void) => {
+  const blocked = (id: string, action: "hide" | "close" | "switch", then?: () => void) => {
     const old = files()[id];
     if (!unsaved() || !old?.showing) return false;
     leave.set({ id, action, then });
@@ -167,6 +167,12 @@ export function createFiles(initial: Record<string, FilesState>) {
     hide(id: string, then?: () => void): boolean {
       if (blocked(id, "hide", then)) return false;
       applyHide(id);
+      then?.();
+      return true;
+    },
+    /** Guards switching away from a group without clearing its remembered `showing` flag. */
+    guardSwitch(id: string, then?: () => void): boolean {
+      if (blocked(id, "switch", then)) return false;
       then?.();
       return true;
     },

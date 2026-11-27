@@ -1,4 +1,4 @@
-import { Text, token, View, type GestureResponderEvent, type JSX } from "nsh";
+import { computed, Text, token, View, type GestureResponderEvent, type JSX } from "nsh";
 import { Tree, type TreeEntry } from "nsh/base";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import { IconButton } from "../../shared/controls";
@@ -44,6 +44,8 @@ export function EditorSidebar(props: {
   onMoveResize: (event: GestureResponderEvent) => void;
   onEndResize: () => void;
 }) {
+  const expandedSet = computed(() => new Set(props.expanded));
+
   const renderItem = (entry: TreeEntry) => {
     const item = props.tree.entries.get(entry.id);
     const marker = isMarker(entry.id);
@@ -60,7 +62,7 @@ export function EditorSidebar(props: {
           style={{ left: 12 + level() * 14, pointerEvents: "none" }} />
       }</Each>
       <If when={entry.folder && !marker}>
-        <Icon name={props.expanded.includes(entry.id) ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
+        <Icon name={expandedSet().has(entry.id) ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
         <Icon name={item?.kind === "symlink" ? "file" : "folder"} size={13} color={token("icon")} />
       </If>
       <If when={!entry.folder || marker}>

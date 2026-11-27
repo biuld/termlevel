@@ -5,6 +5,7 @@ export type PendingEditorLeave =
   | { kind: "close-tab"; path: string }
   | { kind: "hide" }
   | { kind: "close" }
+  | { kind: "switch" }
   | { kind: "quit" };
 
 /** Shared unsaved-changes confirmation dialog for single-tab and multi-tab leaves. */

@@ -118,6 +118,62 @@ export function commitLineStats(detail: GitCommitDetail): { additions: number; d
   return patchLineStats(detail.patch);
 }
 
+/** Parse added/deleted line counts per file in one O(lines) pass over a commit patch. */
+export function patchLineStatsByFile(patch: string): Map<string, { additions: number; deletions: number }> {
+  const result = new Map<string, { additions: number; deletions: number }>();
+  if (!patch) return result;
+  let paths: string[] = [];
+  let inHunk = false;
+  let binary = false;
+  let additions = 0;
+  let deletions = 0;
+  const flush = () => {
+    if (binary || paths.length === 0) return;
+    const counts = { additions, deletions };
+    for (const p of paths) result.set(p, counts);
+  };
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      flush();
+      paths = [];
+      inHunk = false;
+      binary = false;
+      additions = 0;
+      deletions = 0;
+      const match = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
+      if (match) {
+        paths.push(match[1]);
+        if (match[2] !== match[1]) paths.push(match[2]);
+      }
+      continue;
+    }
+    if (line.startsWith("Binary files ") || line.startsWith("GIT binary patch")) {
+      binary = true;
+      continue;
+    }
+    if (!inHunk) {
+      if (line.startsWith("+++ b/") || line.startsWith("--- a/")) {
+        const p = line.slice(6).replace(/\t.*$/, "");
+        if (p && !paths.includes(p)) paths.push(p);
+      } else if (line.startsWith("rename to ") || line.startsWith("copy to ")) {
+        const p = line.slice(line.indexOf("to ") + 3);
+        if (p && !paths.includes(p)) paths.push(p);
+      } else if (line.startsWith("rename from ") || line.startsWith("copy from ")) {
+        const p = line.slice(line.indexOf("from ") + 5);
+        if (p && !paths.includes(p)) paths.push(p);
+      } else if (line.startsWith("@@")) {
+        inHunk = true;
+      }
+      continue;
+    }
+    if (line.startsWith("@@")) continue;
+    if (line.startsWith("+") && !line.startsWith("+++")) additions++;
+    else if (line.startsWith("-") && !line.startsWith("---")) deletions++;
+  }
+  flush();
+  return result;
+}
+
 export function fileLineStats(
   file: GitCommitFile,
   patch: string,

@@ -1,7 +1,6 @@
 import { batch, type Signal } from "nsh";
 import { groupPalette, type GroupColor } from "../../shared/theme";
 import { panes, type Pane, type TilingState } from "../tiling";
-import type { GitView } from "../workspace-snapshot";
 import { groupName } from "./initial";
 import type { Tab, TabGroup } from "./types";
 
@@ -9,7 +8,6 @@ type State<T> = Signal<T>;
 type Context = {
   groups: State<TabGroup[]>; tabs: State<Tab[]>; expanded: State<boolean>;
   workspaceKey: State<string>; layouts: State<Record<string, TilingState>>;
-  gitViews: State<Record<string, { open: GitView[]; selected: GitView | null }>>;
   activeId: () => string | null; nextSequence: () => number;
   tab: (id: string) => Tab | undefined; group: (id: string) => TabGroup | undefined;
   addTab: (id?: string | null, focus?: boolean) => unknown; closeTabs: (ids: string[]) => void;
@@ -22,7 +20,7 @@ type Context = {
 };
 
 export function groupOperations(context: Context) {
-  const { groups, tabs, expanded, workspaceKey, layouts, gitViews, activeId, nextSequence, tab, group, addTab, closeTabs, layoutOf, layoutKey, layoutSessions, placeSplit, select, forgetSession, patchGroup, nextPane, setLayout, forgetFiles } = context;
+  const { groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence, tab, group, addTab, closeTabs, layoutOf, layoutKey, layoutSessions, placeSplit, select, forgetSession, patchGroup, nextPane, setLayout, forgetFiles } = context;
   /** A palette color not already on a group, or any color once all nine are used. */
   function nextGroupColor(): GroupColor {
     const used = new Set(groups().map((item) => item.color));
@@ -52,7 +50,6 @@ export function groupOperations(context: Context) {
     const loose = layoutOf("");
     const kept = panes(groupLayout.root).find(p => p.id === groupLayout.focusedPaneId)?.sessionId ?? members[0]?.id;
     batch(() => {
-      gitViews.update(all => { const copy = { ...all }; delete copy[id]; return copy; });
       forgetFiles(id);
       tabs.update((all) => all.map((t) => t.groupId === id ? { ...t, groupId: null } : t));
       groups.update((all) => all.filter((g) => g.id !== id));
@@ -75,7 +72,6 @@ export function groupOperations(context: Context) {
 
   function closeGroup(id: string) {
     batch(() => {
-      gitViews.update(all => { const copy = { ...all }; delete copy[id]; return copy; });
       forgetFiles(id);
       closeTabs(tabs().filter(t => t.groupId === id).map(t => t.id));
       groups.update((all) => all.filter((g) => g.id !== id));

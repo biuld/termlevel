@@ -40,8 +40,6 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   tabs.set(structuralInitial);
   const runtime = createRuntimeRegistry(initialRuntime);
 
-  const savedGitViews = snapshot?.gitViews ?? {};
-  const gitViews = signal<Record<string, { open: GitView[]; selected: GitView | null }>>({});
   const repositories = createRepositoryPreferences(snapshot?.gitRepositories ?? {}, () => groups().map((group) => group.id));
   const savedFiles = snapshot?.files ?? {};
   const fileViews = createFiles({});
@@ -158,7 +156,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   }
 
   function leaveActiveEditor(
-    target: { kind: "files"; id: string } | { kind: "standalone" } | { kind: "terminal" },
+    target: { kind: "files"; id: string } | { kind: "standalone" } | { kind: "terminal"; groupKey: string } | { kind: "switch-workspace"; id: string },
     proceed: () => void,
   ): boolean {
     if (editorShowing() && target.kind !== "standalone" && standalone.unsaved()) {
@@ -168,10 +166,13 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     if (
       filesShowing()
       && currentKey
-      && !(target.kind === "files" && target.id === currentKey)
+      && !((target.kind === "files" || target.kind === "switch-workspace") && target.id === currentKey)
       && fileViews.unsaved()
     ) {
-      return fileViews.hide(currentKey, proceed);
+      const leavingSameGroup = target.kind === "terminal" && target.groupKey === currentKey;
+      return leavingSameGroup
+        ? fileViews.hide(currentKey, proceed)
+        : fileViews.guardSwitch(currentKey, proceed);
     }
     proceed();
     return true;
@@ -192,7 +193,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
 
   function selectGroup(id: string) {
     if (!group(id)) return;
-    leaveActiveEditor({ kind: "files", id }, () => {
+    leaveActiveEditor({ kind: "switch-workspace", id }, () => {
       batch(() => {
         standalone.hide();
         workspaceKey.set(id);
@@ -207,11 +208,9 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
 
   function selectUngrouped() {
     if (workspaceKey() === "" && !editorShowing()) return;
-    leaveActiveEditor({ kind: "terminal" }, () => {
+    leaveActiveEditor({ kind: "switch-workspace", id: "" }, () => {
       batch(() => {
         standalone.hide();
-        const oldKey = workspaceKey();
-        if (oldKey) fileViews.hide(oldKey);
         workspaceKey.set("");
         if (!layoutOf("").root) {
           const first = tabs().find((item) => !item.groupId);
@@ -296,12 +295,9 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     if (!currentTab) return;
     const observedRevision = runtime.peek(id).statusRevision;
     batch(() => {
-      const previousKey = workspaceKey();
       const key = layoutKey(currentTab.groupId);
       standalone.hide();
-      if (key && gitViews()[key]?.selected) gitViews.update((all) => ({ ...all, [key]: { ...all[key], selected: null } }));
-      if (previousKey) fileViews.hide(previousKey);
-      if (key && key !== previousKey) fileViews.hide(key);
+      if (key) fileViews.hide(key);
       if (workspaceKey() !== key) workspaceKey.set(key);
       const state = layoutOf(key);
       const open = panes(state.root);
@@ -332,8 +328,9 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   }
 
   function select(id: string, acknowledge = true) {
-    if (!tabStructural(id)) return;
-    leaveActiveEditor({ kind: "terminal" }, () => applySelect(id, acknowledge));
+    const currentTab = tabStructural(id);
+    if (!currentTab) return;
+    leaveActiveEditor({ kind: "terminal", groupKey: layoutKey(currentTab.groupId) }, () => applySelect(id, acknowledge));
   }
 
   function addTab(groupId: string | null = null, focus = true, directory = "") {
@@ -416,7 +413,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   function closeCleanExit(id: string) { closeTab(id); }
 
   const { addGroup, ungroup, closeGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder } = groupOperations({
-    groups, tabs, expanded, workspaceKey, layouts, gitViews, activeId, nextSequence: () => ++sequence,
+    groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence: () => ++sequence,
     tab: tabStructural, group, addTab, closeTabs, layoutOf, layoutKey, layoutSessions: tilingOps.layoutSessions,
     placeSplit: tilingOps.placeSplit, select, forgetSession: tilingOps.forgetSession, patchGroup,
     nextPane: tilingOps.nextPane, setLayout, forgetFiles: fileViews.forget,
@@ -430,7 +427,6 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       activeTabId: activeId(),
       workspaceKey: workspaceKey(),
       repositoryPreferences: repositories.repositoryPreferences(),
-      gitViews: gitViews(),
       files: fileViews.files(),
       expanded: expanded(),
       sidebarWidth: sidebarWidth(),
@@ -447,7 +443,6 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   if (snapshot) {
     // Restoring saved Editor views happens after the initial selection, which
     // otherwise counts as choosing a terminal and closes it.
-    void savedGitViews;
     fileViews.files.set(savedFiles);
     if (!snapshot.workspaceKey || group(snapshot.workspaceKey)) workspaceKey.set(snapshot.workspaceKey);
     for (const saved of snapshot.groups) {
@@ -458,7 +453,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   return {
     tabs, groups, activeId, activeTab, expanded, sidebarWidth, fontSize, scrollback, clipboardRead, workspaceKey, snapshot: snapshotFile,
     ...links,
-    ...repositories, gitViews, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles, revealFileInGroup,
+    ...repositories, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles, revealFileInGroup,
     openFilesTab: fileViews.openTab, closeFilesTab: fileViews.closeTab, setFilesMode: fileViews.setMode,
     patchFiles: fileViews.patch, filesUnsaved: fileViews.unsaved, filesDirtyPaths: fileViews.dirtyPaths, filesLeave: fileViews.leave, releaseFiles: fileViews.release, filesReveal: fileViews.revealFile, filesRevealState: fileViews.reveal, clearFilesReveal: fileViews.clearReveal,
     standaloneEditor: standalone.state, editorShowing, openEditorFile, showEditor, closeEditor,

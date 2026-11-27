@@ -81,11 +81,21 @@ export function FilesPanel(props: {
     return id && !isVirtualTab(id) ? id : null;
   });
 
-  // Selecting or revealing a real file externally (from search, link, or Git) clears activeVirtual.
+  // Selecting or revealing a real file externally (from search, link, or Git) clears
+  // activeVirtual, while closing a background file tab leaves the active virtual tab intact.
+  let lastSelected = props.selected;
+  let lastRevealNonce = props.reveal?.nonce;
   effect(() => {
     const selected = props.selected;
-    const reveal = props.reveal?.nonce;
-    if (selected || reveal) activeVirtual.set(null);
+    const revealNonce = props.reveal?.nonce;
+    const tabs = props.openTabs;
+    const revealed = revealNonce !== undefined && revealNonce !== lastRevealNonce;
+    const switchedExplicitly = selected !== null
+      && selected !== lastSelected
+      && (lastSelected === null || tabs.includes(lastSelected));
+    lastSelected = selected;
+    lastRevealNonce = revealNonce;
+    if (revealed || switchedExplicitly) activeVirtual.set(null);
   });
 
   const tree = computed(() => buildFileTree(listings(), props.expanded, props.showHidden, watchNotes(), gitMarks()));
@@ -93,8 +103,12 @@ export function FilesPanel(props: {
 
   // Auto-close any stale directory path restored from a legacy snapshot as an open tab.
   effect(() => {
-    const entries = tree().entries;
-    const staleDirs = untracked(() => props.openTabs.filter((id) => entries.get(id)?.kind === "directory"));
+    const allListings = listings();
+    const staleDirs = untracked(() => props.openTabs.filter((id) => {
+      const parent = pathDirname(id);
+      const name = parent ? id.slice(parent.length + 1) : id;
+      return allListings[parent]?.entries.some((entry) => entry.name === name && entry.kind === "directory");
+    }));
     if (staleDirs.length > 0) {
       untracked(() => {
         for (const id of staleDirs) props.onCloseTab(id);
@@ -187,7 +201,7 @@ export function FilesPanel(props: {
     buffers,
     unsavedSignal: props.filesUnsaved,
     dirtyPathsSignal: props.filesDirtyPaths,
-    leaveSignal: props.filesLeave as Signal<{ action: "hide" | "close" | "quit" } | null>,
+    leaveSignal: props.filesLeave as Signal<{ action: "hide" | "close" | "switch" | "quit" } | null>,
     releaseLeave: props.releaseFiles,
     closeTab: closeAnyTab,
   });

@@ -24,8 +24,6 @@ export function installMenusAndKeys(options: {
     },
     "mod+w": () => {
       if (store.editorShowing() || store.filesShowing()) { store.editorActions.closeActiveTab(); return; }
-      const view = store.activeGitView();
-      if (view) { store.closeGitView(store.workspaceKey(), view); return; }
       const id = store.activeId();
       if (id) store.closeTab(id);
     },

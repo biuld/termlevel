@@ -15,17 +15,18 @@ test("switching groups, ungrouped, or terminals blocks when Files has unsaved ed
   store.selectGroup(groupB);
   expect(store.workspaceKey()).toBe("termlevel");
   expect(store.filesShowing()).toBe(true);
-  expect(store.filesLeave()?.action).toBe("hide");
+  expect(store.filesLeave()?.action).toBe("switch");
   store.releaseFiles();
   expect(store.workspaceKey()).toBe(groupB);
-  expect(store.files()["termlevel"]?.showing).toBe(false);
+  // Group A still remembers its Editor view when returning later.
+  expect(store.files()["termlevel"]?.showing).toBe(true);
 
   // Switching to Ungrouped while Files is dirty also blocks and completes on release.
   store.openFiles("termlevel");
   store.filesUnsaved.set(true);
   store.selectUngrouped();
   expect(store.workspaceKey()).toBe("termlevel");
-  expect(store.filesLeave()?.action).toBe("hide");
+  expect(store.filesLeave()?.action).toBe("switch");
   store.releaseFiles();
   expect(store.workspaceKey()).toBe("");
 
@@ -36,9 +37,20 @@ test("switching groups, ungrouped, or terminals blocks when Files has unsaved ed
   expect(store.workspaceKey()).toBe("termlevel");
   expect(store.filesShowing()).toBe(true);
   expect(store.filesLeave()?.id).toBe("termlevel");
+  expect(store.filesLeave()?.action).toBe("switch");
   store.releaseFiles();
   expect(store.workspaceKey()).toBe(groupB);
   expect(store.activeId()).toBe(tabB);
+
+  // Selecting a terminal in the SAME group hides Files after release.
+  const tabA = store.tabs().find((tab) => tab.groupId === "termlevel")!.id;
+  store.openFiles("termlevel");
+  store.filesUnsaved.set(true);
+  store.select(tabA);
+  expect(store.filesLeave()?.action).toBe("hide");
+  store.releaseFiles();
+  expect(store.files()["termlevel"]?.showing).toBe(false);
+  expect(store.activeId()).toBe(tabA);
 
   // Selecting an ungrouped terminal blocks too.
   store.openFiles("termlevel");

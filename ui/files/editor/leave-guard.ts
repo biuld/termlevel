@@ -4,7 +4,7 @@ import type { BufferStore } from "./buffer-store";
 import type { PendingEditorLeave } from "./LeaveDialog";
 
 export interface ExternalLeaveSignal {
-  action: "hide" | "close" | "quit";
+  action: "hide" | "close" | "switch" | "quit";
 }
 
 /**
