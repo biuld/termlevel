@@ -7,6 +7,7 @@
 | 2026-11-19 | File toolbar save action |
 | 2026-11-25 | Files.relative and editor reveal |
 | 2026-11-27 | Multi-tab DockArea editor and unified StandaloneEditor |
+| 2026-11-27 | Unified 3-in-1 group Editor (Files, Changes and History) |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -77,3 +78,19 @@ Based on uncommitted changes. Group Files and the ungrouped `StandaloneEditor` n
 ### Unverified
 
 - Native macOS AppKit automation and manual GUI acceptance of `DockArea` drag-to-split gestures, tab bar horizontal scrolling, tree right-edge drag resizing, light/dark surface contrast, and `⌘S` / `⌘F` / `⌘W` / `⌘\` keyboard routing remain unverified.
+
+## 2026-11-27 · Unified 3-in-1 group Editor (Files, Changes and History)
+
+Based on uncommitted changes on `24d444e`. Merged per-group Files, Git Changes, and Git History into one unified `Editor` workspace (`titlebar-editor` in the 40 pt window bar, one `Editor` tab per group in the sidebar, a collapsible 3-mode left sidebar switching between `Files`, `Changes`, and `History`, and one shared right-hand `DockArea` hosting source/preview tabs alongside reusable preview and pinned Diff / Commit tabs). Legacy `gitViews` and `dashboards` snapshots migrate into `files[id]` with `panelMode`.
+
+### Commands
+
+- `./scripts/nsh check`: passed (Rust check + TypeScript check + native crate build).
+- `./scripts/nsh build`: passed (bundled `App.tsx` into `.nsh/out`).
+- `./scripts/nsh test`: **440/440 passed, 0 failed** across all Rust and headless TSX suites, including:
+  - `tests/files/UnifiedWorkspace.test.tsx` (1/1): single `titlebar-editor` entry, single `files-tab-termlevel` sidebar tab, `Files` ↔ `Changes` ↔ `History` mode switching while preserving unsaved source edits, reusable Diff and Commit preview tabs (`editor-tab-diff-preview`, `editor-tab-commit-preview`), pinning Diff and Commit tabs, opening source files from Diff into the same `DockArea`, toggling the collapsible `Branches & Worktrees` drawer, independent Git read leases under simulated per-lease cancellation, and auto-closing stale directory tabs from legacy snapshots.
+  - Updated `tests/workspace/App.test.tsx` (22/22), `tests/workspace/FilesEntry.test.tsx`, `tests/workspace/PreviewIsolation.test.tsx`, `tests/workspace/Persistence.test.tsx` (15/15), and `tests/workspace/Snapshot.test.tsx` covering the single Editor entry, preview isolation for Files and Git modes, and `gitViews` / `dashboards` snapshot migration.
+
+### Unverified
+
+- Native macOS AppKit automation (`tests/native/GitLive.acceptance.tsx`, `tests/screenshots/Preview.acceptance.tsx`) and manual GUI acceptance of the 3-mode sidebar resizing, Commit Detail nested splits inside `DockArea`, preview tab double-click pinning, and live Git operations remain unverified.

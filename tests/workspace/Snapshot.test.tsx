@@ -84,7 +84,8 @@ test("a file view is kept when its paths stay under the group", () => {
     },
   }));
   expect(snapshot!.files?.["group-1"]).toEqual({
-    open: true, showing: true, showHidden: true, treeOpen: true, expanded: ["src"], openTabs: ["src/main.ts"], selected: "src/main.ts",
+    open: true, showing: true, showHidden: true, treeOpen: true, panelMode: "files",
+    expanded: ["src"], openTabs: ["src/main.ts"], selected: "src/main.ts",
   });
   expect(snapshot!.files?.missing).toBe(undefined);
 
@@ -93,14 +94,36 @@ test("a file view is kept when its paths stay under the group", () => {
     groups: [{ id: "group-1", title: "work", cwd: "/work", color: "blue", collapsed: false }],
     files: {
       "group-1": {
-        open: true, showing: true, showHidden: false, treeOpen: false,
+        open: true, showing: true, showHidden: false, treeOpen: false, panelMode: "history",
         expanded: [], openTabs: ["a.ts", "../bad", "b.ts", "a.ts"], selected: "b.ts",
       },
     },
   }));
   expect(multi!.files?.["group-1"]).toEqual({
-    open: true, showing: true, showHidden: false, treeOpen: false,
+    open: true, showing: true, showHidden: false, treeOpen: false, panelMode: "history",
     expanded: [], openTabs: ["a.ts", "b.ts"], selected: "b.ts",
+  });
+
+  const migratedGitViews = parseSnapshot(JSON.stringify({
+    version: 1,
+    groups: [{ id: "group-1", title: "work", cwd: "/work", color: "blue", collapsed: false }],
+    gitViews: {
+      "group-1": { open: ["changes", "history"], selected: "history" },
+    },
+  }));
+  expect(migratedGitViews!.files?.["group-1"]).toEqual({
+    open: true, showing: true, showHidden: false, treeOpen: true, panelMode: "history",
+    expanded: [], openTabs: [], selected: null,
+  });
+
+  const migratedDashboards = parseSnapshot(JSON.stringify({
+    version: 1,
+    groups: [{ id: "group-2", title: "play", cwd: "/play", color: "green", collapsed: false }],
+    dashboards: ["group-2"],
+  }));
+  expect(migratedDashboards!.files?.["group-2"]).toEqual({
+    open: true, showing: true, showHidden: false, treeOpen: true, panelMode: "changes",
+    expanded: [], openTabs: [], selected: null,
   });
 });
 

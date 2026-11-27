@@ -7,8 +7,9 @@ test("Ungrouped switches context even without an ungrouped terminal", async () =
   await app.press("id:tab-home");
   await app.keyboard.press("mod+w");
   await app.press("id:tab-prototype");
-  await app.press("id:titlebar-git");
-  await app.chooseMenuItem("Changes");
+  await app.press("id:titlebar-editor");
+  await app.waitFor("id:files-view");
+  await app.press("id:editor-mode-changes");
   await app.press("id:toggle-sidebar");
   await app.press("id:workspace-ungrouped");
   await app.waitFor("id:empty-state");
@@ -20,36 +21,34 @@ test("Ungrouped switches context even without an ungrouped terminal", async () =
   await app.press("id:group-termlevel");
   await app.rightClick("id:group-termlevel");
   await app.press("id:group-editor-open-workspace");
-  await app.waitFor("id:git-view");
+  await app.waitFor("id:files-view");
   app.dispose();
 });
 
-test("Git menu opens one view per group and returns to the preserved terminal", async () => {
+test("Editor opens one unified view per group and returns to the preserved terminal", async () => {
   const app = await open("./fixtures/PreviewApp.tsx", options);
   await app.type("id:terminal-prototype", "echo git-keeps-session");
   await app.keyboard.press("enter");
-  await app.press("id:titlebar-git");
-  await app.chooseMenuItem("Changes");
-  await app.waitFor("id:git-tab-termlevel-changes");
-  expect(app.texts()).toContain("Changes · Termlevel");
-  await app.press("id:titlebar-git");
-  await app.chooseMenuItem("Changes");
-  expect(app.count("id:git-tab-termlevel-changes")).toBe(1);
-  await app.press("id:titlebar-git");
-  await app.chooseMenuItem("History");
-  await app.waitFor("id:git-tab-termlevel-history");
-  expect(app.texts()).toContain("History · Termlevel");
+  await app.press("id:titlebar-editor");
+  await app.waitFor("id:files-tab-termlevel");
+  expect(app.texts()).toContain("Editor · Termlevel");
+  await app.press("id:editor-mode-changes");
+  await app.waitFor("id:changes-sidebar");
+  await app.press("id:titlebar-editor");
+  expect(app.count("id:files-tab-termlevel")).toBe(1);
+  await app.press("id:editor-mode-history");
+  await app.waitFor("id:history-panel");
   await app.press("id:tab-colors");
-  await app.press("id:titlebar-git");
-  await app.chooseMenuItem("Changes");
-  await app.waitFor("id:git-tab-playground-changes");
+  await app.press("id:titlebar-editor");
+  await app.waitFor("id:files-tab-playground");
   await app.rightClick("id:group-termlevel");
   await app.press("id:group-editor-open-workspace");
-  expect(app.shows("id:git-view")).toBe(true);
-  await app.press("id:close-git-termlevel-history");
-  expect(app.shows("id:git-tab-termlevel-history")).toBe(false);
+  expect(app.shows("id:files-view")).toBe(true);
+  await app.press("id:close-files-termlevel");
+  expect(app.shows("id:files-tab-termlevel")).toBe(false);
   await app.waitFor("text:git-keeps-session");
-  await app.press("id:git-tab-termlevel-changes");
+  await app.press("id:titlebar-editor");
+  await app.waitFor("id:files-view");
   await app.press("id:titlebar-new-terminal");
   await app.waitFor("id:terminal-tab-1");
   await app.press("id:group-termlevel");
@@ -57,27 +56,23 @@ test("Git menu opens one view per group and returns to the preserved terminal", 
   app.dispose();
 });
 
-test("compact sidebar keeps open Git tabs accessible and counts them in a folded group", async () => {
+test("compact sidebar keeps the open Editor tab accessible and counts it in a folded group", async () => {
   const app = await open("./fixtures/PreviewApp.tsx", options);
-  await app.press("id:titlebar-git");
-  await app.chooseMenuItem("Changes");
-  await app.press("id:titlebar-git");
-  await app.chooseMenuItem("History");
+  await app.press("id:titlebar-editor");
+  await app.waitFor("id:files-tab-termlevel");
+  await app.press("id:editor-mode-changes");
   await app.press("id:tab-prototype");
   await app.press("id:toggle-sidebar");
-  expect(app.shows("id:git-tab-termlevel-changes")).toBe(true);
-  expect(app.shows("id:git-tab-termlevel-history")).toBe(true);
-  await app.press("id:git-tab-termlevel-changes");
-  await app.waitFor("id:git-view");
+  expect(app.shows("id:files-tab-termlevel")).toBe(true);
+  await app.press("id:files-tab-termlevel");
+  await app.waitFor("id:files-view");
   await app.press("id:toggle-sidebar");
   await app.press("id:group-termlevel");
   await app.press("id:toggle-sidebar");
-  expect(app.shows("id:git-tab-termlevel-changes")).toBe(true);
-  expect(app.shows("id:git-tab-termlevel-history")).toBe(false);
-  expect(app.texts()).toContain("+3");
+  expect(app.shows("id:files-tab-termlevel")).toBe(true);
+  expect(app.texts()).toContain("+2");
   await app.press("id:group-hidden-termlevel");
-  expect(app.shows("id:git-tab-termlevel-history")).toBe(true);
-  await app.press("id:git-tab-termlevel-history");
+  await app.press("id:editor-mode-history");
   await app.waitFor("id:history-panel");
   app.dispose();
 });
@@ -127,7 +122,7 @@ test("resizing updates the layout before release and hover still opens the sideb
   expect(app.count("id:terminal-prototype")).toBe(1);
 });
 
-test("the compact rail opens Git and keeps terminal output", async () => {
+test("the compact rail opens Editor and keeps terminal output", async () => {
   const app = await open("./fixtures/PreviewApp.tsx", { ...options, width: 640, height: 480 });
   await app.type("id:terminal-prototype", "echo hover-retains-output");
   await app.keyboard.press("enter");
@@ -135,12 +130,11 @@ test("the compact rail opens Git and keeps terminal output", async () => {
   expect(app.shows("id:session-path")).toBe(true);
   expect(app.shows("id:group-termlevel")).toBe(true);
   await app.hover("id:sidebar-panel");
-  await app.press("id:titlebar-git");
-  await app.chooseMenuItem("Changes");
-  await app.waitFor("id:git-view");
+  await app.press("id:titlebar-editor");
+  await app.waitFor("id:files-view");
   expect(app.shows("id:session-path")).toBe(false);
   await app.keyboard.press("mod+w");
-  expect(app.shows("id:git-view")).toBe(false);
+  expect(app.shows("id:files-view")).toBe(false);
   await app.hover("id:session-toolbar");
   await app.waitFor("text:hover-retains-output");
   expect(app.count("id:terminal-prototype")).toBe(1);

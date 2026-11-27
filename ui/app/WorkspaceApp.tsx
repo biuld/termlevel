@@ -167,10 +167,8 @@ export function WorkspaceApp(props: {
     title: store.editorShowing()
       ? `${editorTitle()} — Editor — Termlevel`
       : store.filesShowing()
-        ? `Files — ${titleGroup()} — Termlevel`
-        : store.canvasBlocked()
-          ? `${store.activeGitView() === "changes" ? "Changes" : "History"} — ${titleGroup()} — Termlevel`
-          : `${store.activeTab()?.title ?? "Termlevel"} — Termlevel`,
+        ? `Editor — ${titleGroup()} — Termlevel`
+        : `${store.activeTab()?.title ?? "Termlevel"} — Termlevel`,
   }));
 
   function edit(title: string, value: string, save: (value: string) => void) {
@@ -220,7 +218,7 @@ export function WorkspaceApp(props: {
   installMenusAndKeys({ store, actions, openCurrentFiles, openSearch, openFindInTerminal });
 
   function SidebarToggle() {
-    return <IconButton circle icon={sidebarOnRight() ? "sidebarRight" : "sidebar"}
+    return <IconButton circle icon={sidebarOnRight() ? "sidebarRight" : "sidebar"} tooltipPlacement="bottom"
       label={store.expanded() ? "Collapse sidebar" : "Expand sidebar"} testID="toggle-sidebar" onPress={actions.toggleSidebar} />;
   }
 
@@ -233,31 +231,21 @@ export function WorkspaceApp(props: {
         <View desktop={{ windowDrag: false }}><SidebarToggle /></View>
       </If>
       <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
-        <Type role="label">{store.editorShowing() ? `Editor · ${editorTitle()}` : store.filesShowing() ? `Files · ${titleGroup()}` : store.canvasBlocked() ? `${store.activeGitView() === "changes" ? "Changes" : "History"} · ${titleGroup()}` : "Termlevel"}</Type>
+        <Type role="label">{store.editorShowing() ? `Editor · ${editorTitle()}` : store.filesShowing() ? `Editor · ${titleGroup()}` : "Termlevel"}</Type>
       </View>
       <View testID="global-actions" desktop={{ windowDrag: false }} class="ml-auto flex-row items-center gap-0.5">
-        <IconButton icon="plus" label={store.workspaceKey() ? `New terminal in ${store.groupTitle(store.workspaceKey())}` : "New ungrouped terminal"} testID="titlebar-new-terminal" onPress={actions.newTerminal} />
-        <IconButton icon="gitBranch" label="Git" testID="titlebar-git" onPress={() => {
-          if (!store.workspaceKey()) {
-            void Menu.popup([{ label: "Select a tab group to open Git", disabled: true }]);
-            return;
-          }
-          void Menu.popup([
-            { label: "Changes", onSelect: () => store.openGitView("changes") },
-            { label: "History", onSelect: () => store.openGitView("history") },
-          ]);
-        }} />
-        <IconButton icon="files" label="Files" testID="titlebar-files" onPress={openCurrentFiles} />
-        <IconButton icon="folderPlus" label="New group" testID="new-group" onPress={actions.newGroup} />
-        <IconButton icon="search" label="Search" testID="search-files" onPress={openSearch} />
+        <IconButton icon="plus" tooltipPlacement="bottom" label={store.workspaceKey() ? `New terminal in ${store.groupTitle(store.workspaceKey())}` : "New ungrouped terminal"} testID="titlebar-new-terminal" onPress={actions.newTerminal} />
+        <IconButton icon="files" tooltipPlacement="bottom" label="Editor" testID="titlebar-editor" onPress={openCurrentFiles} />
+        <IconButton icon="folderPlus" tooltipPlacement="bottom" label="New group" testID="new-group" onPress={actions.newGroup} />
+        <IconButton icon="search" tooltipPlacement="bottom" label="Search" testID="search-files" onPress={openSearch} />
         <View ref={ref => { notificationAnchor = ref; }} class="relative">
-          <IconButton icon="bell" label={notifications.unread() ? `Notifications (${notifications.unread()} unread)` : "Notifications"} testID="notifications" selected={notifying()}
+          <IconButton icon="bell" tooltipPlacement="bottom" label={notifications.unread() ? `Notifications (${notifications.unread()} unread)` : "Notifications"} testID="notifications" selected={notifying()}
             onPress={() => { notifying.update(value => !value); if (notifying()) notifications.read(); }} />
           <If when={notifications.unread() > 0}>
             <View testID="notifications-unread" class="absolute right-0 top-0 h-2 w-2 rounded-full bg-primary" style={{ pointerEvents: "none" }} />
           </If>
         </View>
-        <IconButton icon="settings" label="Settings" testID="settings" onPress={actions.settings} />
+        <IconButton icon="settings" tooltipPlacement="bottom" label="Settings" testID="settings" onPress={actions.settings} />
         <If when={sidebarOnRight()}><SidebarToggle /></If>
       </View>
     </View>

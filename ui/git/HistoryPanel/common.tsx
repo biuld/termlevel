@@ -223,6 +223,7 @@ export type HistoryProps = {
   root?: () => string;
   refreshTick?: () => number;
   rescan?: () => void;
+  onCommitChosen?: (oid: string) => void;
   workspace: Workspace;
   git: GitTransport;
   preview: boolean;

@@ -1,7 +1,7 @@
 import { batch, computed, effect, signal, token } from "nsh";
 import { Runtime, Sessions } from "termlevel/native";
 import { geometry, minimum, panes, updateNode, type Pane, type Rect, type Size, type TilingState } from "../tiling";
-import type { GitView, SnapshotPreferences, WorkspaceSnapshot } from "../workspace-snapshot";
+import type { EditorPanelMode, GitView, SnapshotPreferences, WorkspaceSnapshot } from "../workspace-snapshot";
 import { createRepositoryPreferences } from "../repository-preferences";
 import { swapTerminal } from "./swap-terminal";
 import { createFiles } from "./files";
@@ -40,8 +40,8 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   tabs.set(structuralInitial);
   const runtime = createRuntimeRegistry(initialRuntime);
 
-  const savedGitViews = snapshot?.gitViews ?? Object.fromEntries((snapshot?.dashboards ?? []).map((id) => [id, { open: ["changes" as const], selected: "changes" as const }]));
-  const gitViews = signal<Record<string, { open: GitView[]; selected: GitView | null }>>(savedGitViews);
+  const savedGitViews = snapshot?.gitViews ?? {};
+  const gitViews = signal<Record<string, { open: GitView[]; selected: GitView | null }>>({});
   const repositories = createRepositoryPreferences(snapshot?.gitRepositories ?? {}, () => groups().map((group) => group.id));
   const savedFiles = snapshot?.files ?? {};
   const fileViews = createFiles({});
@@ -57,10 +57,14 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     closeActiveTab: () => activeEditorTarget?.closeActiveTab(),
     toggleTree: () => activeEditorTarget?.toggleTree?.(),
   };
-  const activeGitView = computed(() => gitViews()[workspaceKey()]?.selected ?? null);
   const filesShowing = computed(() => !!fileViews.files()[workspaceKey()]?.showing);
+  const activeGitView = computed<GitView | null>(() => {
+    const view = fileViews.files()[workspaceKey()];
+    if (!view?.showing) return null;
+    return view.panelMode === "changes" || view.panelMode === "history" ? view.panelMode : null;
+  });
   const editorShowing = computed(() => workspaceKey() === "" && standalone.state().showing);
-  const canvasBlocked = computed(() => activeGitView() !== null || filesShowing() || editorShowing());
+  const canvasBlocked = computed(() => filesShowing() || editorShowing());
   // A sidebar choice outside the current split fills the canvas alone. The split tree stays put.
   const foreground = signal<string | null>(null);
   const tabsById = computed(() => new Map(tabs().map((t) => [t.id, t])));
@@ -159,7 +163,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       standalone.hide();
       workspaceKey.set(id);
       patchGroup(id, { collapsed: false });
-      if (!gitViews()[id]?.selected && !layoutOf(id).root) {
+      if (!fileViews.files()[id]?.showing && !layoutOf(id).root) {
         const first = tabs().find((item) => item.groupId === id);
         if (first) select(first.id);
       }
@@ -178,26 +182,15 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   }
 
   function openGitView(kind: GitView, id = workspaceKey()) {
-    if (!group(id)) return;
-    batch(() => {
-      selectGroup(id);
-      standalone.hide();
-      fileViews.hide(id);
-      gitViews.update((all) => {
-        const old = all[id] ?? { open: [], selected: null };
-        return { ...all, [id]: { open: old.open.includes(kind) ? old.open : [...old.open, kind], selected: kind } };
-      });
-    });
+    openFiles(id, kind);
   }
 
-  function openFiles(id = workspaceKey()) {
+  function openFiles(id = workspaceKey(), mode?: EditorPanelMode) {
     if (!group(id)) return;
     batch(() => {
       selectGroup(id);
       standalone.hide();
-      const old = gitViews()[id];
-      if (old?.selected) gitViews.update((all) => ({ ...all, [id]: { ...old, selected: null } }));
-      fileViews.show(id);
+      fileViews.show(id, mode);
     });
   }
 
@@ -209,8 +202,6 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       if (!fileViews.openRelative(id, relative, line, column)) return;
       opened = true;
       selectGroup(id);
-      const old = gitViews()[id];
-      if (old?.selected) gitViews.update((all) => ({ ...all, [id]: { ...old, selected: null } }));
     });
     return opened;
   }
@@ -226,11 +217,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       }
       if (!standalone.openFile(path, line, column)) return;
       opened = true;
-      if (key) {
-        fileViews.hide(key);
-        const old = gitViews()[key];
-        if (old?.selected) gitViews.update((all) => ({ ...all, [key]: { ...old, selected: null } }));
-      }
+      if (key) fileViews.hide(key);
       workspaceKey.set("");
     });
     return opened;
@@ -244,11 +231,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
         fileViews.hide(key);
         return;
       }
-      if (key) {
-        fileViews.hide(key);
-        const old = gitViews()[key];
-        if (old?.selected) gitViews.update((all) => ({ ...all, [key]: { ...old, selected: null } }));
-      }
+      if (key) fileViews.hide(key);
       workspaceKey.set("");
       standalone.show();
     });
@@ -262,11 +245,8 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     fileViews.close(id);
   }
 
-  function closeGitView(id: string, kind: GitView) {
-    const old = gitViews()[id];
-    if (!old || !old.open.includes(kind)) return;
-    const open = old.open.filter((view) => view !== kind);
-    gitViews.update((all) => ({ ...all, [id]: { open, selected: old.selected === kind ? null : old.selected } }));
+  function closeGitView(id: string, _kind: GitView) {
+    fileViews.close(id);
   }
 
   function select(id: string, acknowledge = true) {
@@ -364,8 +344,8 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       const keys = new Set(valid.map((id) => layoutKey(tabStructural(id)?.groupId)));
       tabs.update((all) => all.filter((t) => !closing.has(t.id)));
       for (const key of keys) tilingOps.pruneLayout(key, closing);
-      // A background shell exiting must not replace the selected Git view.
-      if (activeGitView()) return;
+      // A background shell exiting must not replace the open Editor view.
+      if (filesShowing()) return;
       const active = layoutOf(workspaceKey());
       const still = panes(active.root);
       if (still.length) {
@@ -416,9 +396,9 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   // and do not acknowledge program status the user has not seen.
   if (initialActiveId) select(initialActiveId, false);
   if (snapshot) {
-    // Restoring saved Git views happens after the initial selection, which
+    // Restoring saved Editor views happens after the initial selection, which
     // otherwise counts as choosing a terminal and closes it.
-    gitViews.set(savedGitViews);
+    void savedGitViews;
     fileViews.files.set(savedFiles);
     if (!snapshot.workspaceKey || group(snapshot.workspaceKey)) workspaceKey.set(snapshot.workspaceKey);
     for (const saved of snapshot.groups) {
@@ -430,7 +410,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     tabs, groups, activeId, activeTab, expanded, sidebarWidth, fontSize, scrollback, clipboardRead, workspaceKey, snapshot: snapshotFile,
     ...links,
     ...repositories, gitViews, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles, revealFileInGroup,
-    openFilesTab: fileViews.openTab, closeFilesTab: fileViews.closeTab,
+    openFilesTab: fileViews.openTab, closeFilesTab: fileViews.closeTab, setFilesMode: fileViews.setMode,
     patchFiles: fileViews.patch, filesUnsaved: fileViews.unsaved, filesLeave: fileViews.leave, releaseFiles: fileViews.release, filesReveal: fileViews.revealFile, filesRevealState: fileViews.reveal, clearFilesReveal: fileViews.clearReveal,
     standaloneEditor: standalone.state, editorShowing, openEditorFile, showEditor, closeEditor,
     selectStandaloneTab: standalone.selectTab, closeStandaloneTab: standalone.closeTab, setStandaloneTabs: standalone.setTabs,

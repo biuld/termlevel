@@ -37,7 +37,7 @@ export function buildWorkspaceSnapshot(input: {
     workspaceKey: input.workspaceKey,
     dashboards: [],
     gitRepositories: Object.fromEntries(Object.entries(input.repositoryPreferences).filter(([id]) => validGroups.has(id))),
-    gitViews: Object.fromEntries(Object.entries(input.gitViews).filter(([id]) => validGroups.has(id))),
+    gitViews: {},
     files: Object.fromEntries(Object.entries(input.files).filter(([id]) => validGroups.has(id))),
     expanded: input.expanded,
     sidebarWidth: input.sidebarWidth,

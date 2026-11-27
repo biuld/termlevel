@@ -69,7 +69,7 @@ export function installMenusAndKeys(options: {
     { label: "File", submenu: [
       { label: "New terminal", shortcut: "mod+t", onSelect: actions.newTerminal },
       { label: "New group…", shortcut: "mod+shift+g", onSelect: actions.newGroup },
-      { label: "Files", onSelect: openCurrentFiles },
+      { label: "Editor", onSelect: openCurrentFiles },
       { label: "Save", shortcut: "mod+s", onSelect: shortcuts["mod+s"] },
       { type: "separator" },
       { label: "Close terminal or tab", shortcut: "mod+w", onSelect: shortcuts["mod+w"] },

@@ -7,18 +7,10 @@ const preview = {
   colorScheme: "dark" as const,
 };
 
-async function openGit(app: Awaited<ReturnType<typeof open>>, item: string) {
-  for (let attempt = 0; attempt < 6; attempt++) {
-    await app.press("id:titlebar-git");
-    await app.wait(200);
-    try {
-      await app.chooseMenuItem(item);
-      return;
-    } catch (error) {
-      if (!String(error).includes("no context menu")) throw error;
-    }
-  }
-  throw new Error(`The Git menu did not show ${item}`);
+async function openEditorMode(app: Awaited<ReturnType<typeof open>>, mode: "files" | "changes" | "history") {
+  await app.press("id:titlebar-editor");
+  await app.waitFor("id:files-view");
+  if (mode !== "files") await app.press(`id:editor-mode-${mode}`);
 }
 
 test("capture workspace, search and group editing", async () => {
@@ -55,8 +47,8 @@ test("capture Git Changes", async () => {
   const app = await open("./tests/screenshots/ScreenshotApp.tsx", preview);
   try {
     await app.waitFor("id:terminal-prototype");
-    await openGit(app, "Changes");
-    await app.waitFor("id:git-view");
+    await openEditorMode(app, "changes");
+    await app.waitFor("id:changes-sidebar");
     await app.wait(500);
     await app.screenshot("docs/assets/screenshots/05-git-changes.png");
   } finally {
@@ -68,7 +60,7 @@ test("capture Git History", async () => {
   const app = await open("./tests/screenshots/ScreenshotApp.tsx", preview);
   try {
     await app.waitFor("id:terminal-prototype");
-    await openGit(app, "History");
+    await openEditorMode(app, "history");
     await app.waitFor("text:Merge feature/tiling");
     await app.wait(500);
     await app.screenshot("docs/assets/screenshots/06-git-history.png");
@@ -81,7 +73,7 @@ test("capture Files", async () => {
   const app = await open("./tests/screenshots/ScreenshotApp.tsx", preview);
   try {
     await app.waitFor("id:terminal-prototype");
-    await app.press("id:titlebar-files");
+    await openEditorMode(app, "files");
     await app.waitFor("id:files-panel");
     await app.waitFor("id:file-README-md");
     await app.press("id:file-README-md");

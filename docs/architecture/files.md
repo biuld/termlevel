@@ -1,28 +1,28 @@
-# Files
+# Files and unified Editor
 
-The Files view browses the current group directory and edits its text files. It is a group tool view like Changes and History: it covers the split canvas while open, but terminals keep running underneath and no session is created or closed. This document describes the implemented behavior. Related ownership is in [terminal](terminal.md) and [Git](git.md); visual rules are in [UI design](../design/ui.md). The evidence policy is in [validation](../validation/README.md); dated Files evidence is in [files](../validation/files.md).
+The group Editor view (`FilesWorkspace` / `FilesPanel`) unifies file browsing and editing, Git working-tree Changes, and Git History inside one per-group workspace. It covers the split canvas while open, while terminals keep running underneath and no session is created or closed. This document describes the implemented behavior. Related ownership is in [terminal](terminal.md) and [Git](git.md); visual rules are in [UI design](../design/ui.md). The evidence policy is in [validation](../validation/README.md); dated Files evidence is in [files](../validation/files.md).
 
 ## Purpose and non-goals
 
-Files is rooted at the group's `cwd`. It lists one directory level at a time, opens UTF-8 text files up to 512 KiB, saves them explicitly, previews selected media and documents, and shows the same Git status letters as Changes. It also exposes a small set of system file actions.
+The Files mode is rooted at the group's `cwd`. It lists one directory level at a time, opens UTF-8 text files up to 512 KiB, saves them explicitly, previews selected media and documents, and shows the same Git status letters as Changes. It also exposes a small set of system file actions. Alongside Files, the collapsible left sidebar switches between **Files**, **Changes**, and **History**, while the shared right-hand `DockArea` hosts source/preview tabs, working-tree Diff tabs, and Commit Detail tabs together.
 
 It does not provide rename, create, multi-select, drag-to-terminal, recursive tree search, a language server, remote or SSH filesystems, Quick Look or permanent deletion. It does not follow the terminal's live working directory to change the root, and it does not watch directories recursively. PDF, Office documents, archives and other unsupported files offer an action to open them in the default application. Directory watching is implemented only on macOS; other platforms keep manual refresh.
 
 ## Placement
 
-Files is opened from the title-bar Files button, the File menu, or a group's options. It requires a selected group. When the workspace has no group, the menu reports that a group must be selected. Once opened, a Files tab appears in the sidebar next to Changes and History.
+The unified Editor is opened from the single title-bar **Editor** button (`titlebar-editor`), the File menu, or a group's options. It requires a selected group. When the workspace has no group, the menu reports that a group must be selected. Once opened, one **Editor** tab appears in that group's sidebar section.
 
-Opening a changed file from Changes or History also opens Files. Return or a double press on a file in the Changes tree, a double press or the Open in Files action on a History changed file, and the Open in Files control beside either patch select that file, expand its parent directories, and replace the Git view on the canvas. A hidden path turns on showing hidden files. The repository path is mapped onto the group directory, including a `~` group path and the `/tmp` / `/private/tmp` aliases. A History file outside the group directory opens in the ungrouped standalone editor instead; a Changes file outside the group directory stays in Changes.
+Inside the group Editor, the 36 pt left sidebar header switches between `Files`, `Changes`, and `History` (`panelMode`). Single-clicking a changed file in Changes or a commit in History opens or updates a single reusable preview tab (`\0diff\0preview` or `\0commit\0preview`, shown with an italic title) in the shared `DockArea`; double-clicking the tab, using the Pin button, or choosing **Pin tab** promotes it to an independent pinned tab (`\0diff\0<repoRoot>\0<path>` or `\0commit\0<repoRoot>\0<oid>`) so multiple diffs, commits, and source files can be inspected side by side. Opening a source file from Changes or History (via double-click, Return, or the toolbar Open file button) opens or activates that file tab in the same `DockArea`, expanding its parent directories and turning on hidden files when needed. The repository path is mapped onto the group directory, including a `~` group path and the `/tmp` / `/private/tmp` aliases. A file outside the group directory opens in the ungrouped standalone editor instead.
 
 ## Ungrouped standalone editor
 
 Files also provides an ungrouped, folder-less multi-tab editor mode (`StandaloneEditor`) that is not attached to any group directory. It lives under `UNGROUPED` in the sidebar when open (`standalone-editor-tab`, with a tab count badge when multiple files are open) and reuses the same shared `DockArea` multi-tab editor surface (`ui/files/editor/`) without a folder tree.
 
-Terminal file links targeting an ungrouped session or a path outside the current group directory, out-of-group Git History files, and local files chosen via `Files.pickFile` open as tabs in the ungrouped editor and jump to the requested line and column without discarding unsaved edits in other tabs. The standalone APIs (`Files.readAbsolute`, `Files.saveAbsolute`, `Files.previewUrlAbsolute`, `Files.revealAbsolute` and `Files.openWithDefaultAppAbsolute`) share the same 512 KiB size limit, binary/UTF-8 guards, and modification-time + byte-length save checks as group Files, while resolving an explicit absolute regular file path without requiring group-directory containment. Closing a dirty tab prompts to save or discard that tab; closing or hiding the view or quitting guards all dirty tabs. Closing the last standalone tab closes the ungrouped editor view. The ungrouped editor state is ephemeral and is not persisted across restarts.
+Terminal file links targeting an ungrouped session or a path outside the current group directory, out-of-group Git files, and local files chosen via `Files.pickFile` open as tabs in the ungrouped editor and jump to the requested line and column without discarding unsaved edits in other tabs. The standalone APIs (`Files.readAbsolute`, `Files.saveAbsolute`, `Files.previewUrlAbsolute`, `Files.revealAbsolute` and `Files.openWithDefaultAppAbsolute`) share the same 512 KiB size limit, binary/UTF-8 guards, and modification-time + byte-length save checks as group Files, while resolving an explicit absolute regular file path without requiring group-directory containment. Closing a dirty tab prompts to save or discard that tab; closing or hiding the view or quitting guards all dirty tabs. Closing the last standalone tab closes the ungrouped editor view. The ungrouped editor state is ephemeral and is not persisted across restarts.
 
-`openFiles` selects the group, clears that group's selected Git view, and sets the group's Files state to open and showing. `openGitView` hides Files before selecting Changes or History. Open Git tabs remain available; the two tool views are mutually exclusive only as the canvas-covering view.
+`openFiles(id, mode?)` selects the group and sets the group's Editor state to open and showing (optionally switching `panelMode`); `openGitView(kind, id)` delegates directly to `openFiles(id, kind)` so notifications and legacy callers open the same unified Editor in Changes or History mode.
 
-While Files is showing, `TilingCanvas` overlays it on the split area. Terminal surfaces remain mounted, hidden and outside hit testing. Closing Files reveals the group's previous layout. Session IDs, PTYs and process state are unchanged by opening, switching, hiding or closing the view. Hiding or closing Files when the buffer is dirty is gated by a save / discard dialog; quitting the application uses the same gate.
+While the Editor is showing, `TilingCanvas` overlays it on the split area. Terminal surfaces remain mounted, hidden and outside hit testing. Closing the Editor reveals the group's previous layout. Session IDs, PTYs and process state are unchanged by opening, switching, hiding or closing the view. Switching sidebar modes (`Files`, `Changes`, `History`) keeps open tabs and unsaved text buffers intact. Hiding or closing the Editor when any source tab is dirty is gated by a save / discard dialog; quitting the application uses the same gate.
 
 ## Data path
 
@@ -50,7 +50,7 @@ TSX FilesPanel
 
 Rust owns directory enumeration and validates file paths. NSH image and media views read validated local URLs. TSX stores only the listed levels, the expanded set, the selected path and the current text buffer. Files tasks do not enter the terminal frame scheduler. They use a separate admission limit of two concurrent tasks; Git's four read slots are unaffected.
 
-Preview mode has no native Files transport. `TilingCanvas` shows "Files are unavailable in preview.", and no disk or Git access occurs.
+Preview mode has no native Files or Git transport. `FilesWorkspace` shows "Files are unavailable in preview." in Files mode and "Git is unavailable in preview." in Changes/History modes, and no disk or Git access occurs.
 
 ## Listing contract
 
@@ -173,16 +173,17 @@ files?: Record<string, {
   open: boolean;
   showing: boolean;
   showHidden: boolean;
-  treeOpen: boolean;        // defaults to true when absent
-  expanded: string[];       // at most 64, relative to the group root
-  openTabs: string[];       // at most 32, relative to the group root
-  selected: string | null;  // active tab, relative to the group root
+  treeOpen: boolean;                           // defaults to true when absent
+  panelMode: "files" | "changes" | "history";  // defaults to "files"
+  expanded: string[];                          // at most 64, relative to the group root
+  openTabs: string[];                          // at most 32, relative to the group root
+  selected: string | null;                     // active file tab, relative to the group root
 }>
 ```
 
-`open` means the sidebar tab exists; `showing` means Files currently covers the canvas; `treeOpen` remembers whether the collapsible file tree pane is visible. Listings, file contents, unsaved buffers, split arrangements, watch handles and absolute expansion state are not persisted. The root comes from the group's current `cwd` at each launch.
+`open` means the sidebar Editor tab exists; `showing` means the Editor currently covers the canvas; `treeOpen` remembers whether the collapsible left sidebar is visible; `panelMode` restores the active left-sidebar mode (`files`, `changes`, or `history`). Virtual Diff and Commit tabs (`\0`-prefixed IDs), listings, file contents, unsaved buffers, split arrangements, watch handles and absolute expansion state are not persisted. The root comes from the group's current `cwd` at each launch.
 
-Parsing keeps only groups that still exist. `open`, `showing` and `showHidden` are true only when the stored value is exactly `true`, `showing` is forced false unless `open` is true, and `treeOpen` defaults to `true` unless stored as `false`. Expanded, `openTabs` and `selected` paths pass a lexical check: a non-empty string, no NUL, not absolute and no `..` component; duplicates are removed, the first 64 expanded paths and first 32 open tabs are kept, and legacy snapshots with only `selected` hydrate `openTabs` from it.
+Parsing keeps only groups that still exist. `open`, `showing` and `showHidden` are true only when the stored value is exactly `true`, `showing` is forced false unless `open` is true, `treeOpen` defaults to `true` unless stored as `false`, and `panelMode` defaults to `"files"`. Legacy snapshots containing `gitViews` or `dashboards` migrate into `files[id]` (`open: true`, `showing` from the legacy selected view, `panelMode` set to `"changes"` or `"history"`). Expanded, `openTabs` and `selected` paths pass a lexical check: a non-empty string, no NUL, not absolute and no `..` component; duplicates are removed, the first 64 expanded paths and first 32 open tabs are kept, and legacy snapshots with only `selected` hydrate `openTabs` from it.
 
 The parser does not compare saved paths with the group's new root. A retained expanded path that no longer exists produces an unreadable marker when listed; a retained selected path that no longer exists leaves the editor empty. An absent `files` field means no Files view has ever been opened for that group. Unknown fields elsewhere in the document are ignored, so adding `files` does not require a schema bump.
 

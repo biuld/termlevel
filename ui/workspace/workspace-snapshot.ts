@@ -101,11 +101,14 @@ export interface WorkspaceSnapshot {
 
 export type GitView = "changes" | "history";
 
+export type EditorPanelMode = "files" | "changes" | "history";
+
 export interface FilesView {
   open: boolean;
   showing: boolean;
   showHidden: boolean;
   treeOpen: boolean;
+  panelMode: EditorPanelMode;
   expanded: string[];
   openTabs: string[];
   selected: string | null;
@@ -302,15 +305,37 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
       else openTabs[openTabs.length - 1] = selected;
     }
     if (!selected && openTabs.length > 0) selected = openTabs[0];
+    const panelMode: EditorPanelMode = state.panelMode === "changes" || state.panelMode === "history" ? state.panelMode : "files";
     files[id] = {
       open: state.open === true,
       showing: state.showing === true && state.open === true,
       showHidden: state.showHidden === true,
       treeOpen: state.treeOpen !== false,
+      panelMode,
       expanded,
       openTabs,
       selected,
     };
+  }
+  // Migrate legacy Git views / dashboards into the unified group Editor state.
+  for (const [id, git] of Object.entries(gitViews)) {
+    if (!groupIds.has(id) || git.open.length === 0) continue;
+    const existing = files[id];
+    const mode: EditorPanelMode = git.selected ?? (git.open.includes("history") ? "history" : "changes");
+    if (!existing) {
+      files[id] = {
+        open: true,
+        showing: git.selected !== null,
+        showHidden: false,
+        treeOpen: true,
+        panelMode: mode,
+        expanded: [],
+        openTabs: [],
+        selected: null,
+      };
+    } else if (git.selected !== null && !existing.showing) {
+      files[id] = { ...existing, open: true, showing: true, panelMode: mode };
+    }
   }
 
   return {

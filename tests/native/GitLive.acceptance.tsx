@@ -5,32 +5,29 @@ test("native group rows toggle and show the group initial in the compact sidebar
     platform: "macos", width: 1200, height: 780, colorScheme: "dark",
   });
   try {
-    await app.waitFor("id:git-tab-group-1-changes");
-    await app.waitUntil(() =>
-      app.texts().some((text) => text === "Changed files" || text === "Working tree clean"));
+    await app.waitFor("id:files-tab-group-1");
+    await app.waitFor("id:changes-sidebar");
     await app.hover("id:group-workspace-group-1");
     await app.screenshot("artifacts/sidebar-group-idle-native.png");
     await app.hover("id:group-group-1");
     await app.screenshot("artifacts/sidebar-group-hover-native.png");
     await app.press("id:group-group-1");
-    expect(app.shows("id:git-tab-group-1-changes")).toBe(false);
-    expect(app.shows("id:git-view")).toBe(true);
+    expect(app.shows("id:files-tab-group-1")).toBe(false);
+    expect(app.shows("id:files-view")).toBe(true);
     await app.keyboard.press("space");
-    await app.waitFor("id:git-tab-group-1-changes");
+    await app.waitFor("id:files-tab-group-1");
     await app.rightClick("id:group-group-1");
     await app.waitFor("id:group-editor");
-    expect(app.shows("id:git-tab-group-1-changes")).toBe(true);
+    expect(app.shows("id:files-tab-group-1")).toBe(true);
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:group-editor"));
-    await app.press("id:titlebar-git");
-    await app.chooseMenuItem("History");
-    await app.waitFor("id:git-tab-group-1-history");
+    await app.press("id:editor-mode-history");
+    await app.waitFor("id:history-panel");
     await app.press("id:group-group-1");
     await app.press("id:toggle-sidebar");
-    await app.hover("id:git-view");
+    await app.hover("id:files-view");
     await app.waitFor("id:group-group-1 >> text:T");
     expect(app.shows("id:group-group-1 >> text:Termlevel")).toBe(false);
-    await app.waitFor("id:group-hidden-group-1 >> text:+1");
     await app.screenshot("artifacts/sidebar-group-20pt-native.png");
 
     await app.press("id:toggle-sidebar");
@@ -44,9 +41,8 @@ test("native group rows toggle and show the group initial in the compact sidebar
     await app.waitUntil(() => !app.shows("id:group-editor"));
     await app.screenshot("artifacts/sidebar-balance-long-name-native.png");
 
-    await app.hover("id:git-tab-group-1-changes");
-    await app.press("id:close-git-group-1-changes");
-    await app.press("id:close-git-group-1-history");
+    await app.hover("id:files-tab-group-1");
+    await app.press("id:close-files-group-1");
     await app.press("id:workspace-ungrouped");
     await app.press("id:group-group-1");
     await app.waitFor("id:empty-state >> text:Open a terminal in this group.");
@@ -56,29 +52,24 @@ test("native group rows toggle and show the group initial in the compact sidebar
   }
 });
 
-test("Git tabs read the real repository through the system git CLI", async () => {
+test("Editor reads the real repository through the system git CLI", async () => {
   const app = await open("./tests/workspace/fixtures/GitLiveFixture.tsx", {
     platform: "macos", width: 1200, height: 780, colorScheme: "dark",
   });
   try {
-    await app.waitFor("id:git-view");
-    await app.waitUntil(() =>
-      app.texts().some((text) => text === "Changed files" || text === "Working tree clean"));
+    await app.waitFor("id:files-view");
+    await app.waitFor("id:changes-sidebar");
     await app.wait(600);
     await app.screenshot("artifacts/dashboard-git-live.png");
-    await app.hover("id:git-tab-group-1-changes");
+    await app.hover("id:files-tab-group-1");
     await app.screenshot("artifacts/git-tab-hover-title.png");
-    await app.hover("id:close-git-group-1-changes");
+    await app.hover("id:close-files-group-1");
     await app.screenshot("artifacts/git-tab-hover-close.png");
-    await app.press("id:titlebar-git");
-    await app.chooseMenuItem("History");
+    await app.press("id:editor-mode-history");
     await app.waitFor("id:history-panel");
     await app.press("id:toggle-sidebar");
-    await app.waitFor("id:git-tab-group-1-changes");
-    await app.waitFor("id:git-tab-group-1-history");
+    await app.waitFor("id:files-tab-group-1");
     await app.screenshot("artifacts/git-tabs-compact.png");
-    await app.press("id:git-tab-group-1-changes");
-    await app.press("id:git-tab-group-1-history");
     await app.press("id:workspace-ungrouped");
     await app.waitFor("id:empty-state");
     await app.hover("id:empty-state");
@@ -87,9 +78,9 @@ test("Git tabs read the real repository through the system git CLI", async () =>
     await app.press("id:group-editor-open-workspace");
     await app.waitFor("id:history-panel");
     await app.press("id:toggle-sidebar");
-    await app.waitUntil(() => app.texts().some((text) => text === "All branches"));
     await app.wait(600);
     await app.screenshot("artifacts/dashboard-history-live.png");
+    await app.press("id:history-toggle-refs");
     await app.press("id:history-tab-worktrees");
     await app.wait(400);
     await app.screenshot("artifacts/dashboard-history-worktrees.png");

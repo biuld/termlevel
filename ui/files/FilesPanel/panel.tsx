@@ -1,17 +1,15 @@
-import { cleanup, Clipboard, computed, effect, signal, Text, token, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
-import { Tree, type TreeEntry } from "nsh/base";
+import { cleanup, Clipboard, computed, effect, signal, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
 import { Menu } from "nsh/desktop";
 import type { FilesLeave, FilesReveal } from "../../workspace/state/files";
-import type { EditorCommandTarget } from "../../workspace/state";
+import type { EditorCommandTarget, Workspace } from "../../workspace/state";
+import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import { Action, AppDialog, DialogActions, IconButton } from "../../shared/controls";
-import { monoFont } from "../../shared/fonts";
-import { errorMessage, gitStatusColor, pathDirname, slugifyId } from "../../shared/format";
-import { Icon } from "../../shared/icons";
-import { Type } from "../../shared/type";
+import { errorMessage, pathDirname } from "../../shared/format";
+import type { NotifyFn } from "../../shared/notify";
 import type { GitTransport } from "../../git/git-types";
 import { watchGitHunks } from "../git-hunks";
 import { emptyGitOverlay, startGitStatus, type GitOverlay } from "../git-status";
-import { buildFileTree, isMarker, rememberExpanded, rowTitle } from "../tree";
+import { buildFileTree, isMarker } from "../tree";
 import type { DirectoryListing, FilesTransport } from "../types";
 import { startDirectoryWatch } from "../watch";
 import {
@@ -21,23 +19,30 @@ import {
   EditorDock,
   EditorFindBar,
   EditorStatusBar,
+  isVirtualTab,
   LeaveDialog,
 } from "../editor";
+import { createWorkspaceGitBridge } from "../workspace/workspace-git";
+import { EditorSidebar } from "./EditorSidebar";
 
 export function FilesPanel(props: {
+  workspace?: Workspace;
+  preview?: boolean;
   root: string;
   showHidden: boolean;
   treeOpen: boolean;
+  panelMode?: EditorPanelMode;
   expanded: string[];
   openTabs: string[];
   selected: string | null;
   reveal?: FilesReveal | null;
   onRevealed?: () => void;
-  transport: FilesTransport;
+  transport?: FilesTransport;
   git?: GitTransport;
-  notify: (level: "info" | "error", title: string, body: string) => void;
+  notify: NotifyFn;
   onShowHidden: (value: boolean) => void;
   onTreeOpen: (value: boolean) => void;
+  onPanelMode?: (mode: EditorPanelMode) => void;
   onExpanded: (paths: string[]) => void;
   onOpenTab: (path: string) => void;
   onSelectTab: (path: string | null) => void;
@@ -56,47 +61,130 @@ export function FilesPanel(props: {
   const rootError = signal("");
   const confirmTrash = signal(false);
   const trashPath = signal<string | null>(null);
-  const treeWidth = signal(240);
+  const treeWidth = signal(260);
+  const virtualTabs = signal<string[]>([]);
+  const activeVirtual = signal<string | null>(null);
+  const gitActivated = signal(false);
   const generations = new Map<string, number>();
   let refreshGit = () => {};
   let seenRoot = "";
   let alive = true;
   cleanup(() => { alive = false; });
 
+  const mode = (): EditorPanelMode => props.panelMode ?? "files";
+  const allOpenTabs = computed(() => [...props.openTabs, ...virtualTabs()]);
+  const activeTabId = computed(() => activeVirtual() ?? props.selected);
+  const activeFilePath = computed(() => {
+    const id = activeTabId();
+    return id && !isVirtualTab(id) ? id : null;
+  });
+
+  effect(() => {
+    if (mode() === "changes" || mode() === "history" || virtualTabs().length > 0) {
+      gitActivated.set(true);
+    }
+  });
+
+  // Selecting or revealing a real file externally (from search, link, or Git) clears activeVirtual.
+  effect(() => {
+    const selected = props.selected;
+    const reveal = props.reveal?.nonce;
+    if (selected || reveal) activeVirtual.set(null);
+  });
+
   const tree = computed(() => buildFileTree(listings(), props.expanded, props.showHidden, watchNotes(), gitMarks()));
-  const selectedGit = computed(() => props.selected ? gitMarks().files.get(props.selected) : undefined);
+  const selectedGit = computed(() => activeFilePath() ? gitMarks().files.get(activeFilePath()!) : undefined);
+
+  // Auto-close any stale directory path restored from a legacy snapshot as an open tab.
+  effect(() => {
+    const entries = tree().entries;
+    const staleDirs = untracked(() => props.openTabs.filter((id) => entries.get(id)?.kind === "directory"));
+    if (staleDirs.length > 0) {
+      untracked(() => {
+        for (const id of staleDirs) props.onCloseTab(id);
+      });
+    }
+  });
 
   const buffers = createBufferStore({
     scopeKey: () => props.root,
-    openTabs: () => props.openTabs,
+    openTabs: () => props.openTabs.filter((id) => !isVirtualTab(id)),
     reveal: () => props.reveal,
     onRevealed: props.onRevealed,
     notify: props.notify,
     isDeleted: (path) => !!gitMarks().files.get(path)?.deleted,
     io: () => ({
-      read: (path) => props.transport.read(props.root, path),
-      save: (path, value, modifiedMs, bytes) => props.transport.save(props.root, path, value, modifiedMs, bytes),
-      previewUrl: props.transport.previewUrl
-        ? (path) => props.transport.previewUrl!(props.root, path)
+      read: (path) => props.transport ? props.transport.read(props.root, path) : Promise.reject(new Error("Files are unavailable.")),
+      save: (path, value, modifiedMs, bytes) => props.transport
+        ? props.transport.save(props.root, path, value, modifiedMs, bytes)
+        : Promise.reject(new Error("Files are unavailable.")),
+      previewUrl: props.transport?.previewUrl
+        ? (path) => props.transport!.previewUrl!(props.root, path)
         : undefined,
     }),
   });
 
-  const activeEntry = computed(() => buffers.entry(props.selected));
+  const activeEntry = computed(() => buffers.entry(activeFilePath()));
   const find = createEditorFind();
+
+  function openVirtualTab(id: string) {
+    gitActivated.set(true);
+    if (!virtualTabs().includes(id)) virtualTabs.update((tabs) => [...tabs, id]);
+    activeVirtual.set(id);
+  }
+
+  function closeAnyTab(id: string) {
+    if (isVirtualTab(id)) {
+      const current = virtualTabs();
+      const index = current.indexOf(id);
+      if (index < 0) return;
+      const next = current.filter((item) => item !== id);
+      virtualTabs.set(next);
+      if (activeVirtual() === id) {
+        activeVirtual.set(next[Math.min(index, next.length - 1)] ?? null);
+      }
+      return;
+    }
+    props.onCloseTab(id);
+  }
+
+  function replaceTab(fromId: string, toId: string) {
+    virtualTabs.update((tabs) => {
+      const without = tabs.filter((item) => item !== toId);
+      const index = without.indexOf(fromId);
+      if (index < 0) return [...without, toId];
+      const copy = [...without];
+      copy[index] = toId;
+      return copy;
+    });
+    if (activeVirtual() === fromId) activeVirtual.set(toId);
+  }
+
+  const gitBridge = props.workspace
+    ? createWorkspaceGitBridge({
+      workspace: props.workspace,
+      git: props.git,
+      preview: !!props.preview,
+      notify: props.notify,
+      openVirtualTab,
+      replaceTab,
+      fileHasGitChange: (path) => gitMarks().files.has(path),
+      gitRepoPrefix: () => gitMarks().prefix,
+    })
+    : null;
 
   const guard = createEditorLeaveGuard({
     buffers,
     unsavedSignal: props.filesUnsaved,
     leaveSignal: props.filesLeave as Signal<{ action: "hide" | "close" } | null>,
     releaseLeave: props.releaseFiles,
-    closeTab: props.onCloseTab,
+    closeTab: closeAnyTab,
   });
 
   watchGitHunks({
-    diff: props.git ? (root, path, mode) => props.git!.diff(root, path, mode) : undefined,
+    diff: props.git ? (root, path, diffMode) => props.git!.diff(root, path, diffMode) : undefined,
     root: () => props.root,
-    path: () => props.selected,
+    path: activeFilePath,
     mark: () => selectedGit(),
     prefix: () => gitMarks().prefix,
     saved: () => activeEntry()?.saved() ?? "",
@@ -113,7 +201,7 @@ export function FilesPanel(props: {
   if (props.registerEditorTarget) {
     const unregister = props.registerEditorTarget({
       save: () => {
-        const path = props.selected;
+        const path = activeFilePath();
         if (path) void buffers.save(path);
       },
       find: () => {
@@ -124,8 +212,8 @@ export function FilesPanel(props: {
         }
       },
       closeActiveTab: () => {
-        const path = props.selected;
-        if (path) guard.requestCloseTab(path);
+        const id = activeTabId();
+        if (id) guard.requestCloseTab(id);
         else props.onCloseFiles();
       },
       toggleTree: () => props.onTreeOpen(!props.treeOpen),
@@ -134,6 +222,7 @@ export function FilesPanel(props: {
   }
 
   async function load(directory: string) {
+    if (!props.transport) return;
     const tokenId = (generations.get(directory) ?? 0) + 1;
     generations.set(directory, tokenId);
     const root = props.root;
@@ -150,7 +239,7 @@ export function FilesPanel(props: {
     }
   }
 
-  function refresh() {
+  function refreshFiles() {
     listings.set({});
     generations.clear();
     buffers.invalidateAll();
@@ -171,6 +260,7 @@ export function FilesPanel(props: {
       rootError.set("");
     }
     untracked(() => {
+      if (!props.transport) return;
       for (const directory of ["", ...expanded]) {
         if (!listings()[directory]) void load(directory);
       }
@@ -180,10 +270,12 @@ export function FilesPanel(props: {
   effect(() => {
     const root = props.root;
     gitMarks.set(emptyGitOverlay());
+    if (!props.transport) return;
+    const transport = props.transport;
     const git = startGitStatus({
       status: props.git ? (directory) => props.git!.status(directory) : undefined,
       root: () => root,
-      absolute: () => props.transport.absolute(root, ""),
+      absolute: () => transport.absolute(root, ""),
       onOverlay: (overlay) => gitMarks.set(overlay),
     });
     refreshGit = git.refresh;
@@ -192,6 +284,7 @@ export function FilesPanel(props: {
 
   effect(() => {
     const root = props.root;
+    if (!props.transport) return;
     const stop = startDirectoryWatch({
       transport: props.transport,
       root: () => root,
@@ -216,7 +309,9 @@ export function FilesPanel(props: {
   function choose(id: string) {
     if (!id || isMarker(id)) return;
     const item = tree().entries.get(id);
-    if (item && item.kind === "directory") return;
+    if (item?.kind === "directory") return;
+    if (!item && !gitMarks().files.has(id)) return;
+    activeVirtual.set(null);
     props.onOpenTab(id);
   }
 
@@ -229,140 +324,115 @@ export function FilesPanel(props: {
   }
 
   const openWithDefaultApp = (path: string) => {
-    void run("Could not open file", () => props.transport.openWithDefaultApp(props.root, path));
+    if (props.transport) void run("Could not open file", () => props.transport!.openWithDefaultApp(props.root, path));
   };
   const revealInFinder = (path: string) => {
-    void run("Could not reveal file", () => props.transport.reveal(props.root, path));
+    if (props.transport) void run("Could not reveal file", () => props.transport!.reveal(props.root, path));
   };
   const copyPath = (path: string) => {
-    void run("Could not copy path", async () => { await Clipboard.writeText(await props.transport.absolute(props.root, path)); });
+    if (props.transport) void run("Could not copy path", async () => { await Clipboard.writeText(await props.transport!.absolute(props.root, path)); });
   };
 
   function menu(path: string, at?: { x: number; y: number }) {
+    if (!props.transport) return;
     void Menu.popup([
       { label: "Reveal in Finder", onSelect: () => revealInFinder(path) },
       { label: "Open with default app", onSelect: () => openWithDefaultApp(path) },
-      { label: "Open terminal here", onSelect: () => { void run("Could not open terminal", async () => props.onOpenTerminal(await props.transport.terminalDirectory(props.root, path))); } },
+      { label: "Open terminal here", onSelect: () => { void run("Could not open terminal", async () => props.onOpenTerminal(await props.transport!.terminalDirectory(props.root, path))); } },
       { label: "Copy path", onSelect: () => copyPath(path) },
       { type: "separator" },
       { label: "Move to Trash", destructive: true, onSelect: () => { trashPath.set(path); confirmTrash.set(true); } },
     ], at);
   }
 
-  const renderItem = (entry: TreeEntry) => {
-    const item = tree().entries.get(entry.id);
-    const marker = isMarker(entry.id);
-    const slug = slugifyId(entry.id);
-    const mark = marker ? undefined : gitMarks().files.get(entry.id);
-    const folderDirty = !marker && !mark && !!entry.folder && gitMarks().folders.has(entry.id);
-    const guides = Array.from({ length: entry.depth }, (_, idx) => idx);
-    return <View testID={marker ? undefined : `file-${slug}`}
-      class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-      style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}
-      onContextMenu={(event) => { if (!marker) menu(entry.id, event.pagePosition); }}>
-      <Each of={guides}>{(level) =>
-        <View class="absolute bottom-0 top-0 w-px bg-sidebar-border/60"
-          style={{ left: 12 + level() * 14, pointerEvents: "none" }} />
-      }</Each>
-      <If when={entry.folder && !marker}>
-        <Icon name={props.expanded.includes(entry.id) ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
-        <Icon name={item?.kind === "symlink" ? "file" : "folder"} size={13} color={token("icon")} />
-      </If>
-      <If when={!entry.folder || marker}>
-        <View style={{ width: 10 }} />
-        <If when={!marker}><Icon name="file" size={13} color={token("icon")} /></If>
-      </If>
-      <Type role="body" class="min-w-0 flex-1" lines={1} tone={marker ? "muted-foreground" : "foreground"}>{item?.name ?? rowTitle(entry.label)}</Type>
-      <If when={!!mark}>
-        <View testID={`file-status-${slug}`} style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: mark!.staged ? token("primary") : "transparent" }} />
-        <Text style={{ width: 12, textAlign: "center", fontFamily: monoFont(), fontSize: token("text-caption"), color: gitStatusColor(mark!.status) }}>{mark!.status}</Text>
-      </If>
-      <If when={folderDirty}>
-        <View testID={`file-folder-${slug}`} style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: token("notification-warning") }} />
-      </If>
-    </View>;
-  };
-
   let dragStart: { x: number; width: number } | null = null;
-  const beginResize = (event: GestureResponderEvent) => {
-    dragStart = { x: event.pageX, width: treeWidth() };
-  };
+  const beginResize = (event: GestureResponderEvent) => { if (!dragStart) dragStart = { x: event.pageX, width: treeWidth() }; };
   const moveResize = (event: GestureResponderEvent) => {
     if (!dragStart) return;
-    const next = Math.min(420, Math.max(180, dragStart.width + event.pageX - dragStart.x));
-    treeWidth.set(next);
+    treeWidth.set(Math.min(480, Math.max(200, dragStart.width + event.pageX - dragStart.x)));
   };
   const endResize = () => { dragStart = null; };
 
+  const selectMode = (next: EditorPanelMode) => {
+    if (next !== "files") gitActivated.set(true);
+    props.onPanelMode?.(next);
+  };
+
   return <View testID="files-panel" class="h-full min-h-0 flex-col">
-    <If when={!!rootError()}>
-      <View class="h-(--height-toolbar) shrink-0 flex-row items-center gap-2 border-b border-border bg-editor-tab-bar px-3">
-        <Type role="body" family="mono" class="min-w-0 flex-1" lines={1} overflow="ellipsis-middle">{props.root}</Type>
-        <IconButton icon="refresh" label="Refresh files" testID="files-refresh" onPress={refresh} />
+    <If when={!!gitBridge}>{() => gitBridge!.Host({ active: gitActivated })}</If>
+    <View class="min-h-0 flex-1 flex-row">
+      <If when={props.treeOpen}>
+        <EditorSidebar
+          width={treeWidth()}
+          mode={mode()}
+          hasModeSwitcher={!!props.onPanelMode}
+          hasTransport={!!props.transport}
+          hasGit={!!props.git}
+          hasGitBridge={!!gitBridge}
+          showHidden={props.showHidden}
+          rootError={rootError()}
+          expanded={props.expanded}
+          activeFilePath={activeFilePath()}
+          tree={tree()}
+          gitMarks={gitMarks()}
+          hasGitChanges={gitMarks().files.size > 0 || !!gitBridge?.hasGitChanges()}
+          onHide={() => props.onTreeOpen(false)}
+          onSelectMode={selectMode}
+          onShowHidden={props.onShowHidden}
+          onRefreshFiles={refreshFiles}
+          onRefreshChanges={() => gitBridge?.refreshChanges()}
+          onRefreshHistory={() => gitBridge?.refreshHistory()}
+          onToggleHistorySearch={() => gitBridge?.toggleHistorySearch()}
+          onExpanded={props.onExpanded}
+          onLoadDirectory={(id) => { if (!listings()[id]) void load(id); }}
+          onChooseFile={choose}
+          onContextMenu={menu}
+          renderChanges={() => gitBridge?.renderChangesSidebar()}
+          renderHistory={() => gitBridge?.renderHistorySidebar()}
+          onBeginResize={beginResize}
+          onMoveResize={moveResize}
+          onEndResize={endResize} />
+      </If>
+
+      <View class="h-full min-h-0 min-w-0 flex-1 flex-col">
+        <EditorDock
+          openTabs={allOpenTabs}
+          activePath={activeTabId}
+          buffers={buffers}
+          find={find}
+          testPrefix="files"
+          editorTestID="files-editor"
+          emptyText={mode() === "changes"
+            ? (props.git ? "Select a changed file to inspect its diff." : "Git is unavailable in preview.")
+            : mode() === "history"
+              ? (props.git ? "Select a commit to inspect its details." : "Git is unavailable in preview.")
+              : (props.transport ? "Select a file to edit it." : "Files are unavailable in preview.")}
+          customTab={gitBridge?.customTab}
+          leadingButton={() => !props.treeOpen
+            ? <IconButton icon="sidebar" label="Show sidebar" testID="files-toggle-tree" tooltipPlacement="bottom" onPress={() => props.onTreeOpen(true)} />
+            : null}
+          onSelectTab={(id) => {
+            if (isVirtualTab(id)) {
+              activeVirtual.set(id);
+            } else {
+              activeVirtual.set(null);
+              props.onSelectTab(id);
+            }
+          }}
+          onReorderTabs={(ids) => {
+            props.onReorderTabs(ids.filter((id) => !isVirtualTab(id)));
+            virtualTabs.set(ids.filter((id) => isVirtualTab(id)));
+          }}
+          onRequestCloseTab={guard.requestCloseTab}
+          onRequestCloseOthers={(keep) => guard.requestCloseOthers(keep, allOpenTabs())}
+          onOpenWithDefaultApp={props.transport ? openWithDefaultApp : undefined}
+          onRevealInFinder={props.transport ? revealInFinder : undefined}
+          onCopyPath={props.transport ? copyPath : undefined} />
+        <EditorFindBar state={find} editor={() => activeEntry()?.editor() ?? null} readOnly={() => !!activeEntry()?.readOnly()} />
+        <EditorStatusBar path={activeFilePath} entry={activeEntry} git={selectedGit}
+          custom={() => gitBridge?.statusFor(activeTabId()) ?? null} />
       </View>
-      <View class="flex-1 items-center justify-center gap-2 px-6">
-        <Type role="heading">The folder cannot be read.</Type>
-        <Type role="body" tone="muted-foreground" class="text-center">{rootError()}</Type>
-      </View>
-    </If>
-    <If when={!rootError()}>
-      <View class="min-h-0 flex-1 flex-row">
-        <If when={props.treeOpen}>
-          <View testID="files-tree-pane" class="relative h-full min-h-0 shrink-0 flex-col border-r border-border bg-sidebar"
-            style={{ width: treeWidth() }}>
-            <View class="h-(--height-toolbar) shrink-0 flex-row items-center gap-1 border-b border-border bg-editor-tab-bar px-2">
-              <IconButton icon="sidebar" label="Hide file tree" testID="files-toggle-tree" onPress={() => props.onTreeOpen(false)} />
-              <View class="flex-1" />
-              <IconButton icon={props.showHidden ? "check" : "file"} label={props.showHidden ? "Hide hidden files" : "Show hidden files"}
-                testID="files-hidden" selected={props.showHidden} onPress={() => props.onShowHidden(!props.showHidden)} />
-              <IconButton icon="refresh" label="Refresh files" testID="files-refresh" onPress={refresh} />
-            </View>
-            <Tree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Files"
-              items={tree().items} expanded={props.expanded} selected={props.selected}
-              itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
-              renderItem={renderItem}
-              onExpandedChange={({ expanded: next }) => {
-                const capped = rememberExpanded(props.expanded, next);
-                props.onExpanded(capped);
-                for (const id of capped) if (!listings()[id]) void load(id);
-              }}
-              onSelectedChange={({ selected: id }) => choose(id)} />
-            <View role="adjustable" accessibilityLabel="Resize files and editor"
-              class="group absolute bottom-0 top-0 w-1.5 items-center justify-center"
-              style={{ right: -3, cursor: "col-resize", zIndex: 5 }}
-              panActivation={{ activeOffsetX: 1, activeOffsetY: 1 }}
-              onTouchStart={beginResize} onResponderGrant={(e) => { if (!dragStart) beginResize(e); }}
-              onResponderMove={moveResize} onTouchMove={moveResize}
-              onResponderRelease={endResize} onTouchEnd={endResize}
-              onResponderTerminate={endResize} onTouchCancel={endResize}>
-              <View class="h-full w-0.5 bg-transparent group-hover:bg-sidebar-border group-active:bg-ring" />
-            </View>
-          </View>
-        </If>
-        <View class="h-full min-h-0 min-w-0 flex-1 flex-col">
-          <EditorDock
-            openTabs={() => props.openTabs}
-            activePath={() => props.selected}
-            buffers={buffers}
-            find={find}
-            testPrefix="files"
-            editorTestID="files-editor"
-            emptyText="Select a file to edit it."
-            leadingButton={() => !props.treeOpen
-              ? <IconButton icon="sidebar" label="Show file tree" testID="files-toggle-tree" onPress={() => props.onTreeOpen(true)} />
-              : null}
-            onSelectTab={(path) => props.onSelectTab(path)}
-            onReorderTabs={props.onReorderTabs}
-            onRequestCloseTab={guard.requestCloseTab}
-            onRequestCloseOthers={(keep) => guard.requestCloseOthers(keep, props.openTabs)}
-            onOpenWithDefaultApp={openWithDefaultApp}
-            onRevealInFinder={revealInFinder}
-            onCopyPath={copyPath} />
-          <EditorFindBar state={find} editor={() => activeEntry()?.editor() ?? null} readOnly={() => !!activeEntry()?.readOnly()} />
-          <EditorStatusBar path={() => props.selected} entry={activeEntry} git={selectedGit} />
-        </View>
-      </View>
-    </If>
+    </View>
     <LeaveDialog open={guard.confirmDiscard} pending={guard.pending}
       dirtyCount={() => buffers.dirtyPaths().length} testPrefix="files"
       onKeepEditing={guard.keepEditing} onDiscard={guard.discardAndContinue}
@@ -375,9 +445,9 @@ export function FilesPanel(props: {
         <Action testID="files-trash" destructive onPress={() => {
           const path = trashPath();
           confirmTrash.set(false);
-          if (!path) return;
+          if (!path || !props.transport) return;
           void run("Could not move to Trash", async () => {
-            await props.transport.trash(props.root, path);
+            await props.transport!.trash(props.root, path);
             if (props.openTabs.includes(path)) {
               buffers.discard(path);
               props.onCloseTab(path);

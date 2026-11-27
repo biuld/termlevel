@@ -52,7 +52,7 @@ export function GroupEditor(props: {
     <Button testID="group-editor-files"
       onPress={() => { props.close(false); store.openFiles(id); }}
       class="h-(--height-action) justify-center rounded-(--radius-control) px-2 hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-ring">
-      <Type role="body" tone="popover-foreground">Files</Type>
+      <Type role="body" tone="popover-foreground">Editor</Type>
     </Button>
     <Button testID="group-editor-new-terminal"
       onPress={() => { props.close(false); store.addTab(id); }}

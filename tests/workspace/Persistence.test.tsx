@@ -281,7 +281,7 @@ test("system notification preference is saved and restored", async () => {
   } finally { app.dispose(); }
 });
 
-test("a saved group overview migrates to a Changes tab and returns to its terminal", async () => {
+test("a saved group overview migrates to the unified Editor in Changes mode and returns to its terminal", async () => {
   const stored = {
     version: 1,
     groups: [{ id: "group-1", title: "termlevel", cwd: "/work", color: "purple", collapsed: false }],
@@ -301,16 +301,17 @@ test("a saved group overview migrates to a Changes tab and returns to its termin
   const app = await open("./fixtures/RestoreFixture.tsx", {
     ...options, storage: { workspace: JSON.stringify(stored) },
   });
-  await app.waitFor("id:git-view");
-  expect(app.shows("id:git-tab-group-1-changes")).toBe(true);
+  await app.waitFor("id:files-view");
+  await app.waitFor("id:changes-sidebar");
+  expect(app.shows("id:files-tab-group-1")).toBe(true);
   expect(app.shows("id:terminal-session-1")).toBe(false);
   await app.keyboard.press("mod+w");
-  expect(app.shows("id:git-view")).toBe(false);
+  expect(app.shows("id:files-view")).toBe(false);
   expect(app.shows("id:terminal-session-1")).toBe(true);
   app.dispose();
 });
 
-test("Git tabs and their selected group restore without creating terminal sessions", async () => {
+test("legacy Git views migrate into the unified Editor without creating terminal sessions", async () => {
   const stored = {
     version: 1,
     groups: [{ id: "group-1", title: "project", cwd: "/work", color: "purple", collapsed: false }],
@@ -321,8 +322,7 @@ test("Git tabs and their selected group restore without creating terminal sessio
   };
   const app = await open("./fixtures/RestoreFixture.tsx", { ...options, storage: { workspace: JSON.stringify(stored) } });
   await app.waitFor("id:history-panel");
-  expect(app.shows("id:git-tab-group-1-changes")).toBe(true);
-  expect(app.shows("id:git-tab-group-1-history")).toBe(true);
+  expect(app.shows("id:files-tab-group-1")).toBe(true);
   expect(app.count("id:terminal-session-1")).toBe(0);
   await app.press("id:tab-session-1");
   await app.waitFor("id:terminal-session-1");
@@ -330,14 +330,14 @@ test("Git tabs and their selected group restore without creating terminal sessio
   app.dispose();
 });
 
-test("deleting a group with only a Git view clears its context", async () => {
+test("deleting a group with only an Editor view clears its context", async () => {
   const stored = {
     version: 1, groups: [{ id: "group-1", title: "project", cwd: "/work", color: "purple", collapsed: false }],
     tabs: [], layouts: {}, activeTabId: null, workspaceKey: "group-1", dashboards: [],
     gitViews: { "group-1": { open: ["changes"], selected: "changes" } },
   };
   const app = await open("./fixtures/RestoreFixture.tsx", { ...options, storage: { workspace: JSON.stringify(stored) } });
-  await app.waitFor("id:git-view");
+  await app.waitFor("id:files-view");
   await app.rightClick("id:group-group-1");
   await app.press("id:group-editor-delete");
   await app.press("id:confirm-close-group");

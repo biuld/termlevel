@@ -6,7 +6,7 @@ import { groupColor, groupLine, groupTint } from "../../shared/theme";
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
 import { GroupEditor } from "../GroupEditor";
 import type { Tab, Workspace } from "../state";
-import { filesTabVisible, hiddenToolCount, ToolTabs, visibleGitTabs } from "../ToolTabs";
+import { filesTabVisible, hiddenToolCount, ToolTabs } from "../ToolTabs";
 import type { SidebarPosition, TabDropAction } from "../workspace-snapshot";
 import type { SidebarDrag } from "./drag";
 import { TabRow } from "./TabRow";
@@ -62,7 +62,7 @@ export function GroupRow(props: {
   const { id, store, drag } = props;
   const group = () => store.group(id);
   const title = () => store.groupTitle(id);
-  const isEmpty = () => props.members(id).length === 0 && !store.gitViews()[id]?.open.length && !store.files()[id]?.open;
+  const isEmpty = () => props.members(id).length === 0 && !store.files()[id]?.open;
   function activateGroup() {
     if (drag.dragMoved() || drag.dragging()) return;
     if (isEmpty()) store.selectGroup(id);
@@ -93,7 +93,6 @@ export function GroupRow(props: {
     props.groupEditor.set(null);
     if (restoreFocus) trigger?.focus();
   };
-  const visibleGit = () => visibleGitTabs(store, id, props.expanded());
   const visibleFiles = () => filesTabVisible(store, id, props.expanded());
   const shownSplit = () => {
     const all = props.splitSessions(id);
@@ -168,7 +167,7 @@ export function GroupRow(props: {
           workspace={store} close={close} deleteGroup={() => props.closeGroup(id)} />
       </If>
     </View>
-    <If when={shownSplit().length > 0 || visibleMembers().length > 0 || visibleGit().length > 0 || visibleFiles()}>
+    <If when={shownSplit().length > 0 || visibleMembers().length > 0 || visibleFiles()}>
       <View style={{
         marginLeft: props.expanded() ? 10 : 0,
         paddingLeft: props.expanded() ? token("gap-group-guide") : 4,

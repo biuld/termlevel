@@ -247,6 +247,7 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
       selectedOids.set([oid]);
       selectionAnchor.set(oid);
     });
+    props.onCommitChosen?.(oid);
   }
 
   function toggleCommitSelection(oid: string) {

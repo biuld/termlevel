@@ -6,8 +6,9 @@ test("production preview leaves terminal and Git unavailable", async () => {
     modules: { "termlevel/native": { "Runtime.previewMode": true } },
   });
   await app.waitFor("text:Terminal sessions are unavailable in preview.");
-  await app.press("id:titlebar-git");
-  await app.chooseMenuItem("Changes");
+  await app.press("id:titlebar-editor");
+  await app.waitFor("text:Files are unavailable in preview.");
+  await app.press("id:editor-mode-changes");
   await app.waitFor("text:Git is unavailable in preview.");
   app.dispose();
 });

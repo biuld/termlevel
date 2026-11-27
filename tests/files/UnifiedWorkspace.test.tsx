@@ -1,0 +1,86 @@
+import { expect, open, test } from "nsh/test";
+
+const options = {
+  platform: "macos" as const,
+  width: 1360,
+  height: 820,
+  colorScheme: "dark" as const,
+  modules: { "termlevel/native": { "Runtime.previewMode": true } },
+};
+
+test("unified Editor switches Files, Changes, and History while sharing one DockArea and preserving edits", async () => {
+  const app = await open("./fixtures/UnifiedEditorFixture.tsx", options);
+  try {
+    // Single titlebar entry and single sidebar tab; stale directory tab auto-heals.
+    await app.press("id:titlebar-editor");
+    await app.waitFor("id:files-view");
+    await app.waitFor("id:files-tab-termlevel");
+    expect(app.shows("id:titlebar-git")).toBe(false);
+    await app.waitUntil(() => !app.shows("id:editor-tab-src"));
+
+    // Clicking a directory never opens it as a file tab.
+    await app.waitFor("id:file-src");
+    await app.press("id:file-src");
+    expect(app.shows("id:editor-tab-src")).toBe(false);
+
+    // Open a file and make an unsaved edit.
+    await app.waitFor("id:file-README-md");
+    await app.press("id:file-README-md");
+    await app.waitFor("id:files-editor");
+    await app.type("id:files-editor", "draft ");
+    expect(app.value("id:files-editor")).toContain("draft ");
+
+    // Switch to Changes mode; single-clicking changed files reuses the diff preview tab.
+    await app.press("id:editor-mode-changes");
+    await app.waitFor("id:changes-sidebar");
+    await app.waitFor("id:change-file-README-md");
+    await app.press("id:change-file-README-md");
+    await app.waitFor("id:editor-tab-diff-preview");
+    await app.waitFor("id:changes-diff-unified");
+    expect(app.count("id:editor-tab-diff-preview")).toBe(1);
+
+    // Pin the README.md diff tab, then select src/app.ts to get a fresh preview tab alongside it.
+    await app.press("id:diff-pin-tab");
+    await app.waitUntil(() => !app.shows("id:editor-tab-diff-preview"));
+    await app.waitFor("id:change-file-src-app-ts");
+    await app.press("id:change-file-src-app-ts");
+    await app.waitFor("id:editor-tab-diff-preview");
+    await app.waitFor("id:changes-open-file");
+
+    // Opening source from Diff opens src/app.ts in the same DockArea.
+    await app.press("id:changes-open-file");
+    await app.waitFor("id:files-editor");
+    expect(app.value("id:files-editor")).toContain("export const version = 1;");
+
+    // Switch to History mode; toggle Branches & Worktrees drawer; preview & pin commits.
+    await app.press("id:editor-mode-history");
+    await app.waitFor("id:history-panel");
+    expect(app.shows("id:history-refs-drawer")).toBe(false);
+    await app.press("id:history-toggle-refs");
+    await app.waitFor("id:history-refs-drawer");
+    await app.press("id:history-tab-worktrees");
+    await app.waitFor("id:history-worktree-list");
+    await app.press("id:history-toggle-refs");
+    expect(app.shows("id:history-refs-drawer")).toBe(false);
+
+    await app.waitFor("id:history-commit-aaaaaaa");
+    expect(app.texts()).not.toContain("Git query cancelled.");
+    await app.press("id:history-commit-aaaaaaa");
+    await app.waitFor("id:editor-tab-commit-preview");
+    await app.waitFor("id:commit-pin-tab");
+    await app.press("id:commit-pin-tab");
+    await app.waitUntil(() => !app.shows("id:editor-tab-commit-preview"));
+
+    // Click another commit to reuse the commit preview slot.
+    await app.press("id:history-commit-bbbbbbb");
+    await app.waitFor("id:editor-tab-commit-preview");
+
+    // Return to README.md tab and verify unsaved draft survived all mode switches.
+    await app.press("id:editor-mode-files");
+    await app.press("id:file-README-md");
+    await app.waitFor("id:files-editor");
+    expect(app.value("id:files-editor")).toContain("draft ");
+  } finally {
+    app.dispose();
+  }
+});

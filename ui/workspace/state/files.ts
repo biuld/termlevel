@@ -1,5 +1,6 @@
 import { signal, type Signal } from "nsh";
 import { parentDirectories } from "../../shared/format";
+import type { EditorPanelMode } from "../workspace-snapshot";
 
 const MAX_EXPANDED = 64;
 const MAX_OPEN_TABS = 32;
@@ -28,19 +29,20 @@ function addTab(tabs: readonly string[], path: string): string[] {
   return next.length > MAX_OPEN_TABS ? next.slice(next.length - MAX_OPEN_TABS) : next;
 }
 
-/** Persisted file view for one group. Listings and unsaved text stay in memory. */
+/** Persisted unified Editor view for one group. Listings and unsaved text stay in memory. */
 export interface FilesState {
   open: boolean;
   showing: boolean;
   showHidden: boolean;
   treeOpen: boolean;
+  panelMode: EditorPanelMode;
   expanded: string[];
   openTabs: string[];
   selected: string | null;
 }
 
 export function emptyFiles(): FilesState {
-  return { open: false, showing: false, showHidden: false, treeOpen: true, expanded: [], openTabs: [], selected: null };
+  return { open: false, showing: false, showHidden: false, treeOpen: true, panelMode: "files", expanded: [], openTabs: [], selected: null };
 }
 
 /** A one-shot request to reveal a file position in the Files editor. */
@@ -145,8 +147,13 @@ export function createFiles(initial: Record<string, FilesState>) {
       if (request.action === "close") applyClose(request.id);
       else applyHide(request.id);
     },
-    show(id: string) {
-      write(id, { ...current(id), open: true, showing: true });
+    show(id: string, mode?: EditorPanelMode) {
+      const state = current(id);
+      write(id, { ...state, open: true, showing: true, ...(mode ? { panelMode: mode } : {}) });
+    },
+    setMode(id: string, mode: EditorPanelMode) {
+      const state = current(id);
+      write(id, { ...state, panelMode: mode });
     },
     hide(id: string) {
       if (blocked(id, "hide")) return;

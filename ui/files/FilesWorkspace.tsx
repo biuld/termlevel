@@ -1,13 +1,15 @@
 import type { GitTransport } from "../git/git-types";
+import type { NotifyFn } from "../shared/notify";
 import { FilesPanel } from "./FilesPanel";
 import type { FilesTransport } from "./types";
 import type { Workspace } from "../workspace/state";
 
 export function FilesWorkspace(props: {
   workspace: Workspace;
-  files: FilesTransport;
+  preview?: boolean;
+  files?: FilesTransport;
   git?: GitTransport;
-  notify: (level: "info" | "error", title: string, body: string) => void;
+  notify: NotifyFn;
 }) {
   const store = props.workspace;
   const groupId = () => store.workspaceKey();
@@ -16,9 +18,12 @@ export function FilesWorkspace(props: {
     const request = store.filesRevealState();
     return request?.id === groupId() ? request : null;
   };
-  return <FilesPanel root={store.group(groupId())?.cwd ?? ""}
+  return <FilesPanel workspace={store}
+    preview={props.preview}
+    root={store.group(groupId())?.cwd ?? ""}
     showHidden={!!state()?.showHidden}
     treeOpen={state()?.treeOpen !== false}
+    panelMode={state()?.panelMode ?? "files"}
     expanded={state()?.expanded ?? []}
     openTabs={state()?.openTabs ?? []}
     selected={state()?.selected ?? null}
@@ -29,6 +34,7 @@ export function FilesWorkspace(props: {
     notify={props.notify}
     onShowHidden={(value) => store.patchFiles(groupId(), { showHidden: value })}
     onTreeOpen={(value) => store.patchFiles(groupId(), { treeOpen: value })}
+    onPanelMode={(mode) => store.setFilesMode(groupId(), mode)}
     onExpanded={(paths) => store.patchFiles(groupId(), { expanded: paths })}
     onOpenTab={(path) => store.openFilesTab(groupId(), path)}
     onSelectTab={(path) => store.patchFiles(groupId(), { selected: path })}

@@ -1,5 +1,5 @@
 import { Text, token, View, type JSX } from "nsh";
-import { Button, Dialog, Switch, Toggle, ToggleGroup } from "nsh/base";
+import { Button, Dialog, Switch, Toggle, ToggleGroup, Tooltip, type Placement } from "nsh/base";
 import { Icon, type IconName } from "./icons";
 import { Type } from "./type";
 import { DialogKeys as NativeDialogKeys } from "termlevel/native";
@@ -8,7 +8,15 @@ const hintSurfaceClass = "rounded-(--radius-overlay) border border-border bg-pop
 const hintShadow = () => [{ x: 0, y: 2, blur: 8, color: token("panel-shadow") }];
 
 /** A compact, opaque hint with the same surface as other popovers. */
-export function Hint(props: { children: string; lines?: number }) {
+export function Hint(props: { children: string; lines?: number; placement?: Placement }) {
+  if (props.placement) {
+    return <Tooltip placement={props.placement} class={`${hintSurfaceClass} px-2.5 py-1`} style={{ boxShadow: hintShadow() }}>
+      <Text class="text-(length:--text-caption) text-popover-foreground"
+        style={{ numberOfLines: props.lines, textOverflow: props.lines ? "ellipsis" : undefined }}>
+        {props.children}
+      </Text>
+    </Tooltip>;
+  }
   return <Text
     class={`${hintSurfaceClass} px-2.5 py-1 text-(length:--text-caption) text-popover-foreground`}
     style={{ numberOfLines: props.lines, textOverflow: props.lines ? "ellipsis" : undefined, boxShadow: hintShadow() }}
@@ -129,6 +137,8 @@ export function IconButton(props: {
   disabled?: boolean;
   /** Circle, so a hover fill matches a round control. */
   circle?: boolean;
+  /** Override tooltip side (for example `"bottom"` on top window/header bars). */
+  tooltipPlacement?: Placement;
 }) {
   return <Button
     testID={props.testID}
@@ -136,7 +146,7 @@ export function IconButton(props: {
     selected={props.selected}
     onPress={props.onPress}
     disabled={props.disabled}
-    tooltip={<Hint>{props.label}</Hint>}
+    tooltip={<Hint placement={props.tooltipPlacement}>{props.label}</Hint>}
     class={`h-(--height-control) w-(--height-control) shrink-0 items-center justify-center hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-ring ${props.circle ? "rounded-full" : "rounded-(--radius-control)"}`}
     classList={{ "bg-control-selected": props.selected, "opacity-40": props.disabled }}
   >

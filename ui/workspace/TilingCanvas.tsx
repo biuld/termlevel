@@ -10,7 +10,6 @@ import { Action, DetailHint, DialogKeys, IconButton } from "../shared/controls";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import { groupColor } from "../shared/theme";
-import { GitWorkspace } from "../git/GitWorkspace";
 import { FilesWorkspace } from "../files/FilesWorkspace";
 import { StandaloneEditor } from "../files/StandaloneEditor";
 import { openFileAt } from "../files/open-at";
@@ -266,18 +265,7 @@ export function TilingCanvas(props: {
     </If>
     <If when={store.filesShowing() && !store.editorShowing()}>
       <View testID="files-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
-        <If when={props.files}>{(files) =>
-          <FilesWorkspace workspace={store} files={files()} git={props.git} notify={props.notify} />
-        }</If>
-        <If when={!props.files}><View class="flex-1 items-center justify-center"><Type role="body" tone="muted-foreground">Files are unavailable in preview.</Type></View></If>
-      </View>
-    </If>
-    <If when={store.activeGitView() !== null && !store.filesShowing() && !store.editorShowing()}>
-      <View testID="git-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
-        <If when={props.git}>{(git) => <>
-          <GitWorkspace workspace={store} preview={props.preview} git={git()} notify={props.notify} />
-        </>}</If>
-        <If when={!props.git}><View class="flex-1 items-center justify-center"><Type role="body" tone="muted-foreground">Git is unavailable in preview.</Type></View></If>
+        <FilesWorkspace workspace={store} preview={props.preview} files={props.files} git={props.git} notify={props.notify} />
       </View>
     </If>
   </View>;
