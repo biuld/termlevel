@@ -75,9 +75,18 @@ export function EditorFindBar(props: {
 }) {
   const find = props.state;
   const inputRef = signal<InputRef | null>(null);
+  let lastEditor: EditorRef | null = null;
 
   effect(() => {
-    if (find.open()) inputRef()?.focus();
+    const current = props.editor();
+    if (current !== lastEditor) {
+      lastEditor = current;
+      find.result.set({ count: 0, current: null });
+    }
+  });
+
+  effect(() => {
+    if (find.open() && props.editor()) inputRef()?.focus();
   });
 
   const countText = () => {
@@ -91,7 +100,7 @@ export function EditorFindBar(props: {
     props.editor()?.run(direction);
   };
 
-  return <If when={find.open()}>
+  return <If when={find.open() && !!props.editor()}>
     <View testID="editor-find-bar" role="search" class="shrink-0 gap-1.5 border-t border-border bg-editor-statusbar px-2 py-1.5">
       <DialogKeys dismiss={find.close} />
       <View class="flex-row items-center gap-1">

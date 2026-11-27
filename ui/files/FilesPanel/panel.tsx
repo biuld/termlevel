@@ -112,6 +112,7 @@ export function FilesPanel(props: {
   const buffers = createBufferStore({
     scopeKey,
     openTabs: () => props.openTabs.filter((id) => !isVirtualTab(id)),
+    activePath: activeFilePath,
     reveal: () => props.reveal,
     onRevealed: props.onRevealed,
     notify: props.notify,

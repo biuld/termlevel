@@ -33,10 +33,19 @@ export interface BufferEntry {
   lineMarks: Signal<EditorDecoration[]>;
   cursor: Signal<{ line: number; column: number }>;
   editor: Signal<EditorRef | null>;
+  isLoaded(): boolean;
+  ensureLoaded(): void;
   load(): Promise<void>;
   save(): Promise<boolean>;
   markClean(): void;
   dispose(): void;
+}
+
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 function makeBufferEntry(
@@ -45,8 +54,9 @@ function makeBufferEntry(
   notify: (level: "info" | "error", title: string, body: string) => void,
   isDeleted?: (path: string) => boolean,
 ): BufferEntry {
-  const text = signal("");
+  const rawText = signal("");
   const saved = signal("");
+  const dirtySignal = signal(false);
   const modifiedMs = signal(0);
   const savedBytes = signal(0);
   const loading = signal(false);
@@ -58,14 +68,35 @@ function makeBufferEntry(
   const lineMarks = signal<EditorDecoration[]>([]);
   const cursor = signal<{ line: number; column: number }>({ line: 1, column: 1 });
   const editor = signal<EditorRef | null>(null);
+  const loaded = signal(false);
   let generation = 0;
   let disposed = false;
-  const dirty = () => text() !== saved();
+
+  // Keep dirty in a plain signal (not a computed created inside an effect scope)
+  // so it survives openTabs effect re-runs and short-circuits on repeated edits.
+  const text: Signal<string> = Object.assign(() => rawText(), {
+    set(value: string) {
+      rawText.set(value);
+      dirtySignal.set(value !== untracked(saved));
+    },
+    update(fn: (value: string) => string) {
+      const next = fn(untracked(rawText));
+      rawText.set(next);
+      dirtySignal.set(next !== untracked(saved));
+    },
+  });
+  const dirty = () => dirtySignal();
+
+  function setSavedAndText(nextText: string, nextSaved: string) {
+    rawText.set(nextText);
+    saved.set(nextSaved);
+    dirtySignal.set(nextText !== nextSaved);
+  }
 
   function applyFile(file: FileText) {
     const blocked = file.binary || file.truncated || file.lossy;
-    text.set(blocked ? "" : file.text);
-    saved.set(blocked ? "" : file.text);
+    const content = blocked ? "" : file.text;
+    setSavedAndText(content, content);
     modifiedMs.set(file.modifiedMs);
     savedBytes.set(file.bytes);
     readOnly.set(blocked);
@@ -79,13 +110,13 @@ function makeBufferEntry(
   }
 
   async function load() {
+    loaded.set(true);
     if (isDeleted?.(path)) {
       generation++;
       loading.set(false);
       previewUrl.set("");
       previewMode.set(false);
-      text.set("");
-      saved.set("");
+      setSavedAndText("", "");
       readOnly.set(true);
       fileNote.set("This file was deleted.");
       return;
@@ -100,12 +131,13 @@ function makeBufferEntry(
     const adapter = io();
     try {
       if ((kind === "image" || kind === "video" || kind === "audio") && adapter.previewUrl) {
-        const url = await adapter.previewUrl(path);
-        const svg = kind === "image" && path.toLowerCase().endsWith(".svg")
-          ? await adapter.read(path) : null;
+        const isSvg = kind === "image" && path.toLowerCase().endsWith(".svg");
+        const [url, svg] = isSvg
+          ? await Promise.all([adapter.previewUrl(path), adapter.read(path)])
+          : [await adapter.previewUrl(path), null];
         if (!isCurrent()) return;
         if (svg) { applyFile(svg); fileNote.set(""); }
-        else { text.set(""); saved.set(""); readOnly.set(true); }
+        else { setSavedAndText("", ""); readOnly.set(true); }
         previewUrl.set(url);
         previewMode.set(true);
         return;
@@ -115,8 +147,7 @@ function makeBufferEntry(
       applyFile(file);
     } catch (error) {
       if (!isCurrent()) return;
-      text.set("");
-      saved.set("");
+      setSavedAndText("", "");
       readOnly.set(true);
       fileNote.set(errorMessage(error, "The file cannot be read."));
     } finally {
@@ -124,14 +155,18 @@ function makeBufferEntry(
     }
   }
 
+  function ensureLoaded() {
+    if (!untracked(loaded) && !disposed) void load();
+  }
+
   async function save(): Promise<boolean> {
-    if (readOnly() || saving() || text() === saved()) return text() === saved();
+    if (readOnly() || saving() || !dirty()) return !dirty();
     saving.set(true);
     try {
       const file = await io().save(path, text(), modifiedMs(), savedBytes());
       if (disposed) return false;
       applyFile(file);
-      return text() === saved();
+      return !dirty();
     } catch (error) {
       if (!disposed) {
         notify("error", "Could not save file", errorMessage(error, "The file cannot be saved."));
@@ -145,6 +180,8 @@ function makeBufferEntry(
   return {
     path, text, saved, dirty, modifiedMs, savedBytes, loading, saving,
     readOnly, fileNote, previewUrl, previewMode, lineMarks, cursor, editor,
+    isLoaded: loaded,
+    ensureLoaded,
     load,
     save,
     markClean: () => { text.set(saved()); },
@@ -155,11 +192,13 @@ function makeBufferEntry(
 /**
  * Multi-tab file buffer store shared by group Files and StandaloneEditor.
  * Keeps one independent buffer per open tab path so switching tabs never drops
- * edits, while external reloads touch only clean buffers.
+ * edits, while external reloads touch only clean buffers. Inactive tabs load
+ * lazily when `activePath` is provided so workspace restore does not flood I/O.
  */
 export function createBufferStore(input: {
   scopeKey: () => string;
   openTabs: () => readonly string[];
+  activePath?: () => string | null;
   reveal: () => EditorRevealRequest | null | undefined;
   onRevealed?: () => void;
   io: () => BufferIO;
@@ -201,8 +240,27 @@ export function createBufferStore(input: {
       }
       if (scopeChanged || next.size !== current.size || created.length > 0) {
         entries.set(next);
-        for (const item of created) void item.load();
+        if (!input.activePath) {
+          for (const item of created) item.ensureLoaded();
+        } else {
+          const active = input.activePath();
+          const revealPath = input.reveal()?.path;
+          for (const item of created) {
+            if (item.path === active || item.path === revealPath) item.ensureLoaded();
+          }
+        }
       }
+    });
+  });
+
+  // Lazily load the active tab (and any reveal target) on first activation.
+  effect(() => {
+    const active = input.activePath?.();
+    const revealPath = input.reveal()?.path;
+    const map = entries();
+    untracked(() => {
+      if (active) map.get(active)?.ensureLoaded();
+      if (revealPath) map.get(revealPath)?.ensureLoaded();
     });
   });
 
@@ -212,7 +270,12 @@ export function createBufferStore(input: {
     const request = input.reveal();
     if (!request || request.nonce === consumedReveal) return;
     const item = entries().get(request.path);
-    if (!item || item.loading()) return;
+    if (!item) return;
+    if (!item.isLoaded()) {
+      untracked(() => item.ensureLoaded());
+      return;
+    }
+    if (item.loading()) return;
     if (item.fileNote() || item.readOnly()) {
       consumedReveal = request.nonce;
       input.onRevealed?.();
@@ -245,7 +308,7 @@ export function createBufferStore(input: {
       if (item.dirty()) list.push(path);
     }
     return list;
-  });
+  }, { equals: sameStringArray });
 
   const hasDirty = computed(() => dirtyPaths().length > 0);
 
@@ -278,13 +341,13 @@ export function createBufferStore(input: {
   function invalidateDirectories(directories: readonly string[]) {
     const changed = new Set(directories);
     for (const [path, item] of untracked(entries)) {
-      if (changed.has(pathDirname(path)) && !item.dirty()) void item.load();
+      if (item.isLoaded() && changed.has(pathDirname(path)) && !item.dirty()) void item.load();
     }
   }
 
   function invalidateAll() {
     for (const item of untracked(entries).values()) {
-      if (!item.dirty()) void item.load();
+      if (item.isLoaded() && !item.dirty()) void item.load();
     }
   }
 

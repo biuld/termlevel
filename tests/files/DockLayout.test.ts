@@ -1,10 +1,14 @@
+import { effect, signal } from "nsh";
 import { expect, test } from "nsh/test";
 import type { DockAreaLayout } from "nsh/base";
+import { createBufferStore } from "../../ui/files/editor/buffer-store";
 import {
   closeGroup,
   groupsOf,
   languageLabel,
   panelsOf,
+  sameLayout,
+  sameStringList,
   splitPane,
   syncLayout,
   tabDisplayNames,
@@ -58,4 +62,76 @@ test("languageLabel identifies common languages and fallbacks", () => {
   expect(languageLabel("Dockerfile")).toBe("Dockerfile");
   expect(languageLabel("README")).toBe("Plain Text");
   expect(languageLabel(null)).toBe("");
+});
+
+test("sameLayout compares structure, sizes, and active indices without serialization", () => {
+  const a: DockAreaLayout = {
+    center: {
+      type: "split",
+      axis: "horizontal",
+      sizes: [0.5, 0.5],
+      children: [
+        { type: "tabs", panels: ["a.ts", "b.ts"], activeIndex: 0 },
+        { type: "tabs", panels: ["c.ts"], activeIndex: 0 },
+      ],
+    },
+  };
+  const b: DockAreaLayout = {
+    center: {
+      type: "split",
+      axis: "horizontal",
+      sizes: [0.5, 0.5],
+      children: [
+        { type: "tabs", panels: ["a.ts", "b.ts"], activeIndex: 0 },
+        { type: "tabs", panels: ["c.ts"], activeIndex: 0 },
+      ],
+    },
+  };
+  expect(sameLayout(a, b)).toBe(true);
+  expect(sameLayout(a, { ...b, center: { ...b.center, sizes: [0.6, 0.4] } as DockAreaLayout["center"] })).toBe(false);
+  expect(sameStringList(["a", "b"], ["a", "b"])).toBe(true);
+  expect(sameStringList(["a", "b"], ["b", "a"])).toBe(false);
+});
+
+test("createBufferStore lazily loads inactive tabs and avoids dirty fan-out on repeated keystrokes", async () => {
+  const reads: string[] = [];
+  const openTabs = signal(["a.ts", "b.ts", "c.ts"]);
+  const activePath = signal<string | null>("a.ts");
+  const store = createBufferStore({
+    scopeKey: () => "group-1",
+    openTabs,
+    activePath,
+    reveal: () => null,
+    notify: () => {},
+    io: () => ({
+      read: async (path) => {
+        reads.push(path);
+        return { text: `content:${path}`, binary: false, truncated: false, lossy: false, bytes: 12, modifiedMs: 1 };
+      },
+      save: async (_path, value) => ({ text: value, binary: false, truncated: false, lossy: false, bytes: value.length, modifiedMs: 2 }),
+    }),
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(reads).toEqual(["a.ts"]);
+
+  // Activating b.ts triggers its lazy read without touching c.ts.
+  activePath.set("b.ts");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(reads).toEqual(["a.ts", "b.ts"]);
+
+  // Subsequent keystrokes on an already-dirty buffer do not re-trigger dirtyPaths subscribers.
+  let dirtyUpdates = 0;
+  effect(() => {
+    store.dirtyPaths();
+    dirtyUpdates++;
+  });
+  const entry = store.entry("a.ts")!;
+  const initialRuns = dirtyUpdates;
+  entry.text.set("content:a.ts!");
+  const afterFirstEdit = dirtyUpdates;
+  expect(afterFirstEdit).toBe(initialRuns + 1);
+  entry.text.set("content:a.ts!!");
+  entry.text.set("content:a.ts!!!");
+  expect(dirtyUpdates).toBe(afterFirstEdit);
 });

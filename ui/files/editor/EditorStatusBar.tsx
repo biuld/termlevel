@@ -1,4 +1,4 @@
-import { Text, token, View } from "nsh";
+import { computed, Text, token, View } from "nsh";
 import { monoFont } from "../../shared/fonts";
 import { gitScopeLabel, gitStatusColor } from "../../shared/format";
 import { Type } from "../../shared/type";
@@ -21,21 +21,22 @@ export function EditorStatusBar(props: {
   custom?: () => CustomStatusInfo | null;
   testID?: string;
 }) {
-  const custom = () => props.custom?.() ?? null;
+  const custom = computed(() => props.custom?.() ?? null);
   const path = () => props.path();
   const entry = () => props.entry();
   const git = () => props.git?.();
-  const modeLabel = () => {
+  const language = computed(() => languageLabel(path()));
+  const modeLabel = computed(() => {
     const current = entry();
     if (!current) return "";
     if (current.previewMode()) return "Preview";
     if (current.readOnly()) return "Read-only";
     return "UTF-8";
-  };
-  const showPosition = () => {
+  });
+  const showPosition = computed(() => {
     const current = entry();
-    return !!current && !current.loading() && !current.fileNote() && !current.readOnly() && !current.previewMode();
-  };
+    return !!current && current.isLoaded() && !current.loading() && !current.fileNote() && !current.readOnly() && !current.previewMode();
+  });
 
   return <View testID={props.testID ?? "editor-statusbar"}
     class="h-(--height-statusbar) shrink-0 flex-row items-center gap-3 border-t border-border bg-editor-statusbar px-3">
@@ -76,8 +77,8 @@ export function EditorStatusBar(props: {
               <Type role="caption" tone="muted-foreground">Modified</Type>
             </View>
           </If>
-          <If when={!!languageLabel(path())}>
-            <Type testID="editor-status-language" role="caption" tone="muted-foreground">{languageLabel(path())}</Type>
+          <If when={!!language()}>
+            <Type testID="editor-status-language" role="caption" tone="muted-foreground">{language()}</Type>
           </If>
           <If when={!!modeLabel()}>
             <Type role="caption" tone="muted-foreground">{modeLabel()}</Type>

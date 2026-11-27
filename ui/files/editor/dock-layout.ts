@@ -19,9 +19,42 @@ export function groupOf(layout: DockAreaLayout, panel: string): DockTabsNode | u
   return groupsOf(layout.center).find((group) => group.panels.includes(panel));
 }
 
+export function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function sameNode(a: DockNode | undefined, b: DockNode | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.type !== b.type) return false;
+  if (a.type === "tabs" && b.type === "tabs") {
+    return (a.activeIndex ?? 0) === (b.activeIndex ?? 0) && sameStringList(a.panels, b.panels);
+  }
+  if (a.type === "split" && b.type === "split") {
+    if (a.axis !== b.axis || a.children.length !== b.children.length) return false;
+    const aSizes = a.sizes;
+    const bSizes = b.sizes;
+    if ((aSizes?.length ?? 0) !== (bSizes?.length ?? 0)) return false;
+    if (aSizes && bSizes) {
+      for (let i = 0; i < aSizes.length; i++) if (aSizes[i] !== bSizes[i]) return false;
+    }
+    for (let i = 0; i < a.children.length; i++) {
+      if (!sameNode(a.children[i], b.children[i])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
 /** Whether two dock layouts have identical structure, sizes and active indices. */
 export function sameLayout(a: DockAreaLayout, b: DockAreaLayout): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  if (a === b) return true;
+  return sameNode(a.center, b.center)
+    && a.left === b.left
+    && a.right === b.right
+    && a.bottom === b.bottom;
 }
 
 function mapGroups(node: DockNode, fn: (group: DockTabsNode) => DockTabsNode): DockNode {

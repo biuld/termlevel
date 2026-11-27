@@ -26,6 +26,7 @@ export function StandaloneEditor(props: {
   const buffers = createBufferStore({
     scopeKey: () => "standalone",
     openTabs,
+    activePath,
     reveal: () => store.standaloneRevealState(),
     onRevealed: store.clearStandaloneReveal,
     notify: props.notify,

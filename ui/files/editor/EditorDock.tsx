@@ -8,7 +8,7 @@ import { Icon, type IconName } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import { FilePreview, previewKind } from "../FilePreview";
 import type { BufferEntry, BufferStore } from "./buffer-store";
-import { closeGroup, groupsOf, panelsOf, sameLayout, splitPane, syncLayout, tabDisplayNames, topRightGroup } from "./dock-layout";
+import { closeGroup, groupsOf, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topRightGroup } from "./dock-layout";
 import type { EditorFindState } from "./EditorFindBar";
 import { isVirtualTab } from "./tabs";
 
@@ -131,13 +131,13 @@ export function EditorDock(props: EditorDockProps) {
     effect(() => {
       if (props.activePath() === id) node?.reveal({ horizontal: "nearest", animated: false });
     });
-    const info = (): CustomTabInfo => {
+    const info = computed<CustomTabInfo>(() => {
       if (virtual) return props.customTab?.describe(id) ?? { title: "Tab" };
       const label = fileLabels().get(id) ?? { title: id };
       return { title: label.title, detail: label.detail, tooltip: id };
-    };
-    const isActive = () => props.activePath() === id;
-    const isDirty = () => !virtual && props.buffers.isDirty(id);
+    });
+    const isActive = computed(() => props.activePath() === id);
+    const isDirty = computed(() => !virtual && props.buffers.isDirty(id));
 
     return <View ref={(ref) => { node = ref; }}
       testID={info().testID ?? `editor-tab-${slug}`}
@@ -246,15 +246,16 @@ export function EditorDock(props: EditorDockProps) {
     const entry = () => props.buffers.entry(id);
     const isActive = () => props.activePath() === id;
     const openExternal = () => props.onOpenWithDefaultApp?.(id);
+    effect(() => { entry()?.ensureLoaded(); });
 
     return <View class="h-full min-h-0 flex-col bg-terminal-background"
       onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
-      <If when={!entry() || entry()!.loading()}>
+      <If when={!entry() || !entry()!.isLoaded() || entry()!.loading()}>
         <View class="flex-1 items-center justify-center">
           <Type role="body" tone="muted-foreground">Loading file…</Type>
         </View>
       </If>
-      <If when={!!entry() && !entry()!.loading() && !!entry()!.fileNote()}>
+      <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !!entry()!.fileNote()}>
         <View class="flex-1 items-center justify-center gap-2 px-6">
           <Type role="body" tone="muted-foreground" class="text-center">{entry()!.fileNote()}</Type>
           <If when={!!props.onOpenWithDefaultApp}>
@@ -263,14 +264,14 @@ export function EditorDock(props: EditorDockProps) {
           </If>
         </View>
       </If>
-      <If when={!!entry() && !entry()!.loading() && !entry()!.fileNote() && entry()!.previewMode()}>
+      <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && entry()!.previewMode()}>
         <FilePreview kind={previewKind(id)}
-          url={id.toLowerCase().endsWith(".svg") && !entry()!.readOnly()
+          url={id.toLowerCase().endsWith(".svg") && !entry()!.readOnly() && (entry()!.dirty() || !entry()!.previewUrl())
             ? `data:image/svg+xml,${encodeURIComponent(entry()!.text())}`
             : entry()!.previewUrl()}
           text={entry()!.text()} openWith={openExternal} />
       </If>
-      <If when={!!entry() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
+      <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
         <Editor testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
           class="min-h-0 flex-1" value={entry()!.text()} language={id}
           ref={(ref) => entry()?.editor.set(ref)}
@@ -311,12 +312,15 @@ export function EditorDock(props: EditorDockProps) {
         layout={layout()}
         onLayoutChange={({ layout: next }) => {
           layout.set(next);
-          props.onReorderTabs?.(panelsOf(next));
+          const nextPanels = panelsOf(next);
+          if (!sameStringList(nextPanels, props.openTabs())) {
+            props.onReorderTabs?.(nextPanels);
+          }
           const currentActive = props.activePath();
           const displayed = new Set(groupsOf(next.center).map((g) => g.panels[g.activeIndex ?? 0]));
           if (!currentActive || !displayed.has(currentActive)) {
             const group = currentActive ? groupsOf(next.center).find((g) => g.panels.includes(currentActive)) : groupsOf(next.center)[0];
-            const picked = group?.panels[group.activeIndex ?? 0] ?? panelsOf(next)[0];
+            const picked = group?.panels[group.activeIndex ?? 0] ?? nextPanels[0];
             if (picked) props.onSelectTab(picked);
           }
         }}
