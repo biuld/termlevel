@@ -51,12 +51,6 @@ impl Runtime {
             .into_owned()
     }
 
-    /// Reapply an OSC 22 pointer shape when it changes while the pointer rests
-    /// over the terminal. NSH would otherwise wait for the next mouse move.
-    pub async fn refresh_pointer(session_id: String, shape: String) -> Result<(), String> {
-        crate::session_view::refresh_pointer(&session_id, &shape).await
-    }
-
     /// Open a terminal directory in Finder. The path must be an existing
     /// directory; `~` and `~/…` expand to the user's home.
     pub async fn open_in_finder(path: String) -> Result<(), String> {

@@ -31,11 +31,6 @@ export function TerminalSurface(props: {
   const rt = () => store.tabRuntime(id);
   const linkHovered = signal(false);
   const mouseCursor = () => (linkHovered() ? "pointer" : (rt().mouseShape ?? "text")) as ViewStyle["cursor"];
-  effect(() => {
-    const shape = mouseCursor() ?? "default";
-    if (!store.frameForSession(id)) return;
-    void Runtime.refreshPointer(id, shape).catch(() => {});
-  });
   let session: SessionTerminalRef | undefined;
   const matchCount = signal(0);
   const matchIndex = signal(0);

@@ -13,15 +13,9 @@ mod unsupported;
 #[cfg(not(target_os = "macos"))]
 use unsupported as backend;
 
-#[cfg(target_os = "macos")]
-pub(crate) use backend::refresh_pointer;
 pub(super) use backend::{
     command_down, install_input, install_modifier_gestures, surface, synthetic_keys,
 };
-#[cfg(not(target_os = "macos"))]
-pub(crate) async fn refresh_pointer(_: &str, _: &str) -> Result<(), String> {
-    Ok(())
-}
 
 #[cfg(debug_assertions)]
 pub(super) use backend::track;

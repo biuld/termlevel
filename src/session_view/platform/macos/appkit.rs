@@ -1,10 +1,12 @@
-//! Shared AppKit helpers used by the macOS input, cursor, gesture and test modules.
+//! Shared AppKit helpers for the macOS input, gesture and test modules.
 
 use crate::gestures::ModifierKey;
-use objc2::{MainThreadMarker, Message, rc::Retained, runtime::AnyObject};
-use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSEvent, NSTextField, NSTextView, NSView, NSWindow,
-};
+#[cfg(debug_assertions)]
+use objc2::MainThreadMarker;
+use objc2::{Message, rc::Retained, runtime::AnyObject};
+use objc2_app_kit::{NSAccessibility, NSEvent, NSTextField, NSTextView, NSView};
+#[cfg(debug_assertions)]
+use objc2_app_kit::{NSApplication, NSWindow};
 
 /// Owns a local AppKit event monitor and removes it on drop.
 pub(super) struct EventMonitor(Retained<AnyObject>);
@@ -41,6 +43,7 @@ pub(super) fn find_view_by_id(root: &NSView, id: &str) -> Option<Retained<NSView
     })
 }
 
+#[cfg(debug_assertions)]
 pub(super) fn find_view_with_prefix(root: &NSView, prefix: &str) -> Option<Retained<NSView>> {
     find_descendant(root, &mut |view| {
         view.accessibilityIdentifier()
@@ -54,6 +57,7 @@ pub(super) fn find_text_control(root: &NSView) -> Option<Retained<NSView>> {
     })
 }
 
+#[cfg(debug_assertions)]
 pub(super) fn find_in_windows<T>(
     mtm: MainThreadMarker,
     mut f: impl FnMut(&NSWindow, &NSView) -> Option<T>,

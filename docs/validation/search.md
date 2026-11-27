@@ -278,3 +278,24 @@ Uncommitted changes on `master` at `560b046`, including the status-icon and plac
 `./scripts/nsh test tests/workspace/Search.test.tsx` passed 9 of 9. The mixed test verifies the tile surface for file, output and terminal rows, and the working-status test verifies the group color. The theme audit measured a minimum 3.58:1 between neutral, group or semantic glyph colors and the tile surface, and 3.07:1 between the tile outline and the surrounding panel or row surfaces. Log `artifacts/search-icon-contrast-headless.log`.
 
 `./scripts/test-native search --filter 'mixed search shows'` passed both appearance cases. Reviewed `artifacts/native-search-mixed-dark.png` and `artifacts/native-search-mixed-light.png`. The real-PTY `./scripts/test-native status --filter 'open search results'` case passed 1 of 1. Logs are `artifacts/search-icon-contrast-native.log` and `artifacts/search-icon-contrast-status.log`. The full suite and manual GUI acceptance were not rerun.
+
+## 2026-11-27 · Search panel pointer ownership
+
+Uncommitted changes on `8f3f33a` with no unrelated tracked changes. See [OSC 22 cursor handling](../design/osc-status.md#osc-22).
+
+### Commands
+
+- `./scripts/nsh check`, `./scripts/nsh build` and `cargo clippy --workspace --all-targets -- -D warnings` exited 0 with the checksum-verified Ghostty 1.0.2 archive supplied through `GHOSTTY_VT_ARCHIVE` and Cargo in offline mode. Logs are `artifacts/search-cursor-check-final.log`, `artifacts/search-cursor-build-offline.log` and `artifacts/search-cursor-clippy-final.log`. The build emitted the existing Grok SVG `foreignObject` notice.
+- `./scripts/nsh test --junit artifacts/search-cursor-headless.xml` passed all 174 headless application cases, including the OSC 22 shape metadata and Search Everywhere cases. The command exited 1 because its Cargo step could not resolve `release.files.ghostty.org`. The initial check also failed on that DNS lookup. Logs are `artifacts/search-cursor-headless.log` and `artifacts/search-cursor-check.log`.
+- `cargo test --workspace` exited 0 with 254 Rust tests and doctests passed using the verified offline archive. Log is `artifacts/search-cursor-rust-offline.log`.
+- `cargo fmt --all -- --check` and `git diff --check` passed. Relative links in the edited documents resolved.
+
+### Native automation
+
+- `./scripts/test-native search --foreground` passed 5 of 5, including output search while a real PTY continued writing. Log is `artifacts/search-cursor-native-foreground.log` and report is `artifacts/search-native.xml`.
+- `./scripts/test-native selection --filter 'stationary link hover'` passed 1 of 1. Log is `artifacts/search-cursor-native-link.log` and report is `artifacts/selection-native.xml`.
+- The first Search run in the sandbox failed all five cases because the local development server could not start. The next run outside the sandbox in background mode passed three of five. It timed out waiting for Terminal 2 in the duplicate-output case and could not find the Output tab in the overwritten-output case. Logs are `artifacts/search-cursor-native.log` and `artifacts/search-cursor-native-appkit.log`.
+
+### Manual acceptance
+
+The on-screen pointer shape over a result row and stationary OSC 22 shape changes were not directly inspected in the GUI.
