@@ -9,6 +9,7 @@
 | 2026-11-27 | Multi-tab DockArea editor and unified StandaloneEditor |
 | 2026-11-27 | Unified 3-in-1 group Editor (Files, Changes and History) |
 | 2026-11-28 | Zed-style History tab, Changed files tree view, and tab-bar alignment |
+| 2026-11-28 | Editor leave guards, lazy buffers, Rust backend pools, and unified Git polling |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -112,3 +113,20 @@ Based on uncommitted changes on `4534709`. Moved the Commit Graph into a wide `H
 ### Unverified
 
 - Full native macOS AppKit automation (`tests/native/GitLive.acceptance.tsx`) and manual GUI verification of every narrow/wide History resize transition remain unverified.
+
+## 2026-11-28 · Editor leave guards, lazy buffers, Rust backend pools, and unified Git polling
+
+Based on commits `c53c497`..`b78741f` on top of `b88552b`. Hardened leave guards across group switches, Ungrouped switches, terminal selection, 32-tab eviction, and centralized `quitRequest` handling in `ui/app/persistence-sync.ts`; enforced the 512 KiB limit on incoming save text in `src/files/content.rs`; switched `BufferStore` to memoized dirty signals and lazy loading for inactive tabs; removed `JSON.stringify` layout equality and redundant resize `onReorderTabs` calls; split Rust `Files` admission into interactive and background two-slot pools while removing unused per-entry `stat` calls and redundant directory `canonicalize()` passes; replaced the hidden-view `GitSessionBinder` with lazy, independent effect-scoped Git controllers, unified `git status` polling, inactive-tab diff pause, lifecycle-aware directory watch polling, and per-buffer Git hunk caching; fixed `\0watch` marker collisions, one-pass commit patch line stats, background tab close virtual-tab preservation, and removed dead `gitViews` runtime state.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh test --junit artifacts/headless-tests.xml`: **448/448 passed, 0 failed** (all Rust crate tests + all headless TSX suites, including new `tests/files/LeaveGuard.test.tsx` (4/4), expanded `tests/files/DockLayout.test.ts` (6/6), `tests/files/GitHunks.test.tsx` (5/5), `tests/files/Tree.test.tsx` (4/4), `tests/workspace/GitCommitRefresh.test.tsx` (4/4), `tests/workspace/App.test.tsx` (22/22), `tests/workspace/Persistence.test.tsx` (15/15), and `cargo test --lib files` (20/20)).
+- `./scripts/nsh build`: passed (`648.1 KB js, 2.5 MB bytecode`).
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed.
+- `git diff --check`: passed.
+
+### Unverified
+
+- Native macOS AppKit automation (`scripts/test-native`, `tests/files/Preview.acceptance.tsx`) and manual GUI acceptance under sustained multi-tab editing, cross-group unsaved switches, and large-directory watching remain unverified.

@@ -48,7 +48,7 @@ TSX FilesPanel
       ── workspace addTab → Sessions.open
 ```
 
-Rust owns directory enumeration and validates file paths. NSH image and media views read validated local URLs. TSX stores only the listed levels, the expanded set, the selected path and the current text buffer. Files tasks do not enter the terminal frame scheduler. They use a separate admission limit of two concurrent tasks; Git's four read slots are unaffected.
+Rust owns directory enumeration and validates file paths. NSH image and media views read validated local URLs. TSX stores only the listed levels, the expanded set, the selected path and the current text buffers. Files tasks do not enter the terminal frame scheduler. They use two separate two-slot admission pools—one for interactive operations (`read`, `save`, previews, paths and file actions) and one for background directory work (`list` and `watchSet`)—so restoring many expanded folders cannot head-of-line block opening or saving the active file. Git's four read slots are unaffected.
 
 Preview mode has no native Files or Git transport. `FilesWorkspace` shows "Files are unavailable in preview." in Files mode and "Git is unavailable in preview." in Changes/History modes, and no disk or Git access occurs.
 
@@ -59,7 +59,6 @@ struct FileEntry {
     name: String,          // one path component, no separator
     kind: String,          // "directory" | "file" | "symlink" | "other"
     hidden: bool,          // name starts with '.'
-    bytes: Option<u64>,    // regular file length; None for directories, links or unreadable metadata
 }
 
 struct DirectoryListing {
@@ -70,7 +69,7 @@ struct DirectoryListing {
 ```
 
 - `root` is canonicalized. `directory` must be empty or a relative path below it; absolute paths, parent components and NUL are rejected before any filesystem call.
-- Listing uses `std::fs::read_dir` and `DirEntry::file_type`, which does not follow symlinks, and never goes through a shell.
+- Listing uses `std::fs::read_dir` and `DirEntry::file_type`, which does not follow symlinks or issue per-entry `stat` calls, and never goes through a shell.
 - Entries sort by rank, then Unicode lower-case name, then raw bytes. Rank order is directory, symlink, file/other. The result is locale-independent and differs from Finder's localized order.
 - At most 5,000 entries are returned per level. Collection stops at 50,000 entries; `truncated` is true when either bound is exceeded. The tree shows "Showing the first 5000 entries".
 - Hidden entries are returned and marked; the UI filters them with the per-group `showHidden` switch, so toggling the switch does not read the disk again.
@@ -82,7 +81,7 @@ struct DirectoryListing {
 
 Every API takes `root` plus a path relative to it. Rust reconstructs the absolute path; TSX cannot request an arbitrary absolute read.
 
-`locate` canonicalizes the root, then walks each component. Intermediate symlinks must resolve inside the root; a regular directory must canonicalize inside the root. A final symlink is returned as the link itself for actions, while read and save resolve it. `within` compares path components, so `/proj` does not match `/proj-other`.
+`locate` canonicalizes the root, then walks each normal component using `symlink_metadata`. Intermediate symlinks are canonicalized and must resolve inside the root; non-symlink directories stay directly under the already-canonical parent without redundant `canonicalize` passes. A final symlink is returned as the link itself for actions, while read and save resolve it. `within` compares path components, so `/proj` does not match `/proj-other`.
 
 Listing a symlink resolves its target. If the target leaves the root, that level reports "The link leaves this folder."; if it is not a directory, "The link cannot be opened."; otherwise the target is listed while the tree keeps the link's own path as its ID. A read or save through a symlink requires the target to stay inside the root and to be a regular file. Broken links are reported as unavailable.
 
@@ -106,7 +105,7 @@ Additional disabled rows carry state:
 
 - `parent/\0truncated` with "Showing the first 5000 entries".
 - `parent/\0error` with the level's unreadable message.
-- `parent/watch` with a per-directory watch failure message. This row is disabled but, unlike the other placeholders, its ID contains no NUL.
+- `parent/\0watch` with a per-directory watch failure message. Like the other placeholders, its ID contains NUL so it cannot collide with a real entry named `watch`.
 
 A side table `Map<id, FileEntry>` holds the listed entries. The row renderer reads kind, icon and Git state from that table; the payload is not placed in `TreeItem`. Any ID containing NUL is a marker.
 
@@ -120,25 +119,25 @@ The expanded set is capped at 64 paths (`MAX_EXPANDED`). `rememberExpanded` keep
 
 The Files and StandaloneEditor views share the multi-tab `DockArea` editor workspace in `ui/files/editor/`:
 
-- `buffer-store.ts` keeps an independent reactive buffer per open tab path (`Map<path, BufferEntry>`). Switching tabs or opening another file from the tree, Git Changes, Git History, Search Everywhere, or terminal links adds or activates that tab without discarding unsaved edits in other tabs.
-- `EditorDock.tsx` renders NSH `DockArea` (`compact={false}`) with tab reordering, drag-to-split panes, middle-click close, tab context menus (close, close others, split right/down, merge pane, reveal, default app, copy path, reload), and per-pane preview/save/find actions.
-- `EditorFindBar.tsx` provides inline Find & Replace (`⌘F`) backed by NSH `Editor`'s native search and replace APIs. `⌘S` saves the active dirty tab, `⌘W` closes the active tab (or the Files view when no tabs are open), and `⌘\` toggles the file tree in group Files.
+- `buffer-store.ts` keeps an independent reactive buffer per open tab path (`Map<path, BufferEntry>`), keyed per group and root (`groupId\0root`). Inactive tabs load lazily on first activation, reveal, or split mount rather than reading all restored tabs at once, and each buffer keeps a dedicated dirty boolean signal so repeated keystrokes do not fan out to tab badges, status bar, or Git hunk queries. Switching tabs or opening another file from the tree, Git Changes, Git History, Search Everywhere, or terminal links adds or activates that tab without discarding unsaved edits in other tabs; enforcing the 32-tab cap evicts only the oldest clean tab and never silently drops a dirty tab.
+- `EditorDock.tsx` renders NSH `DockArea` (`compact={false}`) with tab reordering, drag-to-split panes, middle-click close, tab context menus (close, close others, split right/down, merge pane, reveal, default app, copy path, reload), and per-pane preview/save/find actions. `onLayoutChange` propagates tab-order changes only when the panel list actually changes so pane resize drags do not churn workspace state or persistence.
+- `EditorFindBar.tsx` provides inline Find & Replace (`⌘F`) backed by NSH `Editor`'s native search and replace APIs, clearing stale results and hiding when the active tab has no editable text buffer. `⌘S` saves the active dirty tab, `⌘W` closes the active tab (or the Files view when no tabs are open), and `⌘\` toggles the file tree in group Files.
 - `EditorStatusBar.tsx` renders a 24 pt bottom strip with the active path, Git status scope, modified indicator, language, encoding/mode, and monospace `tabular-nums` cursor position.
-- `LeaveDialog.tsx` and `leave-guard.ts` prompt on closing a single dirty tab (Save / Discard / Keep editing) and on hiding, closing, or quitting with one or more dirty tabs (Save all / Discard all / Keep editing). Deleting a group shows its own destructive confirmation and warns that unsaved edits will be discarded.
+- `LeaveDialog.tsx` and `leave-guard.ts` prompt on closing a single dirty tab (Save / Discard / Keep editing) and on hiding, closing, switching workspaces, selecting another terminal, or quitting with one or more dirty tabs (Save all / Discard all / Keep editing). Cross-group switches defer the target navigation until Save/Discard finishes while preserving the previous group's remembered `showing` state. Application-level `quitRequest` interception lives centrally in `ui/app/persistence-sync.ts` and delegates to `workspace.requestAppQuit()`. Deleting a group shows its own destructive confirmation and warns that unsaved edits will be discarded.
 
-`Files.save` re-checks the path and the regular-file constraint. It rejects the save when the file's modification time in milliseconds or its length differs from the values returned when the file was opened: "The file changed on disk. Reload it before saving." It also refuses files over 512 KiB. The write is a whole-file `std::fs::write` of the UTF-8 buffer, followed by a fresh read that becomes the new saved state. There is no temporary-file rename.
+`Files.save` re-checks the path and the regular-file constraint. It rejects the save when the file's modification time in milliseconds or its length differs from the values returned when the file was opened: "The file changed on disk. Reload it before saving." It also refuses saves when either the existing file or the incoming UTF-8 text exceeds 512 KiB. The write is a whole-file `std::fs::write` of the UTF-8 buffer, followed by `std::fs::metadata` to record the new saved size and modification time. There is no temporary-file rename.
 
-If a watched parent directory changes, any clean open tab in that directory reloads from disk. Dirty tabs are preserved; a later save is rejected by the modification check when the disk changed.
+If a watched parent directory changes, any loaded clean open tab in that directory reloads from disk. Dirty tabs are preserved; a later save is rejected by the modification check when the disk changed.
 
 ## Git status
 
-Files uses the same system `git status` data as Changes. When a Git transport is present, `startGitStatus` polls every three seconds while the application is active. A non-repository or an error response clears the overlay; the file tree remains usable and unmarked. A rejected poll keeps the last successful marks.
+Files uses the same system `git status` data as Changes. In pure Files mode, when a Git transport is present, `startGitStatus` polls every three seconds while the application is active; repository discovery, the background Git scheduler, Changes, and History stay unloaded until the user opens Changes, History, or a Git virtual tab. Once Changes or History is active, `createWorkspaceGitBridge` mounts only the requested controller(s) inside reactive effect scopes, pauses the independent three-second `startGitStatus` poll, and mirrors live repository status into the file tree overlay. Inactive pinned Diff tabs skip periodic five-second diff refreshes until re-activated. A non-repository or an error response clears the overlay; the file tree remains usable and unmarked. A rejected poll keeps the last successful marks.
 
 `gitOverlay` converts repository-relative changes to group-relative paths and drops changes outside the group directory. It handles canonical `/tmp` and `/private/tmp`, and `/var` and `/private/var`, variants. Each `PathGit` mark records `status`, `staged`, `unstaged`, `untracked`, `conflicted` and `deleted`.
 
 File rows show the Changes status letter (A, M, D, R, C, T, U or ?) with the same colors; a primary dot marks a staged change. A directory shows a warning dot when a descendant changed. Rows already on screen, including the first level under the group root, pick up a mark when a later status arrives and drop it when the path becomes clean. The editor title repeats the selected file's letter and one of "Staged", "Unstaged", "Staged + Unstaged", "Untracked" or "Conflict". A deleted file that is no longer in `read_dir` gets a row under its parent so the status remains visible; selecting it reports "This file was deleted."
 
-Line marks appear only when the selected file has a Git mark, is editable, is not conflicted or deleted, and the buffer matches disk. `watchGitHunks` asks Git for `untracked` for an untracked file, otherwise for `head` (working tree against HEAD, including staged changes). `diffHunks` parses added-side line numbers. The gutter and overview ruler show added lines in green, modified lines in the warning color, and deletions in the destructive color, with a deletion mark above or below the affected line. Marks clear when the file changes, the buffer becomes dirty, the file is conflicted or deleted, or the diff read fails.
+Line marks appear only when the selected file has a Git mark, is editable, is not conflicted or deleted, and the buffer matches disk. `watchGitHunks` asks Git for `untracked` for an untracked file, otherwise for `head` (working tree against HEAD, including staged changes), caching decorations per buffer entry so switching between modified tabs neither flashes nor spawns redundant `git diff` runs. `diffHunks` parses added-side line numbers. The gutter and overview ruler show added lines in green, modified lines in the warning color, and deletions in the destructive color, with a deletion mark above or below the affected line. Marks clear on the affected buffer when the buffer becomes dirty, the file is conflicted or deleted, or the diff read fails.
 
 ## Directory watching
 
@@ -146,7 +145,7 @@ Watching is macOS-only and uses `notify` with the `macos_kqueue` backend. It is 
 
 One subscription is opened per mounted panel. `watchSet` receives the root and the expanded paths; duplicates are removed and the set is capped at 65 directories (the root plus 64 expanded paths). Excess directories receive "This folder is not watched." Every path is checked off the engine thread; a symlink target must stay inside the root and be a directory. Each directory is watched with `RecursiveMode::NonRecursive`.
 
-Access events and metadata-only modifications are ignored so listing a directory does not loop. Other events, and rescan events, mark the owning directory due. Events coalesce in a 200 ms window; the first deadline for a directory is retained. The UI polls every 200 ms, re-lists changed directories and refreshes the Git overlay.
+Access events and metadata-only modifications are ignored so listing a directory does not loop. Other events, and rescan events, mark the owning directory due. Events coalesce in a 200 ms window; the first deadline for a directory is retained. Watch registration reacts to `root` and `expanded` changes, while the UI polls every 200 ms only while the application is active (polling once on return to foreground), re-lists changed directories and refreshes the Git overlay.
 
 A failed `watch` call puts "This folder cannot be watched." on that directory. If the watcher itself cannot be created, every requested directory reports "Directory watching is unavailable." Messages appear as disabled state rows, and manual Refresh remains available. Collapsing a directory drops its watch when the set is re-armed; closing Files closes the subscription; deleting the group forgets the state. On other platforms the install call reports watching unavailable and only manual refresh is effective.
 
