@@ -186,7 +186,7 @@ pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
         .get(8)
         .map(|value| value.trim_end_matches(['\n', '\r']).to_string())
         .unwrap_or_default();
-    let files = run_capture(
+    let mut files = run_capture(
         &git,
         Some(&repo_root),
         &[
@@ -210,6 +210,45 @@ pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
         }
     })
     .unwrap_or_default();
+    let numstat = run_capture(
+        &git,
+        Some(&repo_root),
+        &[
+            "show",
+            "--no-color",
+            "--format=",
+            "--numstat",
+            "-z",
+            "--find-renames",
+            "--first-parent",
+            oid,
+        ],
+        STATUS_TIMEOUT,
+        MAX_STATUS_BYTES,
+    )
+    .map(|output| {
+        if output.status.success() {
+            patch::parse_numstat_z(&output.stdout)
+        } else {
+            Default::default()
+        }
+    })
+    .unwrap_or_default();
+    let mut additions = 0u32;
+    let mut deletions = 0u32;
+    for file in &mut files {
+        if let Some(stat) = numstat.get(&file.path) {
+            file.additions = stat.additions;
+            file.deletions = stat.deletions;
+            file.binary = stat.binary;
+            if let Some(added) = stat.additions {
+                additions = additions.saturating_add(added);
+            }
+            if let Some(deleted) = stat.deletions {
+                deletions = deletions.saturating_add(deleted);
+            }
+        }
+    }
     let patch = match run_capture(
         &git,
         Some(&repo_root),
@@ -233,6 +272,8 @@ pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
                 commit,
                 body,
                 files,
+                additions,
+                deletions,
                 patch: String::new(),
                 truncated: false,
                 error: Some(stderr_message(&output)),
@@ -243,6 +284,8 @@ pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
                 commit,
                 body,
                 files,
+                additions,
+                deletions,
                 patch: String::new(),
                 truncated: false,
                 error: Some(error),
@@ -253,6 +296,8 @@ pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
         commit,
         body,
         files,
+        additions,
+        deletions,
         patch: String::from_utf8_lossy(&patch.stdout).into_owned(),
         truncated: patch.truncated,
         error: None,
@@ -276,12 +321,18 @@ pub(super) fn parse_name_status(bytes: &[u8]) -> Vec<RepoCommitFile> {
                 path: fields[2].to_string(),
                 old_path: Some(fields[1].to_string()),
                 status,
+                additions: None,
+                deletions: None,
+                binary: false,
             });
         } else {
             files.push(RepoCommitFile {
                 path: fields[1].to_string(),
                 old_path: None,
                 status,
+                additions: None,
+                deletions: None,
+                binary: false,
             });
         }
     }
@@ -305,12 +356,18 @@ fn parse_name_status_z(bytes: &[u8]) -> Vec<RepoCommitFile> {
                 path: String::from_utf8_lossy(second).into_owned(),
                 old_path: Some(String::from_utf8_lossy(first).into_owned()),
                 status,
+                additions: None,
+                deletions: None,
+                binary: false,
             });
         } else {
             files.push(RepoCommitFile {
                 path: String::from_utf8_lossy(first).into_owned(),
                 old_path: None,
                 status,
+                additions: None,
+                deletions: None,
+                binary: false,
             });
         }
     }

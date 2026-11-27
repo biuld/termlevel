@@ -4,7 +4,7 @@ import { monoFont } from "../../shared/fonts";
 import { errorMessage as formatError, gitStatusColor, pathBasename } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
 import type { GraphRow } from "../commit-graph";
-import type { GitTransport } from "../git-types";
+import type { GitCommit, GitCommitDetail, GitCommitFile, GitTransport } from "../git-types";
 import type { RepositorySession } from "../repository-session";
 import type { Workspace } from "../../workspace/state";
 
@@ -86,6 +86,66 @@ export function patchForFile(patch: string, path: string): string {
     if (paths.has(path)) return lines.join("\n");
   }
   return "";
+}
+
+/** Count added and deleted lines across unified diff hunks. */
+export function patchLineStats(patch: string): { additions: number; deletions: number } {
+  if (!patch) return { additions: 0, deletions: 0 };
+  let additions = 0;
+  let deletions = 0;
+  let inHunk = false;
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      inHunk = false;
+      continue;
+    }
+    if (line.startsWith("@@")) {
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk) continue;
+    if (line.startsWith("+") && !line.startsWith("+++")) additions++;
+    else if (line.startsWith("-") && !line.startsWith("---")) deletions++;
+  }
+  return { additions, deletions };
+}
+
+export function commitLineStats(detail: GitCommitDetail): { additions: number; deletions: number } {
+  if (typeof detail.additions === "number" || typeof detail.deletions === "number") {
+    return { additions: detail.additions ?? 0, deletions: detail.deletions ?? 0 };
+  }
+  return patchLineStats(detail.patch);
+}
+
+export function fileLineStats(
+  file: GitCommitFile,
+  patch: string,
+): { additions: number; deletions: number; binary: boolean } | null {
+  if (file.binary) return { additions: 0, deletions: 0, binary: true };
+  if (typeof file.additions === "number" || typeof file.deletions === "number") {
+    return { additions: file.additions ?? 0, deletions: file.deletions ?? 0, binary: false };
+  }
+  const section = patchForFile(patch, file.path);
+  if (!section) return null;
+  const counts = patchLineStats(section);
+  return { ...counts, binary: false };
+}
+
+/** Suggested `.patch` filename for one or more commits ordered oldest-first. */
+export function suggestedPatchFileName(commits: GitCommit[]): string {
+  if (commits.length === 0) return "changes.patch";
+  if (commits.length === 1) {
+    const commit = commits[0];
+    const slug = commit.subject
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48);
+    return slug ? `${commit.short}-${slug}.patch` : `${commit.short}.patch`;
+  }
+  const first = commits[0];
+  const last = commits[commits.length - 1];
+  return `${first.short}..${last.short}-${commits.length}-commits.patch`;
 }
 
 const LANE_TOKENS = [

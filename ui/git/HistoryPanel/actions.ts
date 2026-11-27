@@ -1,13 +1,17 @@
-import { batch } from "nsh";
+import { batch, Clipboard, type Modifiers } from "nsh";
 
 import { pathBasename } from "../../shared/format";
-import { errorMessage } from "./common";
+import type { GitCommit } from "../git-types";
+import { openRepoFileInFiles } from "../open-in-files";
+import { errorMessage, suggestedPatchFileName } from "./common";
 import type { HistoryState } from "./state";
 import type { HistoryData } from "./data";
 
 export function createHistoryActions(state: HistoryState, data: HistoryData) {
   const {
-    props, store, groupId, cwd, status, branches, worktrees, scope, railTab, selectedBranch,
+    props, store, groupId, cwd, status, branches, worktrees, commits, commitsByOid, visibleGraph,
+    selectedOid, selectedOids, selectionAnchor, selectedOidsOrdered, exporting,
+    scope, railTab, selectedBranch,
     selectedWorktree, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     removeDialog, newBranchName, newBranchCheckout, branchStart, newWorktreePath,
     newWorktreeBranch, removeTarget, deleteTarget, repo, selectedBranchInfo, canCheckout,
@@ -216,10 +220,128 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     });
   }
 
+  function selectCommit(oid: string, modifiers?: Partial<Modifiers>) {
+    const toggle = !!(modifiers?.platform || modifiers?.control);
+    if (modifiers?.shift) {
+      const rows = visibleGraph().rows;
+      const anchor = selectionAnchor() ?? selectedOid() ?? oid;
+      const from = rows.findIndex((row) => row.commit.oid === anchor);
+      const to = rows.findIndex((row) => row.commit.oid === oid);
+      if (from >= 0 && to >= 0) {
+        const start = Math.min(from, to);
+        const end = Math.max(from, to);
+        const range = rows.slice(start, end + 1).map((row) => row.commit.oid);
+        batch(() => {
+          selectedOids.set(range);
+          selectedOid.set(oid);
+        });
+        return;
+      }
+    }
+    if (toggle) {
+      toggleCommitSelection(oid);
+      return;
+    }
+    batch(() => {
+      selectedOid.set(oid);
+      selectedOids.set([oid]);
+      selectionAnchor.set(oid);
+    });
+  }
+
+  function toggleCommitSelection(oid: string) {
+    const current = selectedOids();
+    if (current.includes(oid)) {
+      if (current.length <= 1) return;
+      const next = current.filter((item) => item !== oid);
+      batch(() => {
+        selectedOids.set(next);
+        if (selectedOid() === oid) selectedOid.set(next[next.length - 1] ?? null);
+      });
+      return;
+    }
+    batch(() => {
+      selectedOids.set([...current, oid]);
+      selectedOid.set(oid);
+      selectionAnchor.set(oid);
+    });
+  }
+
+  function clearMultiSelection() {
+    const current = selectedOid();
+    selectedOids.set(current ? [current] : []);
+    selectionAnchor.set(current);
+  }
+
+  function orderedOidsFor(explicit?: string[]): string[] {
+    if (!explicit) return selectedOidsOrdered();
+    const picked = new Set(explicit);
+    const inLog = commits().filter((commit) => picked.has(commit.oid)).map((commit) => commit.oid);
+    return inLog.length ? inLog.reverse() : explicit;
+  }
+
+  function suggestedNameFor(oids: string[]): string {
+    const map = commitsByOid();
+    const list = oids.map((oid) => map.get(oid)).filter((commit): commit is GitCommit => !!commit);
+    return suggestedPatchFileName(list);
+  }
+
+  async function exportSelectedPatch(explicit?: string[]) {
+    const oids = orderedOidsFor(explicit);
+    if (!oids.length || props.preview || exporting() || !props.git.exportPatch) return;
+    exporting.set(true);
+    opError.set("");
+    try {
+      const saved = await props.git.exportPatch(cwd(), oids, suggestedNameFor(oids));
+      if (saved) {
+        props.notify(
+          "success",
+          oids.length === 1 ? "Patch exported" : `Exported ${oids.length} commits`,
+          saved,
+        );
+      }
+    } catch (next) {
+      const message = errorMessage(next);
+      opError.set(message);
+      props.notify("error", "Export patch failed", message);
+    } finally {
+      exporting.set(false);
+    }
+  }
+
+  async function copySelectedPatch(explicit?: string[]) {
+    const oids = orderedOidsFor(explicit);
+    if (!oids.length || props.preview || exporting() || !props.git.formatPatch) return;
+    exporting.set(true);
+    opError.set("");
+    try {
+      const patch = await props.git.formatPatch(cwd(), oids);
+      await Clipboard.writeText(patch);
+      props.notify(
+        "success",
+        "Patch copied",
+        oids.length === 1 ? "1 commit patch copied to clipboard." : `${oids.length} commit patches copied to clipboard.`,
+      );
+    } catch (next) {
+      const message = errorMessage(next);
+      opError.set(message);
+      props.notify("error", "Copy patch failed", message);
+    } finally {
+      exporting.set(false);
+    }
+  }
+
+  function openHistoryFile(path: string) {
+    if (!path) return;
+    openRepoFileInFiles(store, path, status()?.root ?? cwd());
+  }
+
   return {
     updateRemote, selectScope, checkoutBranch, checkoutSelected, openBranchDialog,
     openDeleteDialog, deleteBranch, openWorktreeDialog, openRemoveDialog, openWorktree,
     toggleWorktreeLock, runOp, createBranch, createWorktree, removeWorktree,
+    selectCommit, toggleCommitSelection, clearMultiSelection,
+    exportSelectedPatch, copySelectedPatch, openHistoryFile,
   };
 }
 

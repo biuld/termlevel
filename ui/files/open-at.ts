@@ -19,8 +19,9 @@ export function revealInFiles(
 }
 
 /**
- * Open a terminal file link in the group's Files view. Returns false when the
- * group, transport or containment check cannot satisfy the request.
+ * Open a terminal file link in Termlevel's editor: inside the group's Files
+ * view when the path lives under the group directory, or in the standalone
+ * folder-less editor for any other path or ungrouped session.
  */
 export async function openFileAt(
   store: Workspace,
@@ -28,15 +29,17 @@ export async function openFileAt(
   sessionId: string,
   link: FileLink,
 ): Promise<boolean> {
+  if (!files) return false;
   const groupId = store.tab(sessionId)?.groupId ?? store.workspaceKey();
-  if (!groupId) return false;
-  const group = store.group(groupId);
-  if (!group || !files?.relative) return false;
-  let relative: string;
-  try {
-    relative = await files.relative(group.cwd, link.path);
-  } catch {
-    return false;
+  const group = groupId ? store.group(groupId) : undefined;
+  if (groupId && group && files.relative) {
+    try {
+      const relative = await files.relative(group.cwd, link.path);
+      return store.revealFileInGroup(groupId, relative, link.line ?? undefined, link.column ?? undefined);
+    } catch {
+      // Fall through to the folder-less standalone editor.
+    }
   }
-  return store.revealFileInGroup(groupId, relative, link.line ?? undefined, link.column ?? undefined);
+  if (!files.readAbsolute) return false;
+  return store.openEditorFile(link.path, link.line ?? undefined, link.column ?? undefined);
 }

@@ -7,7 +7,7 @@ import type { LinkEditor, LinkRule } from "../workspace/workspace-snapshot";
 
 const editors: { id: LinkEditor; label: string; detail: string }[] = [
   { id: "system", label: "System default", detail: "Open files with the default app for their type" },
-  { id: "files", label: "Termlevel editor", detail: "Open inside the current group's Files view" },
+  { id: "files", label: "Termlevel editor", detail: "Open in Files for group files, or in the standalone editor for any path" },
   { id: "zed", label: "Zed", detail: "Open at the file's line and column" },
   { id: "custom", label: "Custom command", detail: "Pass {path}, {line}, {column} or {target} as arguments" },
 ];

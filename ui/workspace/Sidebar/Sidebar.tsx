@@ -1,6 +1,7 @@
 import { computed, effect, keymap, Scroll, Text, token, View, type Signal } from "nsh";
 import { Button } from "nsh/base";
-import { Hint } from "../../shared/controls";
+import { Hint, IconButton } from "../../shared/controls";
+import { pathBasename } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
@@ -106,6 +107,30 @@ export function Sidebar(props: {
             <If when={props.expanded()}><Type role="label" tone={store.workspaceKey() === "" ? "foreground" : "muted-foreground"} class="min-w-0 flex-1">UNGROUPED</Type></If>
           </Button>
         </View>
+        <If when={store.standaloneEditor().open && !!store.standaloneEditor().path}>
+          <View class="group relative my-0.5 h-(--height-tab) flex-row items-center rounded-(--radius-tab) hover:bg-tab-hover"
+            classList={{ "mx-1": props.expanded(), "w-(--height-tab) self-center": !props.expanded(), "bg-tab-selected hover:bg-tab-selected": store.editorShowing() }}>
+            <Button testID="standalone-editor-tab" role="tab" selected={store.editorShowing()}
+              accessibilityLabel={`Editor ${pathBasename(store.standaloneEditor().path ?? "")}`}
+              onPress={store.showEditor}
+              tooltip={<Hint>{`Editor · ${store.standaloneEditor().path ?? ""}`}</Hint>}
+              class="h-full min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
+              style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 7 : 0 }}>
+              <Icon name="file" size={token("size-sidebar-icon")} color={token(store.editorShowing() ? "icon-active" : "icon")} />
+              <If when={props.expanded()}>
+                <Text class="min-w-0 flex-1 text-(length:--text-body) text-sidebar-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+                  {pathBasename(store.standaloneEditor().path ?? "")}
+                </Text>
+              </If>
+            </Button>
+            <If when={props.expanded()}>
+              <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                style={{ opacity: store.editorShowing() ? 1 : undefined }}>
+                <IconButton icon="close" label="Close Editor" testID="close-standalone-editor" onPress={store.closeEditor} />
+              </View>
+            </If>
+          </View>
+        </If>
         <If when={splitSessions(null).length >= 2 && (props.expanded() || splitSessions(null).includes(store.activeId() ?? ""))}>
           <SplitCard groupId={null} store={store} drag={drag} expanded={props.expanded}
             indicator={props.indicator} tabDropAction={props.tabDropAction}

@@ -319,3 +319,20 @@ fn relative_paths_reject_symlinks_that_leave_the_group() {
     assert!(relative(root.path(), root.0.join("escape.rs").to_str().unwrap()).is_err());
     assert!(relative(root.path(), file.to_str().unwrap()).is_err());
 }
+
+#[test]
+fn standalone_read_and_save_handle_any_regular_file() {
+    let dir = TempDir::new();
+    let file = dir.0.join("standalone.txt");
+    fs::write(&file, "initial").unwrap();
+    let path = file.to_str().unwrap();
+    let read = super::content::read_absolute(path).unwrap();
+    assert_eq!(read.text, "initial");
+    let saved =
+        super::content::save_absolute(path, "updated content", read.modified_ms, read.bytes)
+            .unwrap();
+    assert_eq!(saved.text, "updated content");
+    assert!(super::content::save_absolute(path, "stale", read.modified_ms, read.bytes).is_err());
+    assert!(super::content::read_absolute("relative/path.txt").is_err());
+    assert!(super::content::read_absolute(dir.path()).is_err());
+}

@@ -272,7 +272,46 @@ fn reports_a_real_repository() {
     let detail = commit_sync(dir.to_str().unwrap(), &commit.oid);
     assert!(detail.error.is_none(), "{:?}", detail.error);
     assert!(detail.files.iter().any(|file| file.path == "tracked.txt"));
+    assert_eq!(detail.additions, 1);
+    assert_eq!(detail.deletions, 0);
+    assert_eq!(detail.files[0].additions, Some(1));
+    assert_eq!(detail.files[0].deletions, Some(0));
+    assert!(!detail.files[0].binary);
     assert!(detail.patch.contains("+one"));
 
+    std::fs::write(dir.join("tracked.txt"), "one\ntwo\nthree\n").unwrap();
+    run(&["add", "tracked.txt"]);
+    run(&["commit", "-qm", "second"]);
+    let log2 = log_sync(dir.to_str().unwrap(), "", 10, 0);
+    assert_eq!(log2.commits.len(), 2);
+    let newest = &log2.commits[0];
+    let oldest = &log2.commits[1];
+    let second_detail = commit_sync(dir.to_str().unwrap(), &newest.oid);
+    assert_eq!(second_detail.additions, 2);
+    assert_eq!(second_detail.deletions, 0);
+
+    let combined = patch::format_patch_sync(
+        dir.to_str().unwrap(),
+        &[oldest.oid.clone(), newest.oid.clone()],
+    )
+    .unwrap();
+    assert!(combined.contains("Subject: [PATCH] init"));
+    assert!(combined.contains("Subject: [PATCH] second"));
+    assert!(combined.find("init").unwrap() < combined.find("second").unwrap());
+
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn parses_numstat_for_text_binary_and_renames() {
+    let raw =
+        b"12\t4\tsrc/main.rs\x00-\t-\tassets/logo.png\x003\t1\t\x00old/name.rs\x00new/name.rs\x00";
+    let stats = patch::parse_numstat_z(raw);
+    assert_eq!(stats["src/main.rs"].additions, Some(12));
+    assert_eq!(stats["src/main.rs"].deletions, Some(4));
+    assert!(!stats["src/main.rs"].binary);
+    assert!(stats["assets/logo.png"].binary);
+    assert_eq!(stats["assets/logo.png"].additions, None);
+    assert_eq!(stats["new/name.rs"].additions, Some(3));
+    assert_eq!(stats["new/name.rs"].deletions, Some(1));
 }

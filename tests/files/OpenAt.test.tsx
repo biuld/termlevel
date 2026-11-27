@@ -8,10 +8,16 @@ function fileLink(path: string): FileLink {
   return { path, line: 12, column: 3, directory: false, action: "files" };
 }
 
-function transport(relative: (root: string, absolute: string) => Promise<string>): FilesTransport {
+function transport(
+  relative: (root: string, absolute: string) => Promise<string>,
+  withStandalone = false,
+): FilesTransport {
   return {
     list: async () => ({ entries: [], truncated: false }),
     read: async () => ({ text: "", binary: false, truncated: false, lossy: false, bytes: 0, modifiedMs: 0 }),
+    ...(withStandalone ? {
+      readAbsolute: async () => ({ text: "hello\n", binary: false, truncated: false, lossy: false, bytes: 6, modifiedMs: 1 }),
+    } : {}),
     save: async (_root, path, value) => ({ text: value, binary: false, truncated: false, lossy: false, bytes: value.length, modifiedMs: 1 }),
     absolute: async (_root, path) => `/proj/${path}`,
     relative,
@@ -40,10 +46,29 @@ test("a file link opens Files at its path and publishes a reveal request", async
   expect(reveal?.column).toBe(3);
 });
 
-test("an outside path or an unavailable transport does not open Files", async () => {
+test("an outside path opens the ungrouped standalone editor without requiring group containment", async () => {
   const store = createWorkspace();
   const outside = async () => { throw new Error("outside"); };
-  expect(await openFileAt(store, transport(outside), "prototype", fileLink("/tmp/main.ts"))).toBe(false);
+  expect(await openFileAt(store, transport(outside, true), "prototype", fileLink("/tmp/main.ts"))).toBe(true);
+  expect(store.workspaceKey()).toBe("");
+  expect(store.editorShowing()).toBe(true);
+  expect(store.standaloneEditor().path).toBe("/tmp/main.ts");
+  expect(store.files()["termlevel"]?.showing).not.toBe(true);
+  const reveal = store.standaloneRevealState();
+  expect(reveal?.path).toBe("/tmp/main.ts");
+  expect(reveal?.line).toBe(12);
+  expect(reveal?.column).toBe(3);
+
+  const ungroupedTab = store.addTab(null, true, "/tmp");
+  expect(await openFileAt(store, transport(outside, true), ungroupedTab, fileLink("/etc/hosts"))).toBe(true);
+  expect(store.standaloneEditor().path).toBe("/etc/hosts");
+  expect(store.editorShowing()).toBe(true);
+});
+
+test("an outside path without standalone support or an unavailable transport does not open Files", async () => {
+  const store = createWorkspace();
+  const outside = async () => { throw new Error("outside"); };
+  expect(await openFileAt(store, transport(outside, false), "prototype", fileLink("/tmp/main.ts"))).toBe(false);
   expect(await openFileAt(store, undefined, "prototype", fileLink("/proj/main.ts"))).toBe(false);
 });
 

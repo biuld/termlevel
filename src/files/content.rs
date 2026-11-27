@@ -2,6 +2,7 @@
 
 use std::fs::File;
 use std::io::Read;
+use std::path::Path;
 use std::time::SystemTime;
 
 use super::{FileText, path};
@@ -10,7 +11,16 @@ pub(crate) const MAX_BYTES: u64 = 512 * 1024;
 
 pub(crate) fn read_file(root: &str, relative: &str) -> Result<FileText, String> {
     let file = regular_file(root, relative)?;
-    let opened = File::open(&file).map_err(|_| "The file cannot be read.".to_owned())?;
+    read_regular_file(&file)
+}
+
+pub(crate) fn read_absolute(absolute: &str) -> Result<FileText, String> {
+    let (file, _) = path::resolve_absolute_file(absolute)?;
+    read_regular_file(&file)
+}
+
+fn read_regular_file(file: &Path) -> Result<FileText, String> {
+    let opened = File::open(file).map_err(|_| "The file cannot be read.".to_owned())?;
     let meta = opened
         .metadata()
         .map_err(|_| "The file is unavailable.".to_owned())?;
@@ -71,15 +81,35 @@ pub(crate) fn save_file(
     bytes_seen: u64,
 ) -> Result<FileText, String> {
     let (file, meta) = regular_file_with_meta(root, relative)?;
+    save_regular_file(&file, &meta, text, modified_ms_seen, bytes_seen)
+}
+
+pub(crate) fn save_absolute(
+    absolute: &str,
+    text: &str,
+    modified_ms_seen: u64,
+    bytes_seen: u64,
+) -> Result<FileText, String> {
+    let (file, meta) = path::resolve_absolute_file(absolute)?;
+    save_regular_file(&file, &meta, text, modified_ms_seen, bytes_seen)
+}
+
+fn save_regular_file(
+    file: &Path,
+    meta: &std::fs::Metadata,
+    text: &str,
+    modified_ms_seen: u64,
+    bytes_seen: u64,
+) -> Result<FileText, String> {
     // Modification time can stay inside one filesystem tick, so the length is checked too.
-    if modified_ms(&meta) != modified_ms_seen || meta.len() != bytes_seen {
+    if modified_ms(meta) != modified_ms_seen || meta.len() != bytes_seen {
         return Err("The file changed on disk. Reload it before saving.".into());
     }
     if meta.len() > MAX_BYTES {
         return Err("The file is too large to save here.".into());
     }
-    std::fs::write(&file, text.as_bytes()).map_err(|_| "The file cannot be saved.".to_owned())?;
-    let saved = std::fs::metadata(&file).map_err(|_| "The file is unavailable.".to_owned())?;
+    std::fs::write(file, text.as_bytes()).map_err(|_| "The file cannot be saved.".to_owned())?;
+    let saved = std::fs::metadata(file).map_err(|_| "The file is unavailable.".to_owned())?;
     Ok(FileText {
         text: text.to_owned(),
         binary: false,

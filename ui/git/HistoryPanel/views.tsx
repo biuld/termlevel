@@ -1,28 +1,31 @@
-import { Canvas, Clipboard, List, Scroll, Text, token, View } from "nsh";
-import { Button, DiffView, ResizablePanel, ResizablePanelGroup, type TreeEntry } from "nsh/base";
+import { Canvas, Clipboard, List, token, View } from "nsh";
+import { Button, type TreeEntry } from "nsh/base";
 import { Menu } from "nsh/desktop";
-import { Hint, IconButton, resizeHandleClass } from "../../shared/controls";
-import { monoFont } from "../../shared/fonts";
-import { slugifyId } from "../../shared/format";
+import { Action, Hint, IconButton } from "../../shared/controls";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 
 import type { GraphRow } from "../commit-graph";
-import type { GitCommitFile, GitWorktree } from "../git-types";
-import { ROW_HEIGHT, pathName, formatDate, fullDate, statusColor, drawGraph, RefChip, RefHint } from "./common";
+import type { GitWorktree } from "../git-types";
+import { ROW_HEIGHT, pathName, formatDate, drawGraph, RefChip, RefHint } from "./common";
+import { createHistoryDetailViews } from "./detail-views";
 import type { HistoryState } from "./state";
 import type { HistoryData } from "./data";
 import type { HistoryActions } from "./actions";
 
 export function createHistoryViews(state: HistoryState, data: HistoryData, actions: HistoryActions) {
   const {
-    props, branchesByRef, worktreesByBranch, commits, hasMore, logTruncated, selectedOid, detail, selectedFile,
-    commitWidth, scrollOffset, scope, query, selectedWorktree, expanded, logLoading, loadingMore, detailLoading,
-    logError, graphClipped, visibleGraph, selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo,
-    selectedFileIndex, columnWidths,
+    props, branchesByRef, worktreesByBranch, commits, hasMore, logTruncated,
+    selectedOid, selectedOids, selectedOidSet, exporting,
+    commitWidth, scrollOffset, scope, query, selectedWorktree, expanded, logLoading, loadingMore,
+    logError, graphClipped, visibleGraph, columnWidths,
   } = state;
   const { loadMore } = data;
-  const { openBranchDialog } = actions;
+  const {
+    openBranchDialog, selectCommit, toggleCommitSelection, clearMultiSelection,
+    exportSelectedPatch, copySelectedPatch,
+  } = actions;
+  const { DetailWide, DetailNarrow } = createHistoryDetailViews(state, actions);
 
   const renderBranchItem = (entry: TreeEntry) => {
     if (entry.folder) {
@@ -80,7 +83,27 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
   }
 
   function commitMenu(row: GraphRow, event: { pagePosition: { x: number; y: number } }) {
+    const inSelection = selectedOidSet().has(row.commit.oid);
+    const targetOids = inSelection && selectedOids().length > 1 ? undefined : [row.commit.oid];
+    const count = targetOids ? 1 : selectedOids().length;
     void Menu.popup([
+      {
+        label: count > 1 ? `Export ${count} commits as patch…` : "Export patch…",
+        disabled: props.preview || exporting() || !props.git.exportPatch,
+        onSelect: () => { void exportSelectedPatch(targetOids); },
+      },
+      {
+        label: count > 1 ? `Copy patch for ${count} commits` : "Copy patch",
+        disabled: props.preview || exporting() || !props.git.formatPatch,
+        onSelect: () => { void copySelectedPatch(targetOids); },
+      },
+      { type: "separator" },
+      {
+        label: inSelection ? "Remove from selection" : "Add to selection",
+        disabled: inSelection && selectedOids().length <= 1,
+        onSelect: () => toggleCommitSelection(row.commit.oid),
+      },
+      { type: "separator" },
       { label: "Copy commit hash", onSelect: () => { void Clipboard.writeText(row.commit.oid); } },
       { label: "Copy subject", onSelect: () => { void Clipboard.writeText(row.commit.subject); } },
       { type: "separator" },
@@ -95,15 +118,21 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
   function CommitRowView(rowProps: { row: () => GraphRow }) {
     // SHA is stable while decorations and graph metadata can change.
     const row = rowProps.row;
-    const active = () => selectedOid() === row().commit.oid;
+    const primary = () => selectedOid() === row().commit.oid;
+    const picked = () => selectedOidSet().has(row().commit.oid);
+    const multi = () => selectedOids().length > 1;
     const widths = columnWidths;
     return <View class="w-full" onContextMenu={(event) => commitMenu(row(), event)}>
       <View testID={`history-commit-row-${row().commit.short}`} class="w-full">
-        <Button testID={`history-commit-${row().commit.short}`}
+        <View testID={`history-commit-${row().commit.short}`}
+          role="button"
           accessibilityLabel={`${row().commit.short} ${row().commit.subject}`}
-          selected={active()}
-          onPress={() => selectedOid.set(row().commit.oid)}
-          class={`h-[30px] w-full shrink-0 flex-row items-center border-b border-border ${active() ? "bg-primary/20" : ""} hover:bg-tab-selected active:bg-control-pressed focus-visible:ring-1 ring-ring`}>
+          accessibilityState={{ selected: picked() }}
+          onPress={(event) => selectCommit(row().commit.oid, event.modifiers)}
+          class={`relative h-[30px] w-full shrink-0 flex-row items-center border-b border-border ${primary() ? "bg-primary/20" : picked() ? "bg-primary/12" : ""} hover:bg-tab-selected active:bg-control-pressed`}>
+          <If when={multi() && picked()}>
+            <View class="absolute bottom-0 left-0 top-0 w-0.5 bg-primary" style={{ pointerEvents: "none" }} />
+          </If>
           <Canvas style={{ width: widths().graph, height: ROW_HEIGHT }}
             draw={(cx, size) => drawGraph(cx, size, row(), visibleGraph().maxLanes, !query().trim())} />
           <View class="min-w-0 flex-1 flex-row items-center gap-1.5 px-2">
@@ -131,7 +160,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
               <Type role="mono" family="mono" tone="subtle-foreground" lines={1}>{row().commit.short}</Type>
             </View>
           </If>
-        </Button>
+        </View>
       </View>
     </View>;
   }
@@ -145,6 +174,23 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
       <If when={!!logError()}>
         <View class="shrink-0 border-b border-border bg-notification-error-muted px-3 py-1">
           <Type role="caption" tone="foreground">{logError()}</Type>
+        </View>
+      </If>
+      <If when={selectedOids().length > 1}>
+        <View testID="history-selection-bar" class="shrink-0 flex-row items-center gap-2 border-b border-border bg-sidebar px-3 py-1.5">
+          <Type role="label" class="min-w-0 flex-1">{`${selectedOids().length} commits selected`}</Type>
+          <Action primary testID="history-selection-export"
+            disabled={props.preview || exporting() || !props.git.exportPatch}
+            onPress={() => { void exportSelectedPatch(); }}>
+            {exporting() ? "Exporting…" : "Export patch…"}
+          </Action>
+          <Action testID="history-selection-copy"
+            disabled={props.preview || exporting() || !props.git.formatPatch}
+            onPress={() => { void copySelectedPatch(); }}>
+            Copy patch
+          </Action>
+          <IconButton icon="close" label="Clear commit selection" testID="history-selection-clear"
+            onPress={clearMultiSelection} />
         </View>
       </If>
       <View class="h-[26px] shrink-0 flex-row items-center border-b border-border">
@@ -201,186 +247,6 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
         <View class="shrink-0 border-t border-border px-3 py-1">
           <Type role="caption" tone="subtle-foreground">The log was capped by Git output limits.</Type>
         </View>
-      </If>
-    </View>;
-  }
-
-  function CommitInfo(infoProps: { compact: boolean }) {
-    return <If when={detail()}>{(item) =>
-      <View class={`min-h-0 flex-col gap-1.5 overflow-hidden px-3 py-2 ${infoProps.compact ? "shrink-0" : ""}`}>
-        <Type role={infoProps.compact ? "body" : "title"} lines={infoProps.compact ? 1 : 2}>{item().commit.subject}</Type>
-        <View class="flex-row items-center gap-1.5">
-          <Type role="mono" family="mono" tone="subtle-foreground">{item().commit.short}</Type>
-          <IconButton icon="copy" label="Copy commit hash" onPress={() => { void Clipboard.writeText(item().commit.oid); }} />
-          <If when={infoProps.compact}>
-            <Type role="caption" tone="subtle-foreground" class="ml-auto" lines={1}>{fullDate(item().commit.timestamp)}</Type>
-          </If>
-        </View>
-        <If when={!infoProps.compact}>
-          <View class="flex-row items-center gap-1.5">
-            <Type role="caption" tone="muted-foreground" lines={1}>{item().commit.author}</Type>
-            <Type role="caption" tone="subtle-foreground" lines={1}>{fullDate(item().commit.timestamp)}</Type>
-          </View>
-        </If>
-        <View class="flex-row flex-wrap items-center gap-1">
-          <Each of={selectedRefs().slice(0, infoProps.compact ? 2 : 8)}>{(ref) => <RefChip label={ref()} />}</Each>
-          <If when={selectedRefCount() > (infoProps.compact ? 2 : 8)}>
-            <Type role="caption" tone="subtle-foreground">{`+${selectedRefCount() - (infoProps.compact ? 2 : 8)}`}</Type>
-          </If>
-        </View>
-        <If when={!infoProps.compact && !!item().body}>
-          <View class="mt-1">
-            <Type role="caption" tone="muted-foreground" lines={4}>{item().body}</Type>
-          </View>
-        </If>
-        <If when={!!item().error}>
-          <Type role="caption" tone="foreground">{item().error!}</Type>
-        </If>
-      </View>
-    }</If>;
-  }
-
-  function FileRowView(rowProps: { file: () => GitCommitFile }) {
-    const file = rowProps.file;
-    const active = () => selectedFile() === file().path;
-    return <View class="w-full">
-      <Button
-        testID={`history-file-${slugifyId(file().path)}`}
-        accessibilityLabel={file().path}
-        selected={active()}
-        onPress={() => selectedFile.set(file().path)}
-        class="h-6 w-full flex-row items-center gap-1.5 px-3 hover:bg-tab-selected active:bg-control-pressed focus-visible:ring-1 ring-ring">
-        <Text style={{
-          width: 12, textAlign: "center", fontFamily: monoFont(),
-          fontSize: token("text-caption"), color: statusColor(file().status),
-        }}>{file().status}</Text>
-        <Type role="caption" family="mono" tone={active() ? "foreground" : "muted-foreground"} class="min-w-0 flex-1" lines={1}>
-          {file().oldPath ? `${file().oldPath} → ${file().path}` : file().path}
-        </Type>
-      </Button>
-    </View>;
-  }
-
-  function ChangedFiles() {
-    return <If when={detail()}>{(item) =>
-      <View class="h-full min-h-0 flex-col border-t border-border">
-        <View class="h-(--height-status) shrink-0 flex-row items-center px-3">
-          <Type role="label" class="min-w-0 flex-1">Changed files</Type>
-          <Type role="mono">{`${item().files.length}`}</Type>
-        </View>
-        <If when={item().files.length > 0}>
-          <Scroll class="min-h-0 flex-1" contentClass="flex-col py-1">
-            <View class="relative flex-col">
-              <Each of={item().files} key={(file) => file.path}>
-                {(file) => <FileRowView file={file} />}
-              </Each>
-              <If when={selectedFileIndex() >= 0}>
-                <View class="absolute left-0 right-0 bg-primary/20"
-                  style={{
-                    top: selectedFileIndex() * 24,
-                    height: 24,
-                    pointerEvents: "none",
-                    zIndex: 1,
-                  }} />
-              </If>
-            </View>
-          </Scroll>
-        </If>
-        <If when={item().files.length === 0}>
-          <View class="flex-1 items-center justify-center">
-            <Type role="caption" tone="subtle-foreground">No changed paths reported.</Type>
-          </View>
-        </If>
-      </View>
-    }</If>;
-  }
-
-  function PatchPane() {
-    return <If when={detail()}>{(item) =>
-      <View class="h-full min-h-0 flex-col border-t border-border">
-        <View class="h-(--height-status) shrink-0 flex-row items-center gap-1.5 border-b border-border px-3">
-          <Icon name="file" size={12} color={token("icon")} />
-          <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}>
-            {selectedFile() ?? "Commit patch"}
-          </Type>
-          <If when={!!selectedFileInfo()}>
-            <Text style={{
-              fontFamily: monoFont(), fontSize: token("text-caption"),
-              color: statusColor(selectedFileInfo()!.status),
-            }}>{selectedFileInfo()!.status}</Text>
-          </If>
-        </View>
-        <If when={!!selectedPatch()}>
-          <DiffView patch={selectedPatch()} layout="unified" softWrap contextLines={3}
-            fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
-            class="min-h-0 flex-1" />
-        </If>
-        <If when={!selectedPatch()}>
-          <View class="flex-1 items-center justify-center gap-2 px-4">
-            <Type role="body" tone="muted-foreground" class="text-center">
-              {selectedFile()
-                ? "No text diff for this file. Open it in a terminal to inspect it."
-                : item().commit.parents.length > 1
-                  ? "Merge commit with no text diff against its first parent."
-                  : "No text diff. Open the path in a terminal to inspect it."}
-            </Type>
-          </View>
-        </If>
-        <If when={item().truncated}>
-          <View class="shrink-0 border-t border-border px-3 py-1">
-            <Type role="caption" tone="subtle-foreground">Patch capped at 2 MB.</Type>
-          </View>
-        </If>
-      </View>
-    }</If>;
-  }
-
-  function DetailEmpty() {
-    return <View class="flex-1 items-center justify-center gap-2 px-4">
-      <Icon name="gitCommit" size={18} />
-      <Type role="heading">Select a commit.</Type>
-      <Type role="body" tone="muted-foreground" class="text-center">Its message, files and patch appear here.</Type>
-    </View>;
-  }
-
-  function DetailLoadingState() {
-    return <View class="flex-1 items-center justify-center">
-      <Type role="body" tone="muted-foreground">Loading commit…</Type>
-    </View>;
-  }
-
-  function DetailWide() {
-    return <View testID="history-detail-wide" class="h-full min-h-0 flex-col border-l border-border">
-      <If when={!detail() && !detailLoading()}><DetailEmpty /></If>
-      <If when={detailLoading() && !detail()}><DetailLoadingState /></If>
-      <If when={!!detail()}>
-        <ResizablePanelGroup axis="vertical" class="h-full min-h-0"
-          handleClass={resizeHandleClass}
-          handleAccessibilityLabel="Resize commit details and patch">
-          <ResizablePanel size={182} minSize={110}><Scroll class="h-full min-h-0" contentClass="flex-col"><CommitInfo compact={false} /></Scroll></ResizablePanel>
-          <ResizablePanel size={160} minSize={80}><ChangedFiles /></ResizablePanel>
-          <ResizablePanel minSize={140}><PatchPane /></ResizablePanel>
-        </ResizablePanelGroup>
-      </If>
-    </View>;
-  }
-
-  function DetailNarrow() {
-    return <View testID="history-detail-narrow" class="h-full min-h-0 flex-col border-t border-border">
-      <If when={!detail() && !detailLoading()}><DetailEmpty /></If>
-      <If when={detailLoading() && !detail()}><DetailLoadingState /></If>
-      <If when={!!detail()}>
-        <ResizablePanelGroup axis="horizontal" class="h-full min-h-0"
-          handleClass={resizeHandleClass}
-          handleAccessibilityLabel="Resize commit details and patch">
-          <ResizablePanel size={320} minSize={220} maxSize={460}>
-            <View class="h-full min-h-0 flex-col border-r border-border">
-              <CommitInfo compact />
-              <ChangedFiles />
-            </View>
-          </ResizablePanel>
-          <ResizablePanel minSize={240}><PatchPane /></ResizablePanel>
-        </ResizablePanelGroup>
       </If>
     </View>;
   }

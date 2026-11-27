@@ -144,15 +144,17 @@ export function IconButton(props: {
   </Button>;
 }
 
-export function Action(props: { children: JSX.Element; onPress: () => void; primary?: boolean; destructive?: boolean; testID?: string }) {
+export function Action(props: { children: JSX.Element; onPress: () => void; primary?: boolean; destructive?: boolean; disabled?: boolean; testID?: string }) {
   return <Button
     testID={props.testID}
+    disabled={props.disabled}
     onPress={props.onPress}
     class="h-(--height-action) items-center justify-center rounded-(--radius-control) px-3 focus-visible:ring-2 ring-ring"
     classList={{
       "bg-tab-selected": props.primary && !props.destructive,
       "hover:bg-control-hover active:bg-control-pressed": !props.primary && !props.destructive,
       "bg-destructive": props.destructive,
+      "opacity-40": props.disabled,
     }}
   >
     <Text class="text-(length:--text-body) font-medium" style={{ color: token(props.destructive ? "destructive-foreground" : props.primary ? "tab-selected-foreground" : "foreground") }}>{props.children}</Text>

@@ -10,6 +10,7 @@ import { createNotificationCenter } from "../notifications/notifications";
 import type { SearchTransport } from "../search/types";
 import { IconButton, resizeHandleClass } from "../shared/controls";
 import { applyFonts, interfaceFont, monoFont } from "../shared/fonts";
+import { pathBasename } from "../shared/format";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
@@ -156,12 +157,15 @@ export function WorkspaceApp(props: {
     title: "Termlevel", titleBar: { style: "hidden", height: token("height-titlebar") },
     minSize: { width: 640, height: 420 },
   });
+  const editorTitle = () => pathBasename(store.standaloneEditor().path ?? "") || "Editor";
   effect(() => win.set({
-    title: store.filesShowing()
-      ? `Files — ${titleGroup()} — Termlevel`
-      : store.canvasBlocked()
-        ? `${store.activeGitView() === "changes" ? "Changes" : "History"} — ${titleGroup()} — Termlevel`
-        : `${store.activeTab()?.title ?? "Termlevel"} — Termlevel`,
+    title: store.editorShowing()
+      ? `${editorTitle()} — Editor — Termlevel`
+      : store.filesShowing()
+        ? `Files — ${titleGroup()} — Termlevel`
+        : store.canvasBlocked()
+          ? `${store.activeGitView() === "changes" ? "Changes" : "History"} — ${titleGroup()} — Termlevel`
+          : `${store.activeTab()?.title ?? "Termlevel"} — Termlevel`,
   }));
 
   function edit(title: string, value: string, save: (value: string) => void) {
@@ -186,7 +190,23 @@ export function WorkspaceApp(props: {
   };
   function openCurrentFiles() {
     if (!store.workspaceKey()) {
-      void Menu.popup([{ label: "Select a tab group to open Files", disabled: true }]);
+      void Menu.popup([
+        {
+          label: "Open file in Editor…",
+          disabled: !files?.pickFile,
+          onSelect: () => {
+            if (!files?.pickFile) return;
+            const start = store.activeTab()?.liveCwd ?? store.activeTab()?.cwd ?? "~";
+            void files.pickFile(start).then((picked) => {
+              if (picked) store.openEditorFile(picked);
+            }).catch((error) => {
+              notifications.publish("error", "Could not open file", String(error));
+            });
+          },
+        },
+        { type: "separator" },
+        { label: "Select a tab group to browse a folder", disabled: true },
+      ]);
       return;
     }
     store.openFiles();
@@ -208,7 +228,7 @@ export function WorkspaceApp(props: {
         <View desktop={{ windowDrag: false }}><SidebarToggle /></View>
       </If>
       <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
-        <Type role="label">{store.filesShowing() ? `Files · ${titleGroup()}` : store.canvasBlocked() ? `${store.activeGitView() === "changes" ? "Changes" : "History"} · ${titleGroup()}` : "Termlevel"}</Type>
+        <Type role="label">{store.editorShowing() ? `Editor · ${editorTitle()}` : store.filesShowing() ? `Files · ${titleGroup()}` : store.canvasBlocked() ? `${store.activeGitView() === "changes" ? "Changes" : "History"} · ${titleGroup()}` : "Termlevel"}</Type>
       </View>
       <View testID="global-actions" desktop={{ windowDrag: false }} class="ml-auto flex-row items-center gap-0.5">
         <IconButton icon="plus" label={store.workspaceKey() ? `New terminal in ${store.groupTitle(store.workspaceKey())}` : "New ungrouped terminal"} testID="titlebar-new-terminal" onPress={actions.newTerminal} />

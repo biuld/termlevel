@@ -12,7 +12,13 @@ It does not provide rename, create, multi-select, drag-to-terminal, recursive tr
 
 Files is opened from the title-bar Files button, the File menu, or a group's options. It requires a selected group. When the workspace has no group, the menu reports that a group must be selected. Once opened, a Files tab appears in the sidebar next to Changes and History.
 
-Opening a changed file from Changes also opens Files. Return or a double press on a file in the Changes tree, and the Open in Files control beside its patch, select that file, expand its parent directories, and replace Changes on the canvas. A hidden path turns on showing hidden files. The repository path is mapped onto the group directory, including a `~` group path and the `/tmp` / `/private/tmp` aliases. A change outside the group directory stays in Changes.
+Opening a changed file from Changes or History also opens Files. Return or a double press on a file in the Changes tree, a double press or the Open in Files action on a History changed file, and the Open in Files control beside either patch select that file, expand its parent directories, and replace the Git view on the canvas. A hidden path turns on showing hidden files. The repository path is mapped onto the group directory, including a `~` group path and the `/tmp` / `/private/tmp` aliases. A History file outside the group directory opens in the ungrouped standalone editor instead; a Changes file outside the group directory stays in Changes.
+
+## Ungrouped standalone editor
+
+Files also provides an ungrouped, folder-less editor mode (`StandaloneEditor`) that is not attached to any group directory. It lives under `UNGROUPED` in the sidebar when open (`standalone-editor-tab`) and displays only the editor or preview surface without a folder tree.
+
+Terminal file links targeting an ungrouped session or a path outside the current group directory open directly in the ungrouped editor and jump to the requested line and column. Users can also pick a local file directly from the title-bar Files menu while in `UNGROUPED` (`Files.pickFile`). The standalone APIs (`Files.readAbsolute`, `Files.saveAbsolute`, `Files.previewUrlAbsolute`, `Files.revealAbsolute` and `Files.openWithDefaultAppAbsolute`) share the same 512 KiB size limit, binary/UTF-8 guards, and modification-time + byte-length save checks as group Files, while resolving an explicit absolute regular file path without requiring group-directory containment. Unsaved edits guard closing, switching away, opening another standalone file, and quitting. The ungrouped editor state is ephemeral and is not persisted across restarts.
 
 `openFiles` selects the group, clears that group's selected Git view, and sets the group's Files state to open and showing. `openGitView` hides Files before selecting Changes or History. Open Git tabs remain available; the two tool views are mutually exclusive only as the canvas-covering view.
 

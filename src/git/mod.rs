@@ -36,6 +36,7 @@ mod decorations;
 mod diff;
 mod graph;
 mod history;
+mod patch;
 mod refs;
 #[cfg(test)]
 mod refs_tests;
@@ -167,5 +168,50 @@ impl Git {
         })
         .await
         .unwrap_or_else(|error| RepoCommitDetail::failed(fallback, error))
+    }
+
+    /// Generate a `git format-patch` document for one or more commits (oldest first).
+    pub async fn format_patch(
+        root: String,
+        oids: Vec<String>,
+        owner: u32,
+    ) -> Result<String, String> {
+        requests::run(owner, "format-patch", move |_| {
+            patch::format_patch_sync(&root, &oids)
+        })
+        .await?
+    }
+
+    /// Prompt for a destination path and write a `git format-patch` file for `oids`.
+    /// Returns `None` when the user cancels the save dialog.
+    pub async fn export_patch(
+        root: String,
+        oids: Vec<String>,
+        suggested_name: String,
+        owner: u32,
+    ) -> Result<Option<String>, String> {
+        let mut dialog = nsh_core::file_dialog::SaveDialog::new()
+            .title("Export patch")
+            .button_label("Export")
+            .filter(nsh_core::file_dialog::FileFilter::new(
+                "Git patch",
+                ["patch", "diff"],
+            ));
+        if !suggested_name.trim().is_empty() {
+            dialog = dialog.file_name(suggested_name);
+        }
+        let start = expand_path(&root);
+        if start.is_dir() {
+            dialog = dialog.directory(start);
+        }
+        let Some(destination) = nsh_core::element::pick_save_path(dialog).await? else {
+            return Ok(None);
+        };
+        let written = requests::run(owner, "export-patch", move |_| {
+            let content = patch::format_patch_sync(&root, &oids)?;
+            patch::write_patch_file(&destination, &content)
+        })
+        .await??;
+        Ok(Some(written))
     }
 }

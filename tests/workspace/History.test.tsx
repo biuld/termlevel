@@ -147,3 +147,34 @@ test("the history view renders branches, worktrees, commits and a patch", async 
   await app.waitUntil(() => !app.texts().some((text) => text === "feature-wt"));
   app.dispose();
 });
+
+test("history displays line stats, jumps changed files to Files, and exports single or multiple commits as patches", async () => {
+  const app = await open("./fixtures/HistoryStatesFixture.tsx", options);
+  await app.press("id:dashboard-view-history");
+  await app.waitFor("id:history-commit-stats");
+  expect(app.texts()).toContain("+5");
+  expect(app.texts()).toContain("-2");
+  expect(app.texts()).toContain("bin");
+
+  // Single commit export from toolbar
+  await app.press("id:history-export-patch");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Patch exported") && text.includes("#aaaaaaa")));
+
+  // Multi-commit selection via context menu "Add to selection" exports oldest-first
+  await app.rightClick("id:history-commit-bbbbbbb");
+  await app.chooseMenuItem("Add to selection");
+  await app.waitFor("id:history-selection-bar");
+  expect(app.texts()).toContain("2 commits selected");
+  await app.press("id:history-selection-export");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Exported 2 commits") && text.includes("#bbbbbbb,aaaaaaa")));
+  await app.press("id:history-selection-copy");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Patch copied")));
+  await app.press("id:history-selection-clear");
+  expect(app.shows("id:history-selection-bar")).toBe(false);
+
+  // Jump from changed files list to Files
+  await app.waitFor("id:history-open-file");
+  await app.press("id:history-open-file");
+  await app.waitUntil(() => app.texts().includes("files:ui/git/HistoryPanel/panel.tsx|ui,ui/git,ui/git/HistoryPanel"));
+  app.dispose();
+});

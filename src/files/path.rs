@@ -174,3 +174,25 @@ pub(crate) fn relative(root: &str, absolute: &str) -> Result<String, String> {
     }
     Ok(names.join("/"))
 }
+
+/// Resolve an absolute path (expanding `~`) to an existing regular file without
+/// restricting it to a group folder, for the standalone editor mode.
+pub(crate) fn resolve_absolute_file(
+    absolute: &str,
+) -> Result<(PathBuf, std::fs::Metadata), String> {
+    if absolute.is_empty() || absolute.contains('\0') {
+        return Err("The path is not valid.".into());
+    }
+    let expanded = crate::paths::expand_home(absolute);
+    if !expanded.is_absolute() {
+        return Err("The path is not absolute.".into());
+    }
+    let target = expanded
+        .canonicalize()
+        .map_err(|_| "The file is unavailable.".to_owned())?;
+    let meta = std::fs::metadata(&target).map_err(|_| "The file is unavailable.".to_owned())?;
+    if !meta.is_file() {
+        return Err("The path is not a file.".into());
+    }
+    Ok((target, meta))
+}

@@ -17,6 +17,9 @@ export function GitPanelHarness(props: { workspace: Workspace; git: GitTransport
       <If when={props.workspace.filesShowing()}>
         <Type testID="changes-files-target" role="caption">{`files:${props.workspace.files()[props.workspace.workspaceKey()]?.selected ?? ""}|${(props.workspace.files()[props.workspace.workspaceKey()]?.expanded ?? []).join(",")}`}</Type>
       </If>
+      <If when={props.workspace.editorShowing()}>
+        <Type testID="standalone-editor-target" role="caption">{`editor:${props.workspace.standaloneEditor().path ?? ""}`}</Type>
+      </If>
     </View>
     <If when={view() === "changes"}><GitPanel workspace={props.workspace} git={props.git} preview={false} /></If>
     <If when={!!notice()}><Type testID="fixture-notice" role="caption">{notice()}</Type></If>

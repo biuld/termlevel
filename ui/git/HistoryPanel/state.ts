@@ -3,7 +3,10 @@ import type { TreeItem } from "nsh/base";
 
 import { layoutCommits, type GraphRow } from "../commit-graph";
 import type { GitBranch, GitCommit, GitCommitDetail, GitRepoStatus, GitWorktree } from "../git-types";
-import { LANE_GAP, GRAPH_LEFT, type HistoryProps, patchForFile } from "./common";
+import {
+  LANE_GAP, GRAPH_LEFT, type HistoryProps, patchForFile,
+  commitLineStats, fileLineStats, suggestedPatchFileName,
+} from "./common";
 
 export function createHistoryState(props: HistoryProps) {
   const store = props.workspace;
@@ -24,7 +27,11 @@ export function createHistoryState(props: HistoryProps) {
   const graphClipped = signal(cached?.graphClipped ?? false);
   const hasMore = signal(cached?.hasMore ?? false);
   const logTruncated = signal(cached?.logTruncated ?? false);
-  const selectedOid = signal<string | null>(cached?.selectedOid ?? saved?.selectedOid ?? null);
+  const initialOid = cached?.selectedOid ?? saved?.selectedOid ?? null;
+  const selectedOid = signal<string | null>(initialOid);
+  const selectedOids = signal<string[]>(initialOid ? [initialOid] : []);
+  const selectionAnchor = signal<string | null>(initialOid);
+  const exporting = signal(false);
   const detail = signal<GitCommitDetail | null>(cached?.detail ?? null);
   const selectedFile = signal<string | null>(cached?.selectedFile ?? saved?.selectedFile ?? null);
   const commitWidth = signal(0);
@@ -83,6 +90,18 @@ export function createHistoryState(props: HistoryProps) {
     return { ...graph, rows: graph.rows.filter(row => matches.has(row.commit.oid)) };
   });
   const commitsByOid = computed(() => new Map(commits().map(commit => [commit.oid, commit])));
+  const selectedOidSet = computed(() => new Set(selectedOids()));
+  const selectedOidsOrdered = computed(() => {
+    const picked = selectedOidSet();
+    if (!picked.size) return [];
+    const inLog = commits().filter((commit) => picked.has(commit.oid)).map((commit) => commit.oid);
+    return inLog.length ? inLog.reverse() : [...picked];
+  });
+  const suggestedPatchName = computed(() => {
+    const map = commitsByOid();
+    const list = selectedOidsOrdered().map((oid) => map.get(oid)).filter((commit): commit is GitCommit => !!commit);
+    return suggestedPatchFileName(list);
+  });
   const selectedCommit = computed(() => commitsByOid().get(selectedOid() ?? "") ?? detail()?.commit);
   const selectedRefs = computed(() => selectedCommit()?.refs ?? []);
   const selectedRefCount = computed(() => selectedCommit()?.refCount ?? selectedRefs().length);
@@ -95,6 +114,15 @@ export function createHistoryState(props: HistoryProps) {
   });
   const selectedFileInfo = computed(() => detail()?.files.find((file) => file.path === selectedFile()));
   const selectedFileIndex = computed(() => (detail()?.files ?? []).findIndex((file) => file.path === selectedFile()));
+  const commitStats = computed(() => {
+    const item = detail();
+    return item ? commitLineStats(item) : null;
+  });
+  const selectedFileStats = computed(() => {
+    const item = detail();
+    const file = selectedFileInfo();
+    return item && file ? fileLineStats(file, item.patch) : null;
+  });
   const selectedWorktreeIndex = computed(() => worktrees().findIndex((worktree) => worktree.path === selectedWorktree()));
   const worktreesByBranch = computed(() => {
     const map = new Map<string, GitWorktree>();
@@ -173,12 +201,14 @@ export function createHistoryState(props: HistoryProps) {
 
   return {
     props, sessionVersion, cached, scrollOffset, store, groupId, group, cwd, status, branches, worktrees, commits, graphRows, graphMaxLanes, graphClipped, hasMore, logTruncated,
-    selectedOid, detail, selectedFile, commitWidth, scope, query, refMatches, searchOpen, railTab,
+    selectedOid, selectedOids, selectionAnchor, exporting, selectedOidSet, selectedOidsOrdered, suggestedPatchName,
+    detail, selectedFile, commitWidth, scope, query, refMatches, searchOpen, railTab,
     selectedBranch, selectedWorktree, expanded, loading, logLoading, loadingMore, detailLoading,
     error, logError, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     removeDialog, newBranchName, newBranchCheckout, branchStart, newWorktreePath,
     newWorktreeBranch, removeTarget, deleteTarget, epoch, failure, repo, filtered, visibleGraph,
-    selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, selectedFileIndex,
+    commitsByOid, selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, selectedFileIndex,
+    commitStats, selectedFileStats,
     selectedWorktreeIndex, worktreesByBranch, selectedBranchInfo, selectedBranchWorktree, canCheckout,
     canDeleteBranch, selectedWorktreeInfo, canRemoveWorktree, scopeLabel, startLabel,
     visibleGraphWidth, branchItems, branchesByRef, columnWidths, wide,

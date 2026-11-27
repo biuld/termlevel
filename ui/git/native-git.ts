@@ -59,6 +59,8 @@ function createNativeGit(): GitTransport {
     resumeHistory: (root, scope, count) => Git.resumeHistory(root, scope, count, lease()),
     matchRefs: (query) => Git.matchRefs(query, lease()),
     commit: (root, oid) => Git.commit(root, oid, lease()),
+    formatPatch: (root, oids) => Git.formatPatch(root, oids, lease()),
+    exportPatch: (root, oids, suggestedName) => Git.exportPatch(root, oids, suggestedName, lease()),
     fetch: (root) => GitOps.fetch(root),
     pull: (root) => GitOps.pull(root),
     push: (root) => GitOps.push(root),

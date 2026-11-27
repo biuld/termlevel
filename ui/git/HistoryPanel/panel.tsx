@@ -20,7 +20,7 @@ export function HistoryPanel(props: HistoryProps) {
   const actions = createHistoryActions(state, data);
   const views = createHistoryViews(state, data, actions);
   const {
-    store, cwd, status, worktrees, commits, scope, query, searchOpen, railTab, expanded, loading,
+    store, cwd, status, worktrees, commits, selectedOids, exporting, scope, query, searchOpen, railTab, expanded, loading,
     logLoading, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     removeDialog, newBranchName, newBranchCheckout, newWorktreePath, newWorktreeBranch,
     removeTarget, deleteTarget, failure, repo, filtered, selectedWorktreeIndex, selectedBranchInfo,
@@ -31,7 +31,7 @@ export function HistoryPanel(props: HistoryProps) {
   const {
     updateRemote, selectScope, checkoutBranch, checkoutSelected, openBranchDialog,
     openDeleteDialog, deleteBranch, openWorktreeDialog, openRemoveDialog, openWorktree,
-    toggleWorktreeLock, createBranch, createWorktree, removeWorktree,
+    toggleWorktreeLock, createBranch, createWorktree, removeWorktree, exportSelectedPatch,
   } = actions;
   const { renderBranchItem, WorktreeRowView, CommitPane, DetailWide, DetailNarrow } = views;
   return <View testID="history-panel" class="min-h-0 flex-1 flex-col">
@@ -64,6 +64,11 @@ export function HistoryPanel(props: HistoryProps) {
         </View>
       </If>
       <View class="ml-auto shrink-0 flex-row items-center gap-1.5">
+        <IconButton icon="export"
+          label={selectedOids().length > 1 ? `Export ${selectedOids().length} commits as patch` : "Export selected commit as patch"}
+          testID="history-export-patch"
+          disabled={props.preview || exporting() || !repo() || selectedOids().length === 0 || !props.git.exportPatch}
+          onPress={() => { void exportSelectedPatch(); }} />
         <IconButton icon={networkAction() === "fetch" ? "refresh" : "gitFetch"} label={networkAction() === "fetch" ? "Fetching…" : "Fetch from remote"}
           testID="history-fetch" disabled={props.preview || busy() || loading() || !repo()} onPress={() => { void updateRemote("fetch"); }} />
         <IconButton icon={networkAction() === "pull" ? "refresh" : "gitPull"} label={networkAction() === "pull" ? "Pulling…" : "Pull current branch (fast-forward only)"}

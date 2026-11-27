@@ -87,9 +87,11 @@ function detail(oid: string): GitCommitDetail {
     commit,
     body: `History panel fixture for ${commit.short}.`,
     files: [
-      { path: "ui/git/HistoryPanel/panel.tsx", status: "A" },
-      { path: "src/git.rs", status: "M" },
+      { path: "ui/git/HistoryPanel/panel.tsx", status: "A", additions: 5, deletions: 2, binary: false },
+      { path: "src/git.rs", status: "M", additions: null, deletions: null, binary: true },
     ],
+    additions: 5,
+    deletions: 2,
     patch: [
       "--- a/ui/git/HistoryPanel/panel.tsx",
       "+++ b/ui/git/HistoryPanel/panel.tsx",
@@ -104,6 +106,7 @@ function detail(oid: string): GitCommitDetail {
 
 mount(() => {
   const workspace = createWorkspace();
+  workspace.patchGroup("termlevel", { cwd: root });
   let branchList: GitBranch[] = [...branches];
   let worktreeList: GitWorktree[] = [...worktrees];
   let behind = 0;
@@ -121,6 +124,8 @@ mount(() => {
         : ({ commits: [{ ...commits[3], oid: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", short: "eeeeeee", subject: "Older match" }], hasMore: false, truncated: false, error: null });
     },
     commit: async (_root, oid) => detail(oid),
+    formatPatch: async (_root, oids) => oids.map((oid) => `From ${oid}\nSubject: [PATCH] ${oid.slice(0, 7)}\n`).join("\n"),
+    exportPatch: async (_root, oids, suggestedName) => `/tmp/${suggestedName}#${oids.map((oid) => oid.slice(0, 7)).join(",")}`,
     fetch: async () => { behind = 2; return "Fetch complete."; },
     pull: async () => {
       pullAttempts++;

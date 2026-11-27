@@ -32,7 +32,7 @@ Dragging a tab vertically reorders it within the sidebar or puts it into a group
 
 The toolbar directory uses the live cwd reported by OSC 7 / ConEmu / iTerm2, falling back to the startup directory when no live value exists; the tooltip states the current directory. The pane toolbar's Open in Finder action passes that same directory to the system file manager and is disabled in preview.
 
-A terminal file link arrives as a `FileLink` request. The workspace maps the absolute path through `Files.relative`, expands its parents, turns on hidden files when needed, opens the group's Files view and selects the path. A transient reveal request (not persisted) carries the 1-based line and column; Files consumes it by nonce and positions the editor. Files outside the group, ungrouped sessions and dirty Files buffers do not replace the current selection. External editor choices are launched through `Runtime.openInEditor`; the Termlevel editor is used only for an in-group file.
+A terminal file link arrives as a `FileLink` request. When the session belongs to a group and `Files.relative` maps the path inside the group directory, the workspace expands its parents, turns on hidden files when needed, opens the group's Files view and selects the path. Otherwise (ungrouped sessions or paths outside the group directory), Termlevel opens the file directly in the ungrouped standalone editor without requiring a folder root. A transient reveal request (not persisted) carries the 1-based line and column; the active editor consumes it by nonce and positions the caret. Dirty editor buffers guard transitions rather than discarding unsaved edits. External editor choices are launched through `Runtime.openInEditor`.
 
 ## Tiling state and stable mounting
 

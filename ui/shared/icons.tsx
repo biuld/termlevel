@@ -49,6 +49,7 @@ const paths = {
   gitPull: "M6 4V16 M6 4A2 2 0 1 0 6 8A2 2 0 1 0 6 4 M6 16A2 2 0 1 0 6 20A2 2 0 1 0 6 16 M14 5V13 M11 10L14 13L17 10 M14 13V18H20",
   gitCheckout: "M4 12H18 M13 7L18 12L13 17 M4 5V19",
   copy: "M8 8H20V20H8Z M5 16H3V3H16V5",
+  export: "M12 15V4 M8 8L12 4L16 8 M4 16V20H20V16",
 } as const;
 
 export type IconName = keyof typeof paths;

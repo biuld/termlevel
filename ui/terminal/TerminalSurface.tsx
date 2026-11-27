@@ -72,7 +72,7 @@ export function TerminalSurface(props: {
     if (useFiles) {
       if (await props.openFileInFiles?.(link)) return;
       if (link.action === "files") {
-        props.notify?.("error", "Could not open in Files", "The file is outside the current group folder or its group is unavailable.");
+        props.notify?.("error", "Could not open in Editor", "The file could not be opened or another editor has unsaved changes.");
         return;
       }
     }

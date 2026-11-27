@@ -17,6 +17,7 @@ export function installMenusAndKeys(options: {
   const shortcuts: Record<string, () => void> = {
     "mod+t": actions.newTerminal,
     "mod+w": () => {
+      if (store.editorShowing()) { store.closeEditor(); return; }
       if (store.filesShowing()) { store.closeFiles(store.workspaceKey()); return; }
       const view = store.activeGitView();
       if (view) { store.closeGitView(store.workspaceKey(), view); return; }

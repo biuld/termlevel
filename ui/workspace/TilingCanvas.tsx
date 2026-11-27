@@ -12,6 +12,7 @@ import { Type } from "../shared/type";
 import { groupColor } from "../shared/theme";
 import { GitWorkspace } from "../git/GitWorkspace";
 import { FilesWorkspace } from "../files/FilesWorkspace";
+import { StandaloneEditor } from "../files/StandaloneEditor";
 import { openFileAt } from "../files/open-at";
 import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
@@ -255,7 +256,15 @@ export function TilingCanvas(props: {
           : "Cannot place terminal here"}</Type>
       </View>
     </If>
-    <If when={store.filesShowing()}>
+    <If when={store.editorShowing()}>
+      <View testID="editor-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
+        <If when={props.files}>{(files) =>
+          <StandaloneEditor workspace={store} files={files()} notify={props.notify} />
+        }</If>
+        <If when={!props.files}><View class="flex-1 items-center justify-center"><Type role="body" tone="muted-foreground">Editor is unavailable in preview.</Type></View></If>
+      </View>
+    </If>
+    <If when={store.filesShowing() && !store.editorShowing()}>
       <View testID="files-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
         <If when={props.files}>{(files) =>
           <FilesWorkspace workspace={store} files={files()} git={props.git} notify={props.notify} />
@@ -263,7 +272,7 @@ export function TilingCanvas(props: {
         <If when={!props.files}><View class="flex-1 items-center justify-center"><Type role="body" tone="muted-foreground">Files are unavailable in preview.</Type></View></If>
       </View>
     </If>
-    <If when={store.activeGitView() !== null && !store.filesShowing()}>
+    <If when={store.activeGitView() !== null && !store.filesShowing() && !store.editorShowing()}>
       <View testID="git-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
         <If when={props.git}>{(git) => <>
           <GitWorkspace workspace={store} preview={props.preview} git={git()} notify={props.notify} />

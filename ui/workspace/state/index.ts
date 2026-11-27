@@ -5,6 +5,7 @@ import type { GitView, SnapshotPreferences, WorkspaceSnapshot } from "../workspa
 import { createRepositoryPreferences } from "../repository-preferences";
 import { swapTerminal } from "./swap-terminal";
 import { createFiles } from "./files";
+import { createStandaloneEditor } from "./standalone-editor";
 import { createLinkSettings } from "./links";
 import { initialWorkspace } from "./initial";
 import { groupOperations } from "./groups";
@@ -37,9 +38,11 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   const repositories = createRepositoryPreferences(snapshot?.gitRepositories ?? {}, () => groups().map((group) => group.id));
   const savedFiles = snapshot?.files ?? {};
   const fileViews = createFiles({});
+  const standalone = createStandaloneEditor();
   const activeGitView = computed(() => gitViews()[workspaceKey()]?.selected ?? null);
   const filesShowing = computed(() => !!fileViews.files()[workspaceKey()]?.showing);
-  const canvasBlocked = computed(() => activeGitView() !== null || filesShowing());
+  const editorShowing = computed(() => workspaceKey() === "" && standalone.state().showing);
+  const canvasBlocked = computed(() => activeGitView() !== null || filesShowing() || editorShowing());
   // A sidebar choice outside the current split fills the canvas alone. The split tree stays put.
   const foreground = signal<string | null>(null);
   const tabsById = computed(() => new Map(tabs().map((t) => [t.id, t])));
@@ -135,6 +138,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   function selectGroup(id: string) {
     if (!group(id)) return;
     batch(() => {
+      standalone.hide();
       workspaceKey.set(id);
       patchGroup(id, { collapsed: false });
       if (!gitViews()[id]?.selected && !layoutOf(id).root) {
@@ -146,6 +150,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
 
   function selectUngrouped() {
     batch(() => {
+      standalone.hide();
       workspaceKey.set("");
       if (!layoutOf("").root) {
         const first = tabs().find((item) => !item.groupId);
@@ -158,6 +163,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     if (!group(id)) return;
     batch(() => {
       selectGroup(id);
+      standalone.hide();
       fileViews.hide(id);
       gitViews.update((all) => {
         const old = all[id] ?? { open: [], selected: null };
@@ -170,6 +176,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     if (!group(id)) return;
     batch(() => {
       selectGroup(id);
+      standalone.hide();
       const old = gitViews()[id];
       if (old?.selected) gitViews.update((all) => ({ ...all, [id]: { ...old, selected: null } }));
       fileViews.show(id);
@@ -180,6 +187,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     if (!id || !group(id)) return false;
     let opened = false;
     batch(() => {
+      if (!standalone.hide()) return;
       if (!fileViews.openRelative(id, relative, line, column)) return;
       opened = true;
       selectGroup(id);
@@ -187,6 +195,49 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       if (old?.selected) gitViews.update((all) => ({ ...all, [id]: { ...old, selected: null } }));
     });
     return opened;
+  }
+
+  function openEditorFile(path: string, line?: number, column?: number): boolean {
+    if (!path) return false;
+    let opened = false;
+    batch(() => {
+      const key = workspaceKey();
+      if (key && filesShowing() && fileViews.unsaved()) {
+        fileViews.hide(key);
+        return;
+      }
+      if (!standalone.openFile(path, line, column)) return;
+      opened = true;
+      if (key) {
+        fileViews.hide(key);
+        const old = gitViews()[key];
+        if (old?.selected) gitViews.update((all) => ({ ...all, [key]: { ...old, selected: null } }));
+      }
+      workspaceKey.set("");
+    });
+    return opened;
+  }
+
+  function showEditor() {
+    if (!standalone.state().open) return;
+    batch(() => {
+      const key = workspaceKey();
+      if (key && filesShowing() && fileViews.unsaved()) {
+        fileViews.hide(key);
+        return;
+      }
+      if (key) {
+        fileViews.hide(key);
+        const old = gitViews()[key];
+        if (old?.selected) gitViews.update((all) => ({ ...all, [key]: { ...old, selected: null } }));
+      }
+      workspaceKey.set("");
+      standalone.show();
+    });
+  }
+
+  function closeEditor() {
+    standalone.close();
   }
 
   function closeFiles(id: string) {
@@ -206,6 +257,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     const observedRevision = runtime.peek(id).statusRevision;
     batch(() => {
       const key = layoutKey(currentTab.groupId);
+      standalone.hide();
       if (key && gitViews()[key]?.selected) gitViews.update((all) => ({ ...all, [key]: { ...all[key], selected: null } }));
       if (key) fileViews.hide(key);
       if (workspaceKey() !== key) workspaceKey.set(key);
@@ -361,6 +413,9 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     ...links,
     ...repositories, gitViews, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles, revealFileInGroup,
     patchFiles: fileViews.patch, filesUnsaved: fileViews.unsaved, filesLeave: fileViews.leave, releaseFiles: fileViews.release, filesReveal: fileViews.revealFile, filesRevealState: fileViews.reveal, clearFilesReveal: fileViews.clearReveal,
+    standaloneEditor: standalone.state, editorShowing, openEditorFile, showEditor, closeEditor,
+    standaloneUnsaved: standalone.unsaved, standaloneLeave: standalone.leave, releaseStandaloneEditor: standalone.release,
+    standaloneRevealState: standalone.reveal, clearStandaloneReveal: standalone.clearReveal,
     canvasBlocked, selectGroup, selectUngrouped, openGitView, closeGitView,
     tiling, paneList, inputBlocked, cellWidth, canvasSize, setCanvasSize, paneMinimum, fullGeometry, constrained, projected,
     paneForSession, frameForSession,

@@ -98,12 +98,17 @@ export interface GitCommitFile {
   path: string;
   oldPath?: string | null;
   status: string;
+  additions?: number | null;
+  deletions?: number | null;
+  binary?: boolean;
 }
 
 export interface GitCommitDetail {
   commit: GitCommit;
   body: string;
   files: GitCommitFile[];
+  additions?: number;
+  deletions?: number;
   /** A unified patch against the first parent. */
   patch: string;
   truncated: boolean;
@@ -140,6 +145,8 @@ export interface GitTransport {
   resumeHistory?(root: string, scope: string, count: number): Promise<boolean>;
   matchRefs?(query: string): Promise<string[]>;
   commit(root: string, oid: string): Promise<GitCommitDetail>;
+  formatPatch?(root: string, oids: string[]): Promise<string>;
+  exportPatch?(root: string, oids: string[], suggestedName: string): Promise<string | null>;
   fetch(root: string): Promise<string>;
   pull(root: string): Promise<string>;
   push(root: string): Promise<string>;

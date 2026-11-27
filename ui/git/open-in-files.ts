@@ -12,3 +12,16 @@ export function openChangeInFiles(store: Workspace, gitPath: string, repoRoot: s
   store.revealFileInGroup(id, relative);
   return true;
 }
+
+/**
+ * Open a repository file in the group's Files view when it lives inside the
+ * group directory, or in the standalone folder-less editor otherwise.
+ */
+export function openRepoFileInFiles(store: Workspace, gitPath: string, repoRoot: string | null | undefined): boolean {
+  if (openChangeInFiles(store, gitPath, repoRoot)) return true;
+  if (!repoRoot || !gitPath) return false;
+  const cleanRoot = repoRoot.replace(/[\\/]+$/, "");
+  const cleanPath = gitPath.replace(/^[\\/]+/, "");
+  if (!cleanRoot || !cleanPath) return false;
+  return store.openEditorFile(`${cleanRoot}/${cleanPath}`);
+}

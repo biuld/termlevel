@@ -74,9 +74,10 @@ impl Display {
             }
             link::Target::File { path, is_dir, .. } => {
                 if !is_dir {
-                    for (label, action) in
-                        [("Open in Zed", "zed"), ("Open in Termlevel Files", "files")]
-                    {
+                    for (label, action) in [
+                        ("Open in Zed", "zed"),
+                        ("Open in Termlevel Editor", "files"),
+                    ] {
                         let d = self.clone();
                         let t = target.clone();
                         items.push(MenuItem::new(label).on_select(move || {

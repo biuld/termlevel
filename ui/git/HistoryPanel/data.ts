@@ -7,7 +7,7 @@ import type { HistoryState } from "./state";
 export function createHistoryData(state: HistoryState) {
   const {
     props, cached, sessionVersion, scrollOffset, searchOpen, railTab, expanded, cwd, status, branches, worktrees, commits, graphRows, graphMaxLanes, graphClipped,
-    hasMore, logTruncated, selectedOid, detail, selectedFile, scope, query, refMatches, selectedBranch,
+    hasMore, logTruncated, selectedOid, selectedOids, selectionAnchor, detail, selectedFile, scope, query, refMatches, selectedBranch,
     selectedWorktree, loading, logLoading, loadingMore, detailLoading, error, logError, busy, epoch,
   } = state;
   let disposed = false;
@@ -50,7 +50,14 @@ export function createHistoryData(state: HistoryState) {
       hasMore.set(log.hasMore);
       logTruncated.set(log.truncated);
       logError.set("");
-      if (!append) selectedOid.set(previous && all.some(commit => commit.oid === previous) ? previous : all[0]?.oid ?? null);
+      if (!append) {
+        const nextOid = previous && all.some(commit => commit.oid === previous) ? previous : all[0]?.oid ?? null;
+        const available = new Set(all.map(commit => commit.oid));
+        const kept = untracked(() => selectedOids()).filter(oid => available.has(oid));
+        selectedOid.set(nextOid);
+        selectedOids.set(kept.length ? kept : nextOid ? [nextOid] : []);
+        selectionAnchor.set(nextOid);
+      }
     });
   }
 
@@ -86,7 +93,7 @@ export function createHistoryData(state: HistoryState) {
       applyLog(log, false);
     } catch (next) {
       if (disposed || generation !== logGeneration) return;
-      batch(() => { commits.set([]); graphRows.set(null); hasMore.set(false); selectedOid.set(null); logError.set(errorMessage(next)); });
+      batch(() => { commits.set([]); graphRows.set(null); hasMore.set(false); selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); logError.set(errorMessage(next)); });
     } finally {
       if (!disposed && generation === logGeneration) logLoading.set(false);
     }
@@ -106,7 +113,7 @@ export function createHistoryData(state: HistoryState) {
       lastRefs = lastBranches = lastWorktrees = "";
       batch(() => {
         scope.set(""); selectedBranch.set(null); selectedWorktree.set(null);
-        selectedOid.set(null); detail.set(null); selectedFile.set(null); query.set("");
+        selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); detail.set(null); selectedFile.set(null); query.set("");
         branches.set([]); worktrees.set([]); commits.set([]); graphRows.set(null); hasMore.set(false);
       });
     }
@@ -123,7 +130,7 @@ export function createHistoryData(state: HistoryState) {
       if (!next.repo) {
         batch(() => {
           branches.set([]); worktrees.set([]); commits.set([]); graphRows.set(null);
-          hasMore.set(false); logError.set(""); selectedOid.set(null); detail.set(null); selectedFile.set(null);
+          hasMore.set(false); logError.set(""); selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); detail.set(null); selectedFile.set(null);
         });
         return;
       }

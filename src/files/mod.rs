@@ -74,6 +74,11 @@ impl Files {
         off_thread(move || content::read_file(&root, &path)).await
     }
 
+    /// Read a standalone text file by absolute path, without group confinement.
+    pub async fn read_absolute(path: String) -> Result<FileText, String> {
+        off_thread(move || content::read_absolute(&path)).await
+    }
+
     /// Replace a text file when its modification time is still `modified_ms`.
     pub async fn save(
         root: String,
@@ -83,6 +88,16 @@ impl Files {
         bytes: u64,
     ) -> Result<FileText, String> {
         off_thread(move || content::save_file(&root, &path, &text, modified_ms, bytes)).await
+    }
+
+    /// Replace a standalone text file by absolute path when unchanged on disk.
+    pub async fn save_absolute(
+        path: String,
+        text: String,
+        modified_ms: u64,
+        bytes: u64,
+    ) -> Result<FileText, String> {
+        off_thread(move || content::save_absolute(&path, &text, modified_ms, bytes)).await
     }
 
     /// Absolute path of a listed entry.
@@ -106,6 +121,17 @@ impl Files {
         .await
     }
 
+    /// File URL for a standalone regular file by absolute path.
+    pub async fn preview_url_absolute(path: String) -> Result<String, String> {
+        off_thread(move || {
+            let (file, _) = path::resolve_absolute_file(&path)?;
+            url::Url::from_file_path(file)
+                .map(|url| url.to_string())
+                .map_err(|_| "The file path cannot be opened.".to_owned())
+        })
+        .await
+    }
+
     /// Directory a new terminal uses for this entry.
     pub async fn terminal_directory(root: String, path: String) -> Result<String, String> {
         off_thread(move || path::terminal_directory(&root, &path)).await
@@ -117,10 +143,38 @@ impl Files {
         nsh_core::element::reveal_path(absolute).await
     }
 
+    /// Show a standalone file in the system file manager.
+    pub async fn reveal_absolute(path: String) -> Result<(), String> {
+        let (file, _) = off_thread(move || path::resolve_absolute_file(&path)).await?;
+        nsh_core::element::reveal_path(file).await
+    }
+
     /// Open the entry with its default application.
     pub async fn open_with_default_app(root: String, path: String) -> Result<(), String> {
         let absolute = off_thread(move || path::display_path(&root, &path)).await?;
         nsh_core::element::open_path(absolute).await
+    }
+
+    /// Open a standalone file with its default application.
+    pub async fn open_with_default_app_absolute(path: String) -> Result<(), String> {
+        let (file, _) = off_thread(move || path::resolve_absolute_file(&path)).await?;
+        nsh_core::element::open_path(file).await
+    }
+
+    /// Pick a single file with the system open dialog for the ungrouped editor.
+    pub async fn pick_file(start: String) -> Result<Option<String>, String> {
+        let mut dialog = nsh_core::file_dialog::OpenDialog::files()
+            .title("Open file in Editor")
+            .button_label("Open");
+        let start_path = crate::paths::expand_home(&start);
+        if start_path.is_dir() {
+            dialog = dialog.directory(start_path);
+        }
+        match nsh_core::element::pick_paths(dialog).await {
+            Ok(Some(mut paths)) => Ok(paths.pop().map(|path| path.to_string_lossy().into_owned())),
+            Ok(None) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Move one entry to the trash. The caller confirms first.

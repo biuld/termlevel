@@ -165,6 +165,12 @@ pub struct RepoCommitFile {
     pub old_path: Option<String>,
     /// One status letter: M, A, D, R, C, T or U.
     pub status: String,
+    /// Lines added in this file; absent for binary files.
+    pub additions: Option<u32>,
+    /// Lines deleted in this file; absent for binary files.
+    pub deletions: Option<u32>,
+    /// True when Git reports binary numstat (`-\t-`).
+    pub binary: bool,
 }
 
 /// One commit's metadata, changed paths and patch.
@@ -173,6 +179,10 @@ pub struct RepoCommitDetail {
     pub commit: RepoCommit,
     pub body: String,
     pub files: Vec<RepoCommitFile>,
+    /// Total lines added across text files in the commit.
+    pub additions: u32,
+    /// Total lines deleted across text files in the commit.
+    pub deletions: u32,
     /// A unified patch against the first parent.
     pub patch: String,
     pub truncated: bool,
@@ -212,6 +222,8 @@ impl RepoCommitDetail {
             commit: RepoCommit::empty(oid),
             body: String::new(),
             files: Vec::new(),
+            additions: 0,
+            deletions: 0,
             patch: String::new(),
             truncated: false,
             error: Some(error),
