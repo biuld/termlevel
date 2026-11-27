@@ -115,6 +115,35 @@ impl Runtime {
             Err(error) => Err(error),
         }
     }
+
+    /// Bring Termlevel to the foreground on macOS (e.g. from the menu bar status item).
+    pub async fn activate_app() {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = run_on_main_thread(|| {
+                use objc2::MainThreadMarker;
+                use objc2_app_kit::NSApplication;
+                let Some(mtm) = MainThreadMarker::new() else {
+                    return;
+                };
+                let app = NSApplication::sharedApplication(mtm);
+                app.unhide(None);
+                #[allow(deprecated)]
+                app.activateIgnoringOtherApps(true);
+                let windows = app.windows();
+                for i in 0..windows.count() {
+                    let window = windows.objectAtIndex(i);
+                    if window.canBecomeMainWindow() {
+                        if window.isMiniaturized() {
+                            window.deminiaturize(None);
+                        }
+                        window.makeKeyAndOrderFront(None);
+                    }
+                }
+            })
+            .await;
+        }
+    }
 }
 
 /// The argument Zed and `{target}` use: `path`, `path:line` or

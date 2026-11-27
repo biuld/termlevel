@@ -40,7 +40,6 @@ fn native(registry: &mut Registry) {
         .register::<dialog_keys::DialogKeys>()
         .register::<dialog_keys::ResizeKeys>()
         .register::<session_view::ModifierGestures>()
-        .register::<terminal::TerminalEngine>()
         .register::<runtime::TerminalMetrics>()
         .register::<session_view::SessionTerminal>();
 }

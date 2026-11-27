@@ -59,7 +59,7 @@ fn acquire_exclusive_lock(socket: &Path) -> Result<File, String> {
     Ok(lock_file)
 }
 
-pub async fn run_foreground(socket: &Path) -> Result<(), String> {
+pub async fn run_foreground(socket: &Path, exit_on_stdin_eof: bool) -> Result<(), String> {
     let _lock = acquire_exclusive_lock(socket)?;
     if socket.exists() {
         if UnixStream::connect(socket).await.is_ok() {
@@ -72,6 +72,23 @@ pub async fn run_foreground(socket: &Path) -> Result<(), String> {
     let _ = fs::set_permissions(socket, fs::Permissions::from_mode(0o600));
 
     let host = Arc::new(CoreHost::new());
+    if exit_on_stdin_eof {
+        let stdin_host = host.clone();
+        std::thread::Builder::new()
+            .name("termleveld-stdin-watch".into())
+            .spawn(move || {
+                use std::io::Read;
+                let mut buf = [0u8; 64];
+                let mut stdin = std::io::stdin().lock();
+                while let Ok(n) = stdin.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                }
+                stdin_host.request_stop();
+            })
+            .map_err(|e| format!("spawn stdin watcher: {e}"))?;
+    }
     let sig_host = host.clone();
     tokio::spawn(async move {
         let mut sigint =
@@ -94,6 +111,9 @@ pub async fn run_foreground(socket: &Path) -> Result<(), String> {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let _ = fs::remove_file(socket);
+    if exit_on_stdin_eof {
+        let _ = fs::remove_file(lock_path(socket));
+    }
     serve_result.map_err(|e| format!("daemon listener error: {e}"))
 }
 

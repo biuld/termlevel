@@ -5,7 +5,7 @@ use crate::sessions::{MouseReport, SessionHandle};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
 use std::sync::{Mutex, Weak};
-use termlevel_ghostty_vt::raw::*;
+use termlevel_protocol::input::{MouseEvent, raw::*};
 
 pub(super) fn process_mouse(
     event: &NSEvent,
@@ -60,7 +60,7 @@ pub(super) fn process_mouse(
     let w = cw.round().max(1.0);
     let h = lh.round().max(1.0);
     let pressed = event.r#type() == NSEventType::OtherMouseDown;
-    let report = termlevel_ghostty_vt::MouseEvent {
+    let report = MouseEvent {
         action: if pressed {
             GHOSTTY_MOUSE_ACTION_PRESS
         } else {

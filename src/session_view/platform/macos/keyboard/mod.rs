@@ -23,7 +23,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use termlevel_ghostty_vt::{KeyEvent, raw::*};
+use termlevel_protocol::input::{KeyEvent, raw::*};
 
 static COMMAND_DOWN: AtomicBool = AtomicBool::new(false);
 

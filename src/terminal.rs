@@ -1,35 +1,10 @@
-//! Client-side viewport types and the deterministic preview `TerminalEngine`.
+//! Client-side viewport types rendered by `session_view` (zero VT/PTY deps in production).
 
-use crate::core_client::convert;
-use nsh_base::{
-    TerminalCursor, TerminalEmulator, TerminalEmulatorEvent, TerminalEmulatorFactory, TerminalLine,
-    TerminalModes, TerminalRun, TerminalSize,
-};
-use nsh_core::prelude::*;
-use std::sync::Arc;
-use termlevel_core::{
-    bridge::ClipboardRouter,
-    terminal::{BackendEvent, GhosttyEmulator as CoreEmulator},
-};
-pub(crate) use termlevel_ghostty_vt::{Color as Rgb, Cursor, ImagePlacement};
+use nsh_base::TerminalRun;
 pub(crate) use termlevel_protocol::{
-    SCROLLBACK_MAX, SCROLLBACK_MIN, SCROLLBACK_STEP, indexed_color,
+    Rgb, SCROLLBACK_MAX, SCROLLBACK_MIN, SCROLLBACK_STEP, indexed_color,
+    input::{Cursor, ImagePlacement},
 };
-
-#[derive(Debug, Clone, PartialEq, Props)]
-pub struct TerminalEngineProps {
-    /// Workspace content using the Ghostty preview adapter.
-    pub children: Prop<Children>,
-}
-
-/// Preview provider (`TERMLEVEL_PREVIEW=1`); creating a view never creates a process.
-#[component]
-pub fn TerminalEngine(props: TerminalEngineProps, _cx: Scope<NoEvent>) -> impl IntoElement {
-    provide_context(TerminalEmulatorFactory::new(|size, scrollback| {
-        Box::new(PreviewEmulator::new(size, scrollback))
-    }));
-    view().flex_1().child(props.children)
-}
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct GridRun {
@@ -78,157 +53,133 @@ impl PartialEq for WindowSnap {
     }
 }
 
-/// Thin adapter exposing `termlevel-core`'s `GhosttyEmulator` to NSH's preview trait
-/// and local rendering/link unit tests.
-pub(crate) struct PreviewEmulator {
-    inner: CoreEmulator,
-}
+#[cfg(test)]
+pub(crate) use test_emulator::GhosttyEmulator;
 
-impl PreviewEmulator {
-    pub(crate) fn new(size: TerminalSize, scrollback: usize) -> Self {
-        let clipboard = Arc::new(ClipboardRouter::default());
-        let wire_size = termlevel_protocol::TerminalSize::new(size.cols, size.rows);
-        let inner = CoreEmulator::try_new(wire_size, scrollback, clipboard)
-            .expect("create Ghostty preview emulator");
-        Self { inner }
+#[cfg(test)]
+mod test_emulator {
+    use super::*;
+    use crate::core_client::convert;
+    use nsh_base::TerminalSize;
+    use std::sync::Arc;
+    use termlevel_core::{bridge::ClipboardRouter, terminal::GhosttyEmulator as CoreEmulator};
+    use termlevel_protocol::input::{KeyEvent, Pixels};
+
+    pub(crate) struct GhosttyEmulator {
+        inner: CoreEmulator,
     }
 
-    #[cfg(test)]
-    pub(crate) fn begin_window(
-        &self,
-        window: &mut crate::session_view::window::Window,
-        _user: bool,
-        _previous: Option<&Arc<WindowSnap>>,
-    ) -> Result<PreviewCapture, String> {
-        Ok(PreviewCapture(self.capture_snap(window)))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn capture_snap(
-        &self,
-        window: &mut crate::session_view::window::Window,
-    ) -> Arc<WindowSnap> {
-        let snap = self
-            .inner
-            .begin_window(window, false, None)
-            .unwrap()
-            .finish()
-            .unwrap();
-        let rows = snap
-            .rows
-            .into_iter()
-            .map(|row| row.into_iter().map(convert::to_grid_run).collect())
-            .collect();
-        Arc::new(WindowSnap {
-            frame_id: snap.frame_id,
-            frame: FrameMeta {
-                cols: snap.frame.cols,
-                rows: snap.frame.rows,
-                cursor: snap.frame.cursor,
-                cursor_color: snap.frame.cursor_color,
-            },
-            origin: snap.origin,
-            count: snap.count,
-            alternate: snap.alternate,
-            rows,
-            images: snap.images,
-            text: snap.text,
-        })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn encode_key(
-        &mut self,
-        event: &termlevel_ghostty_vt::KeyEvent<'_>,
-    ) -> Result<Vec<u8>, String> {
-        self.inner.encode_key(event)
-    }
-}
-
-impl TerminalEmulator for PreviewEmulator {
-    fn feed(&mut self, bytes: &[u8]) {
-        self.inner.feed(bytes);
-    }
-
-    fn resize(&mut self, size: TerminalSize) {
-        self.inner.resize_cells(
-            termlevel_protocol::TerminalSize::new(size.cols, size.rows),
-            0,
-            0,
-        );
-    }
-
-    fn line_count(&self) -> usize {
-        self.inner.line_count()
-    }
-
-    fn line(&self, index: usize) -> TerminalLine {
-        let mut runs: Vec<TerminalRun> = Vec::new();
-        for wire in self.inner.grid_runs(index) {
-            let span = convert::to_grid_run(wire);
-            if let Some(last) = runs.last_mut()
-                && last.style == span.run.style
-            {
-                last.text.push_str(&span.run.text);
-            } else {
-                runs.push(span.run);
-            }
+    impl GhosttyEmulator {
+        pub(crate) fn new(size: TerminalSize, scrollback: usize) -> Self {
+            let clipboard = Arc::new(ClipboardRouter::default());
+            let wire_size = termlevel_protocol::TerminalSize::new(size.cols, size.rows);
+            let inner = CoreEmulator::try_new(wire_size, scrollback, clipboard)
+                .expect("create Ghostty test emulator");
+            Self { inner }
         }
-        TerminalLine::new(runs)
-    }
 
-    fn cursor(&self) -> Option<TerminalCursor> {
-        let mut window = crate::session_view::window::Window::default();
-        let snap = self
-            .inner
-            .begin_window(&mut window, false, None)
-            .ok()?
-            .finish()?;
-        if !snap.frame.cursor.visible {
-            return None;
+        pub(crate) fn feed(&mut self, bytes: &[u8]) {
+            self.inner.feed(bytes);
         }
-        let (col, row) = snap.frame.cursor.position.unwrap_or_default();
-        let mut cursor = TerminalCursor::default();
-        cursor.col = col;
-        cursor.row = row;
-        Some(cursor)
-    }
 
-    fn take_events(&mut self) -> Vec<TerminalEmulatorEvent> {
-        self.inner
-            .backend_events()
-            .into_iter()
-            .filter_map(|event| match event {
-                BackendEvent::Title(title) => Some(TerminalEmulatorEvent::Title(title)),
-                BackendEvent::Bell => Some(TerminalEmulatorEvent::Bell),
-                BackendEvent::Reset => Some(TerminalEmulatorEvent::Title(String::new())),
-                BackendEvent::Reply(bytes) => Some(TerminalEmulatorEvent::Reply(bytes)),
-                BackendEvent::Error(error) => {
-                    eprintln!("Ghostty preview: {error}");
-                    None
-                }
-                _ => None,
+        pub(crate) fn begin_window(
+            &self,
+            window: &mut crate::session_view::window::Window,
+            _user: bool,
+            _previous: Option<&Arc<WindowSnap>>,
+        ) -> Result<TestCapture, String> {
+            Ok(TestCapture(self.capture_snap(window)))
+        }
+
+        pub(crate) fn capture_snap(
+            &self,
+            window: &mut crate::session_view::window::Window,
+        ) -> Arc<WindowSnap> {
+            let snap = self
+                .inner
+                .begin_window(window, false, None)
+                .unwrap()
+                .finish()
+                .unwrap();
+            let rows = snap
+                .rows
+                .into_iter()
+                .map(|row| row.into_iter().map(convert::to_grid_run).collect())
+                .collect();
+            let images = snap
+                .images
+                .into_iter()
+                .map(|img| ImagePlacement {
+                    id: img.id,
+                    generation: img.generation,
+                    layer: img.layer,
+                    z: img.z,
+                    column: img.column,
+                    row: img.row,
+                    columns: img.columns,
+                    rows: img.rows,
+                    offset_x: img.offset_x,
+                    offset_y: img.offset_y,
+                    width: img.width,
+                    height: img.height,
+                    source_x: img.source_x,
+                    source_y: img.source_y,
+                    source_width: img.source_width,
+                    source_height: img.source_height,
+                    pixels: Arc::new(Pixels {
+                        width: img.pixels.width,
+                        height: img.pixels.height,
+                        rgba: img.pixels.rgba.clone(),
+                    }),
+                })
+                .collect();
+            Arc::new(WindowSnap {
+                frame_id: snap.frame_id,
+                frame: FrameMeta {
+                    cols: snap.frame.cols,
+                    rows: snap.frame.rows,
+                    cursor: Cursor {
+                        position: snap.frame.cursor.position,
+                        visible: snap.frame.cursor.visible,
+                        blinking: snap.frame.cursor.blinking,
+                        wide_tail: snap.frame.cursor.wide_tail,
+                        password_input: snap.frame.cursor.password_input,
+                        style: snap.frame.cursor.style,
+                    },
+                    cursor_color: snap.frame.cursor_color.map(|c| Rgb {
+                        r: c.r,
+                        g: c.g,
+                        b: c.b,
+                    }),
+                },
+                origin: snap.origin,
+                count: snap.count,
+                alternate: snap.alternate,
+                rows,
+                images,
+                text: snap.text,
             })
-            .collect()
+        }
+
+        pub(crate) fn encode_key(&mut self, event: &KeyEvent<'_>) -> Result<Vec<u8>, String> {
+            let native = termlevel_ghostty_vt::KeyEvent {
+                key: event.key,
+                action: event.action,
+                modifiers: event.modifiers,
+                consumed_modifiers: event.consumed_modifiers,
+                text: event.text,
+                unshifted_codepoint: event.unshifted_codepoint,
+                composing: event.composing,
+            };
+            self.inner.encode_key(&native)
+        }
     }
 
-    fn modes(&self) -> TerminalModes {
-        let mut modes = TerminalModes::default();
-        modes.application_cursor = self.inner.dec_mode(1);
-        modes.bracketed_paste = self.inner.dec_mode(2004);
-        modes
+    pub(crate) struct TestCapture(Arc<WindowSnap>);
+
+    impl TestCapture {
+        pub(crate) fn finish(self) -> Arc<WindowSnap> {
+            self.0
+        }
     }
 }
-
-#[cfg(test)]
-pub(crate) struct PreviewCapture(Arc<WindowSnap>);
-
-#[cfg(test)]
-impl PreviewCapture {
-    pub(crate) fn finish(self) -> Arc<WindowSnap> {
-        self.0
-    }
-}
-
-#[cfg(test)]
-pub(crate) type GhosttyEmulator = PreviewEmulator;

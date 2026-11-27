@@ -8,7 +8,7 @@ This document records unfinished work; it is not a changelog. Current behavior b
 
 - **Workspace:** vertical tabs with groups, colors, pinning, drag reordering, cross-group moves, per-group working directories, collapse, search, persisted sidebar width, fonts and appearance.
 - **Tiling:** split right or down, place an existing session, directional focus, session swap, divider and keyboard resize, equalize, panes hidden or closed explicitly, zoom, and a focused-pane projection for narrow windows.
-- **Terminal & Daemon:** real PTY sessions owned by a standalone `termlevel` CLI daemon (`crates/termlevel-cli` + `crates/termlevel-core`) over a `tokio` + `tonic` gRPC (`Protobuf` + `HTTP/2` + `zstd`) Unix domain socket with push-driven row-delta viewport streaming, credit backpressure and `termlevel proxy` stdio bridge prepared for future SSH remote transport; official Ghostty 1.0.2 core inside the daemon; native AppKit fixed-cell rendering and IME composition in the UI client.
+- **Terminal & Daemon:** real PTY sessions owned by a standalone `termleveld` CLI/daemon (`crates/termleveld` + `crates/termlevel-core`) over a `tokio` + `tonic` gRPC (`Protobuf` + `HTTP/2` + `zstd`) Unix domain socket with push-driven row-delta viewport streaming, credit backpressure and `termleveld proxy` stdio bridge prepared for future SSH remote transport; official Ghostty 1.0.2 core inside the daemon; native AppKit fixed-cell rendering and IME composition in the UI client.
 - **Status and notifications:** OSC 7501 program status, OSC 9;4 progress, OSC 7 live working directory, OSC 22 pointer shape, OSC 133 prompt state, OSC 9 / OSC 777 notifications, BEL alerts, an in-app notification history and optional macOS system notifications for every source.
 - **Git:** per-group Changes and History, multi-repository discovery and selection, status and diffs, commit lanes, branches, remotes, tags and worktrees; fetch, fast-forward pull, push, checkout, branch creation and deletion, and worktree management.
 - **Files:** per-group directory tree rooted at the group directory, bounded UTF-8 text editing, Git status letters and relative-to-HEAD editor marks, file actions, and non-recursive macOS directory watching for expanded folders.
@@ -55,8 +55,8 @@ The current non-macOS platform entry is an explicit placeholder, not a working r
 
 ## Session lifecycle, remote hosts and recovery
 
-- [ ] Remote server support: add Linux `x86_64`/`aarch64` `libghostty-vt` build artifacts to `crates/ghostty-vt-sys`, wire SSH transport (`ssh <host> termlevel proxy`) in `CoreClient`, and add multi-host management (`hostId`) to workspace groups and tabs.
-- [ ] CLI interactive `termlevel attach <session-id>` TUI client.
+- [ ] Remote server support: add Linux `x86_64`/`aarch64` `libghostty-vt` build artifacts to `crates/ghostty-vt-sys`, wire SSH transport (`ssh <host> termleveld proxy`) in `CoreClient`, and add multi-host management (`hostId`) to workspace groups and tabs.
+- [ ] CLI interactive `termleveld attach <session-id>` TUI client.
 - [ ] Crash recovery and user-visible daemon reconnection states.
 - [ ] Close prompts while foreground or background work is running, including group close and explicit session shutdown.
 - [ ] Configuration errors and shell start failures, with a retry path that does not silently create a replacement session.

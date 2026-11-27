@@ -368,7 +368,7 @@ impl Display {
                         if right.context_menu(e, cx) {
                             return;
                         }
-                        use termlevel_ghostty_vt::raw::*;
+                        use termlevel_protocol::input::raw::*;
                         let event = right.mouse_event(
                             GHOSTTY_MOUSE_ACTION_PRESS,
                             Some(GHOSTTY_MOUSE_BUTTON_RIGHT),
@@ -386,10 +386,10 @@ impl Display {
                         view().element_ref(&cursor_ref).absolute()
                             .left(move || px(cursor.get().map_or(0.0, |c| c.0 as f32 * cw.get().0)))
                             .top(move || px(cursor.get().map_or(0.0, |c| c.1 as f32 * props.line_height.get().0
-                                + if c.2 == termlevel_ghostty_vt::raw::GHOSTTY_CURSOR_STYLE_UNDERLINE {
+                                + if c.2 == termlevel_protocol::input::raw::GHOSTTY_CURSOR_STYLE_UNDERLINE {
                                     (props.line_height.get().0 - 2.0).max(0.0) } else { 0.0 })))
-                            .w(move || px(if cursor.get().is_some_and(|c| c.2 == termlevel_ghostty_vt::raw::GHOSTTY_CURSOR_STYLE_BAR) { 2.0 } else { cw.get().0 }))
-                            .h(move || px(if cursor.get().is_some_and(|c| c.2 == termlevel_ghostty_vt::raw::GHOSTTY_CURSOR_STYLE_UNDERLINE) { 2.0 } else { props.line_height.get().0 }))
+                            .w(move || px(if cursor.get().is_some_and(|c| c.2 == termlevel_protocol::input::raw::GHOSTTY_CURSOR_STYLE_BAR) { 2.0 } else { cw.get().0 }))
+                            .h(move || px(if cursor.get().is_some_and(|c| c.2 == termlevel_protocol::input::raw::GHOSTTY_CURSOR_STYLE_UNDERLINE) { 2.0 } else { props.line_height.get().0 }))
                             .bg(move || cursor.get().and_then(|c| c.4)
                                 .map(|c| AdaptiveColor::from(paint::resolve_color(TerminalColor::Rgb(c.r, c.g, c.b))))
                                 .unwrap_or_else(|| default_color(props.default_foreground, theme().foreground)))

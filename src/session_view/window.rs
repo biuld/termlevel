@@ -1,6 +1,6 @@
-//! Integer viewport policy re-exported from `termlevel-core`, plus client cursor mapping.
+//! Integer viewport policy re-exported from `termlevel-protocol`, plus client cursor mapping.
 
-pub(crate) use termlevel_core::window::{Window, pinned_origin};
+pub(crate) use termlevel_protocol::window::{Window, pinned_origin};
 
 /// Cursor cell in visible viewport coordinates, or `None` if hidden or scrolled
 /// out of the current window.

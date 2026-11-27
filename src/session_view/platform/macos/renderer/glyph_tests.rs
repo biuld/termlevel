@@ -1,6 +1,6 @@
 use super::*;
 use crate::{session_view::window::Window, terminal::GhosttyEmulator};
-use nsh_base::{TerminalEmulator, TerminalSize};
+use nsh_base::TerminalSize;
 
 #[test]
 fn fallback_graphemes_fit_their_ghostty_columns() {

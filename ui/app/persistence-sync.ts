@@ -1,8 +1,10 @@
 import { cleanup, effect, untracked } from "nsh";
 import { Application, type currentWindow } from "nsh/desktop";
+import { Sessions } from "termlevel/native";
 import { writeWorkspaceSnapshot } from "../workspace/persistence";
 import type { Workspace } from "../workspace/state";
 import { serializeSnapshot, type SnapshotPreferences } from "../workspace/workspace-snapshot";
+import type { SystemIntegration } from "./system-integration";
 
 export function installPersistenceSync(options: {
   store: Workspace;
@@ -10,8 +12,9 @@ export function installPersistenceSync(options: {
   persist: boolean;
   preview: boolean;
   preferences: () => SnapshotPreferences;
+  system: SystemIntegration;
 }) {
-  const { store, win, persist, preferences } = options;
+  const { store, win, persist, preview, preferences, system } = options;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSaved = "";
   let dirty = false;
@@ -46,8 +49,10 @@ export function installPersistenceSync(options: {
     });
   }
 
-  // Closing the window or quitting the UI detaches without terminating daemon-owned
-  // sessions; reopening Termlevel reattaches by saved session ID.
+  // Closing the main window exits the foreground UI cleanly; termleveld keeps
+  // terminal sessions running in the background and the next launch reattaches.
+  Application.setQuitMode("lastWindowClosed");
+
   const offClose = win.on("close", () => {
     void flush();
   });
@@ -56,11 +61,21 @@ export function installPersistenceSync(options: {
   // race on global quitRequest state or call Application.quit() out of turn.
   Application.setQuitRequestOptions({ mainWindowClose: true });
   const offQuitRequest = Application.on("quitRequest", () => {
+    if (!preview && !system.keepSessionsOnQuit()) {
+      void system.quitAndCloseAllSessions();
+      return;
+    }
     if (store.requestAppQuit()) Application.quit();
   });
 
   const offQuit = Application.on("quit", async () => {
     await flush();
+    if (!preview && !system.keepSessionsOnQuit()) {
+      Sessions.shutdown();
+      for (let attempt = 0; attempt < 25 && !Sessions.settled(); attempt++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      }
+    }
   });
 
   cleanup(() => {
@@ -71,6 +86,9 @@ export function installPersistenceSync(options: {
     offClose();
     offQuitRequest();
     Application.setQuitRequestOptions({ mainWindowClose: false });
+    Application.setQuitMode("platform");
     offQuit();
   });
+
+  return { flush };
 }

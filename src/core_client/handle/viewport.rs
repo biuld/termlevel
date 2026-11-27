@@ -14,10 +14,10 @@ use std::{
     },
     time::Duration,
 };
-use termlevel_ghostty_vt::{Color as Rgb, Cursor, ImagePlacement};
 use termlevel_protocol::{
-    GridRun as ProtoGridRun, ImageKey,
+    GridRun as ProtoGridRun, ImageKey, Rgb,
     delta::{apply_delta, build_accessible_text},
+    input::{Cursor, ImagePlacement},
     pb::{
         ViewportCommand, ViewportSeek, ViewportSubscribe, ViewportUpdate, viewport_command::Payload,
     },

@@ -179,16 +179,17 @@ export function SwitchRow(props: {
   testID: string;
   accessibilityLabel?: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
-  return <View class="flex-row items-center gap-2">
+  return <View class="flex-row items-center gap-2" classList={{ "opacity-50": props.disabled }}>
     <View class="min-w-0 flex-1 gap-0.5">
       <Type role="body">{props.label}</Type>
       <Type role="caption">{props.detail}</Type>
       {props.extra}
     </View>
     <Switch testID={props.testID} accessibilityLabel={props.accessibilityLabel ?? props.label}
-      checked={props.checked} onChange={({ checked }) => props.onChange(checked)}
+      checked={props.checked} disabled={props.disabled} onChange={({ checked }) => props.onChange(checked)}
       class="shrink-0" trackClass="h-5 w-8 rounded-full bg-muted p-0.5 checked:bg-primary transition-colors"
       thumbClass="h-4 w-4 rounded-full bg-background checked:translate-x-3 transition-transform" />
   </View>;

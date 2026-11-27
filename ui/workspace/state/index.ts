@@ -409,6 +409,12 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     });
   }
   function closeTab(id: string) { closeTabs([id]); }
+  /** Explicitly terminate every open terminal session in the workspace and daemon. */
+  function closeAllTabs() {
+    const ids = tabs().map((item) => item.id);
+    if (ids.length) closeTabs(ids);
+    if (transport) Sessions.shutdown();
+  }
   /** A shell that exits 0, including Ctrl+D on an empty line, leaves no pane behind. */
   function closeCleanExit(id: string) { closeTab(id); }
 
@@ -471,7 +477,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     paneDrag: tilingOps.paneDrag, dropLayout: tilingOps.dropLayout, layoutMessage: tilingOps.layoutMessage, resizing: tilingOps.resizing,
     canvasOrigin: tilingOps.canvasOrigin, dropPreview: tilingOps.dropPreview, beginPaneDrag: tilingOps.beginPaneDrag,
     trackPaneDrag: tilingOps.trackPaneDrag, finishPaneDrag: tilingOps.finishPaneDrag, cancelPaneDrag: tilingOps.cancelPaneDrag,
-    tab, tabStructural, tabRuntime: runtime.get, group, groupTitle, patchTab, patchGroup, select, addTab, closeTab, closeCleanExit, addGroup,
+    tab, tabStructural, tabRuntime: runtime.get, group, groupTitle, patchTab, patchGroup, select, addTab, closeTab, closeAllTabs, closeCleanExit, addGroup,
     recentTerminals: () => recent.filter((id) => !!tabStructural(id)),
     ungroup, closeGroup, moveTab, placeTab, combineTabs, togglePin, step, reorder,
   };

@@ -26,19 +26,19 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `src/git_discovery/` | Shared repository directories, context discovery and directory watches. |
 | `src/git/` | Read-only Git CLI, read leases and per-view read state. |
 | `src/git_ops/` | Explicit Git operations: fetch, pull, push, checkout, branch and worktree management. |
-| `src/sessions.rs` | NSH `Sessions` module forwarding explicit session operations to `termlevel daemon`. |
-| `src/terminal.rs` | Client viewport types and the deterministic preview `TerminalEngine` wrapper. |
+| `src/sessions.rs` | NSH `Sessions` module forwarding explicit session operations to `termleveld`. |
+| `src/terminal.rs` | Client viewport snapshot types (`GridRun`, `SearchHit`, `FrameMeta`, `WindowSnap`). |
 | `src/session_view/` | Display control, input policy, rendering and the platform backend backed by `SessionHandle`. |
 | `crates/termlevel-protocol/` | `.proto` gRPC service/message definitions (`prost` + `tonic` + `zstd`), packed style palette and row-level viewport delta encoder/decoder (zero UI/PTY/Ghostty dependencies). |
 | `crates/termlevel-core/` | Headless multiplexing core: `SessionManager`, PTY/process ownership, Ghostty VT emulation, OSC status/notifications, output search and async `tokio` + `tonic` gRPC server. |
-| `crates/termlevel-cli/` | Standalone `termlevel` CLI binary: `daemon`, `proxy` (stdio HTTP/2 byte bridge for future SSH remote transport), `ls`, `new`, `kill`, `status` and `shutdown`. |
+| `crates/termleveld/` | Standalone `termleveld` CLI/daemon binary: `daemon`, `proxy` (stdio HTTP/2 byte bridge for future SSH remote transport), `ls`, `new`, `kill`, `status` and `shutdown`. |
 | `crates/ghostty-vt/` | Independent memory-safe wrapper around libghostty-vt. |
 | `crates/ghostty-vt-sys/` | Official C ABI, headers, bindings and prebuilt-library build. |
 | `tests/` | Headless tests, native acceptance tests and protocol probes. |
 | `scripts/` | Pinned tooling and validation entry points. |
 | `assets/` | Committed product assets. |
 
-The stable entry points are `App.tsx`, `ui/app/WorkspaceApp.tsx`, `src/lib.rs`, `src/sessions.rs`, `src/session_view/`, `crates/termlevel-protocol/src/lib.rs`, `crates/termlevel-core/src/lib.rs` and `crates/termlevel-cli/src/main.rs`. Their contracts and data flow belong in [architecture](architecture/README.md), not here.
+The stable entry points are `App.tsx`, `ui/app/WorkspaceApp.tsx`, `src/lib.rs`, `src/sessions.rs`, `src/session_view/`, `crates/termlevel-protocol/src/lib.rs`, `crates/termlevel-core/src/lib.rs` and `crates/termleveld/src/main.rs`. Their contracts and data flow belong in [architecture](architecture/README.md), not here.
 
 TSX application wiring lives in `app`; workspace state and operations live in `workspace`; the terminal view lives in `terminal`; stateless presentation lives in `shared`. Components use PascalCase; state and utility modules use lower-case and hyphens. Keep the existing two-space TSX indentation and avoid whole-file formatting rewrites during moves.
 
@@ -56,8 +56,8 @@ TSX:
 Rust:
 
 - `src/lib.rs` only registers exports and native components.
-- `SessionManager` in `crates/termlevel-core/src/sessions/manager.rs` owns the PTY, child process, Ghostty VT emulator and worker threads inside `termlevel daemon`. Only explicit session operations create or close processes.
-- `crates/termlevel-protocol` and `crates/termlevel-core` carry zero NSH, QuickJS or AppKit dependencies. `src/core_client/` bridges the NSH macOS client to `termlevel daemon` over a local Unix domain socket (or an isolated in-process `UnixStream::pair()` during `scripts/nsh test` when `TERMLEVEL_DAEMON_SOCKET` is unset).
+- `SessionManager` in `crates/termlevel-core/src/sessions/manager.rs` owns the PTY, child process, Ghostty VT emulator and worker threads inside `termleveld`. Only explicit session operations create or close processes.
+- `crates/termlevel-protocol` and `crates/termlevel-core` carry zero NSH, QuickJS or AppKit dependencies; `termlevel-native` (`src/`) carries zero `termlevel-core`, `termlevel-ghostty-vt` or `portable-pty` production dependencies. `src/core_client/` connects the NSH macOS client to `termleveld` over a local Unix domain socket (or an isolated per-process temporary Unix socket spawned with `--exit-on-stdin-eof` during `scripts/nsh test` when `TERMLEVEL_DAEMON_SOCKET` is unset).
 - `src/session_view/` owns display and interaction through `SessionHandle`. Platform objects live only under `session_view/platform/`. `src/gestures/` holds only the platform-independent detector; the AppKit monitor lives under `session_view/platform/macos/`.
 - `crates/ghostty-vt` and `crates/ghostty-vt-sys` do not depend on NSH, the PTY layer or the application. Pass owned data across threads; handle synchronization and callback rules are in [crates/ghostty-vt/THREADING.md](../crates/ghostty-vt/THREADING.md).
 - Add a module where its responsibility belongs; a shared mechanism has one owner. Do not add a crate per component.
@@ -122,7 +122,7 @@ Record validation with the revision or uncommitted state, the command, the resul
 
 ## Tooling and generated files
 
-Call NSH through `./scripts/nsh` only. `./scripts/bootstrap` installs the pinned NSH release and verifies its SHA-256 checksum. The CLI, `nsh-core`, `nsh-base` and `nsh-platform-macos` are pinned to 0.7.1 and must stay aligned. Rust, macOS and Git requirements are listed in the [product README](../README.md).
+Call NSH through `./scripts/nsh` only. `./scripts/bootstrap` installs the pinned NSH release and verifies its SHA-256 checksum. The CLI, `nsh-core`, `nsh-base` and `nsh-platform-macos` are pinned to 0.7.1 and must stay aligned. Rust, macOS and Git requirements are listed in the [product README](../README.md). `./scripts/nsh run` and `./scripts/nsh test` build `termleveld` before launching, and `./scripts/nsh package --target macos` builds and bundles `termleveld` into `Termlevel.app/Contents/MacOS/termleveld` and re-signs the app bundle.
 
 Daily Ghostty builds use the official prebuilt library with a fixed checksum and do not need Zig. Offline overrides and binding regeneration are documented in [crates/ghostty-vt-sys](../crates/ghostty-vt-sys/README.md) and [crates/ghostty-vt](../crates/ghostty-vt/README.md).
 

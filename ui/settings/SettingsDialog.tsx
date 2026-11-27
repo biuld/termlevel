@@ -5,6 +5,7 @@ import { applyFonts, interfaceFont, interfaceFonts, monoFont, monoFonts } from "
 import { Type } from "../shared/type";
 import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import { LinksSettings } from "./LinksSettings";
+import { SystemSettings, type SystemSettingsModel } from "./SystemSettings";
 
 import type { Appearance, LinkEditor, LinkRule, SidebarPosition, TabDropAction, TerminalIdentity } from "../workspace/workspace-snapshot";
 
@@ -12,6 +13,7 @@ const pages = [
   { id: "appearance", label: "Appearance" },
   { id: "terminal", label: "Terminal" },
   { id: "links", label: "Links" },
+  { id: "system", label: "System" },
   { id: "shortcuts", label: "Shortcuts" },
   { id: "about", label: "About" },
 ] as const;
@@ -66,6 +68,7 @@ const shortcuts: { label: string; keys?: string; literal?: string }[] = [
   { label: "Previous terminal", keys: "ctrl+shift+tab" },
   { label: "Switch to terminal 1", keys: "mod+1" },
   { label: "Settings", keys: "mod+," },
+  { label: "Quit and close all sessions", keys: "mod+alt+q" },
 ] as const;
 
 /** Settings uses the window floor, with the section list beside one inset pane. */
@@ -83,6 +86,8 @@ export function SettingsDialog(props: {
   systemNotifications: Signal<boolean>;
   systemNotificationStatus: Signal<string>;
   setSystemNotifications: (on: boolean) => void;
+  system: SystemSettingsModel;
+  sessionCount: () => number;
   openLinkEditor: Signal<LinkEditor>;
   openLinkCommand: Signal<string>;
   linkSchemes: Signal<string>;
@@ -100,7 +105,7 @@ export function SettingsDialog(props: {
   const lineHeight = () => props.fontSize() + token("line-gap-terminal");
   return <AppDialog testID="settings-dialog" open={props.open} label="Settings" title="Settings"
     frame="w-[760px]" dismiss={props.dismiss} closeLabel="Close settings" padded={false}>
-    <View class="h-[480px] flex-row px-2 pb-2">
+    <View class="h-[480px] flex-row gap-2 px-2 pb-2">
       <Tabs class="w-[148px] flex-col gap-0.5 py-1" accessibilityLabel="Settings sections">
         <Each of={pages}>{(item) =>
           <Tab
@@ -232,6 +237,10 @@ export function SettingsDialog(props: {
             <LinksSettings openLinkEditor={props.openLinkEditor} openLinkCommand={props.openLinkCommand}
               linkSchemes={props.linkSchemes} linkUrls={props.linkUrls} linkPaths={props.linkPaths} linkRules={props.linkRules} />
           </If>
+          <If when={page() === "system"}>
+            <SystemSettings system={props.system} sessionCount={props.sessionCount}
+              preview={props.preview} dismiss={props.dismiss} />
+          </If>
           <If when={page() === "shortcuts"}>
             <View>
               <Each of={shortcuts}>{(shortcut) => {
@@ -246,7 +255,7 @@ export function SettingsDialog(props: {
           <If when={page() === "about"}>
             <View class="gap-1">
               <Type role="body">Termlevel {props.version}</Type>
-              <Type role="caption">{props.preview ? "Interactive UI preview. No shell is connected. Workspace and settings are not saved in preview." : "Native terminal sessions powered by Ghostty. Closing a terminal ends its processes. The next launch restores the workspace and starts fresh shells in the saved directories."}</Type>
+              <Type role="caption">{props.preview ? "Interactive UI preview. No shell is connected. Workspace and settings are not saved in preview." : "Native terminal sessions powered by Ghostty and termleveld. Closing the window or quitting the foreground UI detaches without ending running sessions; closing a terminal or choosing Close All Sessions ends its processes."}</Type>
               <If when={!props.preview}>
                 <Type role="caption">Settings live in ~/Library/Application Support/app.termlevel.desktop/storage.json.</Type>
               </If>

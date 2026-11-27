@@ -1,5 +1,5 @@
-//! Async `tokio` + `tonic` gRPC client to `termlevel daemon` (Unix socket in
-//! production, isolated in-process `UnixStream::pair` during `scripts/nsh test`).
+//! Async `tokio` + `tonic` gRPC client to `termleveld` over a local Unix socket
+//! (or a per-process isolated temp socket during `scripts/nsh test`).
 
 pub(crate) mod convert;
 pub(crate) mod handle;
@@ -9,15 +9,16 @@ mod transport;
 use crate::notifications::Notice;
 use std::{
     collections::HashMap,
+    process::ChildStdin,
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
+    time::{Duration, Instant},
 };
-use termlevel_core::CoreHost;
-use termlevel_ghostty_vt::Pixels;
 use termlevel_protocol::{
     ImageKey,
+    input::Pixels,
     pb::{
         self, Empty, FetchImageRequest, HostRequest, HostResponse, InputCommand, SessionId,
         host_request::Payload as HostReqPayload,
@@ -60,7 +61,7 @@ struct Connection {
     channel: Channel,
     input_tx: mpsc::UnboundedSender<InputCommand>,
     closed: Arc<AtomicBool>,
-    _inprocess_host: Option<Arc<CoreHost>>,
+    _isolated_stdin: Option<ChildStdin>,
     tasks: Vec<JoinHandle<()>>,
 }
 
@@ -78,9 +79,12 @@ impl Connection {
     }
 }
 
+const RECONNECT_BACKOFF: Duration = Duration::from_secs(2);
+
 pub(crate) struct CoreClient {
     runtime: Runtime,
     conn: Mutex<Option<Arc<Connection>>>,
+    last_failure: Mutex<Option<(Instant, String)>>,
     handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
     images: Arc<Mutex<HashMap<ImageKey, Arc<Pixels>>>>,
     pub(super) notices: Arc<NotificationCache>,
@@ -97,6 +101,7 @@ impl CoreClient {
         Self {
             runtime,
             conn: Mutex::new(None),
+            last_failure: Mutex::new(None),
             handles: Arc::new(Mutex::new(HashMap::new())),
             images: Arc::new(Mutex::new(HashMap::new())),
             notices: Arc::new(NotificationCache::default()),
@@ -118,9 +123,22 @@ impl CoreClient {
         {
             return Ok(existing.clone());
         }
-        let fresh = self.establish_connection()?;
-        *slot = Some(fresh.clone());
-        Ok(fresh)
+        if let Some((at, err)) = self.last_failure.lock().unwrap().as_ref()
+            && at.elapsed() < RECONNECT_BACKOFF
+        {
+            return Err(err.clone());
+        }
+        match self.establish_connection() {
+            Ok(fresh) => {
+                *self.last_failure.lock().unwrap() = None;
+                *slot = Some(fresh.clone());
+                Ok(fresh)
+            }
+            Err(err) => {
+                *self.last_failure.lock().unwrap() = Some((Instant::now(), err.clone()));
+                Err(err)
+            }
+        }
     }
 
     pub(crate) fn channel(&self) -> Result<Channel, String> {
@@ -137,12 +155,7 @@ impl CoreClient {
         let handles = self.handles.clone();
         let notices = self.notices.clone();
         self.runtime.block_on(async move {
-            let (channel, inprocess_host) = if transport::use_isolated_inprocess_core() {
-                let (ch, host) = transport::connect_inprocess().await?;
-                (ch, Some(host))
-            } else {
-                (transport::connect_unix().await?, None)
-            };
+            let (channel, isolated_stdin) = transport::connect().await?;
 
             let mut daemon = transport::daemon_client(channel.clone());
             daemon
@@ -169,7 +182,7 @@ impl CoreClient {
                 channel,
                 input_tx,
                 closed,
-                _inprocess_host: inprocess_host,
+                _isolated_stdin: isolated_stdin,
                 tasks: vec![t_input, t_sessions, t_notices, t_bridge],
             }))
         })

@@ -56,6 +56,12 @@ export interface SnapshotPreferences {
   tabDropAction: TabDropAction;
   /** Show every notification as a macOS banner; the app still asks the system. */
   systemNotifications: boolean;
+  /** Keep a Termlevel status icon in the macOS menu bar while Termlevel is open. */
+  showInMenuBar: boolean;
+  /** Display the active session count beside the menu bar icon. */
+  showSessionCountInMenuBar: boolean;
+  /** Keep daemon sessions alive when closing the window or quitting with Cmd+Q. */
+  keepSessionsOnQuit: boolean;
 }
 
 export interface WorkspaceSnapshot {
@@ -85,6 +91,12 @@ export interface WorkspaceSnapshot {
   workingIndicator: WorkingIndicatorKind;
   tabDropAction: TabDropAction;
   systemNotifications: boolean;
+  /** Keep a Termlevel status icon in the macOS menu bar while open. Defaults to true. */
+  showInMenuBar?: boolean;
+  /** Show the live session count next to the menu bar icon. Defaults to true. */
+  showSessionCountInMenuBar?: boolean;
+  /** Detach and keep daemon sessions running on window close / Cmd+Q. Defaults to true. */
+  keepSessionsOnQuit?: boolean;
   /** How local file links open. Absent means System default. */
   openLinkEditor?: LinkEditor;
   /** Argv template for the custom editor; `{path}`, `{line}`, `{column}`. */
@@ -365,6 +377,9 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
       ? document.workingIndicator as WorkingIndicatorKind
       : "bars",
     systemNotifications: document.systemNotifications === true,
+    showInMenuBar: document.showInMenuBar !== false,
+    showSessionCountInMenuBar: document.showSessionCountInMenuBar !== false,
+    keepSessionsOnQuit: document.keepSessionsOnQuit !== false,
     openLinkEditor: typeof document.openLinkEditor === "string" && (linkEditors as readonly string[]).includes(document.openLinkEditor)
       ? document.openLinkEditor as LinkEditor
       : "system",

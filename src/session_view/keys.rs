@@ -1,5 +1,5 @@
 //! Map NSH key bindings to Ghostty key events; no escape-sequence table.
-use termlevel_ghostty_vt::{KeyEvent, raw};
+use termlevel_protocol::input::{KeyEvent, raw};
 
 #[derive(Clone, Copy)]
 pub(super) struct KeySpec {
@@ -149,7 +149,7 @@ pub(super) fn bindings(apple: bool) -> Vec<(String, KeySpec)> {
 mod tests {
     use super::*;
     use crate::terminal::GhosttyEmulator;
-    use nsh_base::{TerminalEmulator, TerminalSize};
+    use nsh_base::TerminalSize;
     #[test]
     fn bindings_parse_and_cursor_keys_follow_application_mode() {
         for apple in [true, false] {

@@ -1,4 +1,4 @@
-//! End-to-end gRPC + `termlevel proxy` (HTTP/2 over stdio) integration test.
+//! End-to-end gRPC + `termleveld proxy` (HTTP/2 over stdio) integration test.
 
 use hyper_util::rt::TokioIo;
 use std::{
@@ -25,7 +25,7 @@ use tonic::{
 use tower::service_fn;
 
 fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_termlevel")
+    env!("CARGO_BIN_EXE_termleveld")
 }
 
 fn temp_socket(tag: &str) -> PathBuf {

@@ -2824,21 +2824,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "termlevel-cli"
-version = "0.1.0"
-dependencies = [
- "hyper-util",
- "libc",
- "serde_json",
- "termlevel-core",
- "termlevel-protocol",
- "tokio",
- "tokio-stream",
- "tonic",
- "tower",
-]
-
-[[package]]
 name = "termlevel-core"
 version = "0.1.0"
 dependencies = [
@@ -2892,7 +2877,6 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-core-text",
  "objc2-foundation",
- "portable-pty",
  "regex",
  "serde",
  "serde_json",
@@ -2917,6 +2901,21 @@ dependencies = [
  "serde",
  "tonic",
  "tonic-build",
+]
+
+[[package]]
+name = "termleveld"
+version = "0.1.0"
+dependencies = [
+ "hyper-util",
+ "libc",
+ "serde_json",
+ "termlevel-core",
+ "termlevel-protocol",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tower",
 ]
 
 [[package]]

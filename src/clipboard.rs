@@ -9,26 +9,26 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use termlevel_ghostty_vt::{CLIPBOARD_LIMIT, Error, Result, raw};
+use termlevel_protocol::input::CLIPBOARD_LIMIT;
 static ALLOW_READ: AtomicBool = AtomicBool::new(false);
 pub(crate) fn allow_read(value: bool) {
     ALLOW_READ.store(value, Ordering::Release);
 }
 
-pub(crate) fn read_clipboard(granted: bool) -> std::result::Result<String, String> {
+pub(crate) fn read_clipboard(granted: bool) -> Result<String, String> {
     if !granted && !ALLOW_READ.load(Ordering::Acquire) {
         return Err("clipboard read denied".into());
     }
     helper(true, "").map_err(|_| "clipboard read failed".into())
 }
 
-pub(crate) fn write_clipboard(text: &str) -> std::result::Result<(), String> {
+pub(crate) fn write_clipboard(text: &str) -> Result<(), String> {
     helper(false, text)
         .map(|_| ())
         .map_err(|_| "clipboard write failed".into())
 }
-fn rejected() -> Error {
-    Error(raw::GHOSTTY_REJECTED)
+fn rejected() -> &'static str {
+    "clipboard operation rejected"
 }
 
 /// `__CF_USER_TEXT_ENCODING` is `uid:encoding:encoding`. `0x8000100` is UTF-8.
@@ -39,7 +39,7 @@ fn cf_utf8_encoding() -> &'static str {
         format!("0x{uid:X}:0x8000100:0x8000100")
     })
 }
-fn helper(read: bool, text: &str) -> Result<String> {
+fn helper(read: bool, text: &str) -> Result<String, &'static str> {
     let command = Command::new(if read {
         "/usr/bin/pbpaste"
     } else {
@@ -48,7 +48,7 @@ fn helper(read: bool, text: &str) -> Result<String> {
     run_helper(command, read, text)
 }
 
-fn run_helper(mut command: Command, read: bool, text: &str) -> Result<String> {
+fn run_helper(mut command: Command, read: bool, text: &str) -> Result<String, &'static str> {
     if text.len() > CLIPBOARD_LIMIT {
         return Err(rejected());
     }

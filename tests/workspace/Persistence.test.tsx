@@ -403,3 +403,38 @@ test("link editor and detection settings are saved through the Links page", asyn
     await app.waitUntil(() => JSON.parse(app.storage().workspace).linkSchemes === "https, ssh");
   } finally { app.dispose(); }
 });
+
+test("macOS system settings persist through the System page and close all sessions clears open tabs", async () => {
+  const app = await open("./fixtures/RestoreFixture.tsx", {
+    ...options,
+    storage: { workspace: JSON.stringify({ version: 1 }) },
+  });
+  let saved: string;
+  try {
+    await app.press("id:empty-new-terminal");
+    await app.waitFor("id:terminal-session-1");
+    await app.press("id:titlebar-new-terminal");
+    await app.waitFor("id:terminal-session-2");
+    await app.press("id:settings");
+    await app.press("id:settings-system");
+    await app.waitFor("id:setting-show-in-menu-bar");
+    await app.press("id:setting-menu-bar-count");
+    await app.waitUntil(() => JSON.parse(app.storage().workspace).showSessionCountInMenuBar === false);
+    await app.press("id:setting-keep-sessions-on-quit");
+    await app.waitUntil(() => JSON.parse(app.storage().workspace).keepSessionsOnQuit === false);
+    await app.press("id:action-close-all-sessions");
+    await app.waitUntil(() => JSON.parse(app.storage().workspace).tabs.length === 0);
+    saved = app.storage().workspace;
+  } finally { app.dispose(); }
+
+  const restored = await open("./fixtures/RestoreFixture.tsx", { ...options, storage: { workspace: saved } });
+  try {
+    await restored.waitFor("id:empty-state");
+    await restored.press("id:settings");
+    await restored.press("id:settings-system");
+    await restored.waitFor("id:setting-show-in-menu-bar");
+    const doc = JSON.parse(saved);
+    expect(doc.showSessionCountInMenuBar).toBe(false);
+    expect(doc.keepSessionsOnQuit).toBe(false);
+  } finally { restored.dispose(); }
+});

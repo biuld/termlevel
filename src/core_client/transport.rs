@@ -1,19 +1,26 @@
-//! Transport helpers for connecting `tonic` to either an isolated in-process
-//! `CoreHost` (`UnixStream::pair`) or a local `termlevel daemon` Unix socket.
+//! Transport helpers for connecting `tonic` to `termleveld` over a local Unix socket.
+//!
+//! The UI client never runs an in-process terminal core or links `libghostty-vt`.
+//! In production it connects to (or spawns) the persistent `termleveld` daemon.
+//! During `./scripts/nsh test` (`TERMLEVEL_SYNTHETIC_INPUT=1` in debug builds),
+//! it spawns an isolated per-process `termleveld` on a temporary Unix socket that
+//! exits automatically when its stdin pipe closes with the test process.
 
 use hyper_util::rt::TokioIo;
 use std::{
-    io,
-    os::unix::process::CommandExt,
+    env, fs, io,
+    os::unix::{
+        fs::{MetadataExt, PermissionsExt},
+        process::CommandExt,
+    },
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::{Arc, Mutex},
+    process::{ChildStdin, Command, Stdio},
+    sync::OnceLock,
     thread,
     time::{Duration, Instant},
 };
-use termlevel_core::{CoreHost, server::serve_incoming};
 use termlevel_protocol::{
-    MAX_GRPC_MESSAGE_BYTES,
+    MAX_GRPC_MESSAGE_BYTES, home_directory,
     pb::{
         daemon_service_client::DaemonServiceClient,
         host_bridge_service_client::HostBridgeServiceClient,
@@ -23,12 +30,13 @@ use termlevel_protocol::{
     },
 };
 use tokio::net::UnixStream;
-use tokio_stream::StreamExt;
 use tonic::{
     codec::CompressionEncoding,
     transport::{Channel, Endpoint, Uri},
 };
 use tower::service_fn;
+
+const DAEMON_CHILD_GUARD_ENV: &str = "TERMLEVEL_DAEMON_CHILD";
 
 pub(super) fn daemon_client(channel: Channel) -> DaemonServiceClient<Channel> {
     DaemonServiceClient::new(channel)
@@ -64,61 +72,52 @@ pub(super) fn bridge_client(channel: Channel) -> HostBridgeServiceClient<Channel
         .send_compressed(CompressionEncoding::Zstd)
 }
 
-pub(super) fn use_isolated_inprocess_core() -> bool {
-    if std::env::var_os("TERMLEVEL_DAEMON_SOCKET").is_some_and(|v| !v.is_empty()) {
+fn use_isolated_test_daemon() -> bool {
+    if env::var_os("TERMLEVEL_DAEMON_SOCKET").is_some_and(|v| !v.is_empty()) {
         return false;
     }
-    if std::env::var_os("TERMLEVEL_USE_DAEMON").is_some_and(|v| v == "1" || v == "true") {
+    if env::var_os("TERMLEVEL_USE_DAEMON").is_some_and(|v| v == "1" || v == "true") {
         return false;
     }
-    if std::env::var_os("TERMLEVEL_INPROCESS_CORE").is_some_and(|v| v == "1" || v == "true") {
-        return true;
-    }
-    // NSH test runner sets TERMLEVEL_SYNTHETIC_INPUT=1. Isolate each test host so
-    // parallel test suites never touch the user's persistent daemon sessions.
-    cfg!(debug_assertions) && std::env::var_os("TERMLEVEL_SYNTHETIC_INPUT").is_some()
+    // NSH test runner sets TERMLEVEL_SYNTHETIC_INPUT=1. Isolate each test host on
+    // its own temporary socket so parallel test suites never touch user sessions.
+    cfg!(debug_assertions) && env::var_os("TERMLEVEL_SYNTHETIC_INPUT").is_some()
 }
 
-pub(super) async fn connect_inprocess() -> Result<(Channel, Arc<CoreHost>), String> {
-    let host = Arc::new(CoreHost::new());
-    let (client_stream, server_stream) =
-        UnixStream::pair().map_err(|e| format!("create in-process socket pair: {e}"))?;
-    let server_host = host.clone();
-    tokio::spawn(async move {
-        // Keep the listener stream alive after handing off the single pair so
-        // tonic does not immediately initiate server shutdown on incoming EOF.
-        let incoming =
-            tokio_stream::once(Ok::<_, io::Error>(server_stream)).chain(tokio_stream::pending());
-        let _ = serve_incoming(server_host, incoming).await;
-    });
-    let slot = Arc::new(Mutex::new(Some(client_stream)));
-    let channel = Endpoint::try_from("http://[::]:50051")
-        .map_err(|e| format!("endpoint: {e}"))?
-        .connect_with_connector(service_fn(move |_: Uri| {
-            let slot = slot.clone();
-            async move {
-                let stream = slot.lock().unwrap().take().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::BrokenPipe, "in-process stream closed")
-                })?;
-                Ok::<_, io::Error>(TokioIo::new(stream))
-            }
-        }))
+fn isolated_test_socket_path() -> PathBuf {
+    static SOCKET: OnceLock<PathBuf> = OnceLock::new();
+    SOCKET
+        .get_or_init(|| env::temp_dir().join(format!("termlevel-test-{}.sock", std::process::id())))
+        .clone()
+}
+
+/// Connect to `termleveld` over a local Unix socket, auto-spawning `termleveld`
+/// when it is not yet listening. Never falls back to an in-process core.
+pub(super) async fn connect() -> Result<(Channel, Option<ChildStdin>), String> {
+    let isolated = use_isolated_test_daemon();
+    let socket = if isolated {
+        isolated_test_socket_path()
+    } else {
+        default_socket_path()
+    };
+
+    if let Ok(channel) = try_connect_unix(&socket).await {
+        return Ok((channel, None));
+    }
+
+    if env::var_os(DAEMON_CHILD_GUARD_ENV).is_some() {
+        return Err("Refusing recursive daemon spawn inside daemon child process".into());
+    }
+
+    let cli = find_cli_binary().ok_or_else(|| {
+        "Standalone `termleveld` daemon binary not found. Package with `./scripts/nsh package --target macos`, build with `cargo build -p termleveld`, or set TERMLEVELD_BIN.".to_owned()
+    })?;
+
+    let stdin_guard = spawn_daemon(&cli, &socket, isolated)?;
+    let channel = try_connect_unix(&socket)
         .await
-        .map_err(|e| format!("connect in-process gRPC core: {e}"))?;
-    Ok((channel, host))
-}
-
-pub(super) async fn connect_unix() -> Result<Channel, String> {
-    let socket = default_socket_path();
-    match try_connect_unix(&socket).await {
-        Ok(channel) => Ok(channel),
-        Err(_) => {
-            spawn_daemon(&socket)?;
-            try_connect_unix(&socket)
-                .await
-                .map_err(|e| format!("connect termlevel daemon at {}: {e}", socket.display()))
-        }
-    }
+        .map_err(|e| format!("connect termleveld at {}: {e}", socket.display()))?;
+    Ok((channel, stdin_guard))
 }
 
 async fn try_connect_unix(socket: &Path) -> Result<Channel, String> {
@@ -137,86 +136,155 @@ async fn try_connect_unix(socket: &Path) -> Result<Channel, String> {
 }
 
 fn default_socket_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("TERMLEVEL_DAEMON_SOCKET")
+    if let Some(path) = env::var_os("TERMLEVEL_DAEMON_SOCKET")
         && !path.is_empty()
     {
         return PathBuf::from(path);
     }
     #[cfg(target_os = "macos")]
     {
-        termlevel_core::sessions::home_directory()
-            .join("Library/Application Support/app.termlevel.desktop/daemon.sock")
+        home_directory().join("Library/Application Support/app.termlevel.desktop/daemon.sock")
     }
     #[cfg(not(target_os = "macos"))]
     {
-        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+        if let Some(runtime) = env::var_os("XDG_RUNTIME_DIR")
             && !runtime.is_empty()
         {
             return PathBuf::from(runtime).join("termlevel/daemon.sock");
         }
-        termlevel_core::sessions::home_directory().join(".local/state/termlevel/daemon.sock")
+        home_directory().join(".local/state/termlevel/daemon.sock")
     }
 }
 
-fn find_cli_binary() -> PathBuf {
-    if let Some(explicit) = std::env::var_os("TERMLEVEL_CLI_BIN")
-        && !explicit.is_empty()
-    {
-        return PathBuf::from(explicit);
+/// Returns true only when `candidate` is an executable file that is NOT the
+/// currently running GUI executable. Comparing `(dev, ino)` prevents a
+/// case-insensitive APFS fork-bomb where a sibling name resolves to the GUI.
+fn is_distinct_executable(candidate: &Path) -> bool {
+    let Ok(cand_meta) = fs::metadata(candidate) else {
+        return false;
+    };
+    if !cand_meta.is_file() || (cand_meta.permissions().mode() & 0o111) == 0 {
+        return false;
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
+    if let Ok(exe) = env::current_exe()
+        && let Ok(exe_meta) = fs::metadata(&exe)
+        && cand_meta.dev() == exe_meta.dev()
+        && cand_meta.ino() == exe_meta.ino()
     {
-        let sibling = dir.join("termlevel");
-        if sibling.is_file() {
-            return sibling;
+        return false;
+    }
+    true
+}
+
+fn find_cli_binary() -> Option<PathBuf> {
+    for var in ["TERMLEVELD_BIN", "TERMLEVEL_CLI_BIN"] {
+        if let Some(explicit) = env::var_os(var)
+            && !explicit.is_empty()
+        {
+            let path = PathBuf::from(explicit);
+            if is_distinct_executable(&path) {
+                return Some(path);
+            }
+            return None;
         }
     }
+
+    if let Ok(exe) = env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let sibling = dir.join("termleveld");
+        if is_distinct_executable(&sibling) {
+            return Some(sibling);
+        }
+    }
+
     #[cfg(debug_assertions)]
     {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         for profile in ["debug", "release"] {
-            let candidate = manifest.join("target").join(profile).join("termlevel");
-            if candidate.is_file() {
-                return candidate;
+            let candidate = manifest.join("target").join(profile).join("termleveld");
+            if is_distinct_executable(&candidate) {
+                return Some(candidate);
             }
         }
     }
-    PathBuf::from("termlevel")
+
+    if let Some(path_var) = env::var_os("PATH") {
+        for dir in env::split_paths(&path_var) {
+            let candidate = dir.join("termleveld");
+            if is_distinct_executable(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+
+    None
 }
 
-fn spawn_daemon(socket: &Path) -> Result<(), String> {
-    let cli = find_cli_binary();
-    let mut cmd = Command::new(&cli);
+fn spawn_daemon(cli: &Path, socket: &Path, isolated: bool) -> Result<Option<ChildStdin>, String> {
+    let mut cmd = Command::new(cli);
     cmd.arg("daemon")
         .arg("--foreground")
         .arg("--socket")
         .arg(socket)
-        .stdin(Stdio::null())
+        .env(DAEMON_CHILD_GUARD_ENV, "1")
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    unsafe {
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
+    if isolated {
+        cmd.arg("--exit-on-stdin-eof").stdin(Stdio::piped());
+    } else {
+        cmd.stdin(Stdio::null());
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
     }
-    cmd.spawn().map_err(|e| {
+    let mut child = cmd.spawn().map_err(|e| {
         format!(
-            "Failed to launch termlevel daemon ({}): {e}. Build it with `cargo build -p termlevel-cli` or set TERMLEVEL_CLI_BIN.",
+            "Failed to launch termleveld ({}): {e}. Build it with `cargo build -p termleveld` or set TERMLEVELD_BIN.",
             cli.display()
         )
     })?;
+    let stdin_guard = child.stdin.take();
 
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline {
         if std::os::unix::net::UnixStream::connect(socket).is_ok() {
-            return Ok(());
+            return Ok(stdin_guard);
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            // Another daemon instance may have won the lock race and started listening.
+            if std::os::unix::net::UnixStream::connect(socket).is_ok() {
+                return Ok(stdin_guard);
+            }
+            return Err(format!(
+                "termleveld ({}) exited early with {status}",
+                cli.display()
+            ));
         }
         thread::sleep(Duration::from_millis(15));
     }
     Err(format!(
-        "Timed out waiting for termlevel daemon at {}",
+        "Timed out waiting for termleveld at {}",
         socket.display()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_distinct_executable;
+
+    #[test]
+    fn current_executable_is_never_treated_as_daemon_cli() {
+        let exe = std::env::current_exe().unwrap();
+        assert!(!is_distinct_executable(&exe));
+        // On case-insensitive filesystems (macOS APFS), a differently-cased
+        // sibling name resolving to the same inode must also be rejected.
+        if let (Some(dir), Some(name)) = (exe.parent(), exe.file_name().and_then(|n| n.to_str())) {
+            let upper = dir.join(name.to_ascii_uppercase());
+            assert!(!is_distinct_executable(&upper));
+        }
+    }
 }

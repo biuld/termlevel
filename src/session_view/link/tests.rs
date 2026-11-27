@@ -1,6 +1,6 @@
 use super::*;
 use crate::session_view::window::Window;
-use nsh_base::{TerminalEmulator, TerminalRun, TerminalSize, TerminalStyle};
+use nsh_base::{TerminalRun, TerminalSize, TerminalStyle};
 use std::{
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},

@@ -30,14 +30,14 @@ Termlevel is a macOS terminal workspace built as an NSH mixed project: TSX provi
                                 │ WatchViewport deltas · StreamInput · WatchSessions/Notifications
                                 │ FetchImage (RGBA) · HostBridgeService (reverse clipboard)
 ┌───────────────────────────────▼─────────────────────────────────────────────────┐
-│ `termlevel` CLI / daemon (`crates/termlevel-cli` + `crates/termlevel-core`)     │
+│ `termleveld` CLI / daemon (`crates/termleveld` + `crates/termlevel-core`)       │
 │  SessionManager (PTY + processes)   GhosttyEmulator (VT + grid + scrollback)    │
 │  OSC status & Notifications         OutputSearch                                │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- `termlevel daemon` (`crates/termlevel-core` + `crates/termlevel-cli`) owns PTY sessions, child processes, Ghostty terminal state, OSC metadata, notification history and workspace terminal output search independently of the UI process. Closing the window or quitting the UI detaches without killing running sessions; reopening the app reattaches to surviving sessions by stable ID.
-- `src/core_client/` connects the macOS UI client to the local daemon over a Unix domain socket via `tokio` + `tonic` gRPC (auto-spawning `termlevel daemon` when needed), consumes push-driven `WatchViewport` delta frames, `WatchSessions` and `WatchNotifications` streams, sends non-blocking input over `StreamInput`, fetches Kitty image pixels lazily via `FetchImage`, and handles reverse `HostBridgeService` requests such as OSC 52/5522 clipboard access. `termlevel proxy` bridges stdin/stdout to the daemon socket so future SSH remote transport reuses the same HTTP/2 gRPC protocol unchanged.
+- `termleveld` (`crates/termlevel-core` + `crates/termleveld`) owns PTY sessions, child processes, Ghostty terminal state, OSC metadata, notification history and workspace terminal output search independently of the UI process. Closing the window or quitting the UI detaches without killing running sessions; reopening the app reattaches to surviving sessions by stable ID.
+- `src/core_client/` connects the macOS UI client to `termleveld` over a Unix domain socket via `tokio` + `tonic` gRPC (auto-spawning `termleveld daemon` when needed, with zero in-process core fallback and zero `libghostty-vt` / PTY dependency in the UI binary), consumes push-driven `WatchViewport` delta frames, `WatchSessions` and `WatchNotifications` streams, sends non-blocking input over `StreamInput`, fetches Kitty image pixels lazily via `FetchImage`, and handles reverse `HostBridgeService` requests such as OSC 52/5522 clipboard access. `termleveld proxy` bridges stdin/stdout to the daemon socket so future SSH remote transport reuses the same HTTP/2 gRPC protocol unchanged.
 - TSX calls explicit `Sessions.open`, `Sessions.close`, `Sessions.list` and `Sessions.shutdown` operations; it never owns a process. Terminal presentation lives in `session_view`, which binds a daemon session through `SessionHandle` and draws through a native AppKit view.
 - Git reads are centralized in `src/git/`, explicit writes in `src/git_ops/`, and repository discovery and directory watching in `src/git_discovery/`. The system `git` CLI supplies data; Termlevel does not embed a Git implementation.
 - Files is a group-scoped tool view backed by `src/files/`. The Files architecture is documented in [files.md](files.md).

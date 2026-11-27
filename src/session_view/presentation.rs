@@ -84,7 +84,7 @@ mod tests {
         session_view::{paint::PaintConfig, window::Window},
         terminal::GhosttyEmulator,
     };
-    use nsh_base::{TerminalEmulator, TerminalSize};
+    use nsh_base::TerminalSize;
     fn config() -> PaintConfig {
         PaintConfig {
             cw: 10.0,

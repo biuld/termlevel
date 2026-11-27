@@ -1,4 +1,4 @@
-//! `termlevel` CLI: gRPC terminal multiplexer daemon, stdio proxy, and session management.
+//! `termleveld` CLI: gRPC terminal multiplexer daemon, stdio proxy, and session management.
 
 mod client;
 mod daemon;
@@ -8,7 +8,7 @@ use termlevel_protocol::pb::{Empty, SessionId, SessionOpenRequest};
 
 fn usage() -> &'static str {
     "\
-Usage: termlevel <command> [options]
+Usage: termleveld <command> [options]
 
 Commands:
   daemon [--socket <path>] [--foreground]
@@ -33,7 +33,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("termlevel: {error}");
+            eprintln!("termleveld: {error}");
             ExitCode::FAILURE
         }
     }
@@ -52,7 +52,7 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         "-V" | "--version" => {
-            println!("termlevel {}", env!("CARGO_PKG_VERSION"));
+            println!("termleveld {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         "daemon" => cmd_daemon(&rest),
@@ -66,10 +66,13 @@ fn run() -> Result<(), String> {
     }
 }
 
-fn parse_socket_and_flags(args: &[String]) -> Result<(PathBuf, bool, bool, Vec<String>), String> {
+fn parse_socket_and_flags(
+    args: &[String],
+) -> Result<(PathBuf, bool, bool, bool, Vec<String>), String> {
     let mut socket: Option<PathBuf> = None;
     let mut json = false;
     let mut foreground = false;
+    let mut exit_on_stdin_eof = false;
     let mut positional = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -81,6 +84,7 @@ fn parse_socket_and_flags(args: &[String]) -> Result<(PathBuf, bool, bool, Vec<S
             }
             "--json" => json = true,
             "--foreground" => foreground = true,
+            "--exit-on-stdin-eof" => exit_on_stdin_eof = true,
             other if other.starts_with('-') => return Err(format!("unknown option '{other}'")),
             other => positional.push(other.to_owned()),
         }
@@ -90,6 +94,7 @@ fn parse_socket_and_flags(args: &[String]) -> Result<(PathBuf, bool, bool, Vec<S
         socket.unwrap_or_else(daemon::default_socket_path),
         json,
         foreground,
+        exit_on_stdin_eof,
         positional,
     ))
 }
@@ -103,19 +108,19 @@ fn build_rt() -> Result<tokio::runtime::Runtime, String> {
 }
 
 fn cmd_daemon(args: &[String]) -> Result<(), String> {
-    let (socket, _, foreground, positional) = parse_socket_and_flags(args)?;
+    let (socket, _, foreground, exit_on_stdin_eof, positional) = parse_socket_and_flags(args)?;
     if !positional.is_empty() {
         return Err(format!("unexpected argument '{}'", positional[0]));
     }
     if foreground {
-        build_rt()?.block_on(daemon::run_foreground(&socket))
+        build_rt()?.block_on(daemon::run_foreground(&socket, exit_on_stdin_eof))
     } else {
         daemon::spawn_background(&socket)
     }
 }
 
 fn cmd_proxy(args: &[String]) -> Result<(), String> {
-    let (socket, _, _, positional) = parse_socket_and_flags(args)?;
+    let (socket, _, _, _, positional) = parse_socket_and_flags(args)?;
     if !positional.is_empty() {
         return Err(format!("unexpected argument '{}'", positional[0]));
     }
@@ -126,7 +131,7 @@ fn cmd_proxy(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_ls(args: &[String]) -> Result<(), String> {
-    let (socket, json, _, positional) = parse_socket_and_flags(args)?;
+    let (socket, json, _, _, positional) = parse_socket_and_flags(args)?;
     if !positional.is_empty() {
         return Err(format!("unexpected argument '{}'", positional[0]));
     }
@@ -238,7 +243,7 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_kill(args: &[String]) -> Result<(), String> {
-    let (socket, _, _, positional) = parse_socket_and_flags(args)?;
+    let (socket, _, _, _, positional) = parse_socket_and_flags(args)?;
     let session_id = positional
         .first()
         .ok_or("kill requires a <session-id>")?
@@ -256,7 +261,7 @@ fn cmd_kill(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_status(args: &[String]) -> Result<(), String> {
-    let (socket, json, _, positional) = parse_socket_and_flags(args)?;
+    let (socket, json, _, _, positional) = parse_socket_and_flags(args)?;
     if !positional.is_empty() {
         return Err(format!("unexpected argument '{}'", positional[0]));
     }
@@ -300,7 +305,7 @@ fn cmd_status(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_shutdown(args: &[String]) -> Result<(), String> {
-    let (socket, _, _, positional) = parse_socket_and_flags(args)?;
+    let (socket, _, _, _, positional) = parse_socket_and_flags(args)?;
     if !positional.is_empty() {
         return Err(format!("unexpected argument '{}'", positional[0]));
     }

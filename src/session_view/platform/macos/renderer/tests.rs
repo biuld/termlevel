@@ -1,6 +1,6 @@
 use super::*;
 use crate::{session_view::window::Window, terminal::GhosttyEmulator};
-use nsh_base::{TerminalEmulator, TerminalSize};
+use nsh_base::TerminalSize;
 use objc2_core_graphics::{CGBitmapContextCreate, CGBitmapContextGetData};
 
 pub(super) fn config() -> PaintConfig {
@@ -65,8 +65,8 @@ fn pixel_at(context: &CGContext, width: usize, height: usize, x: usize, y: usize
 fn pixel(context: &CGContext, x: usize, y: usize) -> [u8; 4] {
     pixel_at(context, 40, 20, x, y)
 }
-fn placement(col: i32, layer: u32) -> termlevel_ghostty_vt::ImagePlacement {
-    termlevel_ghostty_vt::ImagePlacement {
+fn placement(col: i32, layer: u32) -> termlevel_protocol::input::ImagePlacement {
+    termlevel_protocol::input::ImagePlacement {
         id: col as u32,
         generation: 1,
         layer,
@@ -83,7 +83,7 @@ fn placement(col: i32, layer: u32) -> termlevel_ghostty_vt::ImagePlacement {
         source_y: 0,
         source_width: 1,
         source_height: 1,
-        pixels: Arc::new(termlevel_ghostty_vt::Pixels {
+        pixels: Arc::new(termlevel_protocol::input::Pixels {
             width: 1,
             height: 1,
             rgba: Arc::from([0, 0, 255, 255]),
@@ -380,7 +380,7 @@ fn native_renderer_keeps_image_layers_source_crop_and_cell_backgrounds() {
     snap.images = vec![placement(0, 0), placement(1, 1), placement(2, 2)];
     let mut crop = placement(3, 2);
     crop.source_x = 1;
-    crop.pixels = Arc::new(termlevel_ghostty_vt::Pixels {
+    crop.pixels = Arc::new(termlevel_protocol::input::Pixels {
         width: 2,
         height: 1,
         rgba: Arc::from([255, 0, 0, 255, 0, 255, 0, 255]),

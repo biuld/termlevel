@@ -1,7 +1,7 @@
 //! macOS virtual key code and modifier mapping for Ghostty's key encoder.
 
 use objc2_app_kit::NSEventModifierFlags;
-use termlevel_ghostty_vt::raw::*;
+use termlevel_protocol::input::raw::*;
 
 pub(super) fn mods(flags: NSEventModifierFlags) -> u16 {
     let mut out = 0u16;

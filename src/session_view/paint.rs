@@ -75,7 +75,7 @@ pub(super) struct Scene {
 pub(super) fn image_rect(
     snap: &WindowSnap,
     cfg: &PaintConfig,
-    p: &termlevel_ghostty_vt::ImagePlacement,
+    p: &termlevel_protocol::input::ImagePlacement,
 ) -> Option<[f64; 4]> {
     if p.source_width == 0 || p.source_height == 0 {
         return None;
@@ -122,7 +122,7 @@ pub(super) fn semantics(snap: &WindowSnap, cw: f32, lh: f32) -> Painter {
 mod tests {
     use super::*;
     use crate::{session_view::window::Window, terminal::GhosttyEmulator};
-    use nsh_base::{TerminalColor, TerminalEmulator, TerminalRun, TerminalSize, TerminalStyle};
+    use nsh_base::{TerminalColor, TerminalRun, TerminalSize, TerminalStyle};
 
     fn config() -> PaintConfig {
         PaintConfig {

@@ -1,7 +1,7 @@
 import { effect, setColorScheme, signal, token, View, type ViewRef } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { currentWindow, Menu, titleBar } from "nsh/desktop";
-import { ModifierGestures, Runtime, Sessions, TerminalEngine } from "termlevel/native";
+import { ModifierGestures, Runtime, Sessions } from "termlevel/native";
 import { nativeFileTransport } from "../files/native-files";
 import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
@@ -21,6 +21,7 @@ import { TilingCanvas } from "../workspace/TilingCanvas";
 import type { Appearance, SidebarPosition, TabDropAction, TerminalIdentity, WorkspaceSnapshot } from "../workspace/workspace-snapshot";
 import { installMenusAndKeys } from "./menus-and-keys";
 import { installPersistenceSync } from "./persistence-sync";
+import { createSystemIntegration } from "./system-integration";
 import { WorkspaceDialogs, type NameEditor } from "./WorkspaceDialogs";
 
 export function WorkspaceApp(props: {
@@ -91,14 +92,34 @@ export function WorkspaceApp(props: {
   const sidebarPosition = signal<SidebarPosition>(props.snapshot?.sidebarPosition ?? "left");
   const tabDropAction = signal<TabDropAction>(props.snapshot?.tabDropAction ?? "group");
   const workingIndicator = signal<WorkingIndicatorKind>(props.snapshot?.workingIndicator ?? "bars");
+  const showInMenuBar = signal(props.snapshot?.showInMenuBar ?? true);
+  const showSessionCountInMenuBar = signal(props.snapshot?.showSessionCountInMenuBar ?? true);
+  const keepSessionsOnQuit = signal(props.snapshot?.keepSessionsOnQuit ?? true);
   effect(() => { setColorScheme(appearance()); });
   effect(() => { applyFonts(); });
 
-  installPersistenceSync({
+  let flushPersistence: () => Promise<void> = async () => {};
+  const system = createSystemIntegration({
+    store,
+    win,
+    preview,
+    settingsOpen: settings,
+    preferences: {
+      showInMenuBar,
+      showSessionCountInMenuBar,
+      keepSessionsOnQuit,
+    },
+    flushPersistence: () => flushPersistence(),
+    onNewTerminal: () => { store.addTab(store.workspaceKey() || null); },
+    onOpenSettings: () => settings.set(true),
+  });
+
+  const { flush } = installPersistenceSync({
     store,
     win,
     persist: !!props.persist,
     preview,
+    system,
     preferences: () => ({
       terminalIdentity: terminalIdentity(),
       appearance: appearance(),
@@ -108,8 +129,12 @@ export function WorkspaceApp(props: {
       tabDropAction: tabDropAction(),
       sidebarPosition: sidebarPosition(),
       systemNotifications: systemNotifications(),
+      showInMenuBar: showInMenuBar(),
+      showSessionCountInMenuBar: showSessionCountInMenuBar(),
+      keepSessionsOnQuit: keepSessionsOnQuit(),
     }),
   });
+  flushPersistence = flush;
 
   const closingGroup = signal<string | null>(null);
   const choosingPath = signal(false);
@@ -215,14 +240,14 @@ export function WorkspaceApp(props: {
     store.openFiles();
   }
 
-  installMenusAndKeys({ store, actions, openCurrentFiles, openSearch, openFindInTerminal });
+  installMenusAndKeys({ store, actions, system, openCurrentFiles, openSearch, openFindInTerminal });
 
   function SidebarToggle() {
     return <IconButton circle icon={sidebarOnRight() ? "sidebarRight" : "sidebar"} tooltipPlacement="bottom"
       label={store.expanded() ? "Collapse sidebar" : "Expand sidebar"} testID="toggle-sidebar" onPress={actions.toggleSidebar} />;
   }
 
-  return <TerminalEngine class="relative flex-1 bg-chrome font-sans text-foreground"
+  return <View class="relative flex-1 bg-chrome font-sans text-foreground"
     onLayout={({ bounds }) => { if (windowHeight() !== bounds.size.height) windowHeight.set(bounds.size.height); if (windowWidth() !== bounds.size.width) windowWidth.set(bounds.size.width); }}>
     <View testID="window-toolbar" desktop={{ windowDrag: true }}
       class="relative h-(--height-titlebar) shrink-0 flex-row items-center"
@@ -330,9 +355,9 @@ export function WorkspaceApp(props: {
       sidebarPosition={sidebarPosition} terminalIdentity={terminalIdentity}
       workingIndicator={workingIndicator} tabDropAction={tabDropAction}
       systemNotifications={systemNotifications} systemNotificationStatus={systemNotificationStatus}
-      toggleSystemNotifications={toggleSystemNotifications} />
+      toggleSystemNotifications={toggleSystemNotifications} system={system} />
 
     <ModifierGestures modifier="shift" active={!preview}
       onDoubleTap={({ modifier }) => { if (modifier === "shift") openSearch(); }} />
-  </TerminalEngine>;
+  </View>;
 }

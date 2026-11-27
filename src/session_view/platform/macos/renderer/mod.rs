@@ -50,7 +50,7 @@ pub(super) struct Renderer {
     builtin_masks: HashMap<(char, usize, usize, usize), BuiltinMask>,
     color_space: Option<CFRetained<CGColorSpace>>,
     gray_space: Option<CFRetained<CGColorSpace>>,
-    images: Vec<(Arc<termlevel_ghostty_vt::Pixels>, CFRetained<CGImage>)>,
+    images: Vec<(Arc<termlevel_protocol::input::Pixels>, CFRetained<CGImage>)>,
     #[cfg(debug_assertions)]
     frames: usize,
     #[cfg(debug_assertions)]
@@ -378,7 +378,7 @@ fn fill(c: &CGContext, color: nsh_core::Hsla, alpha: f64, r: CGRect) {
 }
 
 fn rgba_image(
-    pixels: &termlevel_ghostty_vt::Pixels,
+    pixels: &termlevel_protocol::input::Pixels,
     space: &CGColorSpace,
 ) -> Option<CFRetained<CGImage>> {
     let bytes = CFData::from_bytes(&pixels.rgba);

@@ -71,9 +71,9 @@ impl Display {
         mods: nsh_core::keymap::Modifiers,
         p: Point<Points>,
         pressed: bool,
-    ) -> termlevel_ghostty_vt::MouseEvent {
+    ) -> termlevel_protocol::input::MouseEvent {
         let (cw, lh) = self.metrics();
-        termlevel_ghostty_vt::MouseEvent {
+        termlevel_protocol::input::MouseEvent {
             action,
             button,
             modifiers: modifiers(mods),
@@ -88,7 +88,7 @@ impl Display {
     pub(super) fn report_mouse(
         &self,
         shift: bool,
-        events: &[(termlevel_ghostty_vt::MouseEvent, usize)],
+        events: &[(termlevel_protocol::input::MouseEvent, usize)],
     ) -> MouseReport {
         let (cw, lh) = self.metrics();
         self.session.mouse_reports(
@@ -99,7 +99,7 @@ impl Display {
         )
     }
     pub(super) fn press(&self, e: &PressEvent, cx: Scope<super::SessionTerminalEvent>) {
-        use termlevel_ghostty_vt::raw::*;
+        use termlevel_protocol::input::raw::*;
         self.cancel_drag();
         self.local.drag_mods.set(e.modifiers);
         if e.modifiers.cmd {
@@ -148,7 +148,7 @@ impl Display {
         self.surface.request_capture();
     }
     pub(super) fn motion(&self, e: &MouseEvent) {
-        use termlevel_ghostty_vt::raw::*;
+        use termlevel_protocol::input::raw::*;
         self.local.drag_mods.set(e.modifiers);
         let (cw, lh) = self.metrics();
         let at = self
@@ -208,7 +208,7 @@ impl Display {
         }
     }
     pub(super) fn release(&self, e: &MouseEvent) {
-        use termlevel_ghostty_vt::raw::*;
+        use termlevel_protocol::input::raw::*;
         if self.local.menu_gesture.get() {
             self.local.menu_gesture.set(false);
             if e.button == Some(MouseButton::Right) {
@@ -341,14 +341,14 @@ impl Display {
 }
 
 fn modifiers(m: nsh_core::keymap::Modifiers) -> u16 {
-    use termlevel_ghostty_vt::raw::*;
+    use termlevel_protocol::input::raw::*;
     (if m.shift { GHOSTTY_MODS_SHIFT } else { 0 }
         | if m.ctrl { GHOSTTY_MODS_CTRL } else { 0 }
         | if m.alt { GHOSTTY_MODS_ALT } else { 0 }
         | if m.cmd { GHOSTTY_MODS_SUPER } else { 0 }) as u16
 }
 fn button(b: MouseButton) -> u32 {
-    use termlevel_ghostty_vt::raw::*;
+    use termlevel_protocol::input::raw::*;
     match b {
         MouseButton::Left => GHOSTTY_MOUSE_BUTTON_LEFT,
         MouseButton::Right => GHOSTTY_MOUSE_BUTTON_RIGHT,

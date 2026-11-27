@@ -235,3 +235,20 @@ test("link settings default safely and reject invalid values", () => {
   expect(parseSnapshot(JSON.stringify({ version: 1, openLinkCommand: "bad\u0000command" }))!.openLinkCommand).toBe(null);
   expect(parseSnapshot(JSON.stringify({ version: 1, linkSchemes: "https\u0000" }))!.linkSchemes).toBe(null);
 });
+
+test("macOS system integration settings default safely and round-trip", () => {
+  const empty = parseSnapshot('{"version":1}')!;
+  expect(empty.showInMenuBar).toBe(true);
+  expect(empty.showSessionCountInMenuBar).toBe(true);
+  expect(empty.keepSessionsOnQuit).toBe(true);
+
+  const custom = parseSnapshot(JSON.stringify({
+    version: 1,
+    showInMenuBar: false,
+    showSessionCountInMenuBar: false,
+    keepSessionsOnQuit: false,
+  }))!;
+  expect(custom.showInMenuBar).toBe(false);
+  expect(custom.showSessionCountInMenuBar).toBe(false);
+  expect(custom.keepSessionsOnQuit).toBe(false);
+});

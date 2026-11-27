@@ -120,8 +120,8 @@ impl SessionHandle {
         self.send_input(InputPayload::Text(text.to_owned()));
     }
 
-    pub(crate) fn key_input(&self, event: &termlevel_ghostty_vt::KeyEvent<'_>) {
-        if event.action != termlevel_ghostty_vt::raw::GHOSTTY_KEY_ACTION_RELEASE {
+    pub(crate) fn key_input(&self, event: &termlevel_protocol::input::KeyEvent<'_>) {
+        if event.action != termlevel_protocol::input::raw::GHOSTTY_KEY_ACTION_RELEASE {
             self.input_epoch.fetch_add(1, Ordering::Release);
         }
         self.send_input(InputPayload::Key(KeyInput {
@@ -198,7 +198,7 @@ impl SessionHandle {
     pub(crate) fn mouse_reports(
         &self,
         shift: bool,
-        events: &[(termlevel_ghostty_vt::MouseEvent, usize)],
+        events: &[(termlevel_protocol::input::MouseEvent, usize)],
         cw: u32,
         lh: u32,
     ) -> MouseReport {

@@ -4,7 +4,7 @@ use crate::core_client::client;
 use nsh_core::prelude::*;
 
 pub(crate) use crate::core_client::SessionHandle;
-pub(crate) use termlevel_core::sessions::home_directory;
+pub(crate) use termlevel_protocol::home_directory;
 
 /// Result of routing pointer/wheel events to the terminal's mouse reporter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

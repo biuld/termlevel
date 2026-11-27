@@ -5,6 +5,7 @@ import type { NotificationCenter } from "../notifications/notifications";
 import { NotificationPanel } from "../notifications/NotificationPanel";
 import type { SearchTransport } from "../search/types";
 import { SettingsDialog } from "../settings/SettingsDialog";
+import type { SystemSettingsModel } from "../settings/SystemSettings";
 import { Action, AppDialog, DialogActions, fieldClass } from "../shared/controls";
 import { errorMessage, pathBasename } from "../shared/format";
 import { Icon } from "../shared/icons";
@@ -44,6 +45,7 @@ export function WorkspaceDialogs(props: {
   systemNotifications: Signal<boolean>;
   systemNotificationStatus: Signal<string>;
   toggleSystemNotifications: (on: boolean) => void;
+  system: SystemSettingsModel;
 }) {
   const { store, notifications } = props;
   const searchResults = () => {
@@ -149,6 +151,7 @@ export function WorkspaceDialogs(props: {
       openLinkEditor={store.openLinkEditor} openLinkCommand={store.openLinkCommand}
       linkSchemes={store.linkSchemes} linkUrls={store.linkUrls} linkPaths={store.linkPaths} linkRules={store.linkRules}
       systemNotifications={props.systemNotifications} systemNotificationStatus={props.systemNotificationStatus} setSystemNotifications={props.toggleSystemNotifications}
+      system={props.system} sessionCount={() => store.tabs().length}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
   </>;
 }

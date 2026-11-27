@@ -11,7 +11,7 @@ impl Display {
     }
 
     pub(super) fn wheel(&self, e: &WheelEvent) {
-        use termlevel_ghostty_vt::raw::*;
+        use termlevel_protocol::input::raw::*;
         self.flash_scrollbar();
         let (dx, dy) = e.delta.xy();
         let (cw, lh) = self.metrics();
