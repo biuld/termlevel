@@ -3,6 +3,12 @@ import { pathDirname } from "../shared/format";
 
 const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
+/** Returns true when `rawSrc` is a non-URL local relative/root path that must be resolved against the document. */
+export function isLocalImageReference(rawSrc: string): boolean {
+  const trimmed = rawSrc.trim();
+  return !!trimmed && !trimmed.startsWith("#") && !trimmed.startsWith("//") && !URL_SCHEME_RE.test(trimmed);
+}
+
 function decodePath(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -17,10 +23,10 @@ function decodePath(value: string): string {
  * would escape above a group-relative root.
  */
 export function resolveDocumentImagePath(documentPath: string, rawSrc: string): string | null {
-  const trimmed = rawSrc.trim();
-  if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("//") || URL_SCHEME_RE.test(trimmed)) {
+  if (!isLocalImageReference(rawSrc)) {
     return null;
   }
+  const trimmed = rawSrc.trim();
   const withoutFragment = trimmed.split("#", 1)[0] ?? "";
   const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
   if (!withoutQuery) return null;
@@ -222,6 +228,92 @@ function rewriteBlocks(blocks: TextViewBlock[], resolved: ReadonlyMap<string, st
     }
   });
   return changed ? next : blocks;
+}
+
+function standaloneParagraphImages(inlines: readonly TextViewInline[]): TextViewImage[] | null {
+  const images: TextViewImage[] = [];
+  for (const node of inlines) {
+    if (node.type === "image") {
+      images.push({ src: node.src, alt: node.alt, title: node.title, width: node.width, height: node.height });
+      continue;
+    }
+    if (node.type === "break") continue;
+    if (node.type === "text" && !node.text.trim()) continue;
+    return null;
+  }
+  return images.length > 0 ? images : null;
+}
+
+function figureBlock(image: TextViewImage): TextViewBlock {
+  const attributes: Record<string, string> = { rawSrc: image.src };
+  if (image.alt) attributes.alt = image.alt;
+  if (image.title) attributes.title = image.title;
+  if (typeof image.width === "number" && image.width > 0) attributes.width = String(image.width);
+  if (typeof image.height === "number" && image.height > 0) attributes.height = String(image.height);
+  return { type: "custom", name: "figure", attributes };
+}
+
+function promoteBlocks(blocks: TextViewBlock[]): TextViewBlock[] {
+  let changed = false;
+  const out: TextViewBlock[] = [];
+  for (const block of blocks) {
+    switch (block.type) {
+      case "paragraph": {
+        const images = standaloneParagraphImages(block.content);
+        if (images) {
+          changed = true;
+          for (const image of images) out.push(figureBlock(image));
+        } else {
+          out.push(block);
+        }
+        break;
+      }
+      case "blockquote": {
+        const children = promoteBlocks(block.children);
+        if (children !== block.children) { changed = true; out.push({ ...block, children }); }
+        else out.push(block);
+        break;
+      }
+      case "list": {
+        let itemsChanged = false;
+        const items = block.items.map((item) => {
+          const children = promoteBlocks(item.children);
+          if (children !== item.children) { itemsChanged = true; return { ...item, children }; }
+          return item;
+        });
+        if (itemsChanged) { changed = true; out.push({ ...block, items }); }
+        else out.push(block);
+        break;
+      }
+      case "details": {
+        const children = promoteBlocks(block.children);
+        if (children !== block.children) { changed = true; out.push({ ...block, children }); }
+        else out.push(block);
+        break;
+      }
+      default:
+        out.push(block);
+        break;
+    }
+  }
+  return changed ? out : blocks;
+}
+
+/**
+ * Promotes standalone non-linked image paragraphs to `custom("figure")` blocks so
+ * `FilePreview` can center, frame, bound height, caption, and show placeholders,
+ * while leaving inline images and linked badges to `TextView`'s native flow.
+ */
+export function promoteBlockImages(document: TextViewDocument): TextViewDocument {
+  const blocks = promoteBlocks(document.blocks);
+  let footnotesChanged = false;
+  const footnotes = document.footnotes?.map((footnote) => {
+    const children = promoteBlocks(footnote.children);
+    if (children !== footnote.children) { footnotesChanged = true; return { ...footnote, children }; }
+    return footnote;
+  });
+  if (blocks === document.blocks && !footnotesChanged) return document;
+  return { ...document, blocks, footnotes };
 }
 
 /** Rewrites matching image `src` values in a parsed `TextViewDocument`. */

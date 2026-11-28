@@ -9,6 +9,7 @@ mod gestures;
 mod git;
 mod git_discovery;
 mod git_ops;
+mod mermaid;
 mod notifications;
 mod paths;
 mod runtime;
@@ -30,6 +31,7 @@ fn native(registry: &mut Registry) {
         .module::<runtime::Runtime>()
         .module::<notifications::Notifications>()
         .module::<files::Files>()
+        .module::<mermaid::Mermaid>()
         .module::<search::Search>()
         .module::<search::output::OutputSearch>()
         .module::<git::Git>()

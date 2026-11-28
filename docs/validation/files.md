@@ -16,6 +16,8 @@
 | 2026-11-28 | Zoomable image preview tabs and Markdown/HTML image Lightbox |
 | 2026-11-28 | Tab-body scoped image Lightbox inside FilePreview |
 | 2026-11-28 | Horizontal and vertical image stage centering inside Scroll |
+| 2026-11-28 | Native pure-Rust Mermaid rendering via merman |
+| 2026-11-28 | Fleet-themed Mermaid cards and centered block-image figures in Markdown |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -237,3 +239,41 @@ Based on uncommitted changes on `391b30a`. Added `contentClass="grow items-cente
 ### Unverified
 
 - Re-checking live macOS AppKit rendering of the Lightbox and standalone image tabs after the `contentClass` fix remains unverified in a live GUI window.
+
+## 2026-11-28 · Native pure-Rust Mermaid rendering via merman
+
+Based on uncommitted changes on `135c5bb`. Added `merman = "=0.11.0"` (`default-features = false`, `features = ["all-diagrams", "svg", "layout-cytoscape"]`, matching Zed's pure-Rust Mermaid crate) and `src/mermaid.rs` (`Mermaid.renderSvg`) using `SvgPipeline::resvg_safe()`, precompiled `ThemePreset::EditorLight` / `ThemePreset::EditorDark` themes, a bounded 2-slot admission pool, and a 128-entry render cache. Added `ui/files/preview-mermaid.ts` to normalize root `<svg>` pixel dimensions from `viewBox` and rewrite fenced ```` ```mermaid ```` blocks inside Markdown/HTML into native SVG image blocks (automatically clickable into the tab-scoped `ImageLightbox`, reacting to light/dark theme changes, and falling back to source code blocks on syntax errors), plus standalone `.mmd` / `.mermaid` file editing and zoomable preview support.
+
+### Commands
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed.
+- `cargo test -p termlevel-native --lib mermaid`: **3/3 passed** (light/dark flowchart with CJK labels, zero `<foreignObject>`, cache hit, sequence/state/class/ER families, invalid syntax rejection).
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`835.4 KB js, 2.8 MB bytecode, 1291 assets`).
+- `./scripts/nsh test tests/files/PreviewImages.test.ts`: **4/4 passed** (including `collectMermaidBlocks`, `rewriteMermaidBlocks`, `normalizeMermaidSvg`, and `mermaidDiagramLabel`).
+- `./scripts/nsh test tests/files/Preview.test.tsx`: **9/9 passed** (including real `merman` rendering in Markdown, clicking a rendered Mermaid diagram into the tab-scoped zoomable Lightbox, invalid Mermaid syntax fallback, and standalone `.mmd` preview with zoom).
+- `./scripts/nsh test tests/files/StandaloneEditor.test.tsx`: **2/2 passed**.
+
+### Unverified
+
+- Live macOS AppKit visual rendering of rendered Mermaid SVGs across Light/Dark theme switching, CJK glyph typography in CoreGraphics/`resvg`, and large multi-diagram documents in a real GUI window remain unverified.
+
+## 2026-11-28 · Fleet-themed Mermaid cards and centered block-image figures in Markdown
+
+Based on uncommitted changes on `135c5bb`. Overrode `merman`'s `EditorDark` and `EditorLight` recipe tokens in `src/mermaid.rs` to align diagram canvas/surface/border/text/accent colors directly with Termlevel's Fleet Dark (`#141517` / `#252629`) and Light (`#f3f3f3` / `#ffffff`) palette. Added `ui/files/MarkdownMedia.tsx` (`MarkdownFigure`, `MermaidCard`, `computeEmbeddedMediaSize`), promoted standalone block images to `custom("figure")` blocks (preserving inline images and linked badges in native `TextView` flow) and fenced Mermaid blocks to `custom("mermaid")` cards rendered via `TextView.renderCustom`: block figures center horizontally with 1 px borders, a 560 pt max embedded height, optional `title` captions, `zoom-in` hover cursors, and unavailable-image placeholders; Mermaid cards add Fleet framing, a 480 pt max embedded height, Diagram/Source toggle, Copy source, Zoom Lightbox button, and inline syntax-error banners + source.
+
+### Commands
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed.
+- `cargo test -p termlevel-native --lib mermaid`: **3/3 passed** (including Fleet Dark `#141517`/`#252629` token verification).
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`853.3 KB js, 2.9 MB bytecode, 1291 assets`).
+- `./scripts/nsh test tests/files/PreviewImages.test.ts`: **5/5 passed** (including `promoteBlockImages`, `promoteMermaidBlocks`, and `computeEmbeddedMediaSize` height/width clamping).
+- `./scripts/nsh test tests/files/Preview.test.tsx`: **9/9 passed** (including narrow block-figure centering, `title` caption, unavailable-image placeholder, `MermaidCard` Diagram/Source toggle, Copy to clipboard, inline syntax-error banner, and Lightbox zoom).
+- `./scripts/nsh test tests/files/StandaloneEditor.test.tsx`: **2/2 passed**.
+
+### Unverified
+
+- Live macOS AppKit visual verification of Fleet Dark/Light Mermaid card contrast, narrow/tall figure framing, hover tooltips, and `zoom-in` cursor transitions in a real GUI window remains unverified.

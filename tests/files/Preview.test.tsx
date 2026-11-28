@@ -113,7 +113,7 @@ test("Markdown and HTML previews resolve relative local images through previewUr
   try {
     await app.press("id:file-readme-md");
     await app.waitFor("id:files-editor");
-    await app.type("id:files-editor", "\n\n![Local](photo.png)\n![Missing](missing.png)\n![Escape](../outside.png)\n![Remote](https://example.com/remote.png)\n");
+    await app.type("id:files-editor", "\n\n![Local](photo.png)\n\n![Missing](missing.png)\n\n![Escape](../outside.png)\n\n![Remote](https://example.com/remote.png)\n\n");
     await app.press("id:files-preview-toggle");
     await app.waitFor("id:file-text-preview");
     await app.waitUntil(() => app.texts().some((line) => line.includes("photo.png")));
@@ -122,6 +122,8 @@ test("Markdown and HTML previews resolve relative local images through previewUr
     expect(callsText).toContain("missing.png");
     expect(callsText).not.toContain("outside.png");
     expect(callsText).not.toContain("https://example.com/remote.png");
+    await app.waitFor("id:markdown-figure-fallback >> nth=0");
+    expect(app.texts().some((line) => line.includes("Missing (image unavailable)"))).toBe(true);
 
     await app.press("id:file-page-html");
     await app.waitFor("id:files-editor");
@@ -165,10 +167,22 @@ test("clicking an image in Markdown preview opens a zoomable Lightbox with multi
   try {
     await app.press("id:file-readme-md");
     await app.waitFor("id:files-editor");
-    await app.type("id:files-editor", '\n\n<img src="photo.png" alt="First shot" width="240" height="120" />\n\n<img src="drawing.svg" alt="Vector art" width="120" height="80" />\n\n');
+    await app.type("id:files-editor", '\n\n<img src="photo.png" alt="First shot" title="Main workspace" width="240" height="120" />\n\n<img src="drawing.svg" alt="Vector art" width="120" height="80" />\n\n');
     await app.press("id:files-preview-toggle");
     await app.waitFor("id:file-text-preview");
     await app.waitUntil(() => app.texts().some((line) => line.includes("photo.png") && line.includes("drawing.svg")));
+    await app.waitFor("id:markdown-figure-caption");
+    expect(app.texts()).toContain("Main workspace");
+
+    // Narrow block figures center horizontally inside the Markdown reading column.
+    const figBox = app.layout("id:markdown-figure >> nth=0");
+    const figFrame = app.layout("id:markdown-figure-frame >> nth=0");
+    expect(figBox).not.toBeNull();
+    expect(figFrame).not.toBeNull();
+    const figLeft = figFrame!.x - figBox!.x;
+    const figRight = (figBox!.x + figBox!.width) - (figFrame!.x + figFrame!.width);
+    expect(Math.abs(figLeft - figRight)).toBeLessThanOrEqual(1);
+    expect(figLeft).toBeGreaterThan(20);
 
     await app.press("label:First shot");
     await app.waitFor("id:image-lightbox");
@@ -196,7 +210,7 @@ test("clicking an image in Markdown preview opens a zoomable Lightbox with multi
     expect(Math.abs(lbLeft - lbRight)).toBeLessThanOrEqual(1);
     expect(Math.abs(lbTop - lbBottom)).toBeLessThanOrEqual(1);
     expect(lbLeft).toBeGreaterThan(20);
-    expect(app.texts()).toContain("First shot");
+    expect(app.texts()).toContain("Main workspace");
     expect(app.texts()).toContain("1 / 2");
     expect(app.texts()).toContain("100%");
 
@@ -213,7 +227,7 @@ test("clicking an image in Markdown preview opens a zoomable Lightbox with multi
     expect(app.texts()).toContain("100%");
 
     await app.press("id:lightbox-prev");
-    await app.waitFor("text:First shot");
+    await app.waitFor("text:Main workspace");
     expect(app.texts()).toContain("1 / 2");
 
     await app.press("id:lightbox-close");
@@ -236,5 +250,51 @@ test("clicking an image in Markdown preview opens a zoomable Lightbox with multi
     await app.waitUntil(() => !app.shows("id:lightbox-image"));
     await app.waitFor("id:file-image-preview");
     expect(app.shows("id:editor-tab-photo-png")).toBe(true);
+  } finally { app.dispose(); }
+});
+
+test("Markdown Mermaid blocks render via merman, open in Lightbox, and standalone .mmd files preview with zoom", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    await app.press("id:file-readme-md");
+    await app.waitFor("id:files-editor");
+    await app.type("id:files-editor", "\n\n```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```\n\n```mermaid\nnot valid mermaid @@@\n```\n\n");
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+
+    // Valid Mermaid block renders inside a Fleet card; invalid block shows an inline error banner + source.
+    await app.waitFor("id:mermaid-card >> nth=0");
+    await app.waitFor("label:Mermaid flowchart");
+    await app.waitFor("id:mermaid-error");
+    expect(app.texts().some((text) => text.includes("not valid mermaid @@@"))).toBe(true);
+
+    // Toggle Mermaid card to Source mode and back, and copy source.
+    await app.press("id:mermaid-toggle-source");
+    await app.waitFor("text:Diagram");
+    expect(app.texts().some((text) => text.includes("A[Start] --> B[End]"))).toBe(true);
+    await app.press("id:mermaid-copy >> nth=0");
+    await app.waitUntil(() => (app.clipboard() ?? "").includes("A[Start] --> B[End]"));
+    await app.press("id:mermaid-toggle-source");
+    await app.waitFor("label:Mermaid flowchart");
+
+    // Clicking the rendered Mermaid diagram opens the tab-scoped zoomable Lightbox.
+    await app.press("label:Mermaid flowchart");
+    await app.waitFor("id:image-lightbox");
+    await app.waitFor("id:lightbox-image");
+    expect(app.texts()).toContain("Mermaid flowchart");
+    await app.press("id:lightbox-zoom-in");
+    await app.waitFor("text:125%");
+    await app.press("id:lightbox-close");
+    await app.waitUntil(() => !app.shows("id:lightbox-image"));
+
+    // Standalone .mmd files open in the editor and toggle to a zoomable Mermaid preview.
+    await app.press("id:file-diagram-mmd");
+    await app.waitFor("id:files-editor");
+    expect(app.texts()).toContain("Mermaid");
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-mermaid-preview");
+    expect(app.texts()).toContain("100%");
+    await app.press("id:file-image-zoom-in");
+    await app.waitFor("text:125%");
   } finally { app.dispose(); }
 });

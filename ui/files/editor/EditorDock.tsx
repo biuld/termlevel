@@ -54,7 +54,7 @@ export interface EditorDockProps {
 
 function canTogglePreview(path: string, entry: BufferEntry | undefined): boolean {
   if (!entry || entry.readOnly()) return false;
-  return ["markdown", "html"].includes(previewKind(path)) || path.toLowerCase().endsWith(".svg");
+  return ["markdown", "html", "mermaid"].includes(previewKind(path)) || path.toLowerCase().endsWith(".svg");
 }
 
 function TabCloseMark(props: { dirty: boolean; slug: string }) {

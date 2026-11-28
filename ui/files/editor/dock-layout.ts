@@ -221,6 +221,7 @@ const LANGUAGES: Record<string, string> = {
   c: "C", h: "C", cc: "C++", cpp: "C++", hpp: "C++", cs: "C#", zig: "Zig",
   json: "JSON", jsonc: "JSON", toml: "TOML", yaml: "YAML", yml: "YAML", xml: "XML",
   md: "Markdown", markdown: "Markdown", html: "HTML", htm: "HTML", css: "CSS", scss: "SCSS",
+  mmd: "Mermaid", mermaid: "Mermaid",
   sh: "Shell", bash: "Shell", zsh: "Shell", fish: "Fish", sql: "SQL", svg: "SVG", txt: "Plain Text",
 };
 

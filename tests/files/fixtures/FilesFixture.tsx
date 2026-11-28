@@ -10,6 +10,7 @@ const text = new Map<string, string>([
   ["notes.txt", "notes"],
   ["page.html", "<h1>Page title</h1>"],
   ["drawing.svg", "<svg></svg>"],
+  ["diagram.mmd", "flowchart LR\n  Start[Start] --> Done[Done]\n"],
 ]);
 
 function fileText(path: string, value: string): FileText {
@@ -29,6 +30,7 @@ mount(() => {
         { name: "photo.png", kind: "file", hidden: false },
         { name: "page.html", kind: "file", hidden: false },
         { name: "drawing.svg", kind: "file", hidden: false },
+        { name: "diagram.mmd", kind: "file", hidden: false },
         { name: "movie.mp4", kind: "file", hidden: false },
         { name: "song.mp3", kind: "file", hidden: false },
         { name: "report.pdf", kind: "file", hidden: false },
