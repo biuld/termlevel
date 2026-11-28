@@ -1,6 +1,6 @@
 //! NSH native session service backed by `termlevel daemon` via `CoreClient`.
 
-use crate::core_client::client;
+use crate::core_client::{client, client_for_session, connected_clients, host_client, registry};
 use nsh_core::prelude::*;
 
 pub(crate) use crate::core_client::SessionHandle;
@@ -152,41 +152,55 @@ pub struct Sessions;
 
 #[module]
 impl Sessions {
-    /// Opens a real PTY in the daemon using the user's login shell.
+    /// Opens a real PTY in the target host's daemon using the user's login shell.
     pub fn open(
         cwd: String,
         foreground: Option<String>,
         background: Option<String>,
         shell: Option<String>,
         identity: Option<String>,
+        host_id: Option<String>,
     ) -> SessionInfo {
-        match client().open_session(cwd.clone(), foreground, background, shell, identity) {
+        let cli = match host_client(host_id.as_deref()) {
+            Ok(cli) => cli,
+            Err(error) => return error_session_info(cwd, error),
+        };
+        match cli.open_session(cwd.clone(), foreground, background, shell, identity) {
             Ok(info) => info,
             Err(error) => error_session_info(cwd, error),
         }
     }
 
-    /// Existing sessions in the daemon for reattach after window close or UI reload.
+    /// Existing sessions across local and connected remote daemons for reattach.
     pub fn list() -> Vec<SessionInfo> {
-        client().list_sessions()
+        let mut sessions = Vec::new();
+        for cli in connected_clients() {
+            sessions.extend(cli.list_sessions());
+        }
+        sessions
     }
 
     /// Terminates a session and removes its identity. Safe to call twice.
     pub fn close(id: String) {
-        client().close_session(id);
+        if let Ok((cli, raw_id)) = client_for_session(&id) {
+            cli.close_session(raw_id);
+        }
     }
 
     /// Marks done, blocked and error program status as seen by the user.
     pub fn acknowledge(id: String, observed_revision: u64) {
-        client().acknowledge_session(id, observed_revision);
+        if let Ok((cli, raw_id)) = client_for_session(&id) {
+            cli.acknowledge_session(raw_id, observed_revision);
+        }
     }
 
-    /// Terminates all sessions in the daemon explicitly.
+    /// Terminates local sessions explicitly and disconnects remote host tunnels.
     pub fn shutdown() {
         client().shutdown_sessions();
+        registry::disconnect_all_remote_hosts();
     }
 
-    /// Whether explicitly closed sessions have reaped their child and stopped I/O.
+    /// Whether explicitly closed local sessions have reaped their child and stopped I/O.
     pub fn settled() -> bool {
         client().sessions_settled()
     }
@@ -194,11 +208,15 @@ impl Sessions {
     /// Allows terminal programs to read the system clipboard via OSC52.
     pub fn set_clipboard_read(allow: bool) {
         crate::clipboard::allow_read(allow);
-        client().set_clipboard_read(allow);
+        for cli in connected_clients() {
+            cli.set_clipboard_read(allow);
+        }
     }
 
     /// Lines kept above the screen. Applies to open sessions and the next one opened.
     pub fn set_scrollback(lines: u32) {
-        client().set_scrollback(u64::from(lines));
+        for cli in connected_clients() {
+            cli.set_scrollback(u64::from(lines));
+        }
     }
 }

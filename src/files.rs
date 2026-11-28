@@ -1,8 +1,13 @@
 //! NSH `Files` module forwarding host-side filesystem operations and watches to
 //! `termleveld` via gRPC, while keeping local macOS desktop actions in the GUI.
 
-use crate::core_client::workspace::{files as rpc, watch as rpc_watch};
+use crate::core_client::{
+    is_local_host, normalize_host_id,
+    workspace::{files as rpc, watch as rpc_watch},
+};
 use nsh_core::prelude::*;
+
+const REMOTE_UNAVAILABLE: &str = "Not available for remote hosts.";
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct FileEntry {
@@ -41,18 +46,26 @@ pub struct Files;
 #[module]
 impl Files {
     /// One directory level under `root`. `directory` is relative and may be empty.
-    pub async fn list(root: String, directory: String) -> Result<DirectoryListing, String> {
-        rpc::list(root, directory).await
+    pub async fn list(
+        root: String,
+        directory: String,
+        host_id: Option<String>,
+    ) -> Result<DirectoryListing, String> {
+        rpc::list(root, directory, host_id).await
     }
 
     /// Read a text file, or report that it is binary or larger than 2 MiB.
-    pub async fn read(root: String, path: String) -> Result<FileText, String> {
-        rpc::read(root, path).await
+    pub async fn read(
+        root: String,
+        path: String,
+        host_id: Option<String>,
+    ) -> Result<FileText, String> {
+        rpc::read(root, path, host_id).await
     }
 
     /// Read a standalone text file by absolute path, without group confinement.
-    pub async fn read_absolute(path: String) -> Result<FileText, String> {
-        rpc::read_absolute(path).await
+    pub async fn read_absolute(path: String, host_id: Option<String>) -> Result<FileText, String> {
+        rpc::read_absolute(path, host_id).await
     }
 
     /// Replace a text file when its modification time is still `modified_ms`.
@@ -62,8 +75,9 @@ impl Files {
         text: String,
         modified_ms: u64,
         bytes: u64,
+        host_id: Option<String>,
     ) -> Result<FileText, String> {
-        rpc::save(root, path, text, modified_ms, bytes).await
+        rpc::save(root, path, text, modified_ms, bytes, host_id).await
     }
 
     /// Replace a standalone text file by absolute path when unchanged on disk.
@@ -72,62 +86,111 @@ impl Files {
         text: String,
         modified_ms: u64,
         bytes: u64,
+        host_id: Option<String>,
     ) -> Result<FileText, String> {
-        rpc::save_absolute(path, text, modified_ms, bytes).await
+        rpc::save_absolute(path, text, modified_ms, bytes, host_id).await
     }
 
     /// Absolute path of a listed entry.
-    pub async fn absolute(root: String, path: String) -> Result<String, String> {
-        rpc::absolute(root, path).await
+    pub async fn absolute(
+        root: String,
+        path: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::absolute(root, path, host_id).await
     }
 
     /// Map an existing absolute path into the group directory.
-    pub async fn relative(root: String, absolute: String) -> Result<String, String> {
-        rpc::relative(root, absolute).await
+    pub async fn relative(
+        root: String,
+        absolute: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::relative(root, absolute, host_id).await
     }
 
     /// File URL for a regular file resolved within the group directory.
-    pub async fn preview_url(root: String, path: String) -> Result<String, String> {
-        let file = rpc::resolve_regular_file(root, path).await?;
+    /// For remote hosts, fetches bounded bytes over gRPC into a local temp cache.
+    pub async fn preview_url(
+        root: String,
+        path: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        if !is_local_host(host_id.as_deref()) {
+            let key = normalize_host_id(host_id.as_deref()).to_owned();
+            return rpc::preview_remote(key, root, path).await;
+        }
+        let file = rpc::resolve_regular_file(root, path, host_id).await?;
         url::Url::from_file_path(file)
             .map(|url| url.to_string())
             .map_err(|_| "The file path cannot be opened.".to_owned())
     }
 
     /// File URL for a standalone regular file by absolute path.
-    pub async fn preview_url_absolute(path: String) -> Result<String, String> {
-        let file = rpc::resolve_absolute_file(path).await?;
+    /// For remote hosts, fetches bounded bytes over gRPC into a local temp cache.
+    pub async fn preview_url_absolute(
+        path: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        if !is_local_host(host_id.as_deref()) {
+            let key = normalize_host_id(host_id.as_deref()).to_owned();
+            return rpc::preview_remote_absolute(key, path).await;
+        }
+        let file = rpc::resolve_absolute_file(path, host_id).await?;
         url::Url::from_file_path(file)
             .map(|url| url.to_string())
             .map_err(|_| "The file path cannot be opened.".to_owned())
     }
 
     /// Directory a new terminal uses for this entry.
-    pub async fn terminal_directory(root: String, path: String) -> Result<String, String> {
-        rpc::terminal_directory(root, path).await
+    pub async fn terminal_directory(
+        root: String,
+        path: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::terminal_directory(root, path, host_id).await
     }
 
-    /// Show the entry in the system file manager.
-    pub async fn reveal(root: String, path: String) -> Result<(), String> {
-        let absolute = rpc::absolute(root, path).await?;
+    /// Show the entry in the system file manager (local host only).
+    pub async fn reveal(root: String, path: String, host_id: Option<String>) -> Result<(), String> {
+        if !is_local_host(host_id.as_deref()) {
+            return Err(REMOTE_UNAVAILABLE.to_owned());
+        }
+        let absolute = rpc::absolute(root, path, host_id).await?;
         nsh_core::element::reveal_path(absolute).await
     }
 
-    /// Show a standalone file in the system file manager.
-    pub async fn reveal_absolute(path: String) -> Result<(), String> {
-        let file = rpc::resolve_absolute_file(path).await?;
+    /// Show a standalone file in the system file manager (local host only).
+    pub async fn reveal_absolute(path: String, host_id: Option<String>) -> Result<(), String> {
+        if !is_local_host(host_id.as_deref()) {
+            return Err(REMOTE_UNAVAILABLE.to_owned());
+        }
+        let file = rpc::resolve_absolute_file(path, host_id).await?;
         nsh_core::element::reveal_path(file).await
     }
 
-    /// Open the entry with its default application.
-    pub async fn open_with_default_app(root: String, path: String) -> Result<(), String> {
-        let absolute = rpc::absolute(root, path).await?;
+    /// Open the entry with its default application (local host only).
+    pub async fn open_with_default_app(
+        root: String,
+        path: String,
+        host_id: Option<String>,
+    ) -> Result<(), String> {
+        if !is_local_host(host_id.as_deref()) {
+            return Err(REMOTE_UNAVAILABLE.to_owned());
+        }
+        let absolute = rpc::absolute(root, path, host_id).await?;
         nsh_core::element::open_path(absolute).await
     }
 
-    /// Open a standalone file with its default application.
-    pub async fn open_with_default_app_absolute(path: String) -> Result<(), String> {
-        let file = rpc::resolve_absolute_file(path).await?;
+    /// Open a standalone file with its default application (local host only).
+    pub async fn open_with_default_app_absolute(
+        path: String,
+        host_id: Option<String>,
+    ) -> Result<(), String> {
+        if !is_local_host(host_id.as_deref()) {
+            return Err(REMOTE_UNAVAILABLE.to_owned());
+        }
+        let file = rpc::resolve_absolute_file(path, host_id).await?;
         nsh_core::element::open_path(file).await
     }
 
@@ -151,15 +214,18 @@ impl Files {
         }
     }
 
-    /// Move one entry to the trash. The caller confirms first.
-    pub async fn trash(root: String, path: String) -> Result<(), String> {
-        let absolute = rpc::absolute(root, path).await?;
+    /// Move one entry to the trash (local host only). The caller confirms first.
+    pub async fn trash(root: String, path: String, host_id: Option<String>) -> Result<(), String> {
+        if !is_local_host(host_id.as_deref()) {
+            return Err(REMOTE_UNAVAILABLE.to_owned());
+        }
+        let absolute = rpc::absolute(root, path, host_id).await?;
         nsh_core::element::move_to_trash(absolute).await.map(|_| ())
     }
 
     /// Open one directory-watch subscription. It watches nothing until `watch_set`.
-    pub fn watch_open() -> u32 {
-        rpc_watch::dir_open()
+    pub fn watch_open(host_id: Option<String>) -> u32 {
+        rpc_watch::dir_open(host_id)
     }
 
     /// Watch these relative directories. An empty string is the group root.
@@ -182,8 +248,8 @@ impl Files {
     }
 
     /// Open one open-file watch subscription for live disk reload.
-    pub fn file_watch_open() -> u32 {
-        rpc_watch::file_open()
+    pub fn file_watch_open(host_id: Option<String>) -> u32 {
+        rpc_watch::file_open(host_id)
     }
 
     /// Watch open editor files (relative to `root`, or absolute paths when `root` is empty).

@@ -1,6 +1,6 @@
 //! `FileSearchService` gRPC calls.
 
-use super::run_async;
+use super::run_async_on;
 use crate::{
     core_client::transport::file_search_client,
     search::types::{SearchMatch, SearchOptions, SearchRange, SearchResults},
@@ -11,8 +11,9 @@ pub(crate) async fn query(
     root: String,
     query: String,
     options: SearchOptions,
+    host_id: Option<String>,
 ) -> Result<SearchResults, String> {
-    run_async(move |ch, _| async move {
+    run_async_on(host_id, move |ch, _| async move {
         let resp = file_search_client(ch)
             .query(FileSearchRequest {
                 root,

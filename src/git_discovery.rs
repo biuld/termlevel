@@ -41,8 +41,8 @@ pub struct GitDiscovery;
 #[module]
 impl GitDiscovery {
     /// Subscribes to a group root and known terminal/explicit directories.
-    pub fn start(root: String, contexts: Vec<String>) -> u32 {
-        rpc::start(root, contexts)
+    pub fn start(root: String, contexts: Vec<String>, host_id: Option<String>) -> u32 {
+        rpc::start(root, contexts, host_id)
     }
 
     /// Reads one bounded page; a new revision restarts assembly instead of mixing snapshots.

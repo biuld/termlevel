@@ -9,6 +9,7 @@ mod gestures;
 mod git;
 mod git_discovery;
 mod git_ops;
+mod hosts;
 mod mermaid;
 mod notifications;
 mod paths;
@@ -38,6 +39,7 @@ fn native(registry: &mut Registry) {
         .module::<git::GitQueries>()
         .module::<git_discovery::GitDiscovery>()
         .module::<git_ops::GitOps>()
+        .module::<hosts::Hosts>()
         .module::<sessions::Sessions>()
         .register::<dialog_keys::DialogKeys>()
         .register::<dialog_keys::ResizeKeys>()

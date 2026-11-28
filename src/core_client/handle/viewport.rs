@@ -188,7 +188,7 @@ async fn run_viewport_loop(
         };
 
         let frame = decode_frame(
-            session.client,
+            &session.client,
             &channel,
             &session.id,
             &mut local_rows,
@@ -225,7 +225,7 @@ struct DecodedFrame {
 }
 
 async fn decode_frame(
-    client: &'static CoreClient,
+    client: &CoreClient,
     channel: &Channel,
     session_id: &str,
     local_rows: &mut Vec<Vec<ProtoGridRun>>,

@@ -4,7 +4,7 @@
 //! `termleveld` to drop the underlying OS watcher immediately.
 
 use crate::{
-    core_client::{client, transport::files_client},
+    core_client::{host_client, transport::files_client},
     files::WatchNote,
 };
 use std::{
@@ -44,6 +44,7 @@ impl Drop for DirStream {
 }
 
 struct DirSlot {
+    host_id: Option<String>,
     closed: AtomicBool,
     next_req: AtomicU64,
     ready: Arc<Mutex<BTreeSet<String>>>,
@@ -65,6 +66,7 @@ impl Drop for FileStream {
 }
 
 struct FileSlot {
+    host_id: Option<String>,
     closed: AtomicBool,
     next_req: AtomicU64,
     ready: Arc<Mutex<BTreeSet<String>>>,
@@ -85,11 +87,12 @@ fn file_slots() -> &'static Mutex<HashMap<u32, Arc<FileSlot>>> {
     FILE_SLOTS.get_or_init(Default::default)
 }
 
-pub(crate) fn dir_open() -> u32 {
+pub(crate) fn dir_open(host_id: Option<String>) -> u32 {
     let id = NEXT_DIR_ID.fetch_add(1, Ordering::Relaxed);
     lock(dir_slots()).insert(
         id,
         Arc::new(DirSlot {
+            host_id,
             closed: AtomicBool::new(false),
             next_req: AtomicU64::new(1),
             ready: Arc::new(Mutex::new(BTreeSet::new())),
@@ -155,10 +158,11 @@ pub(crate) async fn dir_set(
         return Ok(Vec::new());
     }
 
-    let (ch, _) = client().workspace_channel_async().await?;
+    let cli = host_client(slot.host_id.as_deref())?;
+    let (ch, _) = cli.workspace_channel_async().await?;
     let slot_for_open = slot.clone();
     let (open_tx, open_rx) = oneshot::channel();
-    client().runtime().spawn(async move {
+    cli.runtime().spawn(async move {
         let res = open_dir_stream_and_send(ch, slot_for_open, root, directories).await;
         let _ = open_tx.send(res);
     });
@@ -248,11 +252,12 @@ pub(crate) async fn dir_next(id: u32) -> Result<Vec<String>, String> {
     Ok(await_ready(&slot.closed, &slot.ready, &slot.notify).await)
 }
 
-pub(crate) fn file_open() -> u32 {
+pub(crate) fn file_open(host_id: Option<String>) -> u32 {
     let id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
     lock(file_slots()).insert(
         id,
         Arc::new(FileSlot {
+            host_id,
             closed: AtomicBool::new(false),
             next_req: AtomicU64::new(1),
             ready: Arc::new(Mutex::new(BTreeSet::new())),
@@ -314,10 +319,11 @@ pub(crate) async fn file_set(id: u32, root: String, paths: Vec<String>) -> Resul
         return Ok(());
     }
 
-    let (ch, _) = client().workspace_channel_async().await?;
+    let cli = host_client(slot.host_id.as_deref())?;
+    let (ch, _) = cli.workspace_channel_async().await?;
     let slot_for_open = slot.clone();
     let (open_tx, open_rx) = oneshot::channel();
-    client().runtime().spawn(async move {
+    cli.runtime().spawn(async move {
         let res = open_file_stream_and_send(ch, slot_for_open, root, paths).await;
         let _ = open_tx.send(res);
     });

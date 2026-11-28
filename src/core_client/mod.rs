@@ -1,9 +1,14 @@
-//! Async `tokio` + `tonic` gRPC client to `termleveld` over a local Unix socket
-//! (or a per-process isolated temp socket during `scripts/nsh test`).
+//! Async `tokio` + `tonic` gRPC client to `termleveld` (local Unix domain socket
+//! or remote SSH `termleveld proxy` stdio tunnel).
 
 pub(crate) mod convert;
 pub(crate) mod handle;
+pub(crate) mod registry;
 mod rpc;
+pub(crate) mod stdio;
+mod streams;
+#[cfg(test)]
+mod tests;
 mod transport;
 pub(crate) mod workspace;
 
@@ -12,29 +17,48 @@ use std::{
     collections::HashMap,
     process::ChildStdin,
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
+use stdio::{HostTarget, ProxyGuard};
 use termlevel_protocol::{
-    ImageKey,
+    ImageKey, PROTOCOL_VERSION,
     input::Pixels,
-    pb::{
-        self, Empty, FetchImageRequest, HostRequest, HostResponse, InputCommand, SessionId,
-        host_request::Payload as HostReqPayload,
-    },
+    pb::{self, Empty, FetchImageRequest, InputCommand, SessionId},
 };
-use tokio::{
-    runtime::{Builder, Runtime},
-    sync::mpsc,
-    task::JoinHandle,
-};
-use tokio_stream::{StreamExt, wrappers::UnboundedReceiverStream};
+use tokio::{runtime::Runtime, sync::mpsc, task::JoinHandle};
 use tonic::transport::Channel;
 
 pub(crate) use handle::SessionHandle;
+pub(crate) use registry::{
+    client_for_session, connected_clients, host_client, is_local_host, local_client as client,
+    normalize_host_id, qualify_session_id, shared_runtime, split_session_id,
+};
 pub(crate) use transport::{session_client, viewport_client};
+
+#[derive(Clone, Debug)]
+pub(crate) struct DaemonMeta {
+    pub(crate) daemon_version: String,
+    pub(crate) daemon_pid: u32,
+    pub(crate) session_count: u64,
+    pub(crate) capabilities: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct HostStatusSnapshot {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) kind: String,
+    pub(crate) target: String,
+    pub(crate) state: String,
+    pub(crate) daemon_version: Option<String>,
+    pub(crate) daemon_pid: Option<u32>,
+    pub(crate) session_count: u64,
+    pub(crate) capabilities: Vec<String>,
+    pub(crate) error: Option<String>,
+}
 
 pub(super) struct NotificationCache {
     pub(super) revision: AtomicU64,
@@ -64,6 +88,7 @@ struct Connection {
     input_tx: mpsc::UnboundedSender<InputCommand>,
     closed: Arc<AtomicBool>,
     _isolated_stdin: Option<ChildStdin>,
+    _proxy_guard: Option<ProxyGuard>,
     tasks: Vec<JoinHandle<()>>,
 }
 
@@ -84,8 +109,10 @@ impl Connection {
 const RECONNECT_BACKOFF: Duration = Duration::from_secs(2);
 
 pub(crate) struct CoreClient {
-    runtime: Runtime,
+    host_id: String,
+    target: HostTarget,
     conn: Mutex<Option<Arc<Connection>>>,
+    meta: Mutex<Option<DaemonMeta>>,
     last_failure: Mutex<Option<(Instant, String)>>,
     handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
     images: Arc<Mutex<HashMap<ImageKey, Arc<Pixels>>>>,
@@ -93,16 +120,12 @@ pub(crate) struct CoreClient {
 }
 
 impl CoreClient {
-    fn new() -> Self {
-        let runtime = Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("termlevel-grpc")
-            .enable_all()
-            .build()
-            .expect("create termlevel gRPC tokio runtime");
+    pub(super) fn new(host_id: String, target: HostTarget) -> Self {
         Self {
-            runtime,
+            host_id,
+            target,
             conn: Mutex::new(None),
+            meta: Mutex::new(None),
             last_failure: Mutex::new(None),
             handles: Arc::new(Mutex::new(HashMap::new())),
             images: Arc::new(Mutex::new(HashMap::new())),
@@ -110,8 +133,65 @@ impl CoreClient {
         }
     }
 
-    pub(crate) fn runtime(&self) -> &Runtime {
-        &self.runtime
+    pub(crate) fn host_id(&self) -> &str {
+        &self.host_id
+    }
+
+    pub(crate) fn runtime(&self) -> &'static Runtime {
+        shared_runtime()
+    }
+
+    pub(crate) fn is_connected(&self) -> bool {
+        self.conn
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|c| !c.is_closed())
+    }
+
+    pub(crate) fn disconnect(&self) {
+        self.conn.lock().unwrap().take();
+        self.handles.lock().unwrap().clear();
+        self.images.lock().unwrap().clear();
+        *self.meta.lock().unwrap() = None;
+    }
+
+    pub(crate) fn connect_now(&self) -> Result<(), String> {
+        *self.last_failure.lock().unwrap() = None;
+        self.connection().map(|_| ())
+    }
+
+    pub(crate) fn status_snapshot(&self, spec: &registry::HostSpecRecord) -> HostStatusSnapshot {
+        let connected = self.is_connected();
+        let meta = self.meta.lock().unwrap().clone();
+        let error = if connected {
+            None
+        } else {
+            self.last_failure
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|(_, err)| err.clone())
+        };
+        let state = if connected {
+            "connected"
+        } else if error.is_some() {
+            "error"
+        } else {
+            "disconnected"
+        };
+        HostStatusSnapshot {
+            id: spec.id.clone(),
+            label: spec.label.clone(),
+            kind: spec.kind.clone(),
+            target: spec.target.clone(),
+            state: state.into(),
+            daemon_version: meta.as_ref().map(|m| m.daemon_version.clone()),
+            daemon_pid: meta.as_ref().map(|m| m.daemon_pid),
+            session_count: meta.as_ref().map_or(0, |m| m.session_count),
+            capabilities: meta.map_or_else(Vec::new, |m| m.capabilities),
+            error,
+        }
     }
 
     pub(super) fn ensure_connected(&self) {
@@ -155,7 +235,7 @@ impl CoreClient {
     /// Returns a live `(Channel, workspace_client_id)` without blocking the caller
     /// executor if initial daemon connection/spawn is needed.
     pub(crate) async fn workspace_channel_async(
-        &'static self,
+        self: &Arc<Self>,
     ) -> Result<(Channel, Option<String>), String> {
         {
             let slot = self.conn.lock().unwrap();
@@ -168,9 +248,10 @@ impl CoreClient {
                 ));
             }
         }
+        let client = Arc::clone(self);
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.runtime.spawn_blocking(move || {
-            let _ = tx.send(self.workspace_channel());
+        self.runtime().spawn_blocking(move || {
+            let _ = tx.send(client.workspace_channel());
         });
         rx.await
             .map_err(|_| "Daemon connection task failed.".to_owned())?
@@ -183,16 +264,51 @@ impl CoreClient {
     }
 
     fn establish_connection(&self) -> Result<Arc<Connection>, String> {
+        let target = self.target.clone();
         let handles = self.handles.clone();
         let notices = self.notices.clone();
-        self.runtime.block_on(async move {
-            let (channel, isolated_stdin) = transport::connect().await?;
+        let meta_slot = self.meta.lock().unwrap().clone();
+        let _ = meta_slot;
+        let (conn, daemon_meta) = self.runtime().block_on(async move {
+            let (channel, isolated_stdin, proxy_guard) = match &target {
+                HostTarget::Local => {
+                    let (ch, stdin) = transport::connect().await?;
+                    (ch, stdin, None)
+                }
+                _ => {
+                    let (ch, guard) = stdio::connect_target(&target).await?;
+                    (ch, None, Some(guard))
+                }
+            };
 
             let mut daemon = transport::daemon_client(channel.clone());
-            daemon
+            let status = daemon
                 .get_status(Empty {})
                 .await
-                .map_err(|e| format!("daemon status check failed: {}", e.message()))?;
+                .map_err(|e| {
+                    let extra = proxy_guard
+                        .as_ref()
+                        .map(ProxyGuard::stderr_summary)
+                        .filter(|s| !s.is_empty());
+                    match extra {
+                        Some(stderr) => format!("daemon status check failed: {stderr}"),
+                        None => format!("daemon status check failed: {}", e.message()),
+                    }
+                })?
+                .into_inner();
+            if status.protocol_version != PROTOCOL_VERSION {
+                return Err(format!(
+                    "Protocol version mismatch: client expects v{PROTOCOL_VERSION}, remote termleveld is v{} ({}).",
+                    status.protocol_version, status.daemon_version
+                ));
+            }
+            let daemon_meta = DaemonMeta {
+                daemon_version: status.daemon_version,
+                daemon_pid: status.daemon_pid,
+                session_count: status.session_count,
+                capabilities: status.capabilities,
+            };
+
             if let Ok(resp) = transport::notification_client(channel.clone())
                 .list(Empty {})
                 .await
@@ -205,27 +321,34 @@ impl CoreClient {
             let (input_tx, input_rx) = mpsc::unbounded_channel::<InputCommand>();
 
             let (workspace_client_id, t_ws_lifecycle) =
-                attach_workspace_lifecycle(channel.clone(), closed.clone()).await;
+                streams::attach_workspace_lifecycle(channel.clone(), closed.clone()).await;
 
-            let t_input = spawn_input_stream(channel.clone(), input_rx, closed.clone());
-            let t_sessions = spawn_session_watcher(channel.clone(), handles, closed.clone());
-            let t_notices = spawn_notification_watcher(channel.clone(), notices);
-            let t_bridge = spawn_host_bridge(channel.clone());
+            let t_input = streams::spawn_input_stream(channel.clone(), input_rx, closed.clone());
+            let t_sessions =
+                streams::spawn_session_watcher(channel.clone(), handles, closed.clone());
+            let t_notices = streams::spawn_notification_watcher(channel.clone(), notices);
+            let t_bridge = streams::spawn_host_bridge(channel.clone());
 
             let mut tasks = vec![t_input, t_sessions, t_notices, t_bridge];
             if let Some(task) = t_ws_lifecycle {
                 tasks.push(task);
             }
 
-            Ok(Arc::new(Connection {
-                channel,
-                workspace_client_id,
-                input_tx,
-                closed,
-                _isolated_stdin: isolated_stdin,
-                tasks,
-            }))
-        })
+            Ok::<_, String>((
+                Arc::new(Connection {
+                    channel,
+                    workspace_client_id,
+                    input_tx,
+                    closed,
+                    _isolated_stdin: isolated_stdin,
+                    _proxy_guard: proxy_guard,
+                    tasks,
+                }),
+                daemon_meta,
+            ))
+        })?;
+        *self.meta.lock().unwrap() = Some(daemon_meta);
+        Ok(conn)
     }
 
     pub(crate) async fn resolve_image_async(
@@ -259,16 +382,16 @@ impl CoreClient {
         Some(pixels)
     }
 
-    pub(crate) fn get_handle(&'static self, id: &str) -> Result<Arc<SessionHandle>, String> {
-        if let Some(existing) = self.handles.lock().unwrap().get(id).cloned()
+    pub(crate) fn get_handle(self: &Arc<Self>, raw_id: &str) -> Result<Arc<SessionHandle>, String> {
+        if let Some(existing) = self.handles.lock().unwrap().get(raw_id).cloned()
             && existing.refresh_info().is_ok()
         {
             return Ok(existing);
         }
         let ch = self.channel()?;
-        let session_id = id.to_owned();
+        let session_id = raw_id.to_owned();
         let info = self
-            .runtime
+            .runtime()
             .block_on(async move {
                 session_client(ch)
                     .get_info(SessionId { session_id })
@@ -277,158 +400,19 @@ impl CoreClient {
                     .map_err(|e| e.message().to_owned())
             })
             .map_err(|_| "This terminal session is closed or missing".to_owned())?;
-        let handle = Arc::new(SessionHandle::new(self, info));
+        let handle = Arc::new(SessionHandle::new(Arc::clone(self), info));
         self.handles
             .lock()
             .unwrap()
-            .insert(id.to_owned(), handle.clone());
+            .insert(raw_id.to_owned(), handle.clone());
         Ok(handle)
     }
 
-    pub(crate) fn remove_handle(&self, id: &str) {
-        self.handles.lock().unwrap().remove(id);
+    pub(crate) fn remove_handle(&self, raw_id: &str) {
+        self.handles.lock().unwrap().remove(raw_id);
     }
 
     pub(crate) fn clear_handles(&self) {
         self.handles.lock().unwrap().clear();
-    }
-}
-
-pub(crate) fn client() -> &'static CoreClient {
-    static CLIENT: OnceLock<CoreClient> = OnceLock::new();
-    CLIENT.get_or_init(CoreClient::new)
-}
-
-async fn attach_workspace_lifecycle(
-    channel: Channel,
-    closed: Arc<AtomicBool>,
-) -> (Option<String>, Option<JoinHandle<()>>) {
-    let Ok(resp) = transport::workspace_lifecycle_client(channel)
-        .attach(Empty {})
-        .await
-    else {
-        return (None, None);
-    };
-    let mut stream = resp.into_inner();
-    let Some(Ok(attached)) = stream.next().await else {
-        return (None, None);
-    };
-    let client_id = attached.client_id;
-    let task = tokio::spawn(async move {
-        while let Some(Ok(_)) = stream.next().await {}
-        closed.store(true, Ordering::Release);
-    });
-    (Some(client_id), Some(task))
-}
-
-fn spawn_input_stream(
-    channel: Channel,
-    input_rx: mpsc::UnboundedReceiver<InputCommand>,
-    closed: Arc<AtomicBool>,
-) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let stream = UnboundedReceiverStream::new(input_rx);
-        let _ = session_client(channel).stream_input(stream).await;
-        closed.store(true, Ordering::Release);
-    })
-}
-
-fn spawn_session_watcher(
-    channel: Channel,
-    handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
-    closed: Arc<AtomicBool>,
-) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let Ok(resp) = session_client(channel).watch_sessions(Empty {}).await else {
-            closed.store(true, Ordering::Release);
-            return;
-        };
-        let mut stream = resp.into_inner();
-        while let Some(Ok(event)) = stream.next().await {
-            if event.removed {
-                handles.lock().unwrap().remove(&event.session_id);
-            } else if let Some(handle) = handles.lock().unwrap().get(&event.session_id).cloned() {
-                handle.apply_session_event(event);
-            }
-        }
-        closed.store(true, Ordering::Release);
-    })
-}
-
-fn spawn_notification_watcher(channel: Channel, notices: Arc<NotificationCache>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let Ok(resp) = transport::notification_client(channel)
-            .watch_notifications(Empty {})
-            .await
-        else {
-            return;
-        };
-        let mut stream = resp.into_inner();
-        while let Some(Ok(list)) = stream.next().await {
-            notices.update(list.revision, list.notices);
-        }
-    })
-}
-
-fn spawn_host_bridge(channel: Channel) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let (resp_tx, resp_rx) = mpsc::unbounded_channel::<HostResponse>();
-        let Ok(resp) = transport::bridge_client(channel)
-            .attach(UnboundedReceiverStream::new(resp_rx))
-            .await
-        else {
-            return;
-        };
-        let mut stream = resp.into_inner();
-        while let Some(Ok(req)) = stream.next().await {
-            let tx = resp_tx.clone();
-            tokio::task::spawn_blocking(move || {
-                let reply = handle_host_request(req);
-                let _ = tx.send(reply);
-            });
-        }
-    })
-}
-
-fn handle_host_request(req: HostRequest) -> HostResponse {
-    match req.payload {
-        Some(HostReqPayload::ClipboardReadGranted(granted)) => {
-            match crate::clipboard::read_clipboard(granted) {
-                Ok(text) => HostResponse {
-                    id: req.id,
-                    ok: true,
-                    error: String::new(),
-                    clipboard_text: Some(text),
-                },
-                Err(error) => HostResponse {
-                    id: req.id,
-                    ok: false,
-                    error,
-                    clipboard_text: None,
-                },
-            }
-        }
-        Some(HostReqPayload::ClipboardWriteText(text)) => {
-            match crate::clipboard::write_clipboard(&text) {
-                Ok(()) => HostResponse {
-                    id: req.id,
-                    ok: true,
-                    error: String::new(),
-                    clipboard_text: None,
-                },
-                Err(error) => HostResponse {
-                    id: req.id,
-                    ok: false,
-                    error,
-                    clipboard_text: None,
-                },
-            }
-        }
-        None => HostResponse {
-            id: req.id,
-            ok: false,
-            error: "empty host request".into(),
-            clipboard_text: None,
-        },
     }
 }

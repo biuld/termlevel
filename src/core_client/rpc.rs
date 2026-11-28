@@ -1,6 +1,6 @@
 //! Unary gRPC operations for sessions, notifications, output search, and debug probes.
 
-use super::{CoreClient, session_client, transport};
+use super::{CoreClient, qualify_session_id, session_client, transport};
 use crate::{notifications::Notice, search::output::OutputResults, sessions::SessionInfo};
 use std::sync::atomic::Ordering;
 use termlevel_protocol::{
@@ -22,7 +22,8 @@ impl CoreClient {
         identity: Option<String>,
     ) -> Result<SessionInfo, String> {
         let ch = self.channel()?;
-        let info: SessionInfo = self.runtime().block_on(async move {
+        let host_id = self.host_id().to_owned();
+        let mut info: SessionInfo = self.runtime().block_on(async move {
             session_client(ch)
                 .open(SessionOpenRequest {
                     cwd,
@@ -35,6 +36,7 @@ impl CoreClient {
                 .map(|r| r.into_inner().into())
                 .map_err(|e| e.message().to_owned())
         })?;
+        info.id = qualify_session_id(&host_id, &info.id);
         if info.error.is_some() {
             self.sync_notifications();
         }
@@ -45,6 +47,7 @@ impl CoreClient {
         let Ok(ch) = self.channel() else {
             return Vec::new();
         };
+        let host_id = self.host_id().to_owned();
         self.runtime().block_on(async move {
             session_client(ch)
                 .list(Empty {})
@@ -53,7 +56,11 @@ impl CoreClient {
                     r.into_inner()
                         .sessions
                         .into_iter()
-                        .map(Into::into)
+                        .map(|s| {
+                            let mut info: SessionInfo = s.into();
+                            info.id = qualify_session_id(&host_id, &info.id);
+                            info
+                        })
                         .collect()
                 })
                 .unwrap_or_default()

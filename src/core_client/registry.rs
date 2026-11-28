@@ -1,0 +1,321 @@
+//! Multi-host registry mapping `host_id` (`"local"` or configured remote host IDs)
+//! to independent `CoreClient` instances sharing one Tokio gRPC runtime.
+
+use super::{CoreClient, HostStatusSnapshot, stdio::HostTarget};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, OnceLock},
+};
+use tokio::runtime::{Builder, Runtime};
+
+pub(crate) const LOCAL_HOST_ID: &str = "local";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HostSpecRecord {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) kind: String,
+    pub(crate) target: String,
+    pub(crate) port: Option<u16>,
+    pub(crate) remote_bin: String,
+    pub(crate) socket: Option<String>,
+}
+
+impl HostSpecRecord {
+    fn to_target(&self) -> Result<HostTarget, String> {
+        match self.kind.as_str() {
+            "local" => Ok(HostTarget::Local),
+            "ssh" => Ok(HostTarget::Ssh {
+                destination: self.target.clone(),
+                port: self.port,
+                remote_bin: self.remote_bin.clone(),
+                socket: self.socket.clone(),
+            }),
+            other => Err(format!("Unsupported host kind '{other}'. Use 'ssh'.")),
+        }
+    }
+}
+
+struct HostEntry {
+    spec: HostSpecRecord,
+    client: Arc<CoreClient>,
+}
+
+struct RegistryState {
+    order: Vec<String>,
+    hosts: HashMap<String, HostEntry>,
+}
+
+pub(crate) fn shared_runtime() -> &'static Runtime {
+    static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("termlevel-grpc")
+            .enable_all()
+            .build()
+            .expect("create termlevel gRPC tokio runtime")
+    })
+}
+
+fn registry() -> &'static Mutex<RegistryState> {
+    static REGISTRY: OnceLock<Mutex<RegistryState>> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        let local_spec = HostSpecRecord {
+            id: LOCAL_HOST_ID.into(),
+            label: "This Mac".into(),
+            kind: "local".into(),
+            target: "local".into(),
+            port: None,
+            remote_bin: "termleveld".into(),
+            socket: None,
+        };
+        let local_client = Arc::new(CoreClient::new(LOCAL_HOST_ID.into(), HostTarget::Local));
+        let mut hosts = HashMap::new();
+        hosts.insert(
+            LOCAL_HOST_ID.into(),
+            HostEntry {
+                spec: local_spec,
+                client: local_client,
+            },
+        );
+        Mutex::new(RegistryState {
+            order: vec![LOCAL_HOST_ID.into()],
+            hosts,
+        })
+    })
+}
+
+pub(crate) fn normalize_host_id(host_id: Option<&str>) -> &str {
+    match host_id.map(str::trim) {
+        None | Some("") | Some(LOCAL_HOST_ID) => LOCAL_HOST_ID,
+        Some(other) => other,
+    }
+}
+
+pub(crate) fn is_local_host(host_id: Option<&str>) -> bool {
+    normalize_host_id(host_id) == LOCAL_HOST_ID
+}
+
+/// Qualify a raw daemon session ID with its owning host ID so local and remote
+/// daemons never collide on `session-1`. Local sessions keep their raw ID.
+pub(crate) fn qualify_session_id(host_id: &str, raw_id: &str) -> String {
+    if host_id == LOCAL_HOST_ID {
+        raw_id.to_owned()
+    } else {
+        format!("{host_id}::{raw_id}")
+    }
+}
+
+/// Split a GUI-facing session ID into `(host_id, raw_session_id)`.
+pub(crate) fn split_session_id(qualified: &str) -> (&str, &str) {
+    if let Some((host, raw)) = qualified.split_once("::")
+        && !host.is_empty()
+        && !raw.is_empty()
+    {
+        return (host, raw);
+    }
+    (LOCAL_HOST_ID, qualified)
+}
+
+pub(crate) fn local_client() -> Arc<CoreClient> {
+    registry()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .hosts
+        .get(LOCAL_HOST_ID)
+        .expect("local host always registered")
+        .client
+        .clone()
+}
+
+pub(crate) fn host_client(host_id: Option<&str>) -> Result<Arc<CoreClient>, String> {
+    let key = normalize_host_id(host_id);
+    registry()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .hosts
+        .get(key)
+        .map(|entry| entry.client.clone())
+        .ok_or_else(|| format!("Unknown remote host '{key}'. Configure it in Settings → Hosts."))
+}
+
+pub(crate) fn client_for_session(qualified_id: &str) -> Result<(Arc<CoreClient>, String), String> {
+    let (host_id, raw_id) = split_session_id(qualified_id);
+    let cli = host_client(Some(host_id))?;
+    Ok((cli, raw_id.to_owned()))
+}
+
+/// Returns local client plus every registered remote host that is currently connected.
+pub(crate) fn connected_clients() -> Vec<Arc<CoreClient>> {
+    let state = registry().lock().unwrap_or_else(|e| e.into_inner());
+    let mut out = Vec::new();
+    for id in &state.order {
+        if let Some(entry) = state.hosts.get(id)
+            && (id == LOCAL_HOST_ID || entry.client.is_connected())
+        {
+            out.push(entry.client.clone());
+        }
+    }
+    out
+}
+
+fn validate_spec(spec: &HostSpecRecord) -> Result<HostTarget, String> {
+    let id = spec.id.trim();
+    if id.is_empty() || id == LOCAL_HOST_ID {
+        return Err("Host id must be a non-empty identifier other than 'local'.".into());
+    }
+    if id.contains("::") || id.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Host id must not contain whitespace, control characters, or '::'.".into());
+    }
+    if spec.kind != "ssh" {
+        return Err(format!("Unsupported host kind '{}'. Use 'ssh'.", spec.kind));
+    }
+    let target = spec.to_target()?;
+    let _ = super::stdio::build_proxy_argv(&target)?;
+    Ok(target)
+}
+
+pub(crate) fn upsert_host(spec: HostSpecRecord) -> Result<(), String> {
+    let target = validate_spec(&spec)?;
+    let mut state = registry().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(existing) = state.hosts.get_mut(&spec.id) {
+        let same_target = existing.spec.kind == spec.kind
+            && existing.spec.target == spec.target
+            && existing.spec.port == spec.port
+            && existing.spec.remote_bin == spec.remote_bin
+            && existing.spec.socket == spec.socket;
+        existing.spec = spec.clone();
+        if !same_target {
+            existing.client.disconnect();
+            existing.client = Arc::new(CoreClient::new(spec.id, target));
+        }
+        return Ok(());
+    }
+    let id = spec.id.clone();
+    let client = Arc::new(CoreClient::new(id.clone(), target));
+    state.order.push(id.clone());
+    state.hosts.insert(id, HostEntry { spec, client });
+    Ok(())
+}
+
+pub(crate) fn remove_host(id: &str) -> Result<(), String> {
+    let key = normalize_host_id(Some(id));
+    if key == LOCAL_HOST_ID {
+        return Err("The local host cannot be removed.".into());
+    }
+    let mut state = registry().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(removed) = state.hosts.remove(key) {
+        removed.client.disconnect();
+    }
+    state.order.retain(|item| item != key);
+    Ok(())
+}
+
+pub(crate) fn disconnect_host(id: &str) -> Result<(), String> {
+    let cli = host_client(Some(id))?;
+    cli.disconnect();
+    Ok(())
+}
+
+pub(crate) fn disconnect_all_remote_hosts() {
+    let remotes: Vec<Arc<CoreClient>> = {
+        let state = registry().lock().unwrap_or_else(|e| e.into_inner());
+        state
+            .hosts
+            .iter()
+            .filter(|(id, _)| id.as_str() != LOCAL_HOST_ID)
+            .map(|(_, entry)| entry.client.clone())
+            .collect()
+    };
+    for cli in remotes {
+        cli.disconnect();
+    }
+}
+
+pub(crate) fn list_hosts() -> Vec<HostStatusSnapshot> {
+    let entries: Vec<(HostSpecRecord, Arc<CoreClient>)> = {
+        let state = registry().lock().unwrap_or_else(|e| e.into_inner());
+        state
+            .order
+            .iter()
+            .filter_map(|id| {
+                state
+                    .hosts
+                    .get(id)
+                    .map(|e| (e.spec.clone(), e.client.clone()))
+            })
+            .collect()
+    };
+    entries
+        .into_iter()
+        .map(|(spec, cli)| cli.status_snapshot(&spec))
+        .collect()
+}
+
+pub(crate) fn host_status(id: &str) -> Result<HostStatusSnapshot, String> {
+    let key = normalize_host_id(Some(id));
+    let (spec, cli) = {
+        let state = registry().lock().unwrap_or_else(|e| e.into_inner());
+        let entry = state
+            .hosts
+            .get(key)
+            .ok_or_else(|| format!("Unknown remote host '{key}'."))?;
+        (entry.spec.clone(), entry.client.clone())
+    };
+    Ok(cli.status_snapshot(&spec))
+}
+
+pub(crate) async fn connect_host(id: String) -> Result<HostStatusSnapshot, String> {
+    let key = normalize_host_id(Some(&id)).to_owned();
+    let (spec, cli) = {
+        let state = registry().lock().unwrap_or_else(|e| e.into_inner());
+        let entry = state
+            .hosts
+            .get(&key)
+            .ok_or_else(|| format!("Unknown remote host '{key}'."))?;
+        (entry.spec.clone(), entry.client.clone())
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    shared_runtime().spawn_blocking(move || {
+        let res = cli.connect_now().map(|()| cli.status_snapshot(&spec));
+        let _ = tx.send(res);
+    });
+    rx.await
+        .map_err(|_| "Host connection task cancelled.".to_owned())?
+}
+
+pub(crate) async fn test_host(spec: HostSpecRecord) -> Result<HostStatusSnapshot, String> {
+    let target = validate_spec(&spec)?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    shared_runtime().spawn_blocking(move || {
+        let probe = Arc::new(CoreClient::new(spec.id.clone(), target));
+        let res = probe.connect_now().map(|()| probe.status_snapshot(&spec));
+        probe.disconnect();
+        let _ = tx.send(res);
+    });
+    rx.await
+        .map_err(|_| "Host test task cancelled.".to_owned())?
+}
+
+#[cfg(test)]
+pub(crate) fn register_test_command_host(id: &str, program: String, args: Vec<String>) {
+    let spec = HostSpecRecord {
+        id: id.into(),
+        label: id.into(),
+        kind: "ssh".into(),
+        target: "test-proxy".into(),
+        port: None,
+        remote_bin: program.clone(),
+        socket: None,
+    };
+    let client = Arc::new(CoreClient::new(
+        id.into(),
+        HostTarget::Command { program, args },
+    ));
+    let mut state = registry().lock().unwrap_or_else(|e| e.into_inner());
+    if !state.order.iter().any(|x| x == id) {
+        state.order.push(id.into());
+    }
+    state.hosts.insert(id.into(), HostEntry { spec, client });
+}

@@ -1,0 +1,153 @@
+//! End-to-end multi-host stdio proxy integration test.
+//!
+//! Spawns a real isolated `termleveld` daemon on a temp Unix socket, registers a
+//! remote host backed by `termleveld proxy --socket <temp>` over `StdioIo`, and
+//! exercises host status, session ID qualification, `FilesService.ReadBytes` ->
+//! local preview cache, `FileSearchService`, `GitService` leases, and clean
+//! tunnel teardown.
+
+use super::{
+    registry, shared_runtime, split_session_id, transport,
+    workspace::{files as rpc_files, git as rpc_git, search as rpc_search},
+};
+use crate::search::types::SearchOptions;
+use std::{
+    fs,
+    os::unix::net::UnixStream,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+#[test]
+fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
+    let Some(daemon_bin) = transport::find_cli_binary() else {
+        panic!("termleveld binary not found; build it with `cargo build -p termleveld` first");
+    };
+
+    let tmp = std::env::temp_dir().join(format!("tl-mh-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).expect("create temp dir");
+    let sock = tmp.join("r.sock");
+    let root = tmp.join("ws");
+    fs::create_dir_all(&root).expect("create workspace dir");
+    fs::write(root.join("hello.txt"), "hello remote termlevel\n").expect("write text");
+    let png_bytes = b"\x89PNG\r\n\x1a\nfake-png-payload";
+    fs::write(root.join("sample.png"), png_bytes).expect("write png");
+
+    // Spawn an isolated remote-simulated termleveld daemon.
+    let mut daemon = Command::new(&daemon_bin)
+        .args(["daemon", "--foreground", "--exit-on-stdin-eof", "--socket"])
+        .arg(&sock)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn remote termleveld");
+    let _daemon_stdin = daemon.stdin.take();
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if UnixStream::connect(&sock).is_ok() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    assert!(
+        UnixStream::connect(&sock).is_ok(),
+        "isolated termleveld failed to listen at {}",
+        sock.display()
+    );
+
+    let host_id = format!("test-proxy-{}", std::process::id());
+    registry::register_test_command_host(
+        &host_id,
+        daemon_bin.to_string_lossy().into_owned(),
+        vec![
+            "proxy".into(),
+            "--socket".into(),
+            sock.to_string_lossy().into_owned(),
+        ],
+    );
+
+    // 1. Connect over stdio proxy and inspect daemon metadata.
+    let status = shared_runtime()
+        .block_on(registry::connect_host(host_id.clone()))
+        .expect("connect test proxy host");
+    assert_eq!(status.state, "connected");
+    assert!(status.daemon_version.is_some());
+    assert!(status.capabilities.iter().any(|c| c == "workspace"));
+
+    // 2. Open a remote session and verify host-qualified session IDs.
+    let cli = registry::host_client(Some(&host_id)).expect("host client");
+    let root_str = root.to_string_lossy().into_owned();
+    let opened = cli
+        .open_session(root_str.clone(), None, None, Some("/bin/sh".into()), None)
+        .expect("open remote session");
+    let (parsed_host, parsed_raw) = split_session_id(&opened.id);
+    assert_eq!(parsed_host, host_id);
+    assert!(!parsed_raw.is_empty());
+    let listed = cli.list_sessions();
+    assert!(listed.iter().any(|s| s.id == opened.id));
+
+    // 3. Remote Files read + ReadBytes preview cache.
+    let read_res = shared_runtime()
+        .block_on(rpc_files::read(
+            root_str.clone(),
+            "hello.txt".into(),
+            Some(host_id.clone()),
+        ))
+        .expect("remote file read");
+    assert_eq!(read_res.text, "hello remote termlevel\n");
+
+    let preview_url = shared_runtime()
+        .block_on(rpc_files::preview_remote(
+            host_id.clone(),
+            root_str.clone(),
+            "sample.png".into(),
+        ))
+        .expect("remote preview cache");
+    assert!(preview_url.starts_with("file://"));
+    let cached_path = url::Url::parse(&preview_url)
+        .expect("parse file url")
+        .to_file_path()
+        .expect("to file path");
+    assert_eq!(fs::read(&cached_path).expect("read cached"), png_bytes);
+
+    // 4. Remote FileSearchService query.
+    let search_res = shared_runtime()
+        .block_on(rpc_search::query(
+            root_str.clone(),
+            "remote termlevel".into(),
+            SearchOptions {
+                regex: false,
+                case_sensitive: false,
+                whole_word: false,
+                include_hidden: false,
+                include_ignored: false,
+            },
+            Some(host_id.clone()),
+        ))
+        .expect("remote search");
+    assert_eq!(search_res.matches.len(), 1);
+    assert_eq!(search_res.matches[0].path, "hello.txt");
+
+    // 5. Remote Git lease routing.
+    let lease = rpc_git::open_lease(Some(host_id.clone()));
+    assert!(lease > 0);
+    let git_status = shared_runtime().block_on(rpc_git::status(root_str, lease));
+    assert!(!git_status.repo);
+    assert!(git_status.error.is_none());
+    rpc_git::close_lease(lease);
+
+    // 6. Cleanly close session and disconnect host tunnel.
+    cli.close_session(parsed_raw.to_owned());
+    registry::disconnect_host(&host_id).expect("disconnect host");
+    let after = registry::host_status(&host_id).expect("host status");
+    assert_eq!(after.state, "disconnected");
+
+    let _ = registry::remove_host(&host_id);
+    drop(_daemon_stdin);
+    let _ = daemon.wait();
+    let _ = fs::remove_dir_all(&tmp);
+}

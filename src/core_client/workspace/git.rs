@@ -1,11 +1,18 @@
 //! `GitService` gRPC calls and Protobuf-to-JsObject conversions.
 
-use super::run_async;
+use super::run_async_on;
 use crate::{
-    core_client::{client, transport::git_client},
+    core_client::{host_client, normalize_host_id, transport::git_client},
     git::{
         GraphEdge, GraphRow, RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail,
         RepoCommitFile, RepoEntry, RepoLog, RepoStatus, RepoWorktree, RepoWorktrees,
+    },
+};
+use std::{
+    collections::HashMap,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU32, Ordering},
     },
 };
 use termlevel_protocol::pb::{
@@ -13,6 +20,29 @@ use termlevel_protocol::pb::{
     GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest, GitMatchRefsRequest,
     GitOpenLeaseRequest, GitResumeHistoryRequest, GitRootOwnerRequest, U32Value,
 };
+
+struct LeaseBinding {
+    host_id: String,
+    remote_id: u32,
+}
+
+static NEXT_LOCAL_LEASE: AtomicU32 = AtomicU32::new(1);
+static LEASE_HOSTS: OnceLock<Mutex<HashMap<u32, LeaseBinding>>> = OnceLock::new();
+
+fn lease_table() -> &'static Mutex<HashMap<u32, LeaseBinding>> {
+    LEASE_HOSTS.get_or_init(Default::default)
+}
+
+fn resolve_lease(owner: u32) -> (Option<String>, u32) {
+    if owner == 0 {
+        return (None, 0);
+    }
+    let guard = lease_table().lock().unwrap_or_else(|e| e.into_inner());
+    match guard.get(&owner) {
+        Some(binding) => (Some(binding.host_id.clone()), binding.remote_id),
+        None => (None, owner),
+    }
+}
 
 fn from_pb_status(pb: pb::RepoStatus) -> RepoStatus {
     RepoStatus {
@@ -155,52 +185,101 @@ fn from_pb_commit_detail(pb: pb::RepoCommitDetail, fallback_oid: String) -> Repo
     }
 }
 
-pub(crate) fn open_lease() -> u32 {
-    let Ok((ch, client_id)) = client().workspace_channel() else {
+pub(crate) fn open_lease(host_id: Option<String>) -> u32 {
+    let key = normalize_host_id(host_id.as_deref()).to_owned();
+    let Ok(cli) = host_client(Some(&key)) else {
         return 0;
     };
-    client().runtime().block_on(async move {
+    let Ok((ch, client_id)) = cli.workspace_channel() else {
+        return 0;
+    };
+    let remote_id = cli.runtime().block_on(async move {
         git_client(ch)
             .open_lease(GitOpenLeaseRequest { client_id })
             .await
             .map(|r| r.into_inner().value)
             .unwrap_or(0)
-    })
+    });
+    if remote_id == 0 {
+        return 0;
+    }
+    let local_id = NEXT_LOCAL_LEASE.fetch_add(1, Ordering::Relaxed);
+    lease_table()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(
+            local_id,
+            LeaseBinding {
+                host_id: key,
+                remote_id,
+            },
+        );
+    local_id
 }
 
 pub(crate) fn cancel_lease(id: u32) {
-    let Ok((ch, _)) = client().workspace_channel() else {
+    let (host_id, remote_id) = resolve_lease(id);
+    let Ok(cli) = host_client(host_id.as_deref()) else {
         return;
     };
-    client().runtime().spawn(async move {
-        let _ = git_client(ch).cancel_lease(U32Value { value: id }).await;
+    let Ok((ch, _)) = cli.workspace_channel() else {
+        return;
+    };
+    cli.runtime().spawn(async move {
+        let _ = git_client(ch)
+            .cancel_lease(U32Value { value: remote_id })
+            .await;
     });
 }
 
 pub(crate) fn cancel_read(id: u32, channel: String) {
-    let Ok((ch, _)) = client().workspace_channel() else {
+    let (host_id, remote_id) = resolve_lease(id);
+    let Ok(cli) = host_client(host_id.as_deref()) else {
         return;
     };
-    client().runtime().spawn(async move {
+    let Ok((ch, _)) = cli.workspace_channel() else {
+        return;
+    };
+    cli.runtime().spawn(async move {
         let _ = git_client(ch)
-            .cancel_read(GitCancelReadRequest { owner: id, channel })
+            .cancel_read(GitCancelReadRequest {
+                owner: remote_id,
+                channel,
+            })
             .await;
     });
 }
 
 pub(crate) fn close_lease(id: u32) {
-    let Ok((ch, _)) = client().workspace_channel() else {
+    let binding = lease_table()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&id);
+    let (host_id, remote_id) = match binding {
+        Some(b) => (Some(b.host_id), b.remote_id),
+        None => (None, id),
+    };
+    let Ok(cli) = host_client(host_id.as_deref()) else {
         return;
     };
-    client().runtime().spawn(async move {
-        let _ = git_client(ch).close_lease(U32Value { value: id }).await;
+    let Ok((ch, _)) = cli.workspace_channel() else {
+        return;
+    };
+    cli.runtime().spawn(async move {
+        let _ = git_client(ch)
+            .close_lease(U32Value { value: remote_id })
+            .await;
     });
 }
 
 pub(crate) async fn status(root: String, owner: u32) -> RepoStatus {
-    run_async(move |ch, _| async move {
+    let (host_id, remote_owner) = resolve_lease(owner);
+    run_async_on(host_id, move |ch, _| async move {
         git_client(ch)
-            .status(GitRootOwnerRequest { root, owner })
+            .status(GitRootOwnerRequest {
+                root,
+                owner: remote_owner,
+            })
             .await
             .map(|r| from_pb_status(r.into_inner()))
             .map_err(|e| e.message().to_owned())
@@ -214,9 +293,14 @@ pub(crate) async fn ignored(
     paths: Vec<String>,
     owner: u32,
 ) -> Result<Vec<String>, String> {
-    run_async(move |ch, _| async move {
+    let (host_id, remote_owner) = resolve_lease(owner);
+    run_async_on(host_id, move |ch, _| async move {
         git_client(ch)
-            .ignored(GitIgnoredRequest { root, paths, owner })
+            .ignored(GitIgnoredRequest {
+                root,
+                paths,
+                owner: remote_owner,
+            })
             .await
             .map(|r| r.into_inner().values)
             .map_err(|e| e.message().to_owned())
@@ -230,13 +314,14 @@ pub(crate) async fn diff(
     mode: String,
     owner: u32,
 ) -> Result<String, String> {
-    run_async(move |ch, _| async move {
+    let (host_id, remote_owner) = resolve_lease(owner);
+    run_async_on(host_id, move |ch, _| async move {
         git_client(ch)
             .diff(GitDiffRequest {
                 root,
                 path,
                 mode,
-                owner,
+                owner: remote_owner,
             })
             .await
             .map(|r| r.into_inner().value)
@@ -246,12 +331,13 @@ pub(crate) async fn diff(
 }
 
 pub(crate) async fn branches(root: String, revision: String, owner: u32) -> RepoBranches {
-    run_async(move |ch, _| async move {
+    let (host_id, remote_owner) = resolve_lease(owner);
+    run_async_on(host_id, move |ch, _| async move {
         git_client(ch)
             .branches(GitBranchesRequest {
                 root,
                 revision,
-                owner,
+                owner: remote_owner,
             })
             .await
             .map(|r| from_pb_branches(r.into_inner()))
@@ -262,12 +348,13 @@ pub(crate) async fn branches(root: String, revision: String, owner: u32) -> Repo
 }
 
 pub(crate) async fn branch_page(revision: String, offset: u32, owner: u32) -> RepoBranches {
-    run_async(move |ch, _| async move {
+    let (host_id, remote_owner) = resolve_lease(owner);
+    run_async_on(host_id, move |ch, _| async move {
         git_client(ch)
             .branch_page(GitBranchPageRequest {
                 revision,
                 offset,
-                owner,
+                owner: remote_owner,
             })
             .await
             .map(|r| from_pb_branches(r.into_inner()))
@@ -278,9 +365,13 @@ pub(crate) async fn branch_page(revision: String, offset: u32, owner: u32) -> Re
 }
 
 pub(crate) async fn worktrees(root: String, owner: u32) -> RepoWorktrees {
-    run_async(move |ch, _| async move {
+    let (host_id, remote_owner) = resolve_lease(owner);
+    run_async_on(host_id, move |ch, _| async move {
         git_client(ch)
-            .worktrees(GitRootOwnerRequest { root, owner })
+            .worktrees(GitRootOwnerRequest {
+                root,
+                owner: remote_owner,
+            })
             .await
             .map(|r| from_pb_worktrees(r.into_inner()))
             .map_err(|e| e.message().to_owned())
@@ -290,14 +381,15 @@ pub(crate) async fn worktrees(root: String, owner: u32) -> RepoWorktrees {
 }
 
 pub(crate) async fn log(root: String, scope: String, limit: u32, skip: u32, owner: u32) -> RepoLog {
-    run_async(move |ch, _| async move {
+    let (host_id, remote_owner) = resolve_lease(owner);
+    run_async_on(host_id, move |ch, _| async move {
         git_client(ch)
             .log(GitLogRequest {
                 root,
                 scope,
                 limit,
                 skip,
-                owner,
+                owner: remote_owner,
             })
             .await
             .map(|r| from_pb_log(r.into_inner()))
@@ -308,13 +400,14 @@ pub(crate) async fn log(root: String, scope: String, limit: u32, skip: u32, owne
 }
 
 pub(crate) async fn resume_history(root: String, scope: String, count: u32, owner: u32) -> bool {
-    run_async(move |ch, _| async move {
+    let (host_id, remote_owner) = resolve_lease(owner);
+    run_async_on(host_id, move |ch, _| async move {
         git_client(ch)
             .resume_history(GitResumeHistoryRequest {
                 root,
                 scope,
                 count,
-                owner,
+                owner: remote_owner,
             })
             .await
             .map(|r| r.into_inner().value)
@@ -325,9 +418,13 @@ pub(crate) async fn resume_history(root: String, scope: String, count: u32, owne
 }
 
 pub(crate) async fn match_refs(query: String, owner: u32) -> Result<Vec<String>, String> {
-    run_async(move |ch, _| async move {
+    let (host_id, remote_owner) = resolve_lease(owner);
+    run_async_on(host_id, move |ch, _| async move {
         git_client(ch)
-            .match_refs(GitMatchRefsRequest { query, owner })
+            .match_refs(GitMatchRefsRequest {
+                query,
+                owner: remote_owner,
+            })
             .await
             .map(|r| r.into_inner().values)
             .map_err(|e| e.message().to_owned())
@@ -336,11 +433,16 @@ pub(crate) async fn match_refs(query: String, owner: u32) -> Result<Vec<String>,
 }
 
 pub(crate) async fn commit(root: String, oid: String, owner: u32) -> RepoCommitDetail {
+    let (host_id, remote_owner) = resolve_lease(owner);
     let fallback = oid.clone();
     let fallback_inner = oid.clone();
-    run_async(move |ch, _| async move {
+    run_async_on(host_id, move |ch, _| async move {
         git_client(ch)
-            .commit(GitCommitRequest { root, oid, owner })
+            .commit(GitCommitRequest {
+                root,
+                oid,
+                owner: remote_owner,
+            })
             .await
             .map(|r| from_pb_commit_detail(r.into_inner(), fallback_inner))
             .map_err(|e| e.message().to_owned())
@@ -354,9 +456,14 @@ pub(crate) async fn format_patch(
     oids: Vec<String>,
     owner: u32,
 ) -> Result<String, String> {
-    run_async(move |ch, _| async move {
+    let (host_id, remote_owner) = resolve_lease(owner);
+    run_async_on(host_id, move |ch, _| async move {
         git_client(ch)
-            .format_patch(GitFormatPatchRequest { root, oids, owner })
+            .format_patch(GitFormatPatchRequest {
+                root,
+                oids,
+                owner: remote_owner,
+            })
             .await
             .map(|r| r.into_inner().value)
             .map_err(|e| e.message().to_owned())

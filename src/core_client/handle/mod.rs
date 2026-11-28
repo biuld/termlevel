@@ -4,7 +4,7 @@ mod viewport;
 
 pub(crate) use viewport::ViewportSubscription;
 
-use super::{CoreClient, session_client};
+use super::{CoreClient, qualify_session_id, session_client};
 use crate::{
     sessions::{MouseReport, SessionInfo},
     terminal::SearchHit,
@@ -13,7 +13,7 @@ use nsh_base::TerminalSize;
 use std::{
     path::PathBuf,
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
@@ -27,7 +27,7 @@ use termlevel_protocol::pb::{
 
 pub(crate) struct SessionHandle {
     pub(super) id: String,
-    pub(super) client: &'static CoreClient,
+    pub(super) client: Arc<CoreClient>,
     info: Mutex<SessionInfo>,
     pub(crate) revision: AtomicU64,
     pub(crate) bells: AtomicU64,
@@ -38,12 +38,14 @@ pub(crate) struct SessionHandle {
 }
 
 impl SessionHandle {
-    pub(crate) fn new(client: &'static CoreClient, info: PbSessionInfo) -> Self {
+    pub(crate) fn new(client: Arc<CoreClient>, info: PbSessionInfo) -> Self {
         let id = info.id.clone();
+        let mut info: SessionInfo = info.into();
+        info.id = qualify_session_id(client.host_id(), &id);
         Self {
             id,
             client,
-            info: Mutex::new(info.into()),
+            info: Mutex::new(info),
             // Start at 1 so newly mounted views immediately emit initial StatusChange.
             revision: AtomicU64::new(1),
             bells: AtomicU64::new(0),
@@ -63,7 +65,9 @@ impl SessionHandle {
         self.mouse_enabled
             .store(event.mouse_enabled, Ordering::Release);
         if let Some(info) = event.info {
-            *self.info.lock().unwrap() = info.into();
+            let mut converted: SessionInfo = info.into();
+            converted.id = qualify_session_id(self.client.host_id(), &self.id);
+            *self.info.lock().unwrap() = converted;
         }
         // Store revision last with Release so readers observe the updated info/counters.
         let prev = self.revision.load(Ordering::Acquire);
@@ -78,13 +82,14 @@ impl SessionHandle {
     pub(crate) fn refresh_info(&self) -> Result<SessionInfo, String> {
         let ch = self.client.channel()?;
         let session_id = self.id.clone();
-        let info: SessionInfo = self.client.runtime().block_on(async move {
+        let mut info: SessionInfo = self.client.runtime().block_on(async move {
             session_client(ch)
                 .get_info(SessionId { session_id })
                 .await
                 .map(|r| r.into_inner().into())
                 .map_err(|e| e.message().to_owned())
         })?;
+        info.id = qualify_session_id(self.client.host_id(), &self.id);
         *self.info.lock().unwrap() = info.clone();
         Ok(info)
     }

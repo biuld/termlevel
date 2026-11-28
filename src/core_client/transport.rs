@@ -227,7 +227,7 @@ fn is_distinct_executable(candidate: &Path) -> bool {
     true
 }
 
-fn find_cli_binary() -> Option<PathBuf> {
+pub(super) fn find_cli_binary() -> Option<PathBuf> {
     for var in ["TERMLEVELD_BIN", "TERMLEVEL_CLI_BIN"] {
         if let Some(explicit) = env::var_os(var)
             && !explicit.is_empty()

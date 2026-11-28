@@ -21,7 +21,8 @@ impl Search {
         root: String,
         query: String,
         options: SearchOptions,
+        host_id: Option<String>,
     ) -> Result<SearchResults, String> {
-        rpc::query(root, query, options).await
+        rpc::query(root, query, options, host_id).await
     }
 }

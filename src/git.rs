@@ -212,9 +212,9 @@ pub struct GitQueries;
 
 #[module]
 impl GitQueries {
-    /// Creates an independent view-owned read lease on `termleveld`.
-    pub fn open() -> u32 {
-        rpc::open_lease()
+    /// Creates an independent view-owned read lease on the target host's `termleveld`.
+    pub fn open(host_id: Option<String>) -> u32 {
+        rpc::open_lease(host_id)
     }
 
     /// Cancels all reads owned by a view; the lease can be reused for another repository.

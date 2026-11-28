@@ -16,7 +16,7 @@ pub(crate) mod window;
 
 pub(crate) use gestures::ModifierGestures;
 
-use crate::{core_client::client, sessions::SessionInfo};
+use crate::{core_client::client_for_session, sessions::SessionInfo};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -149,7 +149,7 @@ pub fn SessionTerminal(
     cx: Scope<SessionTerminalEvent>,
 ) -> impl IntoElement {
     let id = props.session_id.get_untracked().to_string();
-    let session = match client().get_handle(&id) {
+    let session = match client_for_session(&id).and_then(|(cli, raw_id)| cli.get_handle(&raw_id)) {
         Ok(session) => session,
         Err(error) => return view().child(text(error)).into_element(),
     };
