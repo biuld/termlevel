@@ -5,8 +5,12 @@
 pub(crate) mod content;
 pub mod file_watch;
 pub(crate) mod list;
+pub(crate) mod ops;
 pub(crate) mod path;
+pub(crate) mod range;
 pub mod watch;
+
+use tokio::sync::mpsc;
 
 use crate::admission::Pool;
 
@@ -56,6 +60,35 @@ pub struct FileBytes {
     pub modified_ms: u64,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileBytesChunk {
+    pub data: Vec<u8>,
+    pub mime: String,
+    pub total_bytes: u64,
+    pub modified_ms: u64,
+    pub eof: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileStat {
+    pub exists: bool,
+    pub kind: String,
+    pub bytes: u64,
+    pub modified_ms: u64,
+    pub readonly: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileRangeText {
+    pub text: String,
+    pub offset: u64,
+    pub next_offset: u64,
+    pub total_bytes: u64,
+    pub modified_ms: u64,
+    pub binary: bool,
+    pub eof: bool,
+}
+
 async fn run_on<T: Send + 'static>(
     pool: &'static Pool,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -89,9 +122,29 @@ async fn background<T: Send + 'static>(
 pub struct Files;
 
 impl Files {
+    /// Host user's home directory (`~`).
+    pub async fn home_dir() -> Result<String, String> {
+        Ok(ops::home_dir())
+    }
+
     /// One directory level under `root`. `directory` is relative and may be empty.
     pub async fn list(root: String, directory: String) -> Result<DirectoryListing, String> {
         background(move || list::list_dir(&root, &directory)).await
+    }
+
+    /// One directory level at an arbitrary absolute path (for remote pickers).
+    pub async fn list_absolute(path: String) -> Result<DirectoryListing, String> {
+        background(move || list::list_absolute_dir(&path)).await
+    }
+
+    /// Metadata probe for an entry inside `root`.
+    pub async fn stat(root: String, path: String) -> Result<FileStat, String> {
+        off_thread(move || ops::stat(&root, &path)).await
+    }
+
+    /// Metadata probe for an absolute path (expanding `~`).
+    pub async fn stat_absolute(path: String) -> Result<FileStat, String> {
+        off_thread(move || ops::stat_absolute(&path)).await
     }
 
     /// Read a text file, or report that it is binary or larger than 2 MiB.
@@ -102,6 +155,25 @@ impl Files {
     /// Read a standalone text file by absolute path, without group confinement.
     pub async fn read_absolute(path: String) -> Result<FileText, String> {
         off_thread(move || content::read_absolute(&path)).await
+    }
+
+    /// Read a bounded UTF-8 byte range inside `root` (for large read-only previews).
+    pub async fn read_range(
+        root: String,
+        path: String,
+        offset: u64,
+        max_bytes: u64,
+    ) -> Result<FileRangeText, String> {
+        off_thread(move || range::read_range(&root, &path, offset, max_bytes)).await
+    }
+
+    /// Read a bounded UTF-8 byte range of an absolute file.
+    pub async fn read_range_absolute(
+        path: String,
+        offset: u64,
+        max_bytes: u64,
+    ) -> Result<FileRangeText, String> {
+        off_thread(move || range::read_range_absolute(&path, offset, max_bytes)).await
     }
 
     /// Read raw bounded bytes of a regular file within `root` (for remote media preview).
@@ -116,6 +188,79 @@ impl Files {
     /// Read raw bounded bytes of a standalone regular file by absolute path.
     pub async fn read_bytes_absolute(path: String, max_bytes: u64) -> Result<FileBytes, String> {
         off_thread(move || content::read_bytes_absolute(&path, max_bytes)).await
+    }
+
+    /// Stream bounded raw bytes of a regular file within `root` in 256 KiB chunks.
+    pub fn read_bytes_stream(
+        root: String,
+        path: String,
+        max_bytes: u64,
+    ) -> mpsc::UnboundedReceiver<Result<FileBytesChunk, String>> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        crate::runtime::runtime().spawn(async move {
+            let permit = INTERACTIVE_POOL.acquire().await;
+            let _ = crate::runtime::spawn_blocking(move || {
+                let _permit = permit;
+                match content::regular_file(&root, &path) {
+                    Ok(file) => {
+                        if let Err(err) = range::stream_regular_bytes(&file, max_bytes, &tx) {
+                            let _ = tx.send(Err(err));
+                        }
+                    }
+                    Err(err) => {
+                        let _ = tx.send(Err(err));
+                    }
+                }
+            })
+            .await;
+        });
+        rx
+    }
+
+    /// Stream bounded raw bytes of an absolute regular file in 256 KiB chunks.
+    pub fn read_bytes_absolute_stream(
+        path: String,
+        max_bytes: u64,
+    ) -> mpsc::UnboundedReceiver<Result<FileBytesChunk, String>> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        crate::runtime::runtime().spawn(async move {
+            let permit = INTERACTIVE_POOL.acquire().await;
+            let _ = crate::runtime::spawn_blocking(move || {
+                let _permit = permit;
+                match path::resolve_absolute_file(&path) {
+                    Ok((file, _)) => {
+                        if let Err(err) = range::stream_regular_bytes(&file, max_bytes, &tx) {
+                            let _ = tx.send(Err(err));
+                        }
+                    }
+                    Err(err) => {
+                        let _ = tx.send(Err(err));
+                    }
+                }
+            })
+            .await;
+        });
+        rx
+    }
+
+    /// Create a new UTF-8 file strictly inside `root` without overwriting existing entries.
+    pub async fn create_file(root: String, path: String, text: String) -> Result<FileText, String> {
+        off_thread(move || ops::create_file(&root, &path, text)).await
+    }
+
+    /// Create a new directory strictly inside `root` without overwriting existing entries.
+    pub async fn create_dir(root: String, path: String) -> Result<(), String> {
+        off_thread(move || ops::create_dir(&root, &path)).await
+    }
+
+    /// Rename or move an entry strictly inside `root`.
+    pub async fn rename(root: String, from: String, to: String) -> Result<String, String> {
+        off_thread(move || ops::rename_entry(&root, &from, &to)).await
+    }
+
+    /// Delete a file, symlink, or directory strictly inside `root`.
+    pub async fn delete(root: String, path: String, recursive: bool) -> Result<(), String> {
+        off_thread(move || ops::delete_entry(&root, &path, recursive)).await
     }
 
     /// Replace a text file when its modification time and byte length match.

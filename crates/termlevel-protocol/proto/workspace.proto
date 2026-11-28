@@ -83,6 +83,63 @@ message FileBytes {
   uint64 modified_ms = 4;
 }
 
+message FileBytesChunk {
+  bytes data = 1;
+  string mime = 2;
+  uint64 total_bytes = 3;
+  uint64 modified_ms = 4;
+  bool eof = 5;
+}
+
+message FileStat {
+  bool exists = 1;
+  string kind = 2;
+  uint64 bytes = 3;
+  uint64 modified_ms = 4;
+  bool readonly = 5;
+}
+
+message FilesRangeRequest {
+  string root = 1;
+  string path = 2;
+  uint64 offset = 3;
+  uint64 max_bytes = 4;
+}
+
+message AbsoluteRangeRequest {
+  string path = 1;
+  uint64 offset = 2;
+  uint64 max_bytes = 3;
+}
+
+message FileRangeText {
+  string text = 1;
+  uint64 offset = 2;
+  uint64 next_offset = 3;
+  uint64 total_bytes = 4;
+  uint64 modified_ms = 5;
+  bool binary = 6;
+  bool eof = 7;
+}
+
+message FilesCreateRequest {
+  string root = 1;
+  string path = 2;
+  string text = 3;
+}
+
+message FilesRenameRequest {
+  string root = 1;
+  string from = 2;
+  string to = 3;
+}
+
+message FilesDeleteRequest {
+  string root = 1;
+  string path = 2;
+  bool recursive = 3;
+}
+
 message FilesSaveRequest {
   string root = 1;
   string path = 2;
@@ -135,13 +192,25 @@ message FileWatchEvent {
 }
 
 service FilesService {
+  rpc HomeDir(Empty) returns (StringValue);
   rpc List(FilesListRequest) returns (DirectoryListing);
+  rpc ListAbsolute(AbsolutePathRequest) returns (DirectoryListing);
+  rpc Stat(FilesPathRequest) returns (FileStat);
+  rpc StatAbsolute(AbsolutePathRequest) returns (FileStat);
   rpc Read(FilesPathRequest) returns (FileText);
   rpc ReadAbsolute(AbsolutePathRequest) returns (FileText);
+  rpc ReadRange(FilesRangeRequest) returns (FileRangeText);
+  rpc ReadRangeAbsolute(AbsoluteRangeRequest) returns (FileRangeText);
   rpc ReadBytes(FilesBytesRequest) returns (FileBytes);
   rpc ReadBytesAbsolute(AbsoluteBytesRequest) returns (FileBytes);
+  rpc ReadBytesStream(FilesBytesRequest) returns (stream FileBytesChunk);
+  rpc ReadBytesAbsoluteStream(AbsoluteBytesRequest) returns (stream FileBytesChunk);
   rpc Save(FilesSaveRequest) returns (FileText);
   rpc SaveAbsolute(FilesSaveAbsoluteRequest) returns (FileText);
+  rpc CreateFile(FilesCreateRequest) returns (FileText);
+  rpc CreateDir(FilesPathRequest) returns (Empty);
+  rpc Rename(FilesRenameRequest) returns (StringValue);
+  rpc Delete(FilesDeleteRequest) returns (Empty);
   rpc Absolute(FilesPathRequest) returns (StringValue);
   rpc Relative(FilesRelativeRequest) returns (StringValue);
   rpc ResolveRegularFile(FilesPathRequest) returns (StringValue);

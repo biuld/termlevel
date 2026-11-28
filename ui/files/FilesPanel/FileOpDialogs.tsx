@@ -1,0 +1,161 @@
+import { signal, type Signal } from "nsh";
+import { Input } from "nsh/base";
+import { Action, AppDialog, DialogActions } from "../../shared/controls";
+import { errorMessage, pathDirname } from "../../shared/format";
+import { Type } from "../../shared/type";
+import type { FilesTransport } from "../types";
+
+export type FileOpKind = "new-file" | "new-folder" | "rename" | "delete";
+
+export interface FileOpRequest {
+  kind: FileOpKind;
+  /** Target entry path (or parent directory for new-file / new-folder). */
+  target: string;
+  isDir: boolean;
+}
+
+/**
+ * Coordinates modal dialogs for root-confined file operations (New file,
+ * New folder, Rename, and remote-host Delete) inside `FilesPanel`.
+ */
+export function createFileOpController(input: {
+  root: () => string;
+  transport: () => FilesTransport | undefined;
+  onCreatedFile: (path: string, parent: string) => void;
+  onCreatedDir: (parent: string) => void;
+  onRenamed: (from: string, to: string) => void;
+  onDeleted: (path: string) => void;
+}) {
+  const active: Signal<FileOpRequest | null> = signal(null);
+  const value = signal("");
+  const error = signal("");
+  const busy = signal(false);
+
+  function open(req: FileOpRequest) {
+    active.set(req);
+    error.set("");
+    busy.set(false);
+    if (req.kind === "rename") {
+      const cut = req.target.lastIndexOf("/");
+      value.set(cut >= 0 ? req.target.slice(cut + 1) : req.target);
+    } else {
+      value.set("");
+    }
+  }
+
+  function close() {
+    if (busy()) return;
+    active.set(null);
+    error.set("");
+  }
+
+  async function submit() {
+    const req = active();
+    const transport = input.transport();
+    if (!req || !transport || busy()) return;
+    const root = input.root();
+    error.set("");
+    busy.set(true);
+    try {
+      if (req.kind === "new-file") {
+        const name = value().trim();
+        if (!name) { error.set("Enter a file name."); return; }
+        const rel = req.target ? `${req.target}/${name}` : name;
+        if (!transport.createFile) throw new Error("Creating files is unavailable.");
+        await transport.createFile(root, rel, "");
+        active.set(null);
+        input.onCreatedFile(rel, req.target);
+      } else if (req.kind === "new-folder") {
+        const name = value().trim();
+        if (!name) { error.set("Enter a folder name."); return; }
+        const rel = req.target ? `${req.target}/${name}` : name;
+        if (!transport.createDir) throw new Error("Creating folders is unavailable.");
+        await transport.createDir(root, rel);
+        active.set(null);
+        input.onCreatedDir(req.target);
+      } else if (req.kind === "rename") {
+        const name = value().trim();
+        if (!name) { error.set("Enter a new name."); return; }
+        const parent = pathDirname(req.target);
+        const dest = parent ? `${parent}/${name}` : name;
+        if (!transport.rename) throw new Error("Renaming is unavailable.");
+        const next = await transport.rename(root, req.target, dest);
+        active.set(null);
+        input.onRenamed(req.target, next);
+      } else if (req.kind === "delete") {
+        if (!transport.deleteEntry) throw new Error("Deleting is unavailable.");
+        await transport.deleteEntry(root, req.target, req.isDir);
+        active.set(null);
+        input.onDeleted(req.target);
+      }
+    } catch (failure) {
+      error.set(errorMessage(failure, "The file operation failed."));
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  return { active, value, error, busy, open, close, submit };
+}
+
+export function FileOpDialogs(props: { ctrl: ReturnType<typeof createFileOpController> }) {
+  const { active, value, error, busy, close, submit } = props.ctrl;
+  const req = () => active();
+  const isPrompt = () => {
+    const k = req()?.kind;
+    return k === "new-file" || k === "new-folder" || k === "rename";
+  };
+  const title = () => {
+    switch (req()?.kind) {
+      case "new-file": return "New file";
+      case "new-folder": return "New folder";
+      case "rename": return "Rename";
+      default: return "";
+    }
+  };
+  const placeholder = () => {
+    switch (req()?.kind) {
+      case "new-file": return "File name";
+      case "new-folder": return "Folder name";
+      default: return "New name";
+    }
+  };
+  const confirmLabel = () => {
+    if (busy()) return "Working…";
+    switch (req()?.kind) {
+      case "new-file": return "Create file";
+      case "new-folder": return "Create folder";
+      default: return "Rename";
+    }
+  };
+
+  return <>
+    <AppDialog open={isPrompt()} label={title()} title={title()} frame="w-[380px]" dismiss={close}>
+      <If when={!!req()?.target && req()?.kind !== "rename"}>
+        <Type role="caption">{`Inside ${req()!.target}`}</Type>
+      </If>
+      <Input testID="files-op-input" value={value()}
+        onChange={({ value: next }) => value.set(next)}
+        onSubmit={() => { void submit(); }}
+        placeholder={placeholder()} accessibilityLabel={placeholder()} autoFocus
+        class="h-(--height-input) rounded-(--radius-control) border border-sidebar-border bg-sidebar px-3 text-(length:--text-body)" />
+      <If when={!!error()}><Type role="caption" tone="destructive">{error()}</Type></If>
+      <DialogActions>
+        <Action onPress={close}>Cancel</Action>
+        <Action primary testID="files-op-confirm" onPress={() => { void submit(); }}>{confirmLabel()}</Action>
+      </DialogActions>
+    </AppDialog>
+
+    <AppDialog open={req()?.kind === "delete"} label="Delete entry" role="alertdialog" frame="w-[380px]"
+      title={req()?.isDir ? "Delete this folder permanently?" : "Delete this file permanently?"}
+      description={req()?.target ?? ""} dismiss={close}>
+      <If when={!!error()}><Type role="caption" tone="destructive">{error()}</Type></If>
+      <DialogActions>
+        <Action onPress={close}>Cancel</Action>
+        <Action destructive testID="files-delete-confirm" onPress={() => { void submit(); }}>
+          {busy() ? "Deleting…" : "Delete"}
+        </Action>
+      </DialogActions>
+    </AppDialog>
+  </>;
+}

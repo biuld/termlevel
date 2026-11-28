@@ -1,14 +1,16 @@
-//! Unary `FilesService` gRPC calls.
+//! Unary and streaming `FilesService` gRPC calls.
 
 use super::{preview_cache, run_async_on};
 use crate::{
     core_client::transport::files_client,
-    files::{DirectoryListing, FileEntry, FileText},
+    files::{DirectoryListing, FileEntry, FileRangeText, FileStat, FileText},
 };
 use termlevel_protocol::pb::{
-    AbsoluteBytesRequest, AbsolutePathRequest, FilesBytesRequest, FilesListRequest,
-    FilesPathRequest, FilesRelativeRequest, FilesSaveAbsoluteRequest, FilesSaveRequest,
+    AbsoluteBytesRequest, AbsolutePathRequest, AbsoluteRangeRequest, Empty, FilesBytesRequest,
+    FilesCreateRequest, FilesDeleteRequest, FilesListRequest, FilesPathRequest, FilesRangeRequest,
+    FilesRelativeRequest, FilesRenameRequest, FilesSaveAbsoluteRequest, FilesSaveRequest,
 };
+use tokio_stream::StreamExt;
 
 fn from_pb_listing(pb: termlevel_protocol::pb::DirectoryListing) -> DirectoryListing {
     DirectoryListing {
@@ -37,6 +39,39 @@ fn from_pb_file_text(pb: termlevel_protocol::pb::FileText) -> FileText {
     }
 }
 
+fn from_pb_stat(pb: termlevel_protocol::pb::FileStat) -> FileStat {
+    FileStat {
+        exists: pb.exists,
+        kind: pb.kind,
+        bytes: pb.bytes,
+        modified_ms: pb.modified_ms,
+        readonly: pb.readonly,
+    }
+}
+
+fn from_pb_range(pb: termlevel_protocol::pb::FileRangeText) -> FileRangeText {
+    FileRangeText {
+        text: pb.text,
+        offset: pb.offset,
+        next_offset: pb.next_offset,
+        total_bytes: pb.total_bytes,
+        modified_ms: pb.modified_ms,
+        binary: pb.binary,
+        eof: pb.eof,
+    }
+}
+
+pub(crate) async fn home_dir(host_id: Option<String>) -> Result<String, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        files_client(ch)
+            .home_dir(Empty {})
+            .await
+            .map(|r| r.into_inner().value)
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
 pub(crate) async fn list(
     root: String,
     directory: String,
@@ -47,6 +82,49 @@ pub(crate) async fn list(
             .list(FilesListRequest { root, directory })
             .await
             .map(|r| from_pb_listing(r.into_inner()))
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn list_absolute(
+    path: String,
+    host_id: Option<String>,
+) -> Result<DirectoryListing, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        files_client(ch)
+            .list_absolute(AbsolutePathRequest { path })
+            .await
+            .map(|r| from_pb_listing(r.into_inner()))
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn stat(
+    root: String,
+    path: String,
+    host_id: Option<String>,
+) -> Result<FileStat, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        files_client(ch)
+            .stat(FilesPathRequest { root, path })
+            .await
+            .map(|r| from_pb_stat(r.into_inner()))
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn stat_absolute(
+    path: String,
+    host_id: Option<String>,
+) -> Result<FileStat, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        files_client(ch)
+            .stat_absolute(AbsolutePathRequest { path })
+            .await
+            .map(|r| from_pb_stat(r.into_inner()))
             .map_err(|e| e.message().to_owned())
     })
     .await
@@ -201,8 +279,117 @@ pub(crate) async fn terminal_directory(
     .await
 }
 
-/// Fetch bounded media bytes from a remote daemon and cache them in a local
-/// temp directory so NSH's native `Image`/`Video` view can load a `file://` URL.
+pub(crate) async fn read_range(
+    root: String,
+    path: String,
+    offset: u64,
+    max_bytes: u64,
+    host_id: Option<String>,
+) -> Result<FileRangeText, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        files_client(ch)
+            .read_range(FilesRangeRequest {
+                root,
+                path,
+                offset,
+                max_bytes,
+            })
+            .await
+            .map(|r| from_pb_range(r.into_inner()))
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn read_range_absolute(
+    path: String,
+    offset: u64,
+    max_bytes: u64,
+    host_id: Option<String>,
+) -> Result<FileRangeText, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        files_client(ch)
+            .read_range_absolute(AbsoluteRangeRequest {
+                path,
+                offset,
+                max_bytes,
+            })
+            .await
+            .map(|r| from_pb_range(r.into_inner()))
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn create_file(
+    root: String,
+    path: String,
+    text: String,
+    host_id: Option<String>,
+) -> Result<FileText, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        files_client(ch)
+            .create_file(FilesCreateRequest { root, path, text })
+            .await
+            .map(|r| from_pb_file_text(r.into_inner()))
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn create_dir(
+    root: String,
+    path: String,
+    host_id: Option<String>,
+) -> Result<(), String> {
+    run_async_on(host_id, move |ch, _| async move {
+        files_client(ch)
+            .create_dir(FilesPathRequest { root, path })
+            .await
+            .map(|_| ())
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn rename(
+    root: String,
+    from: String,
+    to: String,
+    host_id: Option<String>,
+) -> Result<String, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        files_client(ch)
+            .rename(FilesRenameRequest { root, from, to })
+            .await
+            .map(|r| r.into_inner().value)
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn delete(
+    root: String,
+    path: String,
+    recursive: bool,
+    host_id: Option<String>,
+) -> Result<(), String> {
+    run_async_on(host_id, move |ch, _| async move {
+        files_client(ch)
+            .delete(FilesDeleteRequest {
+                root,
+                path,
+                recursive,
+            })
+            .await
+            .map(|_| ())
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+/// Stream bounded media bytes from a remote daemon in 256 KiB chunks and cache
+/// them in a local temp directory so NSH's `Image`/`Video` view can load a `file://` URL.
 pub(crate) async fn preview_remote(
     host_id: String,
     root: String,
@@ -210,49 +397,82 @@ pub(crate) async fn preview_remote(
 ) -> Result<String, String> {
     let cache_host = host_id.clone();
     let cache_path = format!("{root}/{path}");
-    let resp = run_async_on(Some(host_id), move |ch, _| async move {
-        files_client(ch)
-            .read_bytes(FilesBytesRequest {
-                root,
-                path,
-                max_bytes: 0,
-            })
-            .await
-            .map(|r| r.into_inner())
-            .map_err(|e| e.message().to_owned())
-    })
-    .await?;
+    let (mime, modified_ms, total_bytes, data) =
+        run_async_on(Some(host_id), move |ch, _| async move {
+            let mut stream = files_client(ch)
+                .read_bytes_stream(FilesBytesRequest {
+                    root,
+                    path,
+                    max_bytes: 0,
+                })
+                .await
+                .map_err(|e| e.message().to_owned())?
+                .into_inner();
+            collect_bytes_stream(&mut stream).await
+        })
+        .await?;
     preview_cache::store_and_url(
         &cache_host,
         &cache_path,
-        &resp.mime,
-        resp.modified_ms,
-        resp.bytes,
-        &resp.data,
+        &mime,
+        modified_ms,
+        total_bytes,
+        &data,
     )
 }
 
-/// Fetch bounded media bytes by absolute remote path and return a local `file://` URL.
+/// Stream bounded media bytes by absolute remote path and return a local `file://` URL.
 pub(crate) async fn preview_remote_absolute(
     host_id: String,
     path: String,
 ) -> Result<String, String> {
     let cache_host = host_id.clone();
     let cache_path = path.clone();
-    let resp = run_async_on(Some(host_id), move |ch, _| async move {
-        files_client(ch)
-            .read_bytes_absolute(AbsoluteBytesRequest { path, max_bytes: 0 })
-            .await
-            .map(|r| r.into_inner())
-            .map_err(|e| e.message().to_owned())
-    })
-    .await?;
+    let (mime, modified_ms, total_bytes, data) =
+        run_async_on(Some(host_id), move |ch, _| async move {
+            let mut stream = files_client(ch)
+                .read_bytes_absolute_stream(AbsoluteBytesRequest { path, max_bytes: 0 })
+                .await
+                .map_err(|e| e.message().to_owned())?
+                .into_inner();
+            collect_bytes_stream(&mut stream).await
+        })
+        .await?;
     preview_cache::store_and_url(
         &cache_host,
         &cache_path,
-        &resp.mime,
-        resp.modified_ms,
-        resp.bytes,
-        &resp.data,
+        &mime,
+        modified_ms,
+        total_bytes,
+        &data,
     )
+}
+
+async fn collect_bytes_stream(
+    stream: &mut tonic::Streaming<termlevel_protocol::pb::FileBytesChunk>,
+) -> Result<(String, u64, u64, Vec<u8>), String> {
+    let mut mime = String::new();
+    let mut modified_ms = 0u64;
+    let mut total_bytes = 0u64;
+    let mut data = Vec::new();
+    while let Some(item) = stream.next().await {
+        let chunk = item.map_err(|e| e.message().to_owned())?;
+        if mime.is_empty() && !chunk.mime.is_empty() {
+            mime = chunk.mime;
+        }
+        if chunk.modified_ms > 0 {
+            modified_ms = chunk.modified_ms;
+        }
+        if chunk.total_bytes > 0 {
+            total_bytes = chunk.total_bytes;
+        }
+        data.extend_from_slice(&chunk.data);
+        if chunk.eof {
+            break;
+        }
+    }
+    if total_bytes == 0 {
+        total_bytes = data.len() as u64;
+    }
+    Ok((mime, modified_ms, total_bytes, data))
 }

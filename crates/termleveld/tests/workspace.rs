@@ -144,7 +144,12 @@ async fn daemon_hosts_files_watch_search_git_and_cleans_up_on_disconnect() {
         .await
         .unwrap()
         .into_inner();
-    assert_eq!(saved.text, "updated content\n");
+    assert!(saved.text.is_empty());
+    assert_eq!(saved.bytes, 16);
+    assert_eq!(
+        std::fs::read_to_string(&sample).unwrap(),
+        "updated content\n"
+    );
 
     let stale = files
         .save(FilesSaveRequest {

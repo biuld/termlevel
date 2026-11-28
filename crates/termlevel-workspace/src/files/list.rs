@@ -39,7 +39,24 @@ pub(crate) fn list_dir(root: &str, relative: &str) -> Result<DirectoryListing, S
     } else {
         return Err("The path is not a folder.".into());
     };
-    let read = match std::fs::read_dir(&directory) {
+    enumerate_dir(&directory)
+}
+
+/// Lists an absolute directory (expanding `~`) for remote directory/file picking.
+pub(crate) fn list_absolute_dir(absolute: &str) -> Result<DirectoryListing, String> {
+    if absolute.trim().is_empty() || absolute.contains('\0') {
+        return Err("The path is not valid.".into());
+    }
+    let directory = crate::paths::canonical_dir(
+        absolute,
+        |_, _| "The folder is unavailable.".to_owned(),
+        |_| "The path is not a folder.".to_owned(),
+    )?;
+    enumerate_dir(&directory)
+}
+
+fn enumerate_dir(directory: &std::path::Path) -> Result<DirectoryListing, String> {
+    let read = match std::fs::read_dir(directory) {
         Ok(read) => read,
         Err(_) => return Ok(unreadable("The folder cannot be read.")),
     };

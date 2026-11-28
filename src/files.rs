@@ -39,12 +39,37 @@ pub struct FileText {
     pub modified_ms: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct FileStat {
+    pub exists: bool,
+    pub kind: String,
+    pub bytes: u64,
+    pub modified_ms: u64,
+    pub readonly: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct FileRangeText {
+    pub text: String,
+    pub offset: u64,
+    pub next_offset: u64,
+    pub total_bytes: u64,
+    pub modified_ms: u64,
+    pub binary: bool,
+    pub eof: bool,
+}
+
 /// File view operations. Paths are relative to the group directory.
 #[module]
 pub struct Files;
 
 #[module]
 impl Files {
+    /// Resolve the target host's home directory (`~`).
+    pub async fn home_dir(host_id: Option<String>) -> Result<String, String> {
+        rpc::home_dir(host_id).await
+    }
+
     /// One directory level under `root`. `directory` is relative and may be empty.
     pub async fn list(
         root: String,
@@ -52,6 +77,28 @@ impl Files {
         host_id: Option<String>,
     ) -> Result<DirectoryListing, String> {
         rpc::list(root, directory, host_id).await
+    }
+
+    /// One directory level at an arbitrary absolute path on the target host.
+    pub async fn list_absolute(
+        path: String,
+        host_id: Option<String>,
+    ) -> Result<DirectoryListing, String> {
+        rpc::list_absolute(path, host_id).await
+    }
+
+    /// Metadata probe for an entry inside `root`.
+    pub async fn stat(
+        root: String,
+        path: String,
+        host_id: Option<String>,
+    ) -> Result<FileStat, String> {
+        rpc::stat(root, path, host_id).await
+    }
+
+    /// Metadata probe for an absolute path on the target host.
+    pub async fn stat_absolute(path: String, host_id: Option<String>) -> Result<FileStat, String> {
+        rpc::stat_absolute(path, host_id).await
     }
 
     /// Read a text file, or report that it is binary or larger than 2 MiB.
@@ -66,6 +113,66 @@ impl Files {
     /// Read a standalone text file by absolute path, without group confinement.
     pub async fn read_absolute(path: String, host_id: Option<String>) -> Result<FileText, String> {
         rpc::read_absolute(path, host_id).await
+    }
+
+    /// Read a bounded UTF-8 byte range inside `root` (for large read-only previews).
+    pub async fn read_range(
+        root: String,
+        path: String,
+        offset: u64,
+        max_bytes: u64,
+        host_id: Option<String>,
+    ) -> Result<FileRangeText, String> {
+        rpc::read_range(root, path, offset, max_bytes, host_id).await
+    }
+
+    /// Read a bounded UTF-8 byte range of an absolute file on the target host.
+    pub async fn read_range_absolute(
+        path: String,
+        offset: u64,
+        max_bytes: u64,
+        host_id: Option<String>,
+    ) -> Result<FileRangeText, String> {
+        rpc::read_range_absolute(path, offset, max_bytes, host_id).await
+    }
+
+    /// Create a new UTF-8 file strictly inside `root`.
+    pub async fn create_file(
+        root: String,
+        path: String,
+        text: String,
+        host_id: Option<String>,
+    ) -> Result<FileText, String> {
+        rpc::create_file(root, path, text, host_id).await
+    }
+
+    /// Create a new folder strictly inside `root`.
+    pub async fn create_dir(
+        root: String,
+        path: String,
+        host_id: Option<String>,
+    ) -> Result<(), String> {
+        rpc::create_dir(root, path, host_id).await
+    }
+
+    /// Rename or move an entry strictly inside `root`.
+    pub async fn rename(
+        root: String,
+        from: String,
+        to: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::rename(root, from, to, host_id).await
+    }
+
+    /// Delete an entry strictly inside `root` (used for remote hosts after confirmation).
+    pub async fn delete(
+        root: String,
+        path: String,
+        recursive: bool,
+        host_id: Option<String>,
+    ) -> Result<(), String> {
+        rpc::delete(root, path, recursive, host_id).await
     }
 
     /// Replace a text file when its modification time is still `modified_ms`.

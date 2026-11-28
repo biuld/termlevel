@@ -69,7 +69,7 @@ fn read_regular_bytes(file: &Path, requested_max: u64) -> Result<FileBytes, Stri
     })
 }
 
-fn infer_mime(file: &Path) -> &'static str {
+pub(crate) fn infer_mime(file: &Path) -> &'static str {
     let ext = file
         .extension()
         .and_then(|e| e.to_str())
@@ -249,7 +249,7 @@ fn regular_file_with_meta(
     Ok((path, meta))
 }
 
-fn modified_ms(meta: &std::fs::Metadata) -> u64 {
+pub(crate) fn modified_ms(meta: &std::fs::Metadata) -> u64 {
     meta.modified()
         .ok()
         .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())

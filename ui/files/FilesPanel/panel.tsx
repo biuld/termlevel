@@ -20,6 +20,7 @@ import {
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
 import { createDirectoryTreeController } from "./directory-tree";
 import { EditorSidebar } from "./EditorSidebar";
+import { createFileOpController, FileOpDialogs } from "./FileOpDialogs";
 import { createEditorTabOrder } from "./tab-order";
 import { createTreeRevealController } from "./tree-reveal";
 
@@ -284,10 +285,46 @@ export function FilesPanel(props: {
     if (props.transport) void run("Could not copy path", async () => { await Clipboard.writeText(await props.transport!.absolute(props.root, path)); });
   };
 
+  const fileOps = createFileOpController({
+    root: () => props.root,
+    transport: () => props.transport,
+    onCreatedFile: (rel, parent) => {
+      treeCtrl.reloadDirectory(parent);
+      tabOrder.clearActiveVirtual();
+      props.onOpenTab(rel);
+    },
+    onCreatedDir: (parent) => treeCtrl.reloadDirectory(parent),
+    onRenamed: (from, to) => {
+      if (props.openTabs.includes(from)) {
+        buffers.discard(from);
+        props.onCloseTab(from);
+        props.onOpenTab(to);
+      }
+      treeCtrl.reloadDirectory(pathDirname(from));
+      const nextParent = pathDirname(to);
+      if (nextParent !== pathDirname(from)) treeCtrl.reloadDirectory(nextParent);
+    },
+    onDeleted: (path) => {
+      if (props.openTabs.includes(path)) {
+        buffers.discard(path);
+        props.onCloseTab(path);
+      }
+      treeCtrl.reloadDirectory(pathDirname(path));
+    },
+  });
+
   function menu(path: string, at?: { x: number; y: number }) {
     if (!props.transport) return;
     const remote = isRemote();
+    const item = treeCtrl.tree().entries.get(path);
+    const isDir = item?.kind === "directory";
+    const targetDir = isDir ? path : pathDirname(path);
+    const hasMutate = !!(props.transport.createFile || props.transport.createDir || props.transport.rename);
     void Menu.popup([
+      ...(props.transport.createFile ? [{ label: "New file…", onSelect: () => fileOps.open({ kind: "new-file", target: targetDir, isDir: false }) }] : []),
+      ...(props.transport.createDir ? [{ label: "New folder…", onSelect: () => fileOps.open({ kind: "new-folder", target: targetDir, isDir: true }) }] : []),
+      ...(props.transport.rename ? [{ label: "Rename…", onSelect: () => fileOps.open({ kind: "rename", target: path, isDir }) }] : []),
+      ...(hasMutate ? [{ type: "separator" as const }] : []),
       ...(!remote ? [
         { label: "Reveal in Finder", onSelect: () => revealInFinder(path) },
         { label: "Open with default app", onSelect: () => openWithDefaultApp(path) },
@@ -297,6 +334,9 @@ export function FilesPanel(props: {
       ...(!remote ? [
         { type: "separator" as const },
         { label: "Move to Trash", destructive: true, onSelect: () => { trashPath.set(path); confirmTrash.set(true); } },
+      ] : props.transport.deleteEntry ? [
+        { type: "separator" as const },
+        { label: "Delete…", destructive: true, onSelect: () => fileOps.open({ kind: "delete", target: path, isDir }) },
       ] : []),
     ], at);
   }
@@ -413,5 +453,6 @@ export function FilesPanel(props: {
         }}>Move to Trash</Action>
       </DialogActions>
     </AppDialog>
+    <FileOpDialogs ctrl={fileOps} />
   </View>;
 }
