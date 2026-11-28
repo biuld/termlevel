@@ -1,10 +1,11 @@
-import { cleanup, colorScheme, computed, effect, Scroll, signal, untracked, Video, View } from "nsh";
-import { TextView, type TextViewBlock, type TextViewCustomNode, type TextViewDocument, type TextViewImage, type TextViewInline } from "nsh/base";
+import { batch, cleanup, colorScheme, computed, effect, Scroll, signal, untracked, Video, View } from "nsh";
+import { TextView, type TextViewCustomNode, type TextViewDocument, type TextViewImage } from "nsh/base";
 import { Mermaid } from "termlevel/native";
 import { Action } from "../shared/controls";
 import { Type } from "../shared/type";
 import { ImageLightbox, ZoomableImageView, type LightboxImage } from "./ImageViewer";
 import { MarkdownFigure, MermaidCard, type MermaidBlockState } from "./MarkdownMedia";
+import { collectLightboxGallery } from "./preview-gallery";
 import {
   collectDocumentImages,
   isLocalImageReference,
@@ -31,93 +32,6 @@ export function previewKind(path: string): PreviewKind {
   if (["html", "htm"].includes(extension)) return "html";
   if (["mmd", "mermaid"].includes(extension)) return "mermaid";
   return "text";
-}
-
-function collectLightboxGallery(
-  doc: TextViewDocument,
-  docPath: string,
-  resolvedImages: ReadonlyMap<string, string>,
-  failedImages: ReadonlySet<string>,
-  mermaidStates: ReadonlyMap<string, MermaidBlockState>,
-): LightboxImage[] {
-  const seen = new Set<string>();
-  const out: LightboxImage[] = [];
-
-  const push = (item: LightboxImage) => {
-    if (!item.src || seen.has(item.src)) return;
-    seen.add(item.src);
-    out.push(item);
-  };
-
-  const walkInlines = (inlines: readonly TextViewInline[] | undefined) => {
-    if (!inlines) return;
-    for (const node of inlines) {
-      if (node.type === "image") {
-        const mapped = resolvedImages.get(node.src);
-        if (!mapped && (isLocalImageReference(node.src) || failedImages.has(node.src))) continue;
-        const localPath = mapped && docPath ? resolveDocumentImagePath(docPath, node.src) ?? undefined : undefined;
-        push({ src: mapped ?? node.src, alt: node.alt, title: node.title, localPath });
-      } else if ("content" in node && node.content) {
-        walkInlines(node.content);
-      }
-    }
-  };
-
-  const walkBlocks = (blocks: readonly TextViewBlock[] | undefined) => {
-    if (!blocks) return;
-    for (const block of blocks) {
-      switch (block.type) {
-        case "paragraph":
-        case "heading":
-          walkInlines(block.content);
-          break;
-        case "blockquote":
-          walkBlocks(block.children);
-          break;
-        case "list":
-          for (const item of block.items) walkBlocks(item.children);
-          break;
-        case "table":
-          for (const cell of block.head) walkInlines(cell.content);
-          if (block.rows) for (const row of block.rows) for (const cell of row) walkInlines(cell.content);
-          break;
-        case "details":
-          walkInlines(block.summary);
-          walkBlocks(block.children);
-          break;
-        case "custom":
-          if (block.name === "figure") {
-            const rawSrc = block.attributes?.rawSrc ?? "";
-            if (!rawSrc || failedImages.has(rawSrc)) break;
-            const mapped = resolvedImages.get(rawSrc);
-            if (!mapped && isLocalImageReference(rawSrc)) break;
-            const localPath = mapped && docPath ? resolveDocumentImagePath(docPath, rawSrc) ?? undefined : undefined;
-            push({
-              src: mapped ?? rawSrc,
-              alt: block.attributes?.alt,
-              title: block.attributes?.title,
-              localPath,
-            });
-          } else if (block.name === "mermaid") {
-            const code = block.text ?? "";
-            const state = mermaidStates.get(code);
-            if (state?.status === "ready") {
-              push({ src: state.rendered.uri, alt: block.attributes?.label || "Mermaid diagram" });
-            }
-          } else {
-            walkInlines(block.content);
-            walkBlocks(block.children);
-          }
-          break;
-        default:
-          break;
-      }
-    }
-  };
-
-  walkBlocks(doc.blocks);
-  if (doc.footnotes) for (const footnote of doc.footnotes) walkBlocks(footnote.children);
-  return out;
 }
 
 export function FilePreview(props: {
@@ -161,14 +75,18 @@ export function FilePreview(props: {
     return null;
   });
 
-  const markImageFailed = (rawSrc: string) => {
-    failedImages.update((current) => {
-      if (current.has(rawSrc)) return current;
-      const next = new Set(current);
-      next.add(rawSrc);
-      return next;
-    });
-  };
+  const promotedDocument = computed<TextViewDocument | null>(() => {
+    const doc = parsedDocument();
+    if (!doc) return null;
+    return promoteMermaidBlocks(promoteBlockImages(doc));
+  });
+
+  // Only inline images left after figure promotion need AST URL rewriting.
+  const hasInlineLocalImages = computed(() => {
+    const doc = promotedDocument();
+    if (!doc) return false;
+    return collectDocumentImages(doc).some((img) => isLocalImageReference(img.src));
+  });
 
   effect(() => {
     const doc = parsedDocument();
@@ -180,41 +98,99 @@ export function FilePreview(props: {
       generation++;
       attemptedImages = new Set<string>();
       untracked(() => {
-        if (resolvedImages().size > 0) resolvedImages.set(new Map());
-        if (failedImages().size > 0) failedImages.set(new Set());
+        batch(() => {
+          if (resolvedImages().size > 0) resolvedImages.set(new Map());
+          if (failedImages().size > 0) failedImages.set(new Set());
+        });
       });
     }
     if (!doc) return;
     const images = collectDocumentImages(doc);
-    const tokenId = generation;
+    const activeSources = new Set(images.map((image) => image.src));
+    // Prune image entries removed during edits so caches stay bounded.
+    untracked(() => {
+      for (const key of attemptedImages) {
+        if (!activeSources.has(key)) attemptedImages.delete(key);
+      }
+      const curResolved = resolvedImages();
+      if ([...curResolved.keys()].some((key) => !activeSources.has(key))) {
+        const pruned = new Map<string, string>();
+        for (const [k, v] of curResolved) if (activeSources.has(k)) pruned.set(k, v);
+        resolvedImages.set(pruned);
+      }
+      const curFailed = failedImages();
+      if ([...curFailed].some((key) => !activeSources.has(key))) {
+        const pruned = new Set<string>();
+        for (const k of curFailed) if (activeSources.has(k)) pruned.add(k);
+        failedImages.set(pruned);
+      }
+    });
+
+    const pendingTargets: Array<{ rawSrc: string; targetPath: string }> = [];
+    const immediateFailed: string[] = [];
     for (const image of images) {
       const rawSrc = image.src;
       if (attemptedImages.has(rawSrc) || !isLocalImageReference(rawSrc)) continue;
       attemptedImages.add(rawSrc);
       const targetPath = docPath ? resolveDocumentImagePath(docPath, rawSrc) : null;
       if (!targetPath || !resolver) {
-        markImageFailed(rawSrc);
+        immediateFailed.push(rawSrc);
         continue;
       }
-      const pending = resolver(targetPath);
-      if (!pending) {
-        markImageFailed(rawSrc);
-        continue;
-      }
-      void pending.then((url) => {
-        if (!alive || tokenId !== generation) return;
-        if (!url) { markImageFailed(rawSrc); return; }
-        resolvedImages.update((current) => {
-          if (current.get(rawSrc) === url) return current;
-          const next = new Map(current);
-          next.set(rawSrc, url);
-          return next;
-        });
-      }).catch(() => {
-        if (!alive || tokenId !== generation) return;
-        markImageFailed(rawSrc);
+      pendingTargets.push({ rawSrc, targetPath });
+    }
+    if (immediateFailed.length > 0) {
+      failedImages.update((current) => {
+        const next = new Set(current);
+        for (const rawSrc of immediateFailed) next.add(rawSrc);
+        return next;
       });
     }
+    if (pendingTargets.length === 0 || !resolver) return;
+
+    const tokenId = generation;
+    // Resolve local images with bounded concurrency (2) and flush updates in a
+    // single batch so multi-image documents do not flood INTERACTIVE_POOL or
+    // trigger O(N^2) TextView AST rewrites.
+    void (async () => {
+      const found = new Map<string, string>();
+      const failed: string[] = [];
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < pendingTargets.length && alive && tokenId === generation) {
+          const item = pendingTargets[cursor++];
+          try {
+            const pending = resolver(item.targetPath);
+            const url = pending ? await pending : "";
+            if (!alive || tokenId !== generation) return;
+            if (url) found.set(item.rawSrc, url);
+            else failed.push(item.rawSrc);
+          } catch {
+            if (!alive || tokenId !== generation) return;
+            failed.push(item.rawSrc);
+          }
+        }
+      };
+      const workers = Math.min(2, pendingTargets.length);
+      await Promise.all(Array.from({ length: workers }, () => worker()));
+      if (!alive || tokenId !== generation) return;
+      batch(() => {
+        if (found.size > 0) {
+          resolvedImages.update((current) => {
+            const next = new Map(current);
+            for (const [k, v] of found) next.set(k, v);
+            return next;
+          });
+        }
+        if (failed.length > 0) {
+          failedImages.update((current) => {
+            const next = new Set(current);
+            for (const k of failed) next.add(k);
+            return next;
+          });
+        }
+      });
+    })();
   });
 
   effect(() => {
@@ -231,72 +207,110 @@ export function FilePreview(props: {
     }
     if (!doc) return;
     const blocks = collectMermaidBlocks(doc);
-    const tokenId = mermaidGen;
-    for (const code of blocks) {
-      if (attemptedMermaid.has(code)) continue;
-      attemptedMermaid.add(code);
-      untracked(() => {
-        mermaidStates.update((current) => {
-          if (current.has(code)) return current;
-          const next = new Map(current);
+    const activeBlocks = new Set(blocks);
+    const toRender: string[] = [];
+    untracked(() => {
+      for (const code of attemptedMermaid) {
+        if (!activeBlocks.has(code)) attemptedMermaid.delete(code);
+      }
+      const current = mermaidStates();
+      let changed = [...current.keys()].some((code) => !activeBlocks.has(code));
+      const next = new Map<string, MermaidBlockState>();
+      for (const [k, v] of current) {
+        if (activeBlocks.has(k)) next.set(k, v);
+      }
+      for (const code of blocks) {
+        if (attemptedMermaid.has(code)) continue;
+        attemptedMermaid.add(code);
+        toRender.push(code);
+        if (!next.has(code)) {
           next.set(code, { status: "loading" });
-          return next;
-        });
+          changed = true;
+        }
+      }
+      if (changed) mermaidStates.set(next);
+    });
+    if (toRender.length === 0) return;
+
+    const tokenId = mermaidGen;
+    const pendingUpdates = new Map<string, MermaidBlockState>();
+    let flushScheduled = false;
+    const flush = () => {
+      flushScheduled = false;
+      if (!alive || tokenId !== mermaidGen || pendingUpdates.size === 0) return;
+      const updates = new Map(pendingUpdates);
+      pendingUpdates.clear();
+      mermaidStates.update((current) => {
+        const next = new Map(current);
+        for (const [k, v] of updates) next.set(k, v);
+        return next;
       });
+    };
+    const scheduleUpdate = (code: string, state: MermaidBlockState) => {
+      pendingUpdates.set(code, state);
+      if (!flushScheduled) {
+        flushScheduled = true;
+        queueMicrotask(flush);
+      }
+    };
+    for (const code of toRender) {
       void renderMermaidSvg(code, dark).then((svg) => {
         if (!alive || tokenId !== mermaidGen || !svg) return;
-        const rendered = toRenderedMermaid(svg);
-        mermaidStates.update((current) => {
-          const next = new Map(current);
-          next.set(code, { status: "ready", rendered });
-          return next;
-        });
+        scheduleUpdate(code, { status: "ready", rendered: toRenderedMermaid(svg) });
       }).catch((err: unknown) => {
         if (!alive || tokenId !== mermaidGen) return;
         const message = err instanceof Error ? err.message : String(err || "Could not render Mermaid diagram.");
-        mermaidStates.update((current) => {
-          const next = new Map(current);
-          next.set(code, { status: "error", message });
-          return next;
-        });
+        scheduleUpdate(code, { status: "error", message });
       });
     }
   });
+
+  let standaloneScope = "";
+  let standaloneTimer: ReturnType<typeof setTimeout> | null = null;
+  cleanup(() => { if (standaloneTimer) clearTimeout(standaloneTimer); });
 
   effect(() => {
     const kind = props.kind;
     const source = props.text;
     const dark = colorScheme() === "dark";
+    const scope = `${props.filePath ?? ""}\0${dark ? "dark" : "light"}`;
     const tokenId = ++standaloneGen;
+    if (standaloneTimer) {
+      clearTimeout(standaloneTimer);
+      standaloneTimer = null;
+    }
     if (kind !== "mermaid") {
+      standaloneScope = "";
       untracked(() => {
         if (standaloneMermaidUri()) standaloneMermaidUri.set("");
         if (standaloneMermaidError()) standaloneMermaidError.set("");
       });
       return;
     }
-    untracked(() => { standaloneMermaidError.set(""); });
-    void renderMermaidSvg(source, dark).then((svg) => {
-      if (!alive || tokenId !== standaloneGen) return;
-      standaloneMermaidUri.set(toRenderedMermaid(svg).uri);
-      standaloneMermaidError.set("");
-    }).catch((err: unknown) => {
-      if (!alive || tokenId !== standaloneGen) return;
-      standaloneMermaidUri.set("");
-      standaloneMermaidError.set(err instanceof Error ? err.message : String(err || "Could not render Mermaid diagram."));
-    });
+    const immediate = scope !== standaloneScope || !untracked(standaloneMermaidUri);
+    standaloneScope = scope;
+    const run = () => {
+      standaloneTimer = null;
+      untracked(() => { standaloneMermaidError.set(""); });
+      void renderMermaidSvg(source, dark).then((svg) => {
+        if (!alive || tokenId !== standaloneGen) return;
+        standaloneMermaidUri.set(toRenderedMermaid(svg).uri);
+        standaloneMermaidError.set("");
+      }).catch((err: unknown) => {
+        if (!alive || tokenId !== standaloneGen) return;
+        standaloneMermaidUri.set("");
+        standaloneMermaidError.set(err instanceof Error ? err.message : String(err || "Could not render Mermaid diagram."));
+      });
+    };
+    if (immediate) run();
+    else standaloneTimer = setTimeout(run, 120);
   });
 
-  const promotedDocument = computed<TextViewDocument | null>(() => {
-    const doc = parsedDocument();
-    if (!doc) return null;
-    return promoteMermaidBlocks(promoteBlockImages(doc));
-  });
-
-  // Only inline images (not promoted to figures) still need URL rewriting in the document AST.
+  // Skip the AST rewrite pass altogether when every local image was already promoted to a figure.
   const document = computed<TextViewDocument | null>(() => {
     const doc = promotedDocument();
-    return doc ? rewriteDocumentImages(doc, resolvedImages()) : null;
+    if (!doc) return null;
+    return hasInlineLocalImages() ? rewriteDocumentImages(doc, resolvedImages()) : doc;
   });
 
   const documentImages = computed<LightboxImage[]>(() => {
