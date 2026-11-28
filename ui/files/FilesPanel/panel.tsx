@@ -449,6 +449,10 @@ export function FilesPanel(props: {
               props.onSelectTab(id);
             }
           }}
+          onOpenTab={(path) => {
+            activeVirtual.set(null);
+            props.onOpenTab(path);
+          }}
           onReorderTabs={(ids) => {
             props.onReorderTabs(ids.filter((id) => !isVirtualTab(id)));
             virtualTabs.set(ids.filter((id) => isVirtualTab(id)));

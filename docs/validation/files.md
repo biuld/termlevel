@@ -11,6 +11,11 @@
 | 2026-11-28 | Zed-style History tab, Changed files tree view, and tab-bar alignment |
 | 2026-11-28 | Editor leave guards, lazy buffers, Rust backend pools, and unified Git polling |
 | 2026-11-28 | Bundled Material Icon Theme file and folder icons |
+| 2026-11-28 | Centered bounded reading column for Markdown and HTML previews |
+| 2026-11-28 | Relative local image resolution in Markdown and HTML previews |
+| 2026-11-28 | Zoomable image preview tabs and Markdown/HTML image Lightbox |
+| 2026-11-28 | Tab-body scoped image Lightbox inside FilePreview |
+| 2026-11-28 | Horizontal and vertical image stage centering inside Scroll |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -148,3 +153,87 @@ Based on uncommitted changes on `1d5ddbf`. Vendored the complete `material-icon-
 ### Unverified
 
 - Native macOS AppKit visual rendering of the Material SVGs across Light/Dark switching, Retina scaling, packaged `.app` bundle inspection, and manual GUI acceptance remain unverified.
+
+## 2026-11-28 · Centered bounded reading column for Markdown and HTML previews
+
+Based on uncommitted changes on `391b30a`. Added `width-markdown-preview` (`800px`) to `theme.json` and updated `ui/files/FilePreview.tsx` so Markdown and HTML previews keep a full-width `<Scroll>` surface (`contentClass="items-center"`) while centering `<TextView>` inside `w-full max-w-(--width-markdown-preview) px-6 py-6`. On wide panes the reading column caps at 800 pt with symmetrical side whitespace; on narrow or split panes it shrinks smoothly to fit the available width.
+
+### Commands
+
+- `./scripts/nsh build`: passed (regenerated `.nsh/types` with `width-markdown-preview` and bundled `App.tsx`).
+- `./scripts/nsh check`: passed (Rust check + TypeScript check).
+- `./scripts/nsh test tests/files/Preview.test.tsx`: **5/5 passed** (including wide 1400 pt centered 800 pt column with 160-character fenced code block and HTML preview, plus narrow 700 pt responsive shrinkage).
+- `./scripts/nsh test tests/files/StandaloneEditor.test.tsx`: **2/2 passed**.
+- `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings`: passed.
+- `./scripts/nsh test --junit artifacts/headless-tests.xml` (in sandbox with `TERMLEVEL_DAEMON_CHILD` set): **330/383 passed**; all `tests/files/` passed, while 53 Rust/daemon/git tests failed due to sandbox `/var/db/xcode_select_link` restrictions and recursive `TERMLEVEL_DAEMON_CHILD` spawn guard (not run unsandboxed).
+
+### Unverified
+
+- Native macOS AppKit visual acceptance (`tests/files/Preview.acceptance.tsx`) and manual GUI verification of Markdown/HTML reading proportions, scrollbar edge behavior, wide tables/code blocks, and split-pane resizing remain unverified.
+
+## 2026-11-28 · Relative local image resolution in Markdown and HTML previews
+
+Based on uncommitted changes on `391b30a`. Added `ui/files/preview-images.ts` (`resolveDocumentImagePath`, `collectDocumentImageSources`, `rewriteDocumentImages`), exposed `resolvePreviewUrl` on `BufferStore`, and updated `FilePreview` to parse Markdown and HTML via `TextView.parse` / `TextView.parseHtml`, resolve relative local image paths against the open document's directory through `Files.previewUrl` (enforcing group-root containment) or `Files.previewUrlAbsolute` (in `StandaloneEditor`), and pass the rewritten `TextViewDocument` to `TextView`. External (`https:`, `http:`, `//`), `data:`, `file:`, `asset:`, and escaping relative paths are never sent to the group preview resolver.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`810.7 KB js, 2.7 MB bytecode, 1291 assets`).
+- `./scripts/nsh test tests/files/PreviewImages.test.ts`: **2/2 passed** (group-relative, nested, root-relative `/`, standalone absolute, URL-encoded spaces/query/fragment, root-escape blocking, external URL pass-through, and block/inline/linked/HTML document rewriting).
+- `./scripts/nsh test tests/files/Preview.test.tsx`: **6/6 passed** (including Markdown and HTML relative image resolution through `previewUrl`, missing-image error tolerance, and skipping external/escaping paths).
+- `./scripts/nsh test tests/files/StandaloneEditor.test.tsx`: **2/2 passed**.
+- `./scripts/nsh test tests/files/Actions.test.tsx`: **3/3 passed**.
+- `./scripts/nsh test tests/files/MultiTab.test.tsx`: **1/1 passed**.
+
+### Unverified
+
+- Native macOS AppKit rendering of real local PNG/SVG images inside Markdown and HTML previews (e.g., `README.md` and `docs/screenshots.md`) and manual GUI acceptance remain unverified.
+
+## 2026-11-28 · Zoomable image preview tabs and Markdown/HTML image Lightbox
+
+Based on uncommitted changes on `391b30a`. Added `ui/files/ImageViewer.tsx` (`ZoomableImageView`, `ImageLightbox`, and zoom/fit helpers) backed by NSH's zoomable `<Scroll>` (`minimumZoomScale` 0.25, `maximumZoomScale` 8, `centerContent`, `zoomTo`), wired `TextView.onImagePress` in `ui/files/FilePreview.tsx` to open a lightweight full-viewport `Dialog` Lightbox (`bg-scrim`, opaque floating `popover` toolbar pill, zoom `-`/reset/`+`/`1:1`, multi-image prev/next, keyboard shortcuts `+`/`-`/`0`/`1`/`←`/`→`/`Esc`, backdrop click dismiss, and Open-in-tab for resolved local images), and shared `ZoomableImageView` with standalone image file tabs.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`825.0 KB js, 2.8 MB bytecode, 1291 assets`).
+- `./scripts/nsh test tests/files/PreviewImages.test.ts`: **3/3 passed** (path resolution, document rewriting, zoom clamping/stepping, and fit-size calculation).
+- `./scripts/nsh test tests/files/Preview.test.tsx`: **8/8 passed** (including standalone image tab zoom controls, Markdown image click → Lightbox open, zoom in/out/reset, multi-image next/prev, close, and Open-in-tab).
+- `./scripts/nsh test tests/files/StandaloneEditor.test.tsx`: **2/2 passed**.
+- `./scripts/nsh test tests/files/Actions.test.tsx`: **3/3 passed**.
+- `./scripts/nsh test tests/files/MultiTab.test.tsx`: **1/1 passed**.
+
+### Unverified
+
+- Native macOS AppKit trackpad pinch-to-zoom, Control+wheel zoom around pointer, double-click zoom animation, real image natural dimension display, and visual Lightbox polish in a live GUI window remain unverified.
+
+## 2026-11-28 · Tab-body scoped image Lightbox inside FilePreview
+
+Based on uncommitted changes on `391b30a`. Replaced the window-level `Dialog` in `ui/files/ImageViewer.tsx` with an `absolute inset-0` overlay (`bg-scrim`) mounted inside `ui/files/FilePreview.tsx` (`relative min-h-0 flex-1`), gating `DialogKeys` and zoom/navigation keymaps on the tab's `active` prop from `EditorDock.tsx`. The Lightbox stays strictly confined to that tab's preview body below the 36 pt tab bar, leaving the tab bar, other split panes, sidebars, window bar, and status bar unobstructed.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`825.0 KB js, 2.8 MB bytecode, 1291 assets`).
+- `./scripts/nsh test tests/files/Preview.test.tsx`: **8/8 passed** (including exact `image-lightbox` === `file-preview` layout equality below the 36 pt tab bar, tab-switch hiding, zoom/navigation, and Open-in-tab).
+- `./scripts/nsh test tests/files/PreviewImages.test.ts`: **3/3 passed**.
+- `./scripts/nsh test tests/files/StandaloneEditor.test.tsx`: **2/2 passed**.
+
+### Unverified
+
+- Native macOS AppKit visual acceptance in split-pane DockArea layouts (including live pinch/Ctrl-wheel zoom and Escape routing across split panes) remains unverified.
+
+## 2026-11-28 · Horizontal and vertical image stage centering inside Scroll
+
+Based on uncommitted changes on `391b30a`. Added `contentClass="grow items-center justify-center"` to `ZoomableImageView`'s `<Scroll>` in `ui/files/ImageViewer.tsx`. Because NSH's vertical `Scroll` (`scroll_extent`) clamps horizontal content width to at least the viewport width, `centerContent={true}` alone yielded 0 horizontal offset at 100% zoom, leaving fitted images flush left; centering inside the `Scroll` content container aligns both standalone image tabs and Lightbox images horizontally and vertically.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`825.0 KB js, 2.8 MB bytecode, 1291 assets`).
+- `./scripts/nsh test tests/files/Preview.test.tsx`: **8/8 passed** (added horizontal and vertical symmetry assertions on `file-image-stage` and `lightbox-stage` inside their `Scroll` containers).
+- `./scripts/nsh test tests/files/PreviewImages.test.ts`: **3/3 passed**.
+
+### Unverified
+
+- Re-checking live macOS AppKit rendering of the Lightbox and standalone image tabs after the `contentClass` fix remains unverified in a live GUI window.

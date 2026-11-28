@@ -364,6 +364,7 @@ export function createBufferStore(input: {
     reload,
     invalidateDirectories,
     invalidateAll,
+    resolvePreviewUrl: (path: string) => input.io().previewUrl?.(path),
   };
 }
 

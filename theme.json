@@ -28,6 +28,7 @@
       "height-tree-row": "24px",
       "height-statusbar": "24px",
       "width-terminal-find": "340px",
+      "width-markdown-preview": "800px",
       "width-search-panel": "580px",
       "height-search-row": "46px",
       "height-search-results-max": "414px",

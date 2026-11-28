@@ -43,6 +43,7 @@ export interface EditorDockProps {
   leadingButton?: () => JSX.Element | null;
   trailingActions?: () => JSX.Element | null;
   onSelectTab: (id: string) => void;
+  onOpenTab?: (path: string) => void;
   onReorderTabs?: (ids: string[]) => void;
   onRequestCloseTab: (id: string) => void;
   onRequestCloseOthers?: (keepId: string) => void;
@@ -271,10 +272,15 @@ export function EditorDock(props: EditorDockProps) {
       </If>
       <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && entry()!.previewMode()}>
         <FilePreview kind={previewKind(id)}
+          filePath={id}
+          active={isActive()}
           url={id.toLowerCase().endsWith(".svg") && !entry()!.readOnly() && (entry()!.dirty() || !entry()!.previewUrl())
             ? `data:image/svg+xml,${encodeURIComponent(entry()!.text())}`
             : entry()!.previewUrl()}
-          text={entry()!.text()} openWith={openExternal} />
+          text={entry()!.text()}
+          resolvePreviewUrl={props.buffers.resolvePreviewUrl}
+          onOpenTab={props.onOpenTab}
+          openWith={openExternal} />
       </If>
       <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
         <Editor testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}

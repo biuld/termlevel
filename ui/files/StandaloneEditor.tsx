@@ -111,6 +111,7 @@ export function StandaloneEditor(props: {
         <IconButton icon="close" label="Close editor" testID="standalone-close" onPress={store.closeEditor} />
       </>}
       onSelectTab={store.selectStandaloneTab}
+      onOpenTab={store.openEditorFile}
       onReorderTabs={(paths) => store.setStandaloneTabs(paths, activePath())}
       onRequestCloseTab={guard.requestCloseTab}
       onRequestCloseOthers={(keep) => guard.requestCloseOthers(keep, openTabs())}

@@ -68,3 +68,173 @@ test("the save action appears only while the open file has unsaved edits", async
     expect(app.texts()).toContain("save:readme.md:changed hello");
   } finally { app.dispose(); }
 });
+
+test("Markdown and HTML previews center within a bounded reading width and shrink on narrow panes", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", { platform: "macos" as const, width: 1400, height: 720 });
+  try {
+    await app.press("id:file-readme-md");
+    await app.waitFor("id:files-editor");
+    await app.type("id:files-editor", "\n\n```\n" + "x".repeat(160) + "\n```\n");
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+
+    const wideScroll = app.layout("id:file-text-preview-scroll");
+    const widePreview = app.layout("id:file-text-preview");
+    expect(wideScroll).not.toBeNull();
+    expect(widePreview).not.toBeNull();
+    expect(wideScroll!.width).toBeGreaterThan(900);
+    expect(widePreview!.width).toBe(800);
+    const leftMargin = widePreview!.x - wideScroll!.x;
+    const rightMargin = (wideScroll!.x + wideScroll!.width) - (widePreview!.x + widePreview!.width);
+    expect(Math.abs(leftMargin - rightMargin)).toBeLessThanOrEqual(1);
+    expect(leftMargin).toBeGreaterThan(50);
+
+    await app.press("id:file-page-html");
+    await app.waitFor("id:files-editor");
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+    const htmlPreview = app.layout("id:file-text-preview");
+    expect(htmlPreview).not.toBeNull();
+    expect(htmlPreview!.width).toBe(800);
+
+    await app.setViewport(700, 720);
+    const narrowScroll = app.layout("id:file-text-preview-scroll");
+    const narrowPreview = app.layout("id:file-text-preview");
+    expect(narrowScroll).not.toBeNull();
+    expect(narrowPreview).not.toBeNull();
+    expect(narrowScroll!.width).toBeLessThan(800);
+    expect(Math.abs(narrowPreview!.width - narrowScroll!.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(narrowPreview!.x - narrowScroll!.x)).toBeLessThanOrEqual(1);
+  } finally { app.dispose(); }
+});
+
+test("Markdown and HTML previews resolve relative local images through previewUrl while ignoring external and escaping paths", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    await app.press("id:file-readme-md");
+    await app.waitFor("id:files-editor");
+    await app.type("id:files-editor", "\n\n![Local](photo.png)\n![Missing](missing.png)\n![Escape](../outside.png)\n![Remote](https://example.com/remote.png)\n");
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+    await app.waitUntil(() => app.texts().some((line) => line.includes("photo.png")));
+    const callsText = app.texts().find((line) => line.includes("photo.png")) ?? "";
+    expect(callsText).toContain("photo.png");
+    expect(callsText).toContain("missing.png");
+    expect(callsText).not.toContain("outside.png");
+    expect(callsText).not.toContain("https://example.com/remote.png");
+
+    await app.press("id:file-page-html");
+    await app.waitFor("id:files-editor");
+    await app.type("id:files-editor", '<img src="./drawing.svg" alt="SVG" />');
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+    await app.waitUntil(() => app.texts().some((line) => line.includes("drawing.svg")));
+  } finally { app.dispose(); }
+});
+
+test("standalone image tabs expose zoom controls and reset cleanly", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    await app.press("id:file-photo-png");
+    await app.waitFor("id:file-image-preview");
+    await app.waitFor("id:file-image-toolbar");
+    const tabScroll = app.layout("id:file-image-scroll");
+    const tabStage = app.layout("id:file-image-stage");
+    expect(tabScroll).not.toBeNull();
+    expect(tabStage).not.toBeNull();
+    const tabLeft = tabStage!.x - tabScroll!.x;
+    const tabRight = (tabScroll!.x + tabScroll!.width) - (tabStage!.x + tabStage!.width);
+    const tabTop = tabStage!.y - tabScroll!.y;
+    const tabBottom = (tabScroll!.y + tabScroll!.height) - (tabStage!.y + tabStage!.height);
+    expect(Math.abs(tabLeft - tabRight)).toBeLessThanOrEqual(1);
+    expect(Math.abs(tabTop - tabBottom)).toBeLessThanOrEqual(1);
+    expect(app.texts()).toContain("100%");
+    await app.press("id:file-image-zoom-in");
+    await app.waitFor("text:125%");
+    await app.press("id:file-image-zoom-out");
+    await app.waitFor("text:100%");
+    await app.press("id:file-image-zoom-out");
+    await app.waitFor("text:75%");
+    await app.press("id:file-image-zoom-reset");
+    await app.waitFor("text:100%");
+  } finally { app.dispose(); }
+});
+
+test("clicking an image in Markdown preview opens a zoomable Lightbox with multi-image navigation and Open in tab", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    await app.press("id:file-readme-md");
+    await app.waitFor("id:files-editor");
+    await app.type("id:files-editor", '\n\n<img src="photo.png" alt="First shot" width="240" height="120" />\n\n<img src="drawing.svg" alt="Vector art" width="120" height="80" />\n\n');
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+    await app.waitUntil(() => app.texts().some((line) => line.includes("photo.png") && line.includes("drawing.svg")));
+
+    await app.press("label:First shot");
+    await app.waitFor("id:image-lightbox");
+    await app.waitFor("id:lightbox-image");
+    const dockBounds = app.layout("id:editor-dock");
+    const previewBounds = app.layout("id:file-preview");
+    const lightboxBounds = app.layout("id:image-lightbox");
+    expect(dockBounds).not.toBeNull();
+    expect(previewBounds).not.toBeNull();
+    expect(lightboxBounds).not.toBeNull();
+    expect(lightboxBounds!.x).toBe(previewBounds!.x);
+    expect(lightboxBounds!.y).toBe(previewBounds!.y);
+    expect(lightboxBounds!.width).toBe(previewBounds!.width);
+    expect(lightboxBounds!.height).toBe(previewBounds!.height);
+    expect(lightboxBounds!.y).toBeGreaterThanOrEqual(dockBounds!.y + 35);
+    expect(lightboxBounds!.x).toBeGreaterThan(200);
+    const lbScroll = app.layout("id:lightbox-scroll");
+    const lbStage = app.layout("id:lightbox-stage");
+    expect(lbScroll).not.toBeNull();
+    expect(lbStage).not.toBeNull();
+    const lbLeft = lbStage!.x - lbScroll!.x;
+    const lbRight = (lbScroll!.x + lbScroll!.width) - (lbStage!.x + lbStage!.width);
+    const lbTop = lbStage!.y - lbScroll!.y;
+    const lbBottom = (lbScroll!.y + lbScroll!.height) - (lbStage!.y + lbStage!.height);
+    expect(Math.abs(lbLeft - lbRight)).toBeLessThanOrEqual(1);
+    expect(Math.abs(lbTop - lbBottom)).toBeLessThanOrEqual(1);
+    expect(lbLeft).toBeGreaterThan(20);
+    expect(app.texts()).toContain("First shot");
+    expect(app.texts()).toContain("1 / 2");
+    expect(app.texts()).toContain("100%");
+
+    await app.press("id:lightbox-zoom-in");
+    await app.waitFor("text:125%");
+    await app.press("id:lightbox-zoom-reset");
+    await app.waitFor("text:100%");
+    await app.press("id:lightbox-zoom-out");
+    await app.waitFor("text:75%");
+
+    await app.press("id:lightbox-next");
+    await app.waitFor("text:Vector art");
+    expect(app.texts()).toContain("2 / 2");
+    expect(app.texts()).toContain("100%");
+
+    await app.press("id:lightbox-prev");
+    await app.waitFor("text:First shot");
+    expect(app.texts()).toContain("1 / 2");
+
+    await app.press("id:lightbox-close");
+    await app.waitUntil(() => !app.shows("id:lightbox-image"));
+    expect(app.shows("id:file-text-preview")).toBe(true);
+
+    // Re-open Lightbox and verify switching to another tab hides it for the other tab.
+    await app.press("label:First shot");
+    await app.waitFor("id:image-lightbox");
+    await app.press("id:file-notes-txt");
+    await app.waitFor("id:editor-tab-notes-txt");
+    await app.waitUntil(() => !app.shows("id:lightbox-image"));
+
+    // Return to readme.md, re-open Lightbox, and jump to the local image in its own Editor tab.
+    await app.press("id:editor-tab-readme-md");
+    await app.waitFor("id:file-text-preview");
+    await app.press("label:First shot");
+    await app.waitFor("id:lightbox-open-tab");
+    await app.press("id:lightbox-open-tab");
+    await app.waitUntil(() => !app.shows("id:lightbox-image"));
+    await app.waitFor("id:file-image-preview");
+    expect(app.shows("id:editor-tab-photo-png")).toBe(true);
+  } finally { app.dispose(); }
+});

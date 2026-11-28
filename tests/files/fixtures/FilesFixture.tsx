@@ -19,6 +19,7 @@ function fileText(path: string, value: string): FileText {
 mount(() => {
   const workspace = createWorkspace();
   const calls = signal<string[]>([]);
+  const previewCalls = signal<string[]>([]);
   workspace.openFiles("termlevel");
   const transport: FilesTransport = {
     list: async (_root, directory) => directory === ""
@@ -36,7 +37,17 @@ mount(() => {
     read: async (_root, path) => path.endsWith(".pdf")
       ? { ...fileText(path, ""), binary: true }
       : fileText(path, text.get(path) ?? ""),
-    previewUrl: async (_root, path) => `file:///proj/${path}`,
+    previewUrl: async (_root, path) => {
+      previewCalls.update((all) => [...all, path]);
+      if (path === "missing.png") throw new Error("Not found");
+      if (path.endsWith(".png")) {
+        return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR42mP8z8AARAwMDAwAAgQBAf9zX1kAAAAASUVORK5CYII=";
+      }
+      if (path.endsWith(".svg")) {
+        return `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"></svg>')}`;
+      }
+      return `file:///proj/${path}`;
+    },
     save: async (_root, path, value) => {
       text.set(path, value);
       calls.update((all) => [...all, `save:${path}:${value}`]);
@@ -53,6 +64,7 @@ mount(() => {
       <Button testID="close-files" class="h-8 px-2" onPress={() => workspace.closeFiles("termlevel")}>Close files</Button>
       <Button testID="show-terminal" class="h-8 px-2" onPress={() => workspace.select("prototype")}>Show terminal</Button>
       <Type testID="file-calls" role="caption">{calls().join(" ")}</Type>
+      <Type testID="file-preview-calls" role="caption">{previewCalls().join(" ")}</Type>
     </View>
     <View class="min-h-0 flex-1">
       <If when={workspace.filesShowing()}>
