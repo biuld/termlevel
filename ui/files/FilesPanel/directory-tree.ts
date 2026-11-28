@@ -30,11 +30,15 @@ export function createDirectoryTreeController(input: {
   const listings = signal<Record<string, DirectoryListing>>({});
   const watchNotes = signal<Record<string, string>>({});
   const gitMarks = signal<GitOverlay>(emptyGitOverlay());
+  const ignoredPaths = signal<ReadonlySet<string>>(new Set());
+  const ignoreRefreshTick = signal(0);
   const rootError = signal("");
   const generations = new Map<string, number>();
   const verifiedTabs = new Set<string>();
   let pendingListings: Record<string, DirectoryListing> = {};
   let flushScheduled = false;
+  let ignoreGeneration = 0;
+  let lastIgnoreKey = "";
   let refreshGit = () => {};
   let applyExternalGitStatus = (_repo: GitRepoStatus | null) => {};
   let seenScope = "";
@@ -42,7 +46,7 @@ export function createDirectoryTreeController(input: {
   cleanup(() => { alive = false; });
 
   const tree = computed<FileTree>(() =>
-    buildFileTree(listings(), input.expanded(), input.showHidden(), watchNotes(), gitMarks()),
+    buildFileTree(listings(), input.expanded(), input.showHidden(), watchNotes(), gitMarks(), ignoredPaths()),
   );
 
   // Auto-close any stale directory path restored from a legacy snapshot as an open tab.
@@ -103,6 +107,8 @@ export function createDirectoryTreeController(input: {
     verifiedTabs.clear();
     listings.set({});
     generations.clear();
+    lastIgnoreKey = "";
+    ignoreRefreshTick.update((tick) => tick + 1);
     input.onInvalidateAllBuffers();
     rootError.set("");
     for (const directory of ["", ...input.expanded()]) void load(directory);
@@ -113,6 +119,7 @@ export function createDirectoryTreeController(input: {
   function reloadDirectory(directory: string) {
     generations.delete(directory);
     void load(directory);
+    ignoreRefreshTick.update((tick) => tick + 1);
     if (input.gitPaused()) input.onRefreshExternalGit();
     else refreshGit();
   }
@@ -132,6 +139,9 @@ export function createDirectoryTreeController(input: {
       listings.set({});
       watchNotes.set({});
       gitMarks.set(emptyGitOverlay());
+      ignoredPaths.set(new Set());
+      lastIgnoreKey = "";
+      ignoreGeneration++;
       generations.clear();
       rootError.set("");
       if (switchedGroup) untracked(() => input.onScopeSwitched());
@@ -183,6 +193,49 @@ export function createDirectoryTreeController(input: {
 
   effect(() => {
     const root = input.root();
+    const git = input.git();
+    const inRepo = gitMarks().prefix !== null;
+    const allListings = listings();
+    const tick = ignoreRefreshTick();
+    if (!inRepo || !git?.ignored) {
+      lastIgnoreKey = "";
+      ignoreGeneration++;
+      if (untracked(ignoredPaths).size > 0) ignoredPaths.set(new Set());
+      return;
+    }
+    const candidates: string[] = [];
+    for (const [dir, listing] of Object.entries(allListings)) {
+      if (listing.unreadable) continue;
+      for (const entry of listing.entries) {
+        const id = dir ? `${dir}/${entry.name}` : entry.name;
+        candidates.push(entry.kind === "directory" ? `${id}/` : id);
+      }
+    }
+    candidates.sort();
+    const key = `${root}\0${tick}\0${candidates.join("\0")}`;
+    if (key === lastIgnoreKey) return;
+    lastIgnoreKey = key;
+    if (candidates.length === 0) {
+      if (untracked(ignoredPaths).size > 0) ignoredPaths.set(new Set());
+      return;
+    }
+    const tokenId = ++ignoreGeneration;
+    const checkIgnored = git.ignored;
+    void checkIgnored(root, candidates).then((matched) => {
+      if (!alive || tokenId !== ignoreGeneration || untracked(input.root) !== root) return;
+      const next = new Set<string>();
+      for (const item of matched) {
+        const clean = item.replace(/\/+$/, "");
+        if (clean) next.add(clean);
+      }
+      if (!sameStringSet(untracked(ignoredPaths), next)) ignoredPaths.set(next);
+    }).catch(() => {
+      // Keep the last ignored paths on transient failure.
+    });
+  });
+
+  effect(() => {
+    const root = input.root();
     const transport = input.transport();
     if (!transport) return;
     const stop = startDirectoryWatch({
@@ -196,6 +249,7 @@ export function createDirectoryTreeController(input: {
         for (const directory of directories) {
           if (directory === "" || open.has(directory)) void load(directory);
         }
+        ignoreRefreshTick.update((tick) => tick + 1);
         if (input.gitPaused()) input.onRefreshExternalGit();
         else refreshGit();
       },
@@ -211,9 +265,18 @@ export function createDirectoryTreeController(input: {
   return {
     tree,
     gitMarks,
+    ignoredPaths,
     rootError,
     refresh,
     reloadDirectory,
     ensureDirectory,
   };
+}
+
+function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  if (left.size !== right.size) return false;
+  for (const item of left) {
+    if (!right.has(item)) return false;
+  }
+  return true;
 }

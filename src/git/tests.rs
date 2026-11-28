@@ -315,3 +315,84 @@ fn parses_numstat_for_text_binary_and_renames() {
     assert_eq!(stats["new/name.rs"].additions, Some(3));
     assert_eq!(stats["new/name.rs"].deletions, Some(1));
 }
+
+#[test]
+fn parses_check_ignore_z_records() {
+    let raw = b"target/\x00artifacts/\x00debug.log\x00target\x00";
+    assert_eq!(parse_ignored(raw), vec!["target", "artifacts", "debug.log"]);
+    // An unterminated trailing fragment from a capped read is dropped.
+    assert_eq!(parse_ignored(b"target/\x00partial"), vec!["target"]);
+}
+
+#[test]
+fn checks_ignored_paths_in_repo_root_subdir_and_non_repo() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let base = std::env::temp_dir().join(format!(
+        "termlevel-git-ignore-test-{}-{stamp}",
+        std::process::id()
+    ));
+    let repo = base.join("repo");
+    let non_repo = base.join("plain");
+    std::fs::create_dir_all(repo.join("build")).unwrap();
+    std::fs::create_dir_all(repo.join("target")).unwrap();
+    std::fs::create_dir_all(repo.join("packages/app/dist")).unwrap();
+    std::fs::create_dir_all(&non_repo).unwrap();
+
+    let git = git_path().expect("git is available");
+    let run = |args: &[&str]| {
+        let output = Command::new(&git)
+            .arg("-C")
+            .arg(&repo)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    run(&["init", "-q"]);
+    run(&["config", "user.email", "test@example.com"]);
+    run(&["config", "user.name", "Test"]);
+    std::fs::write(
+        repo.join(".gitignore"),
+        "target/\n*.log\nbuild/*\n!build/keep.txt\n/packages/app/dist/\n",
+    )
+    .unwrap();
+    std::fs::write(repo.join("tracked.log"), "tracked\n").unwrap();
+    std::fs::write(repo.join("build/keep.txt"), "keep\n").unwrap();
+    run(&["add", "-f", ".gitignore", "tracked.log", "build/keep.txt"]);
+    run(&["commit", "-qm", "init"]);
+
+    let root_ignored = ignored_sync(
+        repo.to_str().unwrap(),
+        &[
+            "target/".into(),
+            "app.log".into(),
+            "tracked.log".into(),
+            "build/".into(),
+            "build/out.o".into(),
+            "build/keep.txt".into(),
+            "../outside".into(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(root_ignored, vec!["target", "app.log", "build/out.o"]);
+
+    let subdir_ignored = ignored_sync(
+        repo.join("packages/app").to_str().unwrap(),
+        &["dist/".into(), "src/".into(), "local.log".into()],
+    )
+    .unwrap();
+    assert_eq!(subdir_ignored, vec!["dist", "local.log"]);
+
+    let plain_ignored = ignored_sync(non_repo.to_str().unwrap(), &["target/".into()]).unwrap();
+    assert!(plain_ignored.is_empty());
+
+    let _ = std::fs::remove_dir_all(&base);
+}

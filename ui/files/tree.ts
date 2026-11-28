@@ -1,5 +1,5 @@
 import type { TreeItem } from "nsh/base";
-import type { GitOverlay } from "./git-status";
+import { isPathIgnored, type GitOverlay } from "./git-status";
 import type { DirectoryListing, FileEntry } from "./types";
 
 export const MAX_EXPANDED = 64;
@@ -51,6 +51,7 @@ export function buildFileTree(
   showHidden: boolean,
   watchNotes: Readonly<Record<string, string>> = {},
   git: GitOverlay | undefined = undefined,
+  ignored: ReadonlySet<string> | undefined = undefined,
 ): FileTree {
   const entries = new Map<string, FileEntry>();
   const expandedSet = new Set(expanded);
@@ -63,7 +64,12 @@ export function buildFileTree(
     if (file) {
       return `${name}${GIT_MARK}${file.status}${file.staged ? "s" : ""}${file.unstaged ? "u" : ""}${file.untracked ? "?" : ""}${file.conflicted ? "c" : ""}${file.deleted ? "d" : ""}`;
     }
-    if (folder && git?.folders.has(id)) return `${name}${GIT_MARK}+`;
+    if (folder) {
+      const folderState = git?.folderStatus.get(id);
+      if (folderState) return `${name}${GIT_MARK}+${folderState[0]}`;
+      if (git?.folders.has(id)) return `${name}${GIT_MARK}+`;
+    }
+    if (ignored && isPathIgnored(id, ignored)) return `${name}${GIT_MARK}!`;
     return name;
   };
   const children = (dir: string): TreeItem[] => {

@@ -10,6 +10,7 @@ export function MaterialFileIcon(props: {
   folder?: boolean;
   expanded?: boolean;
   size?: number;
+  opacity?: number;
   testID?: string;
 }) {
   const size = () => props.size ?? 15;
@@ -24,6 +25,6 @@ export function MaterialFileIcon(props: {
     src={materialIconUrl(iconName())}
     fadeDuration={0}
     accessibilityLabel={`material-icon:${iconName()}`}
-    style={{ width: size(), height: size(), objectFit: "contain", flexShrink: 0, pointerEvents: "none" }}
+    style={{ width: size(), height: size(), objectFit: "contain", flexShrink: 0, pointerEvents: "none", opacity: props.opacity }}
   />;
 }

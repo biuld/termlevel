@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { gitOverlay, gitScope, groupFilePath, parentDirectories } from "../../ui/files/git-status";
+import { fileGitTone, gitOverlay, gitScope, groupFilePath, isPathIgnored, parentDirectories } from "../../ui/files/git-status";
 import { buildFileTree, rowTitle } from "../../ui/files/tree";
 import type { GitChange } from "../../ui/git/git-types";
 import type { DirectoryListing } from "../../ui/files/types";
@@ -75,7 +75,65 @@ test("a deleted file stays visible under its folder", () => {
     overlay,
   );
   expect(tree.items.map((item) => rowTitle(item.label))).toEqual(["src", "readme.md"]);
-  expect(tree.items[0].label.endsWith("\u200b+")).toBe(true);
+  expect(tree.items[0].label.endsWith("\u200b+m")).toBe(true);
   expect(tree.items[1].label.includes("?")).toBe(true);
   expect(tree.items[0].children?.map((item) => rowTitle(item.label))).toEqual(["gone.ts"]);
+});
+
+test("folder Git status propagates by priority (conflicted > modified > added) and maps file tones", () => {
+  const overlay = gitOverlay([
+    change("added-only/new.ts", "?"),
+    change("mixed/new.ts", "A", true),
+    change("mixed/edit.ts", "M"),
+    change("conflict/edit.ts", "M"),
+    change("conflict/clash.ts", "U"),
+    change("deleted-only/old.ts", "D"),
+  ], "/repo", "/repo");
+  expect(overlay.folderStatus.get("added-only")).toBe("added");
+  expect(overlay.folderStatus.get("mixed")).toBe("modified");
+  expect(overlay.folderStatus.get("conflict")).toBe("conflicted");
+  expect(overlay.folderStatus.get("deleted-only")).toBe("modified");
+
+  expect(fileGitTone(overlay.files.get("added-only/new.ts")!)).toBe("added");
+  expect(fileGitTone(overlay.files.get("mixed/new.ts")!)).toBe("added");
+  expect(fileGitTone(overlay.files.get("mixed/edit.ts")!)).toBe("modified");
+  expect(fileGitTone(overlay.files.get("conflict/clash.ts")!)).toBe("conflicted");
+  expect(fileGitTone(overlay.files.get("deleted-only/old.ts")!)).toBe("deleted");
+});
+
+test("gitignore matching propagates to descendants without prefix collisions and invalidates tree labels", () => {
+  const ignored = new Set(["target", "docs/generated.md"]);
+  expect(isPathIgnored("target", ignored)).toBe(true);
+  expect(isPathIgnored("target/debug/app", ignored)).toBe(true);
+  expect(isPathIgnored("targets/app", ignored)).toBe(false);
+  expect(isPathIgnored("docs/generated.md", ignored)).toBe(true);
+  expect(isPathIgnored("docs/guide.md", ignored)).toBe(false);
+
+  const rootWithTarget: DirectoryListing = {
+    entries: [
+      { name: "src", kind: "directory", hidden: false },
+      { name: "target", kind: "directory", hidden: false },
+      { name: "readme.md", kind: "file", hidden: false },
+    ],
+    truncated: false,
+    unreadable: null,
+  };
+  const targetListing: DirectoryListing = {
+    entries: [{ name: "debug", kind: "directory", hidden: false }],
+    truncated: false,
+    unreadable: null,
+  };
+  const tree = buildFileTree(
+    { "": rootWithTarget, target: targetListing },
+    ["target"],
+    false,
+    {},
+    gitOverlay([], "/repo", "/repo"),
+    ignored,
+  );
+  expect(tree.items.map((item) => rowTitle(item.label))).toEqual(["src", "target", "readme.md"]);
+  expect(tree.items[0].label).toBe("src");
+  expect(tree.items[1].label).toBe("target\u200b!");
+  expect(tree.items[1].children?.[0].label).toBe("debug\u200b!");
+  expect(tree.items[2].label).toBe("readme.md");
 });

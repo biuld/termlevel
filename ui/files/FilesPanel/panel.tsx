@@ -247,6 +247,7 @@ export function FilesPanel(props: {
           activeFilePath={tabOrder.activeFilePath()}
           tree={treeCtrl.tree}
           gitMarks={treeCtrl.gitMarks()}
+          ignoredPaths={treeCtrl.ignoredPaths()}
           hasGitChanges={treeCtrl.gitMarks().files.size > 0 || !!gitBridge?.hasGitChanges()}
           onHide={() => props.onTreeOpen(false)}
           onSelectMode={selectMode}

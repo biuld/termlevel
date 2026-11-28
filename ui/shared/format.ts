@@ -35,16 +35,28 @@ export function slugifyId(value: string): string {
   return value.replace(/[^a-zA-Z0-9]+/g, "-");
 }
 
+/** Semantic Git row color categories shared by file-tree rows and folder indicators. */
+export type GitTreeTone = "modified" | "added" | "deleted" | "conflicted" | "ignored";
+
+/** Semantic theme token name for a Git row color category. */
+export type GitToneToken = `git-${GitTreeTone}`;
+
+/** Maps a Git tree tone category to its `theme.json` token name. */
+export function gitToneToken(tone: GitTreeTone): GitToneToken {
+  return `git-${tone}`;
+}
+
 /** Maps a single-letter Git status code to its semantic theme color. */
 export function gitStatusColor(status: string): string {
   switch (status) {
-    case "A": return token("group-green");
+    case "A":
+    case "?": return token("git-added");
     case "M":
-    case "T": return token("notification-warning");
-    case "D":
-    case "U": return token("destructive");
+    case "T":
     case "R":
-    case "C": return token("primary");
+    case "C": return token("git-modified");
+    case "D": return token("git-deleted");
+    case "U": return token("git-conflicted");
     default: return token("muted-foreground");
   }
 }

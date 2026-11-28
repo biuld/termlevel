@@ -240,3 +240,72 @@ pub(super) fn operation_in_progress(git_dir: &Path) -> Option<String> {
         None
     }
 }
+
+/// Checks which group-relative paths are ignored by Git (`.gitignore`,
+/// `.git/info/exclude`, and global excludes). Directories may include a
+/// trailing `/` so directory-only rules match; returned paths have no trailing
+/// slash. Returns an empty list outside a repository.
+pub(super) fn ignored_sync(root: &str, paths: &[String]) -> Result<Vec<String>, String> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let git = git_path()?;
+    let root = resolve_root(root)?;
+    let mut stdin = Vec::new();
+    let mut count = 0usize;
+    for path in paths {
+        if count >= MAX_ENTRIES {
+            break;
+        }
+        let trimmed = path.strip_suffix('/').unwrap_or(path);
+        if safe_relative(trimmed).is_err() {
+            continue;
+        }
+        stdin.extend_from_slice(path.as_bytes());
+        stdin.push(0);
+        count += 1;
+    }
+    if stdin.is_empty() {
+        return Ok(Vec::new());
+    }
+    let output = run_capture_input(
+        &git,
+        Some(&root),
+        &["check-ignore", "--stdin", "-z"],
+        STATUS_TIMEOUT,
+        MAX_STATUS_BYTES,
+        stdin,
+    )?;
+    if output.status.success() {
+        return Ok(parse_ignored(&output.stdout));
+    }
+    // `git check-ignore` exits with 1 when none of the candidate paths are ignored.
+    if output.status.code() == Some(1) {
+        return Ok(Vec::new());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if stderr.contains("not a git repository") || stderr.contains("not a git work tree") {
+        return Ok(Vec::new());
+    }
+    Err(stderr_message(&output))
+}
+
+pub(super) fn parse_ignored(bytes: &[u8]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut ignored = Vec::new();
+    let mut records: Vec<&[u8]> = bytes.split(|byte| *byte == 0).collect();
+    if bytes.last() != Some(&0) {
+        records.pop();
+    }
+    for record in records {
+        if record.is_empty() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(record);
+        let trimmed = text.trim_end_matches('/');
+        if !trimmed.is_empty() && seen.insert(trimmed.to_string()) {
+            ignored.push(trimmed.to_string());
+        }
+    }
+    ignored
+}

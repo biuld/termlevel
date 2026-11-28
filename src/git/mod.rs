@@ -78,6 +78,15 @@ impl Git {
             .unwrap_or_else(RepoStatus::failed)
     }
 
+    /// Subset of `paths` ignored by Git rules in the repository containing `root`.
+    pub async fn ignored(
+        root: String,
+        paths: Vec<String>,
+        owner: u32,
+    ) -> Result<Vec<String>, String> {
+        requests::run(owner, "ignored", move |_| ignored_sync(&root, &paths)).await?
+    }
+
     /// A unified patch for one changed path. `mode` is staged, unstaged, head, or untracked.
     pub async fn diff(
         root: String,

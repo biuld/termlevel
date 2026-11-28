@@ -35,6 +35,7 @@ function createNativeGit(): GitTransport {
     refreshDiscovery: (id) => GitDiscovery.refresh(id),
     cancelDiscovery: (id) => GitDiscovery.cancel(id),
     status: (root) => { selectRoot(root); return Git.status(root, lease()); },
+    ignored: (root, paths) => Git.ignored(root, paths, lease()),
     diff: (root, path, mode) => Git.diff(root, path, mode, lease()),
     branches: async (root) => {
       selectRoot(root);

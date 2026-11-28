@@ -19,6 +19,7 @@ const status: GitRepoStatus = {
   changes: [
     { path: "src/main.ts", status: "M", staged: false, unstaged: true, untracked: false, conflicted: false, kind: "ordinary" },
     { path: "readme.md", status: "M", staged: true, unstaged: false, untracked: false, conflicted: false, kind: "ordinary" },
+    { path: "new.ts", status: "?", staged: false, unstaged: false, untracked: true, conflicted: false, kind: "untracked" },
   ],
 };
 
@@ -29,12 +30,23 @@ mount(() => {
   let openGate: () => void = () => {};
   const gate = new Promise<void>((resolve) => { openGate = resolve; });
   const files: FilesTransport = {
-    list: async (_root, directory) => directory === ""
-      ? { entries: [
-        { name: "src", kind: "directory", hidden: false },
-        { name: "readme.md", kind: "file", hidden: false },
-      ], truncated: false }
-      : { entries: [{ name: "main.ts", kind: "file", hidden: false }], truncated: false },
+    list: async (_root, directory) => {
+      if (directory === "") {
+        return {
+          entries: [
+            { name: "src", kind: "directory", hidden: false },
+            { name: "target", kind: "directory", hidden: false },
+            { name: "new.ts", kind: "file", hidden: false },
+            { name: "readme.md", kind: "file", hidden: false },
+          ],
+          truncated: false,
+        };
+      }
+      if (directory === "target") {
+        return { entries: [{ name: "debug", kind: "directory", hidden: false }], truncated: false };
+      }
+      return { entries: [{ name: "main.ts", kind: "file", hidden: false }], truncated: false };
+    },
     read: async () => ({ text: "fn", binary: false, truncated: false, lossy: false, bytes: 2, modifiedMs: 1 }),
     save: async (_root, _path, value) => ({ text: value, binary: false, truncated: false, lossy: false, bytes: value.length, modifiedMs: 2 }),
     absolute: async () => "/proj",
@@ -48,6 +60,7 @@ mount(() => {
       await gate;
       return status;
     },
+    ignored: async (_root, paths) => paths.filter((path) => path === "target/" || path.startsWith("target/")),
     diff: async () => "",
     branches: async () => ({ branches: [], error: null }),
     worktrees: async () => ({ worktrees: [], error: null }),

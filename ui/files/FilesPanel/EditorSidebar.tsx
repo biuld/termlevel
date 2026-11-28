@@ -1,13 +1,12 @@
-import { computed, Text, token, View, type GestureResponderEvent, type JSX } from "nsh";
+import { computed, token, View, type GestureResponderEvent, type JSX } from "nsh";
 import { Tree, type TreeEntry } from "nsh/base";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import { IconButton } from "../../shared/controls";
-import { monoFont } from "../../shared/fonts";
-import { gitStatusColor, slugifyId } from "../../shared/format";
+import { gitToneToken, slugifyId, type GitTreeTone } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
-import type { GitOverlay } from "../git-status";
+import { fileGitTone, isPathIgnored, type GitOverlay } from "../git-status";
 import { isMarker, rememberExpanded, rowTitle, type FileTree } from "../tree";
 
 /**
@@ -27,6 +26,7 @@ export function EditorSidebar(props: {
   activeFilePath: string | null;
   tree: () => FileTree;
   gitMarks: GitOverlay;
+  ignoredPaths: ReadonlySet<string>;
   hasGitChanges: boolean;
   onHide: () => void;
   onSelectMode: (mode: EditorPanelMode) => void;
@@ -50,8 +50,25 @@ export function EditorSidebar(props: {
     const item = props.tree().entries.get(entry.id);
     const marker = isMarker(entry.id);
     const slug = slugifyId(entry.id);
+    const name = item?.name ?? rowTitle(entry.label);
     const mark = marker ? undefined : props.gitMarks.files.get(entry.id);
-    const folderDirty = !marker && !mark && !!entry.folder && props.gitMarks.folders.has(entry.id);
+    const folderStatus = !marker && !mark && !!entry.folder
+      ? props.gitMarks.folderStatus.get(entry.id)
+      : undefined;
+    const ignored = !marker && !mark && !folderStatus && isPathIgnored(entry.id, props.ignoredPaths);
+    const rowGitTone: GitTreeTone | null = mark
+      ? fileGitTone(mark)
+      : folderStatus
+        ? folderStatus
+        : ignored
+          ? "ignored"
+          : null;
+    const labelTone = marker
+      ? "muted-foreground"
+      : rowGitTone
+        ? gitToneToken(rowGitTone)
+        : "foreground";
+    const iconOpacity = ignored ? 0.55 : undefined;
     const guides = Array.from({ length: entry.depth }, (_, idx) => idx);
     return <View testID={marker ? undefined : `file-${slug}`}
       class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
@@ -62,27 +79,26 @@ export function EditorSidebar(props: {
           style={{ left: 12 + level() * 14, pointerEvents: "none" }} />
       }</Each>
       <If when={entry.folder && !marker}>
-        <Icon name={expandedSet().has(entry.id) ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
+        <View class="shrink-0" style={{ opacity: iconOpacity }}>
+          <Icon name={expandedSet().has(entry.id) ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
+        </View>
         <MaterialFileIcon
           path={item?.name ?? entry.id}
           folder={item?.kind !== "symlink"}
           expanded={expandedSet().has(entry.id)}
+          opacity={iconOpacity}
           size={15} />
       </If>
       <If when={!entry.folder || marker}>
         <View style={{ width: 10 }} />
         <If when={!marker}>
-          <MaterialFileIcon path={item?.name ?? rowTitle(entry.label)} size={15} />
+          <MaterialFileIcon path={name} opacity={iconOpacity} size={15} />
         </If>
       </If>
-      <Type role="body" class="min-w-0 flex-1" lines={1} tone={marker ? "muted-foreground" : "foreground"}>{item?.name ?? rowTitle(entry.label)}</Type>
-      <If when={!!mark}>
-        <View testID={`file-status-${slug}`} style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: mark!.staged ? token("primary") : "transparent" }} />
-        <Text style={{ width: 12, textAlign: "center", fontFamily: monoFont(), fontSize: token("text-caption"), color: gitStatusColor(mark!.status) }}>{mark!.status}</Text>
-      </If>
-      <If when={folderDirty}>
-        <View testID={`file-folder-${slug}`} style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: token("notification-warning") }} />
-      </If>
+      <Type role="body" class="min-w-0 flex-1" lines={1}
+        testID={marker ? undefined : `file-label-${slug}`}
+        label={!marker && rowGitTone ? `${name}, ${rowGitTone}` : undefined}
+        tone={labelTone}>{name}</Type>
     </View>;
   };
 

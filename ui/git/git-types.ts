@@ -137,6 +137,8 @@ export interface GitTransport {
   cancelDiscovery?(id: number): void;
   discover?(root: string): Promise<{ paths: string[]; error?: string | null }>;
   status(root: string): Promise<GitRepoStatus>;
+  /** Subset of group-relative paths ignored by Git rules. Directories may end with `/`. */
+  ignored?(root: string, paths: string[]): Promise<string[]>;
   diff(root: string, path: string, mode: GitDiffMode): Promise<string>;
   branches(root: string): Promise<GitBranches>;
   worktrees(root: string): Promise<GitWorktrees>;
