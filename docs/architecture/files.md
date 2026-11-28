@@ -107,7 +107,7 @@ Additional disabled rows carry state:
 - `parent/\0error` with the level's unreadable message.
 - `parent/\0watch` with a per-directory watch failure message. Like the other placeholders, its ID contains NUL so it cannot collide with a real entry named `watch`.
 
-A side table `Map<id, FileEntry>` holds the listed entries. The row renderer reads kind, icon and Git state from that table; the payload is not placed in `TreeItem`. Any ID containing NUL is a marker.
+A side table `Map<id, FileEntry>` holds the listed entries. The row renderer reads kind, icon and Git state from that table; the payload is not placed in `TreeItem`. Any ID containing NUL is a marker. File and folder icons across the Files tree, Editor tabs, Git Changes, Commit Changed Files and Search Everywhere file results are resolved by `ui/shared/material-icons/` from the bundled Material Icon Theme SVG assets (`assets/icons/material/`, MIT, shipped via `Registry::assets(assets!())` at `asset:/@termlevel-native/icons/material/icons/<name>.svg`), reacting to folder open/closed state and the active light/dark color scheme.
 
 The expanded set is capped at 64 paths (`MAX_EXPANDED`). `rememberExpanded` keeps the newest paths and drops the least recently used; the watch set is re-armed from the capped list. Snapshot parsing applies the same 64-entry cap.
 

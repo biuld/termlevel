@@ -3,13 +3,17 @@ import { Button } from "nsh/base";
 import { Hint } from "../shared/controls";
 import { interfaceFont } from "../shared/fonts";
 import { Icon, type IconName } from "../shared/icons";
+import { MaterialFileIcon } from "../shared/material-icons";
 import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../shared/TerminalStatusIcon";
 import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import type { OutputMatch, SearchMatch, SearchRange, TerminalHit } from "./types";
 
-export function ResultSection(props: { label: string; note: string }) {
+export function ResultSection(props: { label: string; note: string; filePath?: string }) {
   return <View class="h-(--height-control) flex-row items-center gap-2 px-3">
+    <If when={!!props.filePath}>
+      <MaterialFileIcon path={props.filePath!} size={14} />
+    </If>
     <Type role="label" class="min-w-0 shrink font-semibold" lines={1} overflow="ellipsis-middle">{props.label}</Type>
     <View class="h-px flex-1 bg-border" />
     <Type role="caption" class="max-w-[65%]" lines={1}>{props.note}</Type>
@@ -127,13 +131,13 @@ function matchingExcerpt(text: string, ranges: SearchRange[]) {
 }
 
 function ContentResult(props: {
-  testID: string; icon: IconName; text: string; ranges: SearchRange[]; source: string;
+  testID: string; icon?: IconName; iconElement?: JSX.Element; text: string; ranges: SearchRange[]; source: string;
   detail?: string; location?: string; sourceLabel?: string; active: boolean; open: () => void;
 }) {
   return <ResultButton testID={props.testID} open={props.open} active={props.active}
     label={[props.text, props.sourceLabel ?? [props.source, props.detail].filter(Boolean).join(", "), props.location].filter(Boolean).join(", ")}>
     <ResultIconTile>
-      <Icon name={props.icon} size={token("icon-size")} color={token("search-icon")} />
+      {props.iconElement ?? <Icon name={props.icon!} size={token("icon-size")} color={token("search-icon")} />}
     </ResultIconTile>
     <View class="min-w-0 flex-1 flex-col gap-0.5">
       <Type role="body" family="mono" lines={1}>{matchingExcerpt(props.text, props.ranges)}</Type>
@@ -153,7 +157,9 @@ export function FileResultRow(props: { match: SearchMatch; index: number; groupe
   const name = () => props.match.path.slice(cut() + 1);
   const directory = () => props.match.path.slice(0, Math.max(0, cut()));
   const lead = () => props.match.text.length - props.match.text.trimStart().length;
-  return <ContentResult testID={`search-result-${props.index}`} icon="file" active={props.active} open={props.open}
+  return <ContentResult testID={`search-result-${props.index}`}
+    iconElement={<MaterialFileIcon path={props.match.path} size={16} />}
+    active={props.active} open={props.open}
     source={props.grouped ? "" : name()} detail={directory()} sourceLabel={props.match.path} location={`:${props.match.line}`}
     text={props.match.text.trim()}
     ranges={props.match.ranges.map(({ start, end }) => ({

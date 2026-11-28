@@ -223,6 +223,7 @@ export function createWorkspaceGitBridge(input: {
           detail: "Diff",
           tooltip: path ? `Diff · ${path}` : "Working tree diff",
           icon: "diffUnified",
+          filePath: path,
           preview: true,
           testID: "editor-tab-diff-preview",
         };
@@ -234,6 +235,7 @@ export function createWorkspaceGitBridge(input: {
           detail: "Diff",
           tooltip: `Diff · ${pinnedDiff.path}`,
           icon: "diffUnified",
+          filePath: pinnedDiff.path,
           preview: false,
         };
       }
@@ -247,6 +249,7 @@ export function createWorkspaceGitBridge(input: {
           detail: short,
           tooltip: file ? `${short} · ${file}` : commit ? `${commit.short} · ${commit.subject}` : "Commit diff",
           icon: "gitCommit",
+          filePath: file ?? undefined,
           preview: true,
           testID: "editor-tab-commit-preview",
         };
@@ -259,6 +262,7 @@ export function createWorkspaceGitBridge(input: {
           detail: short,
           tooltip: pinnedCommit.path ? `${short} · ${pinnedCommit.path}` : `Commit · ${pinnedCommit.oid}`,
           icon: "gitCommit",
+          filePath: pinnedCommit.path,
           preview: false,
         };
       }

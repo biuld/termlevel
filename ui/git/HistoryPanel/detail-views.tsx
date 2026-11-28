@@ -4,6 +4,7 @@ import { Menu } from "nsh/desktop";
 import { IconButton, resizeHandleClass } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { Icon } from "../../shared/icons";
+import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 
 import type { GitCommitFile } from "../git-types";
@@ -88,7 +89,9 @@ export function createHistoryDetailViews(state: HistoryState, actions: HistoryAc
     return <If when={detail()}>{(item) =>
       <View class={`h-full min-h-0 flex-col ${paneProps.topBorder !== false ? "border-t border-border" : ""}`}>
         <View class="h-7 shrink-0 flex-row items-center gap-1.5 border-b border-border px-3">
-          <Icon name="file" size={12} color={token("icon")} />
+          <If when={!!selectedFile()} else={<Icon name="file" size={12} color={token("icon")} />}>
+            <MaterialFileIcon path={selectedFile()!} size={14} />
+          </If>
           <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}>
             {selectedFile() ?? "Commit patch"}
           </Type>

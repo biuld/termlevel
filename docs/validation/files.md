@@ -10,6 +10,7 @@
 | 2026-11-27 | Unified 3-in-1 group Editor (Files, Changes and History) |
 | 2026-11-28 | Zed-style History tab, Changed files tree view, and tab-bar alignment |
 | 2026-11-28 | Editor leave guards, lazy buffers, Rust backend pools, and unified Git polling |
+| 2026-11-28 | Bundled Material Icon Theme file and folder icons |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -130,3 +131,20 @@ Based on commits `c53c497`..`b78741f` on top of `b88552b`. Hardened leave guards
 ### Unverified
 
 - Native macOS AppKit automation (`scripts/test-native`, `tests/files/Preview.acceptance.tsx`) and manual GUI acceptance under sustained multi-tab editing, cross-group unsaved switches, and large-directory watching remain unverified.
+
+## 2026-11-28 · Bundled Material Icon Theme file and folder icons
+
+Based on uncommitted changes on `1d5ddbf`. Vendored the complete `material-icon-theme@5.40.0` SVG set (1,256 unmodified SVGs, MIT license, and provenance manifest) under `assets/icons/material/`, bundled automatically by `Registry::assets(assets!())` in `src/lib.rs` at `asset:/@termlevel-native/icons/material/icons/<name>.svg`. Added a compact lookup table and reactive `<MaterialFileIcon />` component under `ui/shared/material-icons/` supporting exact filenames, compound extensions, open/closed folders, and Light/Dark theme overrides. Integrated Material file and folder icons into the Files tree (`EditorSidebar`), Editor tabs and drag previews (`EditorDock` + `workspace-git`), Git Changes (`ChangesSidebar`, `ChangeDiffPane`, `GitPanel`), Commit Changed Files (`CommitChangedFiles`, `detail-views`), and Search Everywhere file results (`result-rows`, `SearchPanel`).
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`800.8 KB js, 2.7 MB bytecode, 1291 assets`, verified 1,256 SVGs under `.nsh/out/assets/@termlevel-native/icons/material/icons/`).
+- `./scripts/nsh test tests/files/MaterialIcons.test.tsx`: **4/4 passed** (exact filename, compound/single extension, folder open/closed, light/dark overrides, prototype-key safety, and headless UI integration across Files, Editor tabs, Changes, and Commit Changed Files).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **381/381 passed, 0 failed** across all Rust crate tests and headless TSX suites (`artifacts/headless-tests.xml`).
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed.
+
+### Unverified
+
+- Native macOS AppKit visual rendering of the Material SVGs across Light/Dark switching, Retina scaling, packaged `.app` bundle inspection, and manual GUI acceptance remain unverified.

@@ -4,6 +4,7 @@ import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { gitStatusColor, slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
+import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import type { createChangesState } from "../../git/changes-state";
 import { RepositoryPicker } from "../../git/RepositoryPicker";
@@ -39,11 +40,11 @@ export function ChangesSidebar(props: {
       }}>
       <If when={entry.folder}>
         <Icon name={open ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
-        <Icon name="folder" size={13} color={token("icon")} />
+        <MaterialFileIcon path={entry.label} folder expanded={open} size={15} />
       </If>
       <If when={!entry.folder}>
         <View style={{ width: 10 }} />
-        <Icon name="file" size={13} color={token("icon")} />
+        <MaterialFileIcon path={item?.path ?? entry.label} size={15} />
       </If>
       <Type role="body" class="min-w-0 flex-1" lines={1}>{entry.label}</Type>
       <If when={!!item}>

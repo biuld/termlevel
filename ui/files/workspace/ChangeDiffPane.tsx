@@ -4,6 +4,7 @@ import { IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { errorMessage, gitScopeLabel, gitStatusColor } from "../../shared/format";
 import { Icon } from "../../shared/icons";
+import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import type { GitDiffMode, GitTransport } from "../../git/git-types";
 import { scopedGit } from "../../git/scoped-git";
@@ -53,6 +54,7 @@ export function LiveChangeDiffPane(props: {
         </If>
         <If when={!!s.change()}>
           <View class="h-7 shrink-0 flex-row items-center gap-2 border-b border-border px-3">
+            <MaterialFileIcon path={s.change()!.path} size={14} />
             <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
               overflow="ellipsis-middle">{s.change()!.path}</Type>
             <Text style={{
@@ -158,6 +160,7 @@ export function PinnedChangeDiffPane(props: {
 
   return <View class="h-full min-h-0 flex-col">
     <View class="h-7 shrink-0 flex-row items-center gap-2 border-b border-border px-3">
+      <MaterialFileIcon path={props.path} size={14} />
       <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
         overflow="ellipsis-middle">{props.path}</Type>
       <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">

@@ -5,6 +5,7 @@ import { IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { gitStatusColor, slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
+import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import type { GitOverlay } from "../git-status";
 import { isMarker, rememberExpanded, rowTitle, type FileTree } from "../tree";
@@ -63,11 +64,17 @@ export function EditorSidebar(props: {
       }</Each>
       <If when={entry.folder && !marker}>
         <Icon name={expandedSet().has(entry.id) ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
-        <Icon name={item?.kind === "symlink" ? "file" : "folder"} size={13} color={token("icon")} />
+        <MaterialFileIcon
+          path={item?.name ?? entry.id}
+          folder={item?.kind !== "symlink"}
+          expanded={expandedSet().has(entry.id)}
+          size={15} />
       </If>
       <If when={!entry.folder || marker}>
         <View style={{ width: 10 }} />
-        <If when={!marker}><Icon name="file" size={13} color={token("icon")} /></If>
+        <If when={!marker}>
+          <MaterialFileIcon path={item?.name ?? rowTitle(entry.label)} size={15} />
+        </If>
       </If>
       <Type role="body" class="min-w-0 flex-1" lines={1} tone={marker ? "muted-foreground" : "foreground"}>{item?.name ?? rowTitle(entry.label)}</Type>
       <If when={!!mark}>

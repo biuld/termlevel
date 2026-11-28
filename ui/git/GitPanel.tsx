@@ -4,6 +4,7 @@ import { Hint, IconButton, resizeHandleClass } from "../shared/controls";
 import { interfaceFont, monoFont } from "../shared/fonts";
 import { gitScopeLabel, gitStatusColor, slugifyId } from "../shared/format";
 import { Icon } from "../shared/icons";
+import { MaterialFileIcon } from "../shared/material-icons";
 import { Type } from "../shared/type";
 import { createChangesState, type GitPanelProps } from "./changes-state";
 
@@ -24,11 +25,11 @@ export function GitPanel(props: GitPanelProps) {
       style={{ paddingLeft: 6 + entry.depth * 14, paddingRight: 8 }}>
       <If when={entry.folder}>
         <Icon name={open ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
-        <Icon name="folder" size={13} color={token("icon")} />
+        <MaterialFileIcon path={entry.label} folder expanded={open} size={15} />
       </If>
       <If when={!entry.folder}>
         <View style={{ width: 10 }} />
-        <Icon name="file" size={13} color={token("icon")} />
+        <MaterialFileIcon path={item?.path ?? entry.label} size={15} />
       </If>
       <Type role="body" class="min-w-0 flex-1" lines={1}>{entry.label}</Type>
       <If when={!!item}>
@@ -160,7 +161,7 @@ export function GitPanel(props: GitPanelProps) {
             <View class="h-full min-h-0 flex-col">
               <If when={!!change()}>
                 <View class="h-(--height-status) shrink-0 flex-row items-center gap-2 border-b border-border px-3">
-                  <Icon name="file" size={12} color={token("icon")} />
+                  <MaterialFileIcon path={change()!.path} size={14} />
                   <Type role="body" family="mono" tone="foreground" class="min-w-0 flex-1" lines={1}>{change()!.path}</Type>
                   <If when={!!openablePath()}>
                     <IconButton icon="files" label="Open in Files" testID="changes-open-file" onPress={() => openSelected()} />

@@ -5,6 +5,7 @@ import { Action, Hint, IconButton, resizeHandleClass } from "../../shared/contro
 import { monoFont } from "../../shared/fonts";
 import { slugifyId } from "../../shared/format";
 import { Icon, type IconName } from "../../shared/icons";
+import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import { FilePreview, previewKind } from "../FilePreview";
 import type { BufferEntry, BufferStore } from "./buffer-store";
@@ -17,6 +18,7 @@ export interface CustomTabInfo {
   detail?: string;
   tooltip?: string;
   icon?: IconName;
+  filePath?: string;
   preview?: boolean;
   testID?: string;
 }
@@ -134,7 +136,7 @@ export function EditorDock(props: EditorDockProps) {
     const info = computed<CustomTabInfo>(() => {
       if (virtual) return props.customTab?.describe(id) ?? { title: "Tab" };
       const label = fileLabels().get(id) ?? { title: id };
-      return { title: label.title, detail: label.detail, tooltip: id };
+      return { title: label.title, detail: label.detail, tooltip: id, filePath: id };
     });
     const isActive = computed(() => props.activePath() === id);
     const isDirty = computed(() => !virtual && props.buffers.isDirty(id));
@@ -152,7 +154,10 @@ export function EditorDock(props: EditorDockProps) {
         if (event.button === "middle") props.onRequestCloseTab(id);
       }}
       onContextMenu={(event: ContextMenuEvent) => openTabMenu(id, event.pagePosition)}>
-      <If when={!!info().icon}>
+      <If when={!!info().filePath}>
+        <MaterialFileIcon path={info().filePath!} size={14} />
+      </If>
+      <If when={!info().filePath && !!info().icon}>
         <Icon name={info().icon!} size={13} color={token(isActive() ? "icon-active" : "icon")} />
       </If>
       <Text class="text-(length:--text-body)"
@@ -329,10 +334,19 @@ export function EditorDock(props: EditorDockProps) {
         renderTab={renderTab}
         renderToolbar={renderToolbar}
         renderDragPreview={(tab) => {
-          const title = isVirtualTab(tab.panel)
-            ? props.customTab?.describe(tab.panel)?.title ?? "Tab"
+          const virtual = isVirtualTab(tab.panel);
+          const custom = virtual ? props.customTab?.describe(tab.panel) : null;
+          const title = virtual
+            ? custom?.title ?? "Tab"
             : fileLabels().get(tab.panel)?.title ?? tab.panel;
-          return <View class="h-(--height-toolbar) flex-row items-center rounded-(--radius-control) border border-border bg-popover px-3 opacity-90">
+          const filePath = virtual ? custom?.filePath : tab.panel;
+          return <View class="h-(--height-toolbar) flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-popover px-3 opacity-90">
+            <If when={!!filePath}>
+              <MaterialFileIcon path={filePath!} size={14} />
+            </If>
+            <If when={!filePath && !!custom?.icon}>
+              <Icon name={custom!.icon!} size={13} color={token("icon")} />
+            </If>
             <Type role="body">{title}</Type>
           </View>;
         }}

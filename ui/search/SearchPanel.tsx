@@ -239,7 +239,8 @@ export function SearchPanel(props: {
     const activate = () => open(item().id);
     return <>
       <If when={header()}>{(value) =>
-        <ResultSection label={value().label} note={value().note} />
+        <ResultSection label={value().label} note={value().note}
+          filePath={value().id.startsWith("path:") ? value().id.slice(5) : undefined} />
       }</If>
       <If when={terminal()}>{(value) =>
         <TerminalResultRow hit={value().hit} active={active()} query={query()}

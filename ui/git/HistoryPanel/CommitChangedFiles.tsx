@@ -4,6 +4,7 @@ import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { pathBasename, slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
+import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import { buildPathTree } from "../changes-tree";
 import type { GitCommitDetail, GitCommitFile } from "../git-types";
@@ -92,7 +93,7 @@ export function CommitChangedFiles(props: {
             style={{ left: 12 + level() * 14, pointerEvents: "none" }} />
         }</Each>
         <Icon name={open ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
-        <Icon name="folder" size={13} color={token("icon")} />
+        <MaterialFileIcon path={entry.label} folder expanded={open} size={15} />
         <Type role="body" class="min-w-0 flex-1" lines={1}>{entry.label}</Type>
       </View>;
     }
@@ -116,6 +117,7 @@ export function CommitChangedFiles(props: {
           style={{ left: 12 + level() * 14, pointerEvents: "none" }} />
       }</Each>
       <View style={{ width: 10 }} />
+      <MaterialFileIcon path={file.path} size={15} />
       <Text style={{
         width: 12, textAlign: "center", fontFamily: monoFont(),
         fontSize: token("text-caption"), color: statusColor(file.status),
@@ -151,6 +153,7 @@ export function CommitChangedFiles(props: {
           if (event.clickCount >= 2) props.onOpenFile(file().path);
         }}
         class="h-6 w-full flex-row items-center gap-1.5 px-3 hover:bg-tab-selected active:bg-control-pressed">
+        <MaterialFileIcon path={file().path} size={15} />
         <Text style={{
           width: 12, textAlign: "center", fontFamily: monoFont(),
           fontSize: token("text-caption"), color: statusColor(file().status),
