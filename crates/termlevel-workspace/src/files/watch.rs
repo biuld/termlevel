@@ -8,13 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use std::path::Path;
 
 use crate::fs_watch::{self, EventQueue, PathWatcher, SlotRegistry, lock};
 
 use super::WatchNote;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use super::path;
 
 const WINDOW: Duration = Duration::from_millis(200);
@@ -22,10 +22,14 @@ const WINDOW: Duration = Duration::from_millis(200);
 const MAX_WATCHED: usize = 129;
 const UNAVAILABLE: &str = "Directory watching is unavailable.";
 const NOT_WATCHED: &str = "This folder is not watched.";
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 const CANNOT_WATCH: &str = "This folder cannot be watched.";
 
 static SLOTS: SlotRegistry<Subscription> = SlotRegistry::new();
+
+pub(crate) fn active_count() -> u32 {
+    SLOTS.len() as u32
+}
 
 struct State {
     request: String,
@@ -101,11 +105,11 @@ pub fn install(id: u32, root: &str, directories: &[String]) -> Vec<WatchNote> {
         }
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         notes.extend(arm(&subscription, root, &kept));
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = root;
         lock(&subscription.watcher).clear();
@@ -151,7 +155,7 @@ fn publish(subscription: &Subscription, watched: HashMap<PathBuf, Vec<String>>) 
     subscription.queue.retain_active(active);
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn directory_to_watch(canonical_root: &Path, relative: &str) -> Result<PathBuf, String> {
     let (resolved, meta) =
         path::resolve_within_root(canonical_root, relative, "The folder is unavailable.")?;
@@ -161,7 +165,7 @@ fn directory_to_watch(canonical_root: &Path, relative: &str) -> Result<PathBuf, 
     Ok(resolved)
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn arm(subscription: &Subscription, root: &str, directories: &[String]) -> Vec<WatchNote> {
     let canonical_root = match path::canonical_root(root) {
         Ok(canonical) => canonical,
@@ -212,11 +216,18 @@ fn arm(subscription: &Subscription, root: &str, directories: &[String]) -> Vec<W
             );
         }
         Ok(failed) => {
-            for (path, _) in failed {
+            for (path, reason) in failed {
                 if let Some(ids) = wanted_ids.remove(&path) {
+                    let msg = if reason.contains("System watch limit")
+                        || reason.contains("Too many open file descriptors")
+                    {
+                        reason
+                    } else {
+                        CANNOT_WATCH.into()
+                    };
                     notes.extend(ids.into_iter().map(|directory| WatchNote {
                         directory,
-                        message: CANNOT_WATCH.into(),
+                        message: msg.clone(),
                     }));
                 }
             }
@@ -226,7 +237,7 @@ fn arm(subscription: &Subscription, root: &str, directories: &[String]) -> Vec<W
     notes
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn record(state: &Mutex<State>, queue: &EventQueue, event: notify::Result<notify::Event>) {
     let ids = {
         let state = lock(state);
@@ -248,7 +259,7 @@ fn record(state: &Mutex<State>, queue: &EventQueue, event: notify::Result<notify
     queue.mark(ids);
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn owners(state: &State, path: &Path) -> Vec<String> {
     let mut current = Some(path);
     while let Some(candidate) = current {
@@ -260,7 +271,7 @@ fn owners(state: &State, path: &Path) -> Vec<String> {
     Vec::new()
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn all_directories(state: &State) -> Vec<String> {
     let mut directories: Vec<_> = state.watched.values().flatten().cloned().collect();
     directories.sort();

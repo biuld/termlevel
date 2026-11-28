@@ -9,12 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use std::path::Path;
 
 use crate::fs_watch::{self, EventQueue, FileIdentity, PathWatcher, SlotRegistry, lock};
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use super::path;
 
 const WINDOW: Duration = Duration::from_millis(150);
@@ -22,6 +22,10 @@ const WINDOW: Duration = Duration::from_millis(150);
 const MAX_WATCHED_FILES: usize = 64;
 
 static SLOTS: SlotRegistry<Subscription> = SlotRegistry::new();
+
+pub(crate) fn active_count() -> u32 {
+    SLOTS.len() as u32
+}
 
 struct State {
     request: String,
@@ -102,11 +106,11 @@ pub fn install(id: u32, root: &str, paths: &[String]) {
         state.rearm_epoch
     };
 
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         arm(&subscription, root, &kept);
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = (root, kept);
         lock(&subscription.watcher).clear();
@@ -158,13 +162,13 @@ fn publish(
     subscription.queue.retain_active(active);
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 struct ResolvedTarget {
     file: Option<(PathBuf, FileIdentity)>,
     parents: Vec<PathBuf>,
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn resolve_group_target(canonical_root: &Path, relative: &str) -> Option<ResolvedTarget> {
     let mut parents = Vec::new();
     if let Ok((file, meta)) =
@@ -205,7 +209,7 @@ fn resolve_group_target(canonical_root: &Path, relative: &str) -> Option<Resolve
     })
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn resolve_standalone_target(absolute: &str) -> Option<ResolvedTarget> {
     if let Ok((file, meta)) = path::resolve_absolute_file(absolute) {
         let mut parents = Vec::new();
@@ -238,7 +242,7 @@ fn resolve_standalone_target(absolute: &str) -> Option<ResolvedTarget> {
     })
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn push_unique(map: &mut HashMap<PathBuf, Vec<String>>, key: PathBuf, id: &str) {
     let list = map.entry(key).or_default();
     if !list.iter().any(|existing| existing == id) {
@@ -246,7 +250,7 @@ fn push_unique(map: &mut HashMap<PathBuf, Vec<String>>, key: PathBuf, id: &str) 
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn arm(subscription: &Subscription, root: &str, paths: &[String]) {
     let canonical_root = if root.is_empty() {
         None
@@ -302,7 +306,7 @@ fn arm(subscription: &Subscription, root: &str, paths: &[String]) {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn record(state: &Mutex<State>, queue: &EventQueue, event: notify::Result<notify::Event>) {
     let ids = {
         let mut state = lock(state);
@@ -348,7 +352,7 @@ fn record(state: &Mutex<State>, queue: &EventQueue, event: notify::Result<notify
     queue.mark(ids);
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn mark_all(state: &mut State) -> Vec<String> {
     state.rearm_epoch = state.rearm_epoch.wrapping_add(1);
     let mut ids: Vec<_> = state

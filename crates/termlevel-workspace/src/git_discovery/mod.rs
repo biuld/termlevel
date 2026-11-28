@@ -18,6 +18,14 @@ const PAGE: usize = 256;
 static NEXT: AtomicU32 = AtomicU32::new(1);
 static SUBSCRIPTIONS: OnceLock<Mutex<HashMap<u32, Arc<Subscription>>>> = OnceLock::new();
 static SCOPES: OnceLock<Mutex<HashMap<String, Arc<Scope>>>> = OnceLock::new();
+
+pub(crate) fn diagnostics() -> (u32, u32) {
+    let subs = SUBSCRIPTIONS
+        .get()
+        .map_or(0, |map| lock_unpoison(map).len()) as u32;
+    let scope_count = SCOPES.get().map_or(0, |map| lock_unpoison(map).len()) as u32;
+    (subs, scope_count)
+}
 fn subscriptions() -> &'static Mutex<HashMap<u32, Arc<Subscription>>> {
     SUBSCRIPTIONS.get_or_init(Default::default)
 }

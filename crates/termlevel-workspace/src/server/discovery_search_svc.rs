@@ -12,7 +12,7 @@ use termlevel_protocol::pb::{
     FileSearchChunk, FileSearchMatch, FileSearchRange, FileSearchRequest, FileSearchResults,
     GitDiscoveryPollRequest, GitDiscoveryStartRequest, GitDiscoveryUpdateRequest,
     GitDiscoveryWatchRequest, Repositories, Repository, U32Value, WorkspaceClientAttached,
-    file_search_service_server::FileSearchService,
+    WorkspaceDiagnostics, file_search_service_server::FileSearchService,
     git_discovery_service_server::GitDiscoveryService,
     workspace_lifecycle_service_server::WorkspaceLifecycleService,
 };
@@ -57,6 +57,13 @@ impl WorkspaceLifecycleService for WorkspaceLifecycleSvc {
             }
         });
         Ok(Response::new(Box::pin(UnboundedReceiverStream::new(rx))))
+    }
+
+    async fn get_diagnostics(
+        &self,
+        _req: Request<Empty>,
+    ) -> Result<Response<WorkspaceDiagnostics>, Status> {
+        Ok(Response::new(self.0.diagnostics()))
     }
 }
 

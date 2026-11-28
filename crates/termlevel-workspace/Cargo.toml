@@ -23,5 +23,8 @@ notify = { version = "=8.2.0", default-features = false, features = ["macos_kque
 [target.'cfg(target_os = "linux")'.dependencies]
 notify = { version = "=8.2.0", default-features = false }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+notify = { version = "=8.2.0", default-features = false }
+
 [dev-dependencies]
 url = "2.5"

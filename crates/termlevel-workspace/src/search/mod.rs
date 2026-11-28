@@ -30,6 +30,14 @@ const SLOTS: usize = 2;
 static POOL: Pool = Pool::new(SLOTS);
 static PATH_POOL: Pool = Pool::new(SLOTS);
 
+pub(crate) fn diagnostics() -> ((u32, u32), (u32, u32), u32) {
+    (
+        POOL.stats(),
+        PATH_POOL.stats(),
+        paths::cache_entries() as u32,
+    )
+}
+
 struct CancelOnDrop(Arc<AtomicBool>);
 
 impl Drop for CancelOnDrop {

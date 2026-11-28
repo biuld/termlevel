@@ -81,6 +81,11 @@ impl Pool {
             waker.wake();
         }
     }
+
+    pub(crate) fn stats(&self) -> (u32, u32) {
+        let state = self.lock();
+        (state.active as u32, state.waiting.len() as u32)
+    }
 }
 
 pub(crate) struct Permit {

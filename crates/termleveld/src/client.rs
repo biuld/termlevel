@@ -5,6 +5,7 @@ use hyper_util::rt::TokioIo;
 use std::path::Path;
 use termlevel_protocol::pb::{
     daemon_service_client::DaemonServiceClient, session_service_client::SessionServiceClient,
+    workspace_lifecycle_service_client::WorkspaceLifecycleServiceClient,
 };
 use tokio::{io::AsyncWriteExt, net::UnixStream};
 use tonic::{
@@ -16,6 +17,7 @@ use tower::service_fn;
 pub struct CliClient {
     pub daemon: DaemonServiceClient<Channel>,
     pub sessions: SessionServiceClient<Channel>,
+    pub workspace: WorkspaceLifecycleServiceClient<Channel>,
 }
 
 async fn connect_channel(socket: &Path) -> Result<Channel, String> {
@@ -38,7 +40,10 @@ fn from_channel(channel: Channel) -> CliClient {
         daemon: DaemonServiceClient::new(channel.clone())
             .send_compressed(CompressionEncoding::Zstd)
             .accept_compressed(CompressionEncoding::Zstd),
-        sessions: SessionServiceClient::new(channel)
+        sessions: SessionServiceClient::new(channel.clone())
+            .send_compressed(CompressionEncoding::Zstd)
+            .accept_compressed(CompressionEncoding::Zstd),
+        workspace: WorkspaceLifecycleServiceClient::new(channel)
             .send_compressed(CompressionEncoding::Zstd)
             .accept_compressed(CompressionEncoding::Zstd),
     }

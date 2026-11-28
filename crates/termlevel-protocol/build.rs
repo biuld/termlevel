@@ -23,6 +23,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .type_attribute("termlevel.v1.SessionContext", "#[derive(serde::Serialize)]")
         .type_attribute("termlevel.v1.UserVar", "#[derive(serde::Serialize)]")
         .type_attribute("termlevel.v1.DaemonStatus", "#[derive(serde::Serialize)]")
+        .type_attribute(
+            "termlevel.v1.WorkspaceDiagnostics",
+            "#[derive(serde::Serialize)]",
+        )
         .compile_protos(
             &["proto/termlevel.proto", "proto/workspace.proto"],
             &["proto"],

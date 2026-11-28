@@ -16,11 +16,34 @@ message WorkspaceClientAttached {
   string client_id = 1;
 }
 
+message WorkspaceDiagnostics {
+  uint32 active_clients = 1;
+  uint32 active_git_leases = 2;
+  uint32 active_discovery_subs = 3;
+  uint32 active_discovery_scopes = 4;
+  uint32 active_dir_watches = 5;
+  uint32 active_file_watches = 6;
+  uint32 os_watched_paths = 7;
+  uint32 watcher_subscriptions = 8;
+  uint32 git_read_active = 9;
+  uint32 git_read_waiting = 10;
+  uint32 files_interactive_active = 11;
+  uint32 files_interactive_waiting = 12;
+  uint32 files_background_active = 13;
+  uint32 files_background_waiting = 14;
+  uint32 search_active = 15;
+  uint32 search_waiting = 16;
+  uint32 path_search_active = 17;
+  uint32 path_search_waiting = 18;
+  uint32 path_cache_entries = 19;
+}
+
 // Keeps a server-side client session open so any Git leases or GitDiscovery
 // subscriptions created by a client are automatically released if the client
 // disconnects or terminates unexpectedly.
 service WorkspaceLifecycleService {
   rpc Attach(Empty) returns (stream WorkspaceClientAttached);
+  rpc GetDiagnostics(Empty) returns (WorkspaceDiagnostics);
 }
 
 // ---------- Files & Filesystem Watching ----------

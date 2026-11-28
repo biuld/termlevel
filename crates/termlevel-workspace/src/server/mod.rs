@@ -149,6 +149,46 @@ impl WorkspaceHost {
         }
         notified.await;
     }
+
+    /// Captures a lightweight point-in-time snapshot of active workspace
+    /// subscriptions, OS watchers, admission pools, and caches.
+    pub fn diagnostics(&self) -> termlevel_protocol::pb::WorkspaceDiagnostics {
+        let active_clients = self.clients.lock().unwrap_or_else(|e| e.into_inner()).len() as u32;
+        let (active_git_leases, (git_read_active, git_read_waiting)) =
+            crate::git::requests::diagnostics();
+        let (active_discovery_subs, active_discovery_scopes) = crate::git_discovery::diagnostics();
+        let (
+            (files_interactive_active, files_interactive_waiting),
+            (files_background_active, files_background_waiting),
+        ) = crate::files::pool_stats();
+        let (
+            (search_active, search_waiting),
+            (path_search_active, path_search_waiting),
+            path_cache_entries,
+        ) = crate::search::diagnostics();
+        let (os_watched_paths, watcher_subscriptions) = crate::fs_watch::shared_watcher_stats();
+        termlevel_protocol::pb::WorkspaceDiagnostics {
+            active_clients,
+            active_git_leases,
+            active_discovery_subs,
+            active_discovery_scopes,
+            active_dir_watches: crate::files::watch::active_count(),
+            active_file_watches: crate::files::file_watch::active_count(),
+            os_watched_paths,
+            watcher_subscriptions,
+            git_read_active,
+            git_read_waiting,
+            files_interactive_active,
+            files_interactive_waiting,
+            files_background_active,
+            files_background_waiting,
+            search_active,
+            search_waiting,
+            path_search_active,
+            path_search_waiting,
+            path_cache_entries,
+        }
+    }
 }
 
 fn release_resources(resources: ClientResources) {
@@ -204,4 +244,19 @@ pub fn add_services(router: Router, host: Arc<WorkspaceHost>) -> Router {
         .add_service(git_ops)
         .add_service(discovery)
         .add_service(search)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagnostics_reflects_client_registrations_and_cleanup() {
+        let host = WorkspaceHost::new();
+        assert_eq!(host.diagnostics().active_clients, 0);
+        let client_id = host.register_client();
+        assert_eq!(host.diagnostics().active_clients, 1);
+        host.release_client(&client_id);
+        assert_eq!(host.diagnostics().active_clients, 0);
+    }
 }

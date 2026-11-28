@@ -65,3 +65,36 @@ pub fn normalize_lexical(path: &Path) -> PathBuf {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn within_checks_component_boundaries() {
+        assert!(within(Path::new("/proj"), Path::new("/proj")));
+        assert!(within(Path::new("/proj"), Path::new("/proj/sub/file.rs")));
+        assert!(!within(
+            Path::new("/proj"),
+            Path::new("/proj-other/file.rs")
+        ));
+    }
+
+    #[test]
+    fn normalize_lexical_strips_curdir_and_collapses_parents() {
+        assert_eq!(
+            normalize_lexical(Path::new("/a/./b/../c/")),
+            PathBuf::from("/a/c")
+        );
+        assert_eq!(normalize_lexical(Path::new("./a/b/..")), PathBuf::from("a"));
+        assert_eq!(normalize_lexical(Path::new(".")), PathBuf::from("."));
+    }
+
+    #[test]
+    fn expand_home_resolves_tilde_prefix_only() {
+        let home = termlevel_protocol::home_directory();
+        assert_eq!(expand_home("~"), home);
+        assert_eq!(expand_home("~/docs"), home.join("docs"));
+        assert_eq!(expand_home("~other/docs"), PathBuf::from("~other/docs"));
+    }
+}

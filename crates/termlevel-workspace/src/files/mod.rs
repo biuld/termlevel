@@ -22,6 +22,10 @@ const BACKGROUND_SLOTS: usize = 2;
 static INTERACTIVE_POOL: Pool = Pool::new(INTERACTIVE_SLOTS);
 static BACKGROUND_POOL: Pool = Pool::new(BACKGROUND_SLOTS);
 
+pub(crate) fn pool_stats() -> ((u32, u32), (u32, u32)) {
+    (INTERACTIVE_POOL.stats(), BACKGROUND_POOL.stats())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileEntry {
     pub name: String,

@@ -1,14 +1,13 @@
-//! Shared filesystem watching engine backed by Tokio.
+//! Shared filesystem watching engine backed by Tokio and a multiplexed OS watcher.
 //!
-//! Owns the OS watcher (`notify` `macos_kqueue` on macOS, `inotify` on Linux,
-//! non-recursive), inode identity tracking for atomic-save re-attachment,
-//! Tokio-based event coalescing, and executor-agnostic async delivery.
-//! Individual domains (`files::watch`, `files::file_watch`,
-//! `git_discovery::watcher`) layer their own quotas, path confinement, and
-//! event filtering on top.
+//! Owns the process-wide shared OS watcher (`notify` `macos_kqueue` on macOS,
+//! `inotify` on Linux, `ReadDirectoryChangesW` on Windows — all non-recursive),
+//! inode identity tracking for atomic-save re-attachment, Tokio-based event
+//! coalescing, and executor-agnostic async delivery.
+
+mod multiplexer;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -16,11 +15,10 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use notify::Watcher;
-
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, sleep_until};
+
+pub(crate) use multiplexer::{PathWatcher, shared_watcher_stats};
 
 #[cfg(unix)]
 pub(crate) type FileIdentity = (u64, u64);
@@ -38,7 +36,11 @@ pub(crate) fn file_identity(meta: &std::fs::Metadata) -> FileIdentity {
     (meta.dev(), meta.ino())
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(not(unix))]
+#[allow(dead_code)]
+pub(crate) fn file_identity(_meta: &std::fs::Metadata) -> FileIdentity {}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 pub(crate) fn is_noise(event: &notify::Event) -> bool {
     matches!(
         event.kind,
@@ -77,90 +79,9 @@ impl<T> SlotRegistry<T> {
         let map = self.slots.get_or_init(Default::default);
         lock(map).remove(&id)
     }
-}
 
-/// Non-recursive OS path watcher with incremental diffing and inode re-attach.
-#[derive(Default)]
-pub(crate) struct PathWatcher {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    watcher: Option<notify::RecommendedWatcher>,
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    watched: HashMap<PathBuf, Option<FileIdentity>>,
-}
-
-impl PathWatcher {
-    pub(crate) fn clear(&mut self) {
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            self.watcher.take();
-            self.watched.clear();
-        }
-    }
-
-    /// Synchronizes the watched path set incrementally.
-    ///
-    /// Returns `Ok(failed)` with per-path watch errors, or `Err(reason)` if the
-    /// OS watcher itself cannot be created (including on unsupported platforms).
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    pub(crate) fn sync<F>(
-        &mut self,
-        wanted: &HashMap<PathBuf, Option<FileIdentity>>,
-        make_handler: F,
-    ) -> Result<Vec<(PathBuf, String)>, String>
-    where
-        F: FnOnce() -> Box<dyn Fn(notify::Result<notify::Event>) + Send + 'static>,
-    {
-        if wanted.is_empty() {
-            self.clear();
-            return Ok(Vec::new());
-        }
-        let created = self.watcher.is_none();
-        if created {
-            #[cfg(unix)]
-            crate::runtime::ensure_nofile_limit();
-            let handler = make_handler();
-            match notify::recommended_watcher(handler) {
-                Ok(watcher) => self.watcher = Some(watcher),
-                Err(error) => {
-                    self.watched.clear();
-                    return Err(error.to_string());
-                }
-            }
-        }
-        let watcher = self.watcher.as_mut().unwrap();
-        if !created {
-            for removed in self.watched.keys() {
-                if !wanted.contains_key(removed) {
-                    let _ = watcher.unwatch(removed);
-                }
-            }
-        }
-        let mut next_watched = HashMap::with_capacity(wanted.len());
-        let mut failed = Vec::new();
-        for (path, identity) in wanted {
-            let prev = self.watched.get(path);
-            let replaced = matches!((prev, identity), (Some(Some(old)), Some(new)) if old != new);
-            if !created && replaced {
-                let _ = watcher.unwatch(path);
-            }
-            if (created || prev.is_none() || replaced)
-                && let Err(error) = watcher.watch(path, notify::RecursiveMode::NonRecursive)
-            {
-                failed.push((path.clone(), error.to_string()));
-                continue;
-            }
-            next_watched.insert(path.clone(), *identity);
-        }
-        self.watched = next_watched;
-        if self.watched.is_empty() {
-            self.watcher.take();
-        }
-        Ok(failed)
-    }
-
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    pub(crate) fn sync_unsupported(&mut self) -> Result<Vec<(PathBuf, String)>, String> {
-        Err("Directory watching is unavailable.".into())
+    pub(crate) fn len(&self) -> usize {
+        self.slots.get().map_or(0, |map| lock(map).len())
     }
 }
 
@@ -184,7 +105,9 @@ impl EventQueue {
         let ready = Arc::new(Mutex::new(BTreeSet::new()));
         let notify = Arc::new(Notify::new());
         let task_ready = Arc::clone(&ready);
-        let task_notify = Arc::clone(&notify);
+        let task_notify = Arc::new(());
+        let _ = task_notify;
+        let wake = Arc::clone(&notify);
 
         crate::runtime::runtime().spawn(async move {
             let mut pending: HashMap<String, Instant> = HashMap::new();
@@ -195,7 +118,7 @@ impl EventQueue {
                         tokio::select! {
                             cmd = rx.recv() => cmd,
                             () = sleep_until(deadline) => {
-                                flush_due(&mut pending, &task_ready, &task_notify);
+                                flush_due(&mut pending, &task_ready, &wake);
                                 continue;
                             }
                         }

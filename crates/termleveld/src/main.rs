@@ -265,7 +265,7 @@ fn cmd_status(args: &[String]) -> Result<(), String> {
     if !positional.is_empty() {
         return Err(format!("unexpected argument '{}'", positional[0]));
     }
-    let status = build_rt()?.block_on(async {
+    let result = build_rt()?.block_on(async {
         let Some(mut cli) = client::try_connect(&socket).await? else {
             return Ok::<_, String>(None);
         };
@@ -275,9 +275,15 @@ fn cmd_status(args: &[String]) -> Result<(), String> {
             .await
             .map_err(|e| e.message().to_owned())?
             .into_inner();
-        Ok(Some(status))
+        let workspace = cli
+            .workspace
+            .get_diagnostics(Empty {})
+            .await
+            .ok()
+            .map(|r| r.into_inner());
+        Ok(Some((status, workspace)))
     })?;
-    let Some(status) = status else {
+    let Some((status, workspace)) = result else {
         if json {
             println!("{{\"running\":false,\"socket\":{:?}}}", socket.display());
         } else {
@@ -286,9 +292,18 @@ fn cmd_status(args: &[String]) -> Result<(), String> {
         return Ok(());
     };
     if json {
+        let mut payload = serde_json::to_value(&status).map_err(|e| e.to_string())?;
+        if let Some(ws) = workspace
+            && let Some(obj) = payload.as_object_mut()
+        {
+            obj.insert(
+                "workspace".into(),
+                serde_json::to_value(ws).map_err(|e| e.to_string())?,
+            );
+        }
         println!(
             "{}",
-            serde_json::to_string_pretty(&status).map_err(|e| e.to_string())?
+            serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
         );
     } else {
         println!(
@@ -300,6 +315,18 @@ fn cmd_status(args: &[String]) -> Result<(), String> {
             status.scrollback,
             socket.display()
         );
+        if let Some(ws) = workspace {
+            println!(
+                "workspace clients={} git_leases={} discovery_subs={} watches={}/{} os_paths={} path_cache={}",
+                ws.active_clients,
+                ws.active_git_leases,
+                ws.active_discovery_subs,
+                ws.active_dir_watches,
+                ws.active_file_watches,
+                ws.os_watched_paths,
+                ws.path_cache_entries,
+            );
+        }
     }
     Ok(())
 }

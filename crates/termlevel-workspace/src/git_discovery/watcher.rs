@@ -1,30 +1,30 @@
 //! Git repository discovery watch strategy built on `crate::fs_watch`.
 
 use super::*;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use crate::fs_watch::{FileIdentity, PathWatcher};
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use notify::{
     EventKind,
     event::{CreateKind, ModifyKind, RemoveKind},
 };
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use std::collections::{HashMap, HashSet};
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 const MAX_WATCHED_DIRS: usize = 512;
 
 pub(super) struct Watches {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     watcher: PathWatcher,
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     known: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
 impl Watches {
     /// Incrementally synchronizes watched directories while keeping the
     /// underlying OS watcher alive across scans.
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     pub fn sync(
         _slot: &mut Option<Self>,
         _scope: &Arc<Scope>,
@@ -33,7 +33,7 @@ impl Watches {
         Err("Repository watching is unavailable on this platform. Use Rescan.".into())
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     pub fn sync(
         slot: &mut Option<Self>,
         scope: &Arc<Scope>,

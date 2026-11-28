@@ -17,6 +17,11 @@ const READERS: usize = 4;
 static NEXT: AtomicU32 = AtomicU32::new(1);
 static OWNERS: OnceLock<Mutex<HashMap<u32, Arc<Owner>>>> = OnceLock::new();
 static POOL: Pool = Pool::new(READERS);
+
+pub(crate) fn diagnostics() -> (u32, (u32, u32)) {
+    let leases = OWNERS.get().map_or(0, |map| lock_unpoison(map).len()) as u32;
+    (leases, POOL.stats())
+}
 thread_local! { static EXTERNAL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) }; }
 thread_local! { static CURRENT: RefCell<Option<Arc<Token>>> = const { RefCell::new(None) }; }
 

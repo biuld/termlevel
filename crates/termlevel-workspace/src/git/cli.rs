@@ -314,5 +314,17 @@ pub(super) fn kill_tree(child: &mut Child) {
             }
         }
     }
+    #[cfg(windows)]
+    {
+        let pid = child.id();
+        if pid > 0 {
+            let _ = Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &pid.to_string()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
     let _ = child.kill();
 }
