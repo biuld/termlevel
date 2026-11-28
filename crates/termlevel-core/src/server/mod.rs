@@ -41,6 +41,7 @@ pub struct CoreHost {
     pub clipboard: Arc<ClipboardRouter>,
     pub output_search: Arc<OutputSearcher>,
     pub session_events: broadcast::Sender<SessionEvent>,
+    extra_capabilities: Vec<String>,
     stopping: AtomicBool,
     stop_notify: Arc<Notify>,
 }
@@ -53,6 +54,10 @@ impl Default for CoreHost {
 
 impl CoreHost {
     pub fn new() -> Self {
+        Self::with_capabilities(Vec::new())
+    }
+
+    pub fn with_capabilities(extra_capabilities: Vec<String>) -> Self {
         let notifications = Arc::new(NotificationStore::default());
         let clipboard = Arc::new(ClipboardRouter::default());
         let (session_events, _) = broadcast::channel(512);
@@ -67,9 +72,14 @@ impl CoreHost {
             clipboard,
             output_search: Arc::new(OutputSearcher::default()),
             session_events,
+            extra_capabilities,
             stopping: AtomicBool::new(false),
             stop_notify: Arc::new(Notify::new()),
         }
+    }
+
+    pub(super) fn extra_capabilities(&self) -> &[String] {
+        &self.extra_capabilities
     }
 
     pub fn request_stop(&self) {
@@ -95,16 +105,8 @@ impl CoreHost {
     }
 }
 
-/// Serve all gRPC services over any `tonic` incoming stream (Unix socket or in-process duplex).
-pub async fn serve_incoming<I, IO, IE>(
-    host: Arc<CoreHost>,
-    incoming: I,
-) -> Result<(), tonic::transport::Error>
-where
-    I: Stream<Item = Result<IO, IE>>,
-    IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Connected + Unpin + Send + 'static,
-    IE: Into<Box<dyn std::error::Error + Send + Sync>>,
-{
+/// Build a `tonic` server router containing all core terminal gRPC services.
+pub fn build_router(host: Arc<CoreHost>) -> tonic::transport::server::Router {
     let daemon = DaemonServiceServer::new(daemon_svc::DaemonSvc(host.clone()))
         .accept_compressed(CompressionEncoding::Zstd)
         .send_compressed(CompressionEncoding::Zstd);
@@ -121,31 +123,69 @@ where
     let notification = NotificationServiceServer::new(notice_bridge_svc::NoticeSvc(host.clone()))
         .accept_compressed(CompressionEncoding::Zstd)
         .send_compressed(CompressionEncoding::Zstd);
-    let bridge = HostBridgeServiceServer::new(notice_bridge_svc::HostBridgeSvc(host.clone()))
+    let bridge = HostBridgeServiceServer::new(notice_bridge_svc::HostBridgeSvc(host))
         .accept_compressed(CompressionEncoding::Zstd)
         .send_compressed(CompressionEncoding::Zstd);
 
-    let shutdown = host.clone();
     Server::builder()
         .add_service(daemon)
         .add_service(session)
         .add_service(viewport)
         .add_service(notification)
         .add_service(bridge)
+}
+
+/// Serve a pre-built `tonic` router over any incoming stream until `host.request_stop()`.
+pub async fn serve_router_incoming<I, IO, IE>(
+    router: tonic::transport::server::Router,
+    host: Arc<CoreHost>,
+    incoming: I,
+) -> Result<(), tonic::transport::Error>
+where
+    I: Stream<Item = Result<IO, IE>>,
+    IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Connected + Unpin + Send + 'static,
+    IE: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    router
         .serve_with_incoming_shutdown(incoming, async move {
-            shutdown.stopped().await;
+            host.stopped().await;
         })
         .await
 }
 
-/// Serve all gRPC services on a `tokio::net::UnixListener` until `host.request_stop()`.
+/// Serve all core gRPC services over any `tonic` incoming stream (Unix socket or in-process duplex).
+pub async fn serve_incoming<I, IO, IE>(
+    host: Arc<CoreHost>,
+    incoming: I,
+) -> Result<(), tonic::transport::Error>
+where
+    I: Stream<Item = Result<IO, IE>>,
+    IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Connected + Unpin + Send + 'static,
+    IE: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let router = build_router(host.clone());
+    serve_router_incoming(router, host, incoming).await
+}
+
+/// Serve a pre-built `tonic` router on a `tokio::net::UnixListener` until `host.request_stop()`.
+#[cfg(unix)]
+pub async fn serve_router_unix_listener(
+    router: tonic::transport::server::Router,
+    host: Arc<CoreHost>,
+    listener: tokio::net::UnixListener,
+) -> io::Result<()> {
+    let incoming = UnixListenerStream::new(listener);
+    serve_router_incoming(router, host, incoming)
+        .await
+        .map_err(|e| io::Error::other(e.to_string()))
+}
+
+/// Serve all core gRPC services on a `tokio::net::UnixListener` until `host.request_stop()`.
 #[cfg(unix)]
 pub async fn serve_unix_listener(
     host: Arc<CoreHost>,
     listener: tokio::net::UnixListener,
 ) -> io::Result<()> {
-    let incoming = UnixListenerStream::new(listener);
-    serve_incoming(host, incoming)
-        .await
-        .map_err(|e| io::Error::other(e.to_string()))
+    let router = build_router(host.clone());
+    serve_router_unix_listener(router, host, listener).await
 }

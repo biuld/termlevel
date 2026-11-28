@@ -1,0 +1,474 @@
+syntax = "proto3";
+
+package termlevel.v1;
+
+import "termlevel.proto";
+
+// ---------- Shared Workspace Primitives ----------
+
+message StringList {
+  repeated string values = 1;
+}
+
+// ---------- Workspace Client Lifecycle ----------
+
+message WorkspaceClientAttached {
+  string client_id = 1;
+}
+
+// Keeps a server-side client session open so any Git leases or GitDiscovery
+// subscriptions created by a client are automatically released if the client
+// disconnects or terminates unexpectedly.
+service WorkspaceLifecycleService {
+  rpc Attach(Empty) returns (stream WorkspaceClientAttached);
+}
+
+// ---------- Files & Filesystem Watching ----------
+
+message FileEntry {
+  string name = 1;
+  string kind = 2;
+  bool hidden = 3;
+}
+
+message DirectoryListing {
+  repeated FileEntry entries = 1;
+  bool truncated = 2;
+  optional string unreadable = 3;
+}
+
+message WatchNote {
+  string directory = 1;
+  string message = 2;
+}
+
+message FileText {
+  string text = 1;
+  bool binary = 2;
+  bool truncated = 3;
+  bool lossy = 4;
+  uint64 bytes = 5;
+  uint64 modified_ms = 6;
+}
+
+message FilesListRequest {
+  string root = 1;
+  string directory = 2;
+}
+
+message FilesPathRequest {
+  string root = 1;
+  string path = 2;
+}
+
+message AbsolutePathRequest {
+  string path = 1;
+}
+
+message FilesSaveRequest {
+  string root = 1;
+  string path = 2;
+  string text = 3;
+  uint64 modified_ms = 4;
+  uint64 bytes = 5;
+}
+
+message FilesSaveAbsoluteRequest {
+  string path = 1;
+  string text = 2;
+  uint64 modified_ms = 3;
+  uint64 bytes = 4;
+}
+
+message FilesRelativeRequest {
+  string root = 1;
+  string absolute = 2;
+}
+
+message DirWatchCommand {
+  uint64 request_id = 1;
+  string root = 2;
+  repeated string directories = 3;
+}
+
+message DirWatchNotes {
+  uint64 request_id = 1;
+  repeated WatchNote notes = 2;
+}
+
+message DirWatchEvent {
+  oneof payload {
+    DirWatchNotes ack = 1;
+    StringList changed = 2;
+  }
+}
+
+message FileWatchCommand {
+  uint64 request_id = 1;
+  string root = 2;
+  repeated string paths = 3;
+}
+
+message FileWatchEvent {
+  oneof payload {
+    uint64 ack_request_id = 1;
+    StringList changed = 2;
+  }
+}
+
+service FilesService {
+  rpc List(FilesListRequest) returns (DirectoryListing);
+  rpc Read(FilesPathRequest) returns (FileText);
+  rpc ReadAbsolute(AbsolutePathRequest) returns (FileText);
+  rpc Save(FilesSaveRequest) returns (FileText);
+  rpc SaveAbsolute(FilesSaveAbsoluteRequest) returns (FileText);
+  rpc Absolute(FilesPathRequest) returns (StringValue);
+  rpc Relative(FilesRelativeRequest) returns (StringValue);
+  rpc ResolveRegularFile(FilesPathRequest) returns (StringValue);
+  rpc ResolveAbsoluteFile(AbsolutePathRequest) returns (StringValue);
+  rpc TerminalDirectory(FilesPathRequest) returns (StringValue);
+  rpc WatchDirs(stream DirWatchCommand) returns (stream DirWatchEvent);
+  rpc WatchFiles(stream FileWatchCommand) returns (stream FileWatchEvent);
+}
+
+// ---------- Git Read Queries ----------
+
+message GitOpenLeaseRequest {
+  optional string client_id = 1;
+}
+
+message GitCancelReadRequest {
+  uint32 owner = 1;
+  string channel = 2;
+}
+
+message GitRootOwnerRequest {
+  string root = 1;
+  uint32 owner = 2;
+}
+
+message GitIgnoredRequest {
+  string root = 1;
+  repeated string paths = 2;
+  uint32 owner = 3;
+}
+
+message GitDiffRequest {
+  string root = 1;
+  string path = 2;
+  string mode = 3;
+  uint32 owner = 4;
+}
+
+message GitBranchesRequest {
+  string root = 1;
+  string revision = 2;
+  uint32 owner = 3;
+}
+
+message GitBranchPageRequest {
+  string revision = 1;
+  uint32 offset = 2;
+  uint32 owner = 3;
+}
+
+message GitLogRequest {
+  string root = 1;
+  string scope = 2;
+  uint32 limit = 3;
+  uint32 skip = 4;
+  uint32 owner = 5;
+}
+
+message GitResumeHistoryRequest {
+  string root = 1;
+  string scope = 2;
+  uint32 count = 3;
+  uint32 owner = 4;
+}
+
+message GitMatchRefsRequest {
+  string query = 1;
+  uint32 owner = 2;
+}
+
+message GitCommitRequest {
+  string root = 1;
+  string oid = 2;
+  uint32 owner = 3;
+}
+
+message GitFormatPatchRequest {
+  string root = 1;
+  repeated string oids = 2;
+  uint32 owner = 3;
+}
+
+message RepoEntry {
+  string path = 1;
+  optional string old_path = 2;
+  string status = 3;
+  bool staged = 4;
+  bool unstaged = 5;
+  bool untracked = 6;
+  bool conflicted = 7;
+  string kind = 8;
+}
+
+message RepoStatus {
+  bool repo = 1;
+  optional string root = 2;
+  optional string branch = 3;
+  bool detached = 4;
+  optional string upstream = 5;
+  uint32 ahead = 6;
+  uint32 behind = 7;
+  optional string operation = 8;
+  repeated RepoEntry changes = 9;
+  bool truncated = 10;
+  optional string error = 11;
+}
+
+message RepoBranch {
+  string name = 1;
+  string full_name = 2;
+  string kind = 3;
+  bool current = 4;
+  optional string upstream = 5;
+  string target = 6;
+  bool commit_target = 7;
+}
+
+message RepoBranches {
+  string revision = 1;
+  bool unchanged = 2;
+  uint32 total = 3;
+  repeated RepoBranch branches = 4;
+  optional string error = 5;
+}
+
+message RepoWorktree {
+  string path = 1;
+  optional string branch = 2;
+  optional string head = 3;
+  bool bare = 4;
+  bool detached = 5;
+  optional string locked = 6;
+  optional string prunable = 7;
+  bool main = 8;
+  bool current = 9;
+}
+
+message RepoWorktrees {
+  repeated RepoWorktree worktrees = 1;
+  optional string error = 2;
+}
+
+message RepoCommit {
+  string oid = 1;
+  string short = 2;
+  repeated string parents = 3;
+  string author = 4;
+  string email = 5;
+  int64 timestamp = 6;
+  repeated string refs = 7;
+  uint32 ref_count = 8;
+  string subject = 9;
+}
+
+message GraphEdge {
+  uint32 from = 1;
+  uint32 to = 2;
+}
+
+message GraphRow {
+  bool incoming = 1;
+  uint32 lane = 2;
+  repeated uint32 through = 3;
+  repeated GraphEdge edges = 4;
+}
+
+message RepoLog {
+  repeated GraphRow graph = 1;
+  uint32 graph_max_lanes = 2;
+  bool graph_clipped = 3;
+  repeated RepoCommit commits = 4;
+  bool has_more = 5;
+  bool truncated = 6;
+  optional string error = 7;
+}
+
+message RepoCommitFile {
+  string path = 1;
+  optional string old_path = 2;
+  string status = 3;
+  optional uint32 additions = 4;
+  optional uint32 deletions = 5;
+  bool binary = 6;
+}
+
+message RepoCommitDetail {
+  RepoCommit commit = 1;
+  string body = 2;
+  repeated RepoCommitFile files = 3;
+  uint32 additions = 4;
+  uint32 deletions = 5;
+  string patch = 6;
+  bool truncated = 7;
+  optional string error = 8;
+}
+
+service GitService {
+  rpc OpenLease(GitOpenLeaseRequest) returns (U32Value);
+  rpc CancelLease(U32Value) returns (Empty);
+  rpc CancelRead(GitCancelReadRequest) returns (Empty);
+  rpc CloseLease(U32Value) returns (Empty);
+  rpc Status(GitRootOwnerRequest) returns (RepoStatus);
+  rpc Ignored(GitIgnoredRequest) returns (StringList);
+  rpc Diff(GitDiffRequest) returns (StringValue);
+  rpc Branches(GitBranchesRequest) returns (RepoBranches);
+  rpc BranchPage(GitBranchPageRequest) returns (RepoBranches);
+  rpc Worktrees(GitRootOwnerRequest) returns (RepoWorktrees);
+  rpc Log(GitLogRequest) returns (RepoLog);
+  rpc ResumeHistory(GitResumeHistoryRequest) returns (BoolValue);
+  rpc MatchRefs(GitMatchRefsRequest) returns (StringList);
+  rpc Commit(GitCommitRequest) returns (RepoCommitDetail);
+  rpc FormatPatch(GitFormatPatchRequest) returns (StringValue);
+}
+
+// ---------- Git Explicit Write Operations ----------
+
+message GitRootRequest {
+  string root = 1;
+}
+
+message GitBranchNameRequest {
+  string root = 1;
+  string name = 2;
+}
+
+message GitCreateBranchRequest {
+  string root = 1;
+  string name = 2;
+  string start = 3;
+  bool checkout = 4;
+}
+
+message GitAddWorktreeRequest {
+  string root = 1;
+  string path = 2;
+  string branch = 3;
+}
+
+message GitWorktreePathRequest {
+  string root = 1;
+  string path = 2;
+}
+
+service GitOpsService {
+  rpc Fetch(GitRootRequest) returns (StringValue);
+  rpc Pull(GitRootRequest) returns (StringValue);
+  rpc Push(GitRootRequest) returns (StringValue);
+  rpc Checkout(GitBranchNameRequest) returns (StringValue);
+  rpc CreateBranch(GitCreateBranchRequest) returns (StringValue);
+  rpc DeleteBranch(GitBranchNameRequest) returns (StringValue);
+  rpc AddWorktree(GitAddWorktreeRequest) returns (StringValue);
+  rpc RemoveWorktree(GitWorktreePathRequest) returns (StringValue);
+  rpc LockWorktree(GitWorktreePathRequest) returns (StringValue);
+  rpc UnlockWorktree(GitWorktreePathRequest) returns (StringValue);
+  rpc PruneWorktrees(GitRootRequest) returns (StringValue);
+}
+
+// ---------- Git Multi-Repository Discovery ----------
+
+message GitDiscoveryStartRequest {
+  string root = 1;
+  repeated string contexts = 2;
+  optional string client_id = 3;
+}
+
+message GitDiscoveryPollRequest {
+  uint32 id = 1;
+  uint32 revision = 2;
+  uint32 offset = 3;
+}
+
+message GitDiscoveryUpdateRequest {
+  uint32 id = 1;
+  repeated string contexts = 2;
+}
+
+message Repository {
+  uint32 id = 1;
+  string root = 2;
+  string git_dir = 3;
+  string common_dir = 4;
+  string label = 5;
+  string kind = 6;
+}
+
+message ContextRoot {
+  string path = 1;
+  string root = 2;
+}
+
+message Repositories {
+  repeated string paths = 1;
+  repeated ContextRoot context_roots = 2;
+  repeated Repository repositories = 3;
+  uint32 revision = 4;
+  uint32 total = 5;
+  bool reset = 6;
+  bool scanning = 7;
+  bool done = 8;
+  optional string preferred_root = 9;
+  optional string error = 10;
+}
+
+service GitDiscoveryService {
+  rpc Start(GitDiscoveryStartRequest) returns (U32Value);
+  rpc Poll(GitDiscoveryPollRequest) returns (Repositories);
+  rpc Update(GitDiscoveryUpdateRequest) returns (Empty);
+  rpc Refresh(U32Value) returns (Empty);
+  rpc Cancel(U32Value) returns (Empty);
+}
+
+// ---------- File Text Search ----------
+
+message FileSearchOptions {
+  bool regex = 1;
+  bool case_sensitive = 2;
+  bool whole_word = 3;
+  bool include_hidden = 4;
+  bool include_ignored = 5;
+}
+
+message FileSearchRequest {
+  string root = 1;
+  string query = 2;
+  FileSearchOptions options = 3;
+}
+
+message FileSearchRange {
+  uint32 start = 1;
+  uint32 end = 2;
+}
+
+message FileSearchMatch {
+  string path = 1;
+  uint32 line = 2;
+  uint32 column = 3;
+  string text = 4;
+  repeated FileSearchRange ranges = 5;
+}
+
+message FileSearchResults {
+  repeated FileSearchMatch matches = 1;
+  uint32 files = 2;
+  bool truncated = 3;
+  bool timed_out = 4;
+}
+
+service FileSearchService {
+  rpc Query(FileSearchRequest) returns (FileSearchResults);
+}

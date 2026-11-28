@@ -3524,6 +3524,8 @@ dependencies = [
  "regex",
  "termlevel-protocol",
  "tokio",
+ "tokio-stream",
+ "tonic",
  "url",
 ]
 
@@ -3536,6 +3538,7 @@ dependencies = [
  "serde_json",
  "termlevel-core",
  "termlevel-protocol",
+ "termlevel-workspace",
  "tokio",
  "tokio-stream",
  "tonic",

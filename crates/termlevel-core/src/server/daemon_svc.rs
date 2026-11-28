@@ -15,19 +15,21 @@ pub(super) struct DaemonSvc(pub(super) Arc<CoreHost>);
 impl DaemonService for DaemonSvc {
     async fn get_status(&self, _req: Request<Empty>) -> Result<Response<DaemonStatus>, Status> {
         let mgr = self.0.sessions.lock().unwrap();
+        let mut capabilities = vec![
+            "terminal".into(),
+            "viewport-delta".into(),
+            "notifications".into(),
+            "output-search".into(),
+            "clipboard-bridge".into(),
+        ];
+        capabilities.extend(self.0.extra_capabilities().iter().cloned());
         Ok(Response::new(DaemonStatus {
             protocol_version: PROTOCOL_VERSION,
             daemon_version: env!("CARGO_PKG_VERSION").into(),
             daemon_pid: std::process::id(),
             session_count: mgr.len() as u64,
             scrollback: mgr.scrollback() as u64,
-            capabilities: vec![
-                "terminal".into(),
-                "viewport-delta".into(),
-                "notifications".into(),
-                "output-search".into(),
-                "clipboard-bridge".into(),
-            ],
+            capabilities,
         }))
     }
 

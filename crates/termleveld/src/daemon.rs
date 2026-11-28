@@ -8,7 +8,11 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use termlevel_core::{CoreHost, server::serve_unix_listener};
+use termlevel_core::{
+    CoreHost,
+    server::{build_router, serve_router_unix_listener},
+};
+use termlevel_workspace::server::{WorkspaceHost, add_services as add_workspace_services};
 use tokio::net::{UnixListener, UnixStream};
 
 pub fn default_socket_path() -> PathBuf {
@@ -71,7 +75,8 @@ pub async fn run_foreground(socket: &Path, exit_on_stdin_eof: bool) -> Result<()
         UnixListener::bind(socket).map_err(|e| format!("bind socket {}: {e}", socket.display()))?;
     let _ = fs::set_permissions(socket, fs::Permissions::from_mode(0o600));
 
-    let host = Arc::new(CoreHost::new());
+    let host = Arc::new(CoreHost::with_capabilities(vec!["workspace".into()]));
+    let workspace = Arc::new(WorkspaceHost::new());
     if exit_on_stdin_eof {
         let stdin_host = host.clone();
         std::thread::Builder::new()
@@ -103,7 +108,9 @@ pub async fn run_foreground(socket: &Path, exit_on_stdin_eof: bool) -> Result<()
         sig_host.request_stop();
     });
 
-    let serve_result = serve_unix_listener(host.clone(), listener).await;
+    let router = add_workspace_services(build_router(host.clone()), workspace.clone());
+    let serve_result = serve_router_unix_listener(router, host.clone(), listener).await;
+    workspace.shutdown();
     host.request_stop();
 
     let settle_deadline = Instant::now() + Duration::from_millis(300);

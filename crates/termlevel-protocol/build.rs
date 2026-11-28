@@ -1,5 +1,6 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=proto/termlevel.proto");
+    println!("cargo:rerun-if-changed=proto/workspace.proto");
     let protoc = protoc_bin_vendored::protoc_bin_path()?;
     // SAFETY: build script runs single-threaded before invoking protoc.
     unsafe {
@@ -22,6 +23,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .type_attribute("termlevel.v1.SessionContext", "#[derive(serde::Serialize)]")
         .type_attribute("termlevel.v1.UserVar", "#[derive(serde::Serialize)]")
         .type_attribute("termlevel.v1.DaemonStatus", "#[derive(serde::Serialize)]")
-        .compile_protos(&["proto/termlevel.proto"], &["proto"])?;
+        .compile_protos(
+            &["proto/termlevel.proto", "proto/workspace.proto"],
+            &["proto"],
+        )?;
     Ok(())
 }
