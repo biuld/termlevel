@@ -1,4 +1,10 @@
 import { expect, test } from "nsh/test";
+import {
+  createSessionStore,
+  migrateLegacySettings,
+  parseSettingsSnapshot,
+  serializeSettingsSnapshot,
+} from "../../ui/state";
 import { parseSnapshot } from "../../ui/workspace/workspace-snapshot";
 
 test("a stored document is accepted, deduplicated and normalized", () => {
@@ -251,4 +257,62 @@ test("macOS system integration settings default safely and round-trip", () => {
   expect(custom.showInMenuBar).toBe(false);
   expect(custom.showSessionCountInMenuBar).toBe(false);
   expect(custom.keepSessionsOnQuit).toBe(false);
+});
+
+test("standalone settings snapshot parses, round-trips, and migrates legacy workspace settings", () => {
+  const migrated = migrateLegacySettings(JSON.stringify({
+    version: 1,
+    appearance: "dark",
+    sidebarPosition: "right",
+    fontSize: 16,
+    scrollback: 15000,
+    terminalIdentity: "ghostty",
+    workingIndicator: "vinyl",
+    tabDropAction: "split",
+    openLinkEditor: "zed",
+    showInMenuBar: false,
+  }))!;
+  expect(migrated).not.toBe(null);
+  expect(migrated.appearance).toBe("dark");
+  expect(migrated.sidebarPosition).toBe("right");
+  expect(migrated.fontSize).toBe(16);
+  expect(migrated.scrollback).toBe(15000);
+  expect(migrated.terminalIdentity).toBe("ghostty");
+  expect(migrated.workingIndicator).toBe("vinyl");
+  expect(migrated.tabDropAction).toBe("split");
+  expect(migrated.openLinkEditor).toBe("zed");
+  expect(migrated.showInMenuBar).toBe(false);
+
+  const roundTripped = parseSettingsSnapshot(serializeSettingsSnapshot(migrated));
+  expect(roundTripped).toEqual(migrated);
+  expect(parseSettingsSnapshot("{bad")).toBe(null);
+  expect(parseSettingsSnapshot(JSON.stringify({ version: 2 }))).toBe(null);
+});
+
+test("SessionStore isolates per-scope preview overrides and split dock layouts", () => {
+  const session = createSessionStore();
+  session.setPreviewMode("g1", "readme.md", true);
+  session.setPreviewMode("g1", "notes.md", true);
+  session.setPreviewMode("g2", "doc.md", true);
+  session.setDockLayout("g1", {
+    center: {
+      type: "split",
+      axis: "horizontal",
+      children: [
+        { type: "tabs", panels: ["readme.md"], activeIndex: 0 },
+        { type: "tabs", panels: ["notes.md"], activeIndex: 0 },
+      ],
+    },
+  });
+
+  expect(session.previewModesFor("g1")).toEqual({ "readme.md": true, "notes.md": true });
+  expect(session.dockLayoutFor("g1")?.center.type).toBe("split");
+
+  session.prunePreviewModes("g1", ["readme.md"]);
+  expect(session.previewModesFor("g1")).toEqual({ "readme.md": true });
+
+  session.forgetScope("g1");
+  expect(session.previewModesFor("g1")).toBe(undefined);
+  expect(session.dockLayoutFor("g1")).toBe(undefined);
+  expect(session.previewModesFor("g2")).toEqual({ "doc.md": true });
 });

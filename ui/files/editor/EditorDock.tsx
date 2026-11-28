@@ -32,6 +32,9 @@ export interface CustomTabAdapter {
 }
 
 export interface EditorDockProps {
+  scopeKey?: () => string;
+  initialLayout?: () => DockAreaLayout | undefined;
+  onLayoutPersist?: (layout: DockAreaLayout) => void;
   openTabs: () => readonly string[];
   activePath: () => string | null;
   buffers: BufferStore;
@@ -109,27 +112,41 @@ function MountedEditor(props: {
 
 /** Shared multi-tab + split-pane editor workspace built on NSH `DockArea`. */
 export function EditorDock(props: EditorDockProps) {
-  const layout = signal<DockAreaLayout>({ center: { type: "tabs", panels: [] } });
+  const emptyLayout = (): DockAreaLayout => ({ center: { type: "tabs", panels: [] } });
+  const layout = signal<DockAreaLayout>(props.initialLayout?.() ?? emptyLayout());
+  let seenScope = props.scopeKey?.() ?? "";
   let near: string | null = null;
+
+  const commitLayout = (next: DockAreaLayout) => {
+    layout.set(next);
+    props.onLayoutPersist?.(next);
+  };
 
   const fileLabels = computed(() => tabDisplayNames(props.openTabs().filter((id) => !isVirtualTab(id))));
   const multiGroup = computed(() => groupsOf(layout().center).filter((g) => g.panels.length > 0).length > 1);
   const topRight = computed(() => topRightGroup(layout().center));
 
   effect(() => {
+    const scope = props.scopeKey?.() ?? "";
     const keys = props.openTabs();
     const active = props.activePath();
     untracked(() => {
-      const next = syncLayout(layout(), keys, active, near);
+      let base = layout();
+      if (scope !== seenScope) {
+        seenScope = scope;
+        near = null;
+        base = props.initialLayout?.() ?? emptyLayout();
+      }
+      const next = syncLayout(base, keys, active, near);
       near = active;
-      if (!sameLayout(next, layout())) layout.set(next);
+      if (!sameLayout(next, layout())) commitLayout(next);
     });
   });
 
   function applySplit(panel: string, axis: "horizontal" | "vertical") {
     const next = splitPane(layout(), panel, axis);
     if (!next) return;
-    layout.set(next);
+    commitLayout(next);
     props.onSelectTab(panel);
     props.onReorderTabs?.(panelsOf(next));
   }
@@ -137,7 +154,7 @@ export function EditorDock(props: EditorDockProps) {
   function applyCloseGroup(panel: string) {
     const next = closeGroup(layout(), panel);
     if (!next) return;
-    layout.set(next);
+    commitLayout(next);
     props.onSelectTab(panel);
     props.onReorderTabs?.(panelsOf(next));
   }
@@ -362,7 +379,7 @@ export function EditorDock(props: EditorDockProps) {
         compact={false}
         layout={layout()}
         onLayoutChange={({ layout: next }) => {
-          layout.set(next);
+          commitLayout(next);
           const nextPanels = panelsOf(next);
           if (!sameStringList(nextPanels, props.openTabs())) {
             props.onReorderTabs?.(nextPanels);

@@ -19,6 +19,7 @@ export function FilesWorkspace(props: {
     return request?.id === groupId() ? request : null;
   };
   return <FilesPanel workspace={store}
+    session={store.session}
     groupId={groupId()}
     preview={props.preview}
     root={store.group(groupId())?.cwd ?? ""}
@@ -30,6 +31,8 @@ export function FilesWorkspace(props: {
     selected={state()?.selected ?? null}
     previewModes={store.filesPreviewModes()[groupId()]}
     onPreviewModeChange={(path, enabled) => store.setFilesPreviewMode(groupId(), path, enabled)}
+    dockLayout={() => store.session.dockLayoutFor(groupId())}
+    onDockLayoutChange={(layout) => store.session.setDockLayout(groupId(), layout)}
     reveal={reveal()}
     onRevealed={store.clearFilesReveal}
     transport={props.files}

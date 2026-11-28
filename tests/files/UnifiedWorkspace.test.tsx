@@ -48,12 +48,15 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.waitFor("id:changes-diff-unified");
     expect(app.count("id:editor-tab-diff-preview")).toBe(1);
 
-    // Pin the README.md diff tab, then select src/app.ts to get a fresh preview tab alongside it.
+    // Pin the README.md diff tab, switch diff layout to Split, then select src/app.ts to get a fresh preview tab alongside it.
+    await app.press("id:diff-layout-split");
+    await app.waitFor("id:changes-diff-split");
     await app.press("id:diff-pin-tab");
     await app.waitUntil(() => !app.shows("id:editor-tab-diff-preview"));
     await app.waitFor("id:change-file-src-app-ts");
     await app.press("id:change-file-src-app-ts");
     await app.waitFor("id:editor-tab-diff-preview");
+    await app.waitFor("id:changes-diff-split");
     await app.waitFor("id:changes-open-file");
 
     // Opening source from Diff opens src/app.ts in the same DockArea.
@@ -71,16 +74,25 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.waitFor("id:history-worktree-list");
     await app.press("id:history-tab-branches");
 
+    // Floating History search overlay matches the top-right find bar pattern and filters commits.
+    await app.press("id:history-search-open");
+    await app.waitFor("id:history-search-bar");
+    await app.type("id:history-search", "Initial");
+    await app.waitFor("id:history-commit-bbbbbbb");
+    await app.press("id:history-search-close");
+    await app.waitUntil(() => !app.shows("id:history-search-bar"));
+
     await app.waitFor("id:history-commit-aaaaaaa");
     expect(app.texts()).not.toContain("Git query cancelled.");
     await app.press("id:history-commit-aaaaaaa");
     await app.waitFor("id:history-commit-inspector");
     await app.waitFor("id:history-file-src-util-ts");
 
-    // Clicking a changed file in the Commit inspector opens the Commit Diff preview tab in DockArea.
+    // Clicking a changed file in the Commit inspector opens the Commit Diff preview tab
+    // sharing the same Split diff layout selected earlier in Changes.
     await app.press("id:history-file-src-util-ts");
     await app.waitFor("id:editor-tab-commit-preview");
-    await app.waitFor("id:commit-diff-unified");
+    await app.waitFor("id:commit-diff-split");
     await app.waitFor("id:commit-pin-tab");
     await app.press("id:commit-pin-tab");
     await app.waitUntil(() => !app.shows("id:editor-tab-commit-preview"));
@@ -96,11 +108,31 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.press("id:history-file-README-md");
     await app.waitFor("id:editor-tab-commit-preview");
 
-    // Return to README.md tab and verify unsaved draft survived all mode switches.
+    // Return to README.md tab, verify unsaved draft survived all mode switches, then save it.
     await app.press("id:editor-mode-files");
     await app.press("id:file-README-md");
     await app.waitFor("id:files-editor");
     expect(app.value("id:files-editor")).toContain("draft ");
+    await app.press("id:files-save");
+    await app.waitUntil(() => !app.shows("id:files-save"));
+
+    // Activate History tab and close the commit inspector, then unmount FilesPanel by opening
+    // a terminal tab and return to Editor: virtual tabs, active virtual tab, inspector state,
+    // and unified split diff layout all survive the round-trip via SessionStore.
+    await app.press("id:editor-tab-history");
+    await app.waitFor("id:history-close-inspector");
+    await app.press("id:history-close-inspector");
+    expect(app.shows("id:history-commit-inspector")).toBe(false);
+    await app.press("id:titlebar-new-terminal");
+    await app.waitUntil(() => !app.shows("id:files-view"));
+    await app.press("id:files-tab-termlevel");
+    await app.waitFor("id:files-view");
+    await app.waitFor("id:editor-tab-history");
+    await app.waitFor("id:history-tab-pane");
+    expect(app.shows("id:history-commit-inspector")).toBe(false);
+    expect(app.shows("id:editor-tab-commit-preview")).toBe(true);
+    await app.press("id:editor-tab-commit-preview");
+    await app.waitFor("id:commit-diff-split");
   } finally {
     app.dispose();
   }

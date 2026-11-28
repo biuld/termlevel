@@ -1,6 +1,7 @@
 import { cleanup, Clipboard, computed, effect, View } from "nsh";
 import { IconButton } from "../shared/controls";
 import { errorMessage } from "../shared/format";
+import { STANDALONE_EDITOR_SCOPE } from "../state";
 import type { Workspace } from "../workspace/state";
 import type { FilesTransport } from "./types";
 import { startOpenFileWatch } from "./watch";
@@ -109,6 +110,9 @@ export function StandaloneEditor(props: {
 
   return <View testID="standalone-editor-panel" class="h-full min-h-0 flex-col">
     <EditorDock
+      scopeKey={() => STANDALONE_EDITOR_SCOPE}
+      initialLayout={() => store.session.dockLayoutFor(STANDALONE_EDITOR_SCOPE)}
+      onLayoutPersist={(layout) => store.session.setDockLayout(STANDALONE_EDITOR_SCOPE, layout)}
       openTabs={openTabs}
       activePath={activePath}
       buffers={buffers}

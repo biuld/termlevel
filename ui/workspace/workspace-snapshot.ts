@@ -1,32 +1,35 @@
 import { parseRepositoryPreferences, type RepositoryPreferences } from "./repository-preferences";
 import { groupColorIds, type GroupColor } from "../shared/theme";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import {
+  linkEditors,
+  parseSettingsRecord,
+  type Appearance,
+  type LinkEditor,
+  type LinkRule,
+  type SidebarPosition,
+  type TabDropAction,
+  type TerminalIdentity,
+} from "../state/settings-schema";
 import { nodeIds, panes, type LayoutNode, type TilingState } from "./tiling";
+
+export {
+  linkEditors,
+  type Appearance,
+  type LinkEditor,
+  type LinkRule,
+  type SidebarPosition,
+  type TabDropAction,
+  type TerminalIdentity,
+};
 
 /**
  * The persisted workspace structure. Sessions are not part of it: a tab keeps
  * its last live directory and title, and the next launch starts a fresh shell
- * in that directory.
- * Additive preferences have defaults; incompatible schema versions are discarded.
+ * in that directory. Global settings now persist separately under `Storage["settings"]`;
+ * legacy settings fields remain optional here so old documents migrate cleanly.
  */
 export const SNAPSHOT_VERSION = 1;
-
-export type TerminalIdentity = "termlevel" | "ghostty";
-
-export type TabDropAction = "group" | "split";
-
-export type Appearance = "system" | "light" | "dark";
-export type SidebarPosition = "left" | "right";
-
-export type LinkEditor = "system" | "files" | "zed" | "custom";
-
-/** A user regex and its replacement template; `$0`/`$1` follow Rust's regex crate. */
-export interface LinkRule {
-  pattern: string;
-  template: string;
-}
-
-export const linkEditors: readonly LinkEditor[] = ["system", "files", "zed", "custom"];
 
 export interface PersistedTab {
   id: string;
@@ -45,25 +48,6 @@ export interface PersistedGroup {
   collapsed: boolean;
 }
 
-/** Settings that live outside the workspace signals but belong in the same document. */
-export interface SnapshotPreferences {
-  terminalIdentity: TerminalIdentity;
-  appearance: Appearance;
-  sidebarPosition: SidebarPosition;
-  interfaceFont: string;
-  monoFont: string;
-  workingIndicator: WorkingIndicatorKind;
-  tabDropAction: TabDropAction;
-  /** Show every notification as a macOS banner; the app still asks the system. */
-  systemNotifications: boolean;
-  /** Keep a Termlevel status icon in the macOS menu bar while Termlevel is open. */
-  showInMenuBar: boolean;
-  /** Display the active session count beside the menu bar icon. */
-  showSessionCountInMenuBar: boolean;
-  /** Keep daemon sessions alive when closing the window or quitting with Cmd+Q. */
-  keepSessionsOnQuit: boolean;
-}
-
 export interface WorkspaceSnapshot {
   version: number;
   groups: PersistedGroup[];
@@ -80,34 +64,25 @@ export interface WorkspaceSnapshot {
   gitRepositories?: RepositoryPreferences;
   expanded: boolean;
   sidebarWidth: number | null;
+  /** Legacy settings fields kept optional for v1 upgrade migration into `Storage["settings"]`. */
   sidebarPosition?: SidebarPosition;
-  fontSize: number | null;
-  scrollback: number | null;
-  terminalIdentity: TerminalIdentity;
-  appearance: Appearance;
-  /** Null when the stored family is absent or not a known choice. */
-  interfaceFont: string | null;
-  monoFont: string | null;
-  workingIndicator: WorkingIndicatorKind;
-  tabDropAction: TabDropAction;
-  systemNotifications: boolean;
-  /** Keep a Termlevel status icon in the macOS menu bar while open. Defaults to true. */
+  fontSize?: number | null;
+  scrollback?: number | null;
+  terminalIdentity?: TerminalIdentity;
+  appearance?: Appearance;
+  interfaceFont?: string | null;
+  monoFont?: string | null;
+  workingIndicator?: WorkingIndicatorKind;
+  tabDropAction?: TabDropAction;
+  systemNotifications?: boolean;
   showInMenuBar?: boolean;
-  /** Show the live session count next to the menu bar icon. Defaults to true. */
   showSessionCountInMenuBar?: boolean;
-  /** Detach and keep daemon sessions running on window close / Cmd+Q. Defaults to true. */
   keepSessionsOnQuit?: boolean;
-  /** How local file links open. Absent means System default. */
   openLinkEditor?: LinkEditor;
-  /** Argv template for the custom editor; `{path}`, `{line}`, `{column}`. */
   openLinkCommand?: string | null;
-  /** Comma/space-separated URL schemes. Empty means NSH's safe defaults. */
   linkSchemes?: string | null;
-  /** Detect plain-text URLs while hovering. */
   linkUrls?: boolean;
-  /** Detect plain-text local paths and file:// targets while hovering. */
   linkPaths?: boolean;
-  /** Extra token rules tried after built-in URL/path detection. */
   linkRules?: LinkRule[];
 }
 
@@ -126,9 +101,6 @@ export interface FilesView {
   selected: string | null;
 }
 
-const appearances: readonly string[] = ["system", "light", "dark"];
-const workingIndicators: readonly string[] = ["bars", "vinyl", "wave", "beat"];
-
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -144,27 +116,6 @@ function filePath(value: unknown): string | null {
 
 function nonEmpty(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-/** A bounded single-line setting; control characters and NUL are rejected. */
-function boundedText(value: unknown, max: number): string | null {
-  if (typeof value !== "string" || value.length > max) return null;
-  if (value.includes("\0") || /[\u0000-\u001f\u007f]/.test(value)) return null;
-  return value;
-}
-
-function linkRuleList(value: unknown): LinkRule[] {
-  const rules: LinkRule[] = [];
-  if (!Array.isArray(value)) return rules;
-  for (const entry of value) {
-    if (rules.length === 8) break;
-    const rule = object(entry);
-    if (!rule) continue;
-    const pattern = boundedText(rule.pattern, 256);
-    const template = boundedText(rule.template, 512);
-    if (pattern && template) rules.push({ pattern, template });
-  }
-  return rules;
 }
 
 function finite(value: unknown): number | null {
@@ -350,7 +301,9 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
     }
   }
 
+  const legacySettings = parseSettingsRecord(document);
   return {
+    ...legacySettings,
     version: SNAPSHOT_VERSION,
     groups,
     tabs,
@@ -363,31 +316,6 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
     gitRepositories: parseRepositoryPreferences(document.gitRepositories, groupIds),
     expanded: document.expanded !== false,
     sidebarWidth: finite(document.sidebarWidth),
-    sidebarPosition: document.sidebarPosition === "right" ? "right" : "left",
-    fontSize: finite(document.fontSize),
-    scrollback: finite(document.scrollback),
-    tabDropAction: document.tabDropAction === "split" ? "split" : "group",
-    terminalIdentity: document.terminalIdentity === "ghostty" ? "ghostty" : "termlevel",
-    appearance: typeof document.appearance === "string" && appearances.includes(document.appearance)
-      ? document.appearance as Appearance
-      : "system",
-    interfaceFont: nonEmpty(document.interfaceFont),
-    monoFont: nonEmpty(document.monoFont),
-    workingIndicator: typeof document.workingIndicator === "string" && workingIndicators.includes(document.workingIndicator)
-      ? document.workingIndicator as WorkingIndicatorKind
-      : "bars",
-    systemNotifications: document.systemNotifications === true,
-    showInMenuBar: document.showInMenuBar !== false,
-    showSessionCountInMenuBar: document.showSessionCountInMenuBar !== false,
-    keepSessionsOnQuit: document.keepSessionsOnQuit !== false,
-    openLinkEditor: typeof document.openLinkEditor === "string" && (linkEditors as readonly string[]).includes(document.openLinkEditor)
-      ? document.openLinkEditor as LinkEditor
-      : "system",
-    openLinkCommand: boundedText(document.openLinkCommand, 1024) || null,
-    linkSchemes: boundedText(document.linkSchemes, 512) || null,
-    linkUrls: document.linkUrls !== false,
-    linkPaths: document.linkPaths !== false,
-    linkRules: linkRuleList(document.linkRules),
   };
 }
 

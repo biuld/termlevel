@@ -1,9 +1,10 @@
-import { effect, signal } from "nsh";
+import { batch, effect, signal } from "nsh";
 import { expect, test } from "nsh/test";
 import type { DockAreaLayout } from "nsh/base";
 import { createBufferStore } from "../../ui/files/editor/buffer-store";
-import { DIFF_PREVIEW_TAB, HISTORY_TAB } from "../../ui/files/editor/tabs";
+import { DIFF_PREVIEW_TAB, HISTORY_TAB, pinnedDiffTabId } from "../../ui/files/editor/tabs";
 import { createEditorTabOrder } from "../../ui/files/FilesPanel/tab-order";
+import { createSessionStore } from "../../ui/state/session";
 import {
   closeGroup,
   groupsOf,
@@ -372,4 +373,105 @@ test("createBufferStore preserves previewMode across silent reloads, skips dirty
   activePath.set("icon.svg");
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(store2.entry("icon.svg")!.previewMode()).toBe(false);
+});
+
+test("createEditorTabOrder + SessionStore preserve virtual tabs, diff layout, and inspector state across switches and remounts", () => {
+  const session = createSessionStore();
+  const pinnedA = pinnedDiffTabId("/repo-a", "src/a.ts");
+
+  const scope = signal("group-a");
+  const realByGroup: Record<string, string[]> = {
+    "group-a": ["src/a.ts", "README.md"],
+    "group-b": ["pkg/b.ts"],
+  };
+  const selectedByGroup: Record<string, string | null> = {
+    "group-a": "src/a.ts",
+    "group-b": "pkg/b.ts",
+  };
+  const realTabs = signal<string[]>(realByGroup["group-a"]);
+  const selectedReal = signal<string | null>(selectedByGroup["group-a"]);
+  const revealNonce = signal<number | undefined>(undefined);
+
+  const makeOrder = () => createEditorTabOrder({
+    scopeKey: scope,
+    loadScope: (id) => session.tabOrderFor(id),
+    saveScope: (id, state) => session.setTabOrder(id, state),
+    realTabs,
+    selectedReal,
+    revealNonce,
+    onSelectReal: (path) => {
+      selectedByGroup[scope()] = path;
+      selectedReal.set(path);
+    },
+    onCloseReal: (path) => {
+      realByGroup[scope()] = realByGroup[scope()].filter((t) => t !== path);
+      realTabs.set(realByGroup[scope()]);
+    },
+    onReorderReal: (paths) => {
+      realByGroup[scope()] = paths;
+      realTabs.set(paths);
+    },
+  });
+
+  const order1 = makeOrder();
+  order1.openVirtualTab(HISTORY_TAB);
+  order1.openVirtualTab(pinnedA);
+  order1.reorderTabs(["src/a.ts", HISTORY_TAB, pinnedA, "README.md"]);
+  session.setDiffLayout("group-a", "split");
+  session.setTreeWidth("group-a", 320);
+  session.setHistoryInspectorOpen("group-a", false);
+  session.setHistoryInspectorWidth("group-a", 380);
+  session.setPinnedDiffMode("group-a", pinnedA, "staged");
+
+  // Switching to group-b isolates group-b's tab order & preferences without wiping group-a.
+  batch(() => {
+    scope.set("group-b");
+    realTabs.set(realByGroup["group-b"]);
+    selectedReal.set(selectedByGroup["group-b"]);
+  });
+  expect(order1.allOpenTabs()).toEqual(["pkg/b.ts"]);
+  expect(order1.activeTabId()).toBe("pkg/b.ts");
+  expect(session.diffLayout("group-b")).toBe("unified");
+
+  order1.openVirtualTab(DIFF_PREVIEW_TAB);
+  expect(order1.allOpenTabs()).toEqual(["pkg/b.ts", DIFF_PREVIEW_TAB]);
+  expect(order1.activeTabId()).toBe(DIFF_PREVIEW_TAB);
+
+  // Switching back to group-a restores all virtual tabs, interleaved order, and active virtual tab.
+  batch(() => {
+    scope.set("group-a");
+    realTabs.set(realByGroup["group-a"]);
+    selectedReal.set(selectedByGroup["group-a"]);
+  });
+  expect(order1.allOpenTabs()).toEqual(["src/a.ts", HISTORY_TAB, pinnedA, "README.md"]);
+  expect(order1.activeTabId()).toBe(pinnedA);
+
+  // Simulating FilesPanel unmount & remount (terminal round-trip) restores everything intact.
+  const order2 = makeOrder();
+  expect(order2.allOpenTabs()).toEqual(["src/a.ts", HISTORY_TAB, pinnedA, "README.md"]);
+  expect(order2.activeTabId()).toBe(pinnedA);
+  expect(session.diffLayout("group-a")).toBe("split");
+  expect(session.treeWidth("group-a")).toBe(320);
+  expect(session.historyInspectorOpen("group-a")).toBe(false);
+  expect(session.historyInspectorWidth("group-a")).toBe(380);
+  expect(session.pinnedDiffMode("group-a", pinnedA)).toBe("staged");
+
+  // Closing the pinned diff tab automatically prunes its pinnedDiffMode entry and selects its neighbor ("README.md").
+  order2.closeTab(pinnedA);
+  expect(session.pinnedDiffMode("group-a", pinnedA)).toBe("head");
+  expect(order2.activeTabId()).toBe("README.md");
+
+  // Remounting with a pending reveal clears activeVirtual so the revealed real file gets focus.
+  order2.openVirtualTab(HISTORY_TAB);
+  revealNonce.set(1);
+  const order3 = makeOrder();
+  expect(order3.activeTabId()).toBe("README.md");
+
+  // Forgetting a scope cleans all session state for that group without affecting others.
+  session.forgetScope("group-a");
+  expect(session.tabOrderFor("group-a")).toBeUndefined();
+  expect(session.diffLayout("group-a")).toBe("unified");
+  expect(session.treeWidth("group-a")).toBe(260);
+  expect(session.historyInspectorOpen("group-a")).toBe(true);
+  expect(session.tabOrderFor("group-b")?.ordered).toEqual(["pkg/b.ts", DIFF_PREVIEW_TAB]);
 });

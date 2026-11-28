@@ -1,5 +1,6 @@
 import { signal, type Signal } from "nsh";
 import { parentDirectories } from "../../shared/format";
+import type { SessionStore } from "../../state/session";
 import type { EditorPanelMode } from "../workspace-snapshot";
 
 const MAX_EXPANDED = 128;
@@ -67,40 +68,21 @@ export interface FilesReveal {
 /** A leave that waits until unsaved edits are saved or discarded. */
 export type FilesLeave = { id: string; action: "hide" | "close" | "switch" | "quit"; then?: () => void };
 
-export function createFiles(initial: Record<string, FilesState>) {
+export function createFiles(initial: Record<string, FilesState>, session: SessionStore) {
   const files = signal(initial);
   const unsaved = signal(false);
   const dirtyPaths = signal<ReadonlySet<string>>(new Set());
   const leave = signal<FilesLeave | null>(null);
   const reveal = signal<FilesReveal | null>(null);
-  // Session-only preview mode overrides per group and path (not persisted across restarts).
-  const previewModes = signal<Record<string, Readonly<Record<string, boolean>>>>({});
   let revealNonce = 0;
   const write = (id: string, next: FilesState) => {
     files.update((all) => ({ ...all, [id]: next }));
   };
   const prunePreviewModes = (id: string, openTabs: readonly string[]) => {
-    const existing = previewModes()[id];
-    if (!existing) return;
-    const keep = new Set(openTabs);
-    let changed = false;
-    const next: Record<string, boolean> = {};
-    for (const [path, enabled] of Object.entries(existing)) {
-      if (keep.has(path)) next[path] = enabled;
-      else changed = true;
-    }
-    if (!changed) return;
-    previewModes.update((all) => {
-      const copy = { ...all };
-      if (Object.keys(next).length > 0) copy[id] = next;
-      else delete copy[id];
-      return copy;
-    });
+    session.prunePreviewModes(id, openTabs);
   };
   const setPreviewMode = (id: string, path: string, enabled: boolean) => {
-    const existing = previewModes()[id];
-    if (existing?.[path] === enabled) return;
-    previewModes.update((all) => ({ ...all, [id]: { ...(all[id] ?? {}), [path]: enabled } }));
+    session.setPreviewMode(id, path, enabled);
   };
   const current = (id: string) => files()[id] ?? emptyFiles();
   const blocked = (id: string, action: "hide" | "close" | "switch", then?: () => void) => {
@@ -121,7 +103,7 @@ export function createFiles(initial: Record<string, FilesState>) {
   };
   return {
     files: files as Signal<Record<string, FilesState>>,
-    previewModes,
+    previewModes: session.previewModes,
     setPreviewMode,
     unsaved,
     dirtyPaths,
@@ -237,12 +219,7 @@ export function createFiles(initial: Record<string, FilesState>) {
         delete copy[id];
         return copy;
       });
-      previewModes.update((all) => {
-        if (!(id in all)) return all;
-        const copy = { ...all };
-        delete copy[id];
-        return copy;
-      });
+      session.forgetScope(id);
       if (reveal()?.id === id) reveal.set(null);
     },
   };

@@ -1,0 +1,115 @@
+import { computed, effect, signal, token } from "nsh";
+import { Runtime, Sessions } from "termlevel/native";
+import { interfaceFont, interfaceFonts, monoFont, monoFonts } from "../shared/fonts";
+import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import {
+  SETTINGS_VERSION,
+  type Appearance,
+  type LinkEditor,
+  type LinkRule,
+  type SettingsSnapshot,
+  type SidebarPosition,
+  type TabDropAction,
+  type TerminalIdentity,
+} from "./settings-schema";
+
+/**
+ * Single owner of persistent global application settings (appearance, fonts,
+ * terminal preferences, macOS system integration, and link rules).
+ * Persisted independently of workspace structure under `Storage["settings"]`.
+ */
+export function createSettingsStore(initial?: SettingsSnapshot | null) {
+  if (initial?.interfaceFont && interfaceFonts.some((font) => font.id === initial.interfaceFont)) {
+    interfaceFont.set(initial.interfaceFont);
+  }
+  if (initial?.monoFont && monoFonts.some((font) => font.id === initial.monoFont)) {
+    monoFont.set(initial.monoFont);
+  }
+
+  const appearance = signal<Appearance>(initial?.appearance ?? "system");
+  const sidebarPosition = signal<SidebarPosition>(initial?.sidebarPosition ?? "left");
+  const workingIndicator = signal<WorkingIndicatorKind>(initial?.workingIndicator ?? "bars");
+  const terminalIdentity = signal<TerminalIdentity>(initial?.terminalIdentity ?? "termlevel");
+  const tabDropAction = signal<TabDropAction>(initial?.tabDropAction ?? "group");
+
+  const savedFont = initial?.fontSize;
+  const fontSize = signal(savedFont != null ? Math.min(24, Math.max(10, savedFont)) : token("text-terminal"));
+  const scrollStep = Runtime.scrollbackStep();
+  const savedScrollback = initial?.scrollback;
+  const scrollback = signal(savedScrollback != null && scrollStep > 0
+    ? Math.min(Runtime.scrollbackMax(), Math.max(Runtime.scrollbackMin(), Math.round(savedScrollback / scrollStep) * scrollStep))
+    : Runtime.scrollbackLimit());
+  effect(() => { Sessions.setScrollback(scrollback()); });
+
+  const systemNotifications = signal(initial?.systemNotifications ?? false);
+  const showInMenuBar = signal(initial?.showInMenuBar ?? true);
+  const showSessionCountInMenuBar = signal(initial?.showSessionCountInMenuBar ?? true);
+  const keepSessionsOnQuit = signal(initial?.keepSessionsOnQuit ?? true);
+
+  const openLinkEditor = signal<LinkEditor>(initial?.openLinkEditor ?? "system");
+  const openLinkCommand = signal(initial?.openLinkCommand ?? "");
+  const linkSchemes = signal(initial?.linkSchemes ?? "");
+  const linkUrls = signal(initial?.linkUrls !== false);
+  const linkPaths = signal(initial?.linkPaths !== false);
+  const linkRules = signal<LinkRule[]>(initial?.linkRules ?? []);
+
+  // The native link resolver receives one compact JSON prop; computed keeps it
+  // stable until a link detection setting actually changes.
+  const linkSettingsJson = computed(() => JSON.stringify({
+    schemes: linkSchemes(),
+    urls: linkUrls(),
+    paths: linkPaths(),
+    rules: linkRules(),
+  }));
+
+  function snapshot(): SettingsSnapshot {
+    return {
+      version: SETTINGS_VERSION,
+      appearance: appearance(),
+      sidebarPosition: sidebarPosition(),
+      interfaceFont: interfaceFont(),
+      monoFont: monoFont(),
+      fontSize: fontSize(),
+      scrollback: scrollback(),
+      terminalIdentity: terminalIdentity(),
+      workingIndicator: workingIndicator(),
+      tabDropAction: tabDropAction(),
+      systemNotifications: systemNotifications(),
+      showInMenuBar: showInMenuBar(),
+      showSessionCountInMenuBar: showSessionCountInMenuBar(),
+      keepSessionsOnQuit: keepSessionsOnQuit(),
+      openLinkEditor: openLinkEditor(),
+      openLinkCommand: openLinkCommand() || null,
+      linkSchemes: linkSchemes() || null,
+      linkUrls: linkUrls(),
+      linkPaths: linkPaths(),
+      linkRules: linkRules(),
+    };
+  }
+
+  return {
+    appearance,
+    sidebarPosition,
+    interfaceFont,
+    monoFont,
+    workingIndicator,
+    fontSize,
+    scrollback,
+    terminalIdentity,
+    tabDropAction,
+    systemNotifications,
+    showInMenuBar,
+    showSessionCountInMenuBar,
+    keepSessionsOnQuit,
+    openLinkEditor,
+    openLinkCommand,
+    linkSchemes,
+    linkUrls,
+    linkPaths,
+    linkRules,
+    linkSettingsJson,
+    snapshot,
+  };
+}
+
+export type SettingsStore = ReturnType<typeof createSettingsStore>;

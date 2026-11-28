@@ -1,4 +1,5 @@
 import type { GroupColor } from "../../shared/theme";
+import type { SessionStore, SettingsStore } from "../../state";
 import type { WorkspaceSnapshot } from "../workspace-snapshot";
 
 /** Rust owns protocol facts, aggregation and presentation semantics. */
@@ -68,4 +69,8 @@ export interface TabGroup {
 export interface WorkspaceOptions {
   /** The document restored from storage. Null or omitted on a first launch. */
   snapshot?: WorkspaceSnapshot | null;
+  /** Shared persistent settings store. Created from legacy snapshot fields when omitted. */
+  settings?: SettingsStore;
+  /** Shared session-scoped ephemeral store. Created fresh when omitted. */
+  session?: SessionStore;
 }

@@ -1,0 +1,151 @@
+import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
+
+export const SETTINGS_VERSION = 1;
+
+export type TerminalIdentity = "termlevel" | "ghostty";
+export type TabDropAction = "group" | "split";
+export type Appearance = "system" | "light" | "dark";
+export type SidebarPosition = "left" | "right";
+export type LinkEditor = "system" | "files" | "zed" | "custom";
+
+/** A user regex and its replacement template; `$0`/`$1` follow Rust's regex crate. */
+export interface LinkRule {
+  pattern: string;
+  template: string;
+}
+
+export const linkEditors: readonly LinkEditor[] = ["system", "files", "zed", "custom"];
+
+/** Global application settings, persisted independently of workspace layout under `Storage["settings"]`. */
+export interface SettingsSnapshot {
+  version: number;
+  appearance: Appearance;
+  sidebarPosition: SidebarPosition;
+  /** Null when the stored family is absent or not a known choice. */
+  interfaceFont: string | null;
+  monoFont: string | null;
+  fontSize: number | null;
+  scrollback: number | null;
+  terminalIdentity: TerminalIdentity;
+  workingIndicator: WorkingIndicatorKind;
+  tabDropAction: TabDropAction;
+  /** Show every notification as a macOS banner; the app still asks the system. */
+  systemNotifications: boolean;
+  /** Keep a Termlevel status icon in the macOS menu bar while open. */
+  showInMenuBar: boolean;
+  /** Show the live session count next to the menu bar icon. */
+  showSessionCountInMenuBar: boolean;
+  /** Detach and keep daemon sessions running on window close / Cmd+Q. */
+  keepSessionsOnQuit: boolean;
+  /** How local file links open. */
+  openLinkEditor: LinkEditor;
+  /** Argv template for the custom editor; `{path}`, `{line}`, `{column}`. */
+  openLinkCommand: string | null;
+  /** Comma/space-separated URL schemes. Empty means NSH's safe defaults. */
+  linkSchemes: string | null;
+  /** Detect plain-text URLs while hovering. */
+  linkUrls: boolean;
+  /** Detect plain-text local paths and file:// targets while hovering. */
+  linkPaths: boolean;
+  /** Extra token rules tried after built-in URL/path detection. */
+  linkRules: LinkRule[];
+}
+
+const appearances: readonly string[] = ["system", "light", "dark"];
+const workingIndicators: readonly string[] = ["bars", "vinyl", "wave", "beat"];
+
+function object(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function nonEmpty(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function finite(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function boundedText(value: unknown, max: number): string | null {
+  if (typeof value !== "string" || value.length > max) return null;
+  if (value.includes("\0") || /[\u0000-\u001f\u007f]/.test(value)) return null;
+  return value;
+}
+
+function parseLinkRules(value: unknown): LinkRule[] {
+  const rules: LinkRule[] = [];
+  if (!Array.isArray(value)) return rules;
+  for (const entry of value) {
+    if (rules.length === 8) break;
+    const rule = object(entry);
+    if (!rule) continue;
+    const pattern = boundedText(rule.pattern, 256);
+    const template = boundedText(rule.template, 512);
+    if (pattern && template) rules.push({ pattern, template });
+  }
+  return rules;
+}
+
+/** Extracts normalized settings fields from a validated v1 JSON object (settings or legacy workspace). */
+export function parseSettingsRecord(document: Record<string, unknown>): SettingsSnapshot {
+  return {
+    version: SETTINGS_VERSION,
+    appearance: typeof document.appearance === "string" && appearances.includes(document.appearance)
+      ? document.appearance as Appearance
+      : "system",
+    sidebarPosition: document.sidebarPosition === "right" ? "right" : "left",
+    interfaceFont: nonEmpty(document.interfaceFont),
+    monoFont: nonEmpty(document.monoFont),
+    fontSize: finite(document.fontSize),
+    scrollback: finite(document.scrollback),
+    terminalIdentity: document.terminalIdentity === "ghostty" ? "ghostty" : "termlevel",
+    workingIndicator: typeof document.workingIndicator === "string" && workingIndicators.includes(document.workingIndicator)
+      ? document.workingIndicator as WorkingIndicatorKind
+      : "bars",
+    tabDropAction: document.tabDropAction === "split" ? "split" : "group",
+    systemNotifications: document.systemNotifications === true,
+    showInMenuBar: document.showInMenuBar !== false,
+    showSessionCountInMenuBar: document.showSessionCountInMenuBar !== false,
+    keepSessionsOnQuit: document.keepSessionsOnQuit !== false,
+    openLinkEditor: typeof document.openLinkEditor === "string" && (linkEditors as readonly string[]).includes(document.openLinkEditor)
+      ? document.openLinkEditor as LinkEditor
+      : "system",
+    openLinkCommand: boundedText(document.openLinkCommand, 1024) || null,
+    linkSchemes: boundedText(document.linkSchemes, 512) || null,
+    linkUrls: document.linkUrls !== false,
+    linkPaths: document.linkPaths !== false,
+    linkRules: parseLinkRules(document.linkRules),
+  };
+}
+
+/** Parses a stored settings JSON document. Corrupt or incompatible versions return null. */
+export function parseSettingsSnapshot(raw: string): SettingsSnapshot | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const document = object(value);
+  if (!document || document.version !== SETTINGS_VERSION) return null;
+  return parseSettingsRecord(document);
+}
+
+/** Migrates global settings from a legacy v1 `Storage["workspace"]` JSON document when `Storage["settings"]` is absent. */
+export function migrateLegacySettings(rawWorkspace: string): SettingsSnapshot | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(rawWorkspace);
+  } catch {
+    return null;
+  }
+  const document = object(value);
+  if (!document || document.version !== 1) return null;
+  return parseSettingsRecord(document);
+}
+
+export function serializeSettingsSnapshot(snapshot: SettingsSnapshot): string {
+  return JSON.stringify(snapshot);
+}

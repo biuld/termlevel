@@ -6,7 +6,7 @@ import { errorMessage, gitScopeLabel, gitStatusColor } from "../../shared/format
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
-import type { GitDiffMode, GitTransport } from "../../git/git-types";
+import type { GitTransport } from "../../git/git-types";
 import { scopedGit } from "../../git/scoped-git";
 import type { ChangesState } from "./ChangesSidebar";
 
@@ -36,6 +36,7 @@ export function ChangeDiffToolbar(props: {
 /** Working-tree diff panel for the live preview Diff tab backed by ChangesState. */
 export function LiveChangeDiffPane(props: {
   changes: () => ChangesState | null;
+  layout?: () => DiffLayout;
 }) {
   return <View class="h-full min-h-0 flex-col">
     <If when={!props.changes()}>
@@ -45,6 +46,7 @@ export function LiveChangeDiffPane(props: {
     </If>
     <If when={props.changes()}>{(state) => {
       const s = state();
+      const layout = () => props.layout ? props.layout() : s.diffLayout();
       return <View class="h-full min-h-0 flex-col">
         <If when={!s.change()}>
           <View class="flex-1 items-center justify-center gap-2 px-6">
@@ -95,8 +97,8 @@ export function LiveChangeDiffPane(props: {
             </View>
           </If>
           <If when={!s.patchError() && !!s.patch()}>
-            <Each of={[`${s.selected() ?? ""}:${s.scope()}:${s.diffLayout()}`]} key={(value) => value}>{() =>
-              <DiffView testID={`changes-diff-${s.diffLayout()}`} patch={s.patch()} layout={s.diffLayout()}
+            <Each of={[`${s.selected() ?? ""}:${s.scope()}:${layout()}`]} key={(value) => value}>{() =>
+              <DiffView testID={`changes-diff-${layout()}`} patch={s.patch()} layout={layout()}
                 softWrap contextLines={3}
                 fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
                 class="min-h-0 flex-1" />
@@ -114,11 +116,18 @@ export function PinnedChangeDiffPane(props: {
   repoRoot: string;
   path: string;
   layout: () => DiffLayout;
+  mode?: () => "head" | "unstaged" | "staged";
+  onMode?: (mode: "head" | "unstaged" | "staged") => void;
   refreshTick: () => number;
   active: () => boolean;
 }) {
   const git = props.git ? scopedGit(props.git) : undefined;
-  const mode = signal<GitDiffMode>("head");
+  const localMode = signal<"head" | "unstaged" | "staged">("head");
+  const mode = () => props.mode ? props.mode() : localMode();
+  const setMode = (next: "head" | "unstaged" | "staged") => {
+    if (props.onMode) props.onMode(next);
+    else localMode.set(next);
+  };
   const patch = signal("");
   const loading = signal(true);
   const error = signal("");
@@ -165,7 +174,7 @@ export function PinnedChangeDiffPane(props: {
         overflow="ellipsis-middle">{props.path}</Type>
       <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
         <Each of={["head", "unstaged", "staged"] as const}>{(item) =>
-          <Button selected={mode() === item()} onPress={() => mode.set(item())}
+          <Button selected={mode() === item()} onPress={() => setMode(item())}
             class="h-5 items-center justify-center rounded-(--radius-control) px-2"
             classList={{ "bg-sidebar": mode() === item() }}>
             <Type role="caption" tone={mode() === item() ? "foreground" : "muted-foreground"}>

@@ -1,0 +1,211 @@
+import { effect, signal } from "nsh";
+import type { DiffLayout, DockAreaLayout } from "nsh/base";
+import { Sessions } from "termlevel/native";
+
+export const STANDALONE_EDITOR_SCOPE = "\0standalone";
+
+export type PinnedDiffMode = "head" | "unstaged" | "staged";
+
+export interface TabOrderState {
+  ordered: readonly string[];
+  activeVirtual: string | null;
+}
+
+export interface DockPreferences {
+  diffLayout: DiffLayout;
+  treeWidth: number;
+  historyInspectorOpen: boolean;
+  historyInspectorWidth: number;
+  pinnedDiffModes: Readonly<Record<string, PinnedDiffMode>>;
+}
+
+export const DEFAULT_DOCK_PREFERENCES: DockPreferences = {
+  diffLayout: "unified",
+  treeWidth: 260,
+  historyInspectorOpen: true,
+  historyInspectorWidth: 310,
+  pinnedDiffModes: {},
+};
+
+/**
+ * Single owner of session-scoped ephemeral application state: preserved across
+ * tab, terminal, group and editor view switches during a run, and intentionally
+ * reset on application restart (never written to Storage).
+ */
+export function createSessionStore() {
+  const clipboardRead = signal(false);
+  effect(() => { Sessions.setClipboardRead(clipboardRead()); });
+
+  // Per-scope (`groupId` or `STANDALONE_EDITOR_SCOPE`) editor & DockArea session state.
+  const previewModes = signal<Record<string, Readonly<Record<string, boolean>>>>({});
+  const dockPreferences = signal<Record<string, DockPreferences>>({});
+  const dockLayouts = new Map<string, DockAreaLayout>();
+  const tabOrders = new Map<string, TabOrderState>();
+  const lastPanelModes = new Map<string, string>();
+
+  function prefsFor(scope: string): DockPreferences {
+    return dockPreferences()[scope] ?? DEFAULT_DOCK_PREFERENCES;
+  }
+
+  function updatePrefs(scope: string, updater: (current: DockPreferences) => DockPreferences | null) {
+    dockPreferences.update((all) => {
+      const current = all[scope] ?? DEFAULT_DOCK_PREFERENCES;
+      const next = updater(current);
+      if (!next || next === current) return all;
+      return { ...all, [scope]: next };
+    });
+  }
+
+  function previewModesFor(scope: string): Readonly<Record<string, boolean>> | undefined {
+    return previewModes()[scope];
+  }
+
+  function setPreviewMode(scope: string, path: string, enabled: boolean) {
+    if (previewModes()[scope]?.[path] === enabled) return;
+    previewModes.update((all) => ({ ...all, [scope]: { ...(all[scope] ?? {}), [path]: enabled } }));
+  }
+
+  function prunePreviewModes(scope: string, openTabs: readonly string[]) {
+    const existing = previewModes()[scope];
+    if (!existing) return;
+    const keep = new Set(openTabs);
+    let changed = false;
+    const next: Record<string, boolean> = {};
+    for (const [path, enabled] of Object.entries(existing)) {
+      if (keep.has(path)) next[path] = enabled;
+      else changed = true;
+    }
+    if (!changed) return;
+    previewModes.update((all) => {
+      const copy = { ...all };
+      if (Object.keys(next).length > 0) copy[scope] = next;
+      else delete copy[scope];
+      return copy;
+    });
+  }
+
+  function dockLayoutFor(scope: string): DockAreaLayout | undefined {
+    return dockLayouts.get(scope);
+  }
+
+  function setDockLayout(scope: string, layout: DockAreaLayout) {
+    dockLayouts.set(scope, layout);
+  }
+
+  function tabOrderFor(scope: string): TabOrderState | undefined {
+    return tabOrders.get(scope);
+  }
+
+  function setTabOrder(scope: string, state: TabOrderState) {
+    tabOrders.set(scope, { ordered: [...state.ordered], activeVirtual: state.activeVirtual });
+    // Prune pinned diff mode overrides for tabs that have been closed.
+    const existingModes = dockPreferences()[scope]?.pinnedDiffModes;
+    if (!existingModes || Object.keys(existingModes).length === 0) return;
+    const openSet = new Set(state.ordered);
+    let changed = false;
+    const kept: Record<string, PinnedDiffMode> = {};
+    for (const [tabId, mode] of Object.entries(existingModes)) {
+      if (openSet.has(tabId)) kept[tabId] = mode;
+      else changed = true;
+    }
+    if (changed) {
+      updatePrefs(scope, (current) => ({ ...current, pinnedDiffModes: kept }));
+    }
+  }
+
+  function lastPanelMode(scope: string): string | undefined {
+    return lastPanelModes.get(scope);
+  }
+
+  function setLastPanelMode(scope: string, mode: string) {
+    lastPanelModes.set(scope, mode);
+  }
+
+  function diffLayout(scope: string): DiffLayout {
+    return prefsFor(scope).diffLayout;
+  }
+
+  function setDiffLayout(scope: string, layout: DiffLayout) {
+    updatePrefs(scope, (current) => (current.diffLayout === layout ? null : { ...current, diffLayout: layout }));
+  }
+
+  function treeWidth(scope: string): number {
+    return prefsFor(scope).treeWidth;
+  }
+
+  function setTreeWidth(scope: string, width: number) {
+    updatePrefs(scope, (current) => (current.treeWidth === width ? null : { ...current, treeWidth: width }));
+  }
+
+  function historyInspectorOpen(scope: string): boolean {
+    return prefsFor(scope).historyInspectorOpen;
+  }
+
+  function setHistoryInspectorOpen(scope: string, open: boolean) {
+    updatePrefs(scope, (current) => (current.historyInspectorOpen === open ? null : { ...current, historyInspectorOpen: open }));
+  }
+
+  function historyInspectorWidth(scope: string): number {
+    return prefsFor(scope).historyInspectorWidth;
+  }
+
+  function setHistoryInspectorWidth(scope: string, width: number) {
+    updatePrefs(scope, (current) => (current.historyInspectorWidth === width ? null : { ...current, historyInspectorWidth: width }));
+  }
+
+  function pinnedDiffMode(scope: string, tabId: string): PinnedDiffMode {
+    return prefsFor(scope).pinnedDiffModes[tabId] ?? "head";
+  }
+
+  function setPinnedDiffMode(scope: string, tabId: string, mode: PinnedDiffMode) {
+    updatePrefs(scope, (current) => {
+      if ((current.pinnedDiffModes[tabId] ?? "head") === mode) return null;
+      return { ...current, pinnedDiffModes: { ...current.pinnedDiffModes, [tabId]: mode } };
+    });
+  }
+
+  function forgetScope(scope: string) {
+    dockLayouts.delete(scope);
+    tabOrders.delete(scope);
+    lastPanelModes.delete(scope);
+    previewModes.update((all) => {
+      if (!(scope in all)) return all;
+      const copy = { ...all };
+      delete copy[scope];
+      return copy;
+    });
+    dockPreferences.update((all) => {
+      if (!(scope in all)) return all;
+      const copy = { ...all };
+      delete copy[scope];
+      return copy;
+    });
+  }
+
+  return {
+    clipboardRead,
+    previewModes,
+    previewModesFor,
+    setPreviewMode,
+    prunePreviewModes,
+    dockLayoutFor,
+    setDockLayout,
+    tabOrderFor,
+    setTabOrder,
+    lastPanelMode,
+    setLastPanelMode,
+    diffLayout,
+    setDiffLayout,
+    treeWidth,
+    setTreeWidth,
+    historyInspectorOpen,
+    setHistoryInspectorOpen,
+    historyInspectorWidth,
+    setHistoryInspectorWidth,
+    pinnedDiffMode,
+    setPinnedDiffMode,
+    forgetScope,
+  };
+}
+
+export type SessionStore = ReturnType<typeof createSessionStore>;

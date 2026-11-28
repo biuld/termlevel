@@ -10,7 +10,8 @@ const options = {
 
 test("sidebar position persists and the right divider grows inward", async () => {
   const app = await open("./fixtures/RestoreFixture.tsx", options);
-  let saved: string;
+  let savedWorkspace: string;
+  let savedSettings: string;
   try {
     await app.press("id:empty-new-terminal");
     await app.type("id:terminal-session-1", "echo sidebar-keeps-output");
@@ -22,7 +23,7 @@ test("sidebar position persists and the right divider grows inward", async () =>
     await app.press("label:Close settings");
     expect(app.count("id:toggle-sidebar")).toBe(1);
     expect(app.shows("id:global-actions >> id:toggle-sidebar")).toBe(true);
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).sidebarPosition === "right");
+    await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).sidebarPosition === "right");
     const width = JSON.parse(app.storage().workspace).sidebarWidth;
     await app.drag("label:Resize terminal sidebar", { x: -45 });
     await app.waitUntil(() => JSON.parse(app.storage().workspace).sidebarWidth > width + 30);
@@ -35,19 +36,23 @@ test("sidebar position persists and the right divider grows inward", async () =>
     await app.waitFor("text:sidebar-keeps-output");
     expect(app.count("id:terminal-session-1")).toBe(1);
     await app.waitUntil(() => JSON.parse(app.storage().workspace).expanded === true);
-    saved = app.storage().workspace;
+    savedWorkspace = app.storage().workspace;
+    savedSettings = app.storage().settings;
   } finally { app.dispose(); }
 
-  const restored = await open("./fixtures/RestoreFixture.tsx", { ...options, storage: { workspace: saved } });
+  const restored = await open("./fixtures/RestoreFixture.tsx", {
+    ...options,
+    storage: { workspace: savedWorkspace, settings: savedSettings },
+  });
   try {
     await restored.waitFor("id:terminal-session-1");
     expect(restored.shows("id:global-actions >> id:toggle-sidebar")).toBe(true);
-    const width = JSON.parse(saved).sidebarWidth;
+    const width = JSON.parse(savedWorkspace).sidebarWidth;
     await restored.drag("label:Resize terminal sidebar", { x: 35 });
     await restored.waitUntil(() => JSON.parse(restored.storage().workspace).sidebarWidth < width - 20);
     await restored.press("id:settings");
     await restored.press("id:sidebar-position-left");
-    await restored.waitUntil(() => JSON.parse(restored.storage().workspace).sidebarPosition === "left");
+    await restored.waitUntil(() => JSON.parse(restored.storage().settings).sidebarPosition === "left");
     await restored.press("label:Close settings");
     expect(restored.count("id:toggle-sidebar")).toBe(1);
     expect(restored.shows("id:global-actions >> id:toggle-sidebar")).toBe(false);
@@ -149,16 +154,17 @@ test("a saved workspace reopens groups, pins and the split in new sessions", asy
 
   await app.waitUntil(() => {
     const raw = app.storage().workspace;
-    return !!raw && JSON.parse(raw).activeTabId === "session-1";
+    return !!raw && JSON.parse(raw).activeTabId === "session-1" && !!app.storage().settings;
   });
   const saved = JSON.parse(app.storage().workspace);
+  const savedSettings = JSON.parse(app.storage().settings);
   expect(saved.tabs.map((tab: { id: string }) => tab.id)).toEqual(["session-1", "session-2", "session-3", "session-4"]);
   expect(saved.tabs[0].groupId).toBe("group-1");
   expect(saved.tabs[0].pinned).toBe(true);
   expect(saved.sidebarWidth).toBe(240);
-  expect(saved.fontSize).toBe(18);
-  expect(saved.scrollback).toBe(20000);
-  expect(saved.appearance).toBe("light");
+  expect(savedSettings.fontSize).toBe(18);
+  expect(savedSettings.scrollback).toBe(20000);
+  expect(savedSettings.appearance).toBe("light");
   expect(saved.layouts["group-1"].root.first.sessionId).toBe("session-1");
   app.dispose();
 });
@@ -235,9 +241,9 @@ test("terminal identity is saved and restored through settings", async () => {
     await app.press("id:settings-terminal");
     expect(app.texts()).toContain("TERM_PROGRAM=ghostty");
     await app.press("id:terminal-identity-termlevel");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).terminalIdentity === "termlevel");
+    await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).terminalIdentity === "termlevel");
     await app.press("id:terminal-identity-ghostty");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).terminalIdentity === "ghostty");
+    await app.waitUntil(() => JSON.parse(app.storage().settings).terminalIdentity === "ghostty");
   } finally {
     app.dispose();
   }
@@ -250,18 +256,18 @@ test("the working indicator is saved and restored through settings", async () =>
   });
   try {
     await app.waitFor("id:empty-state");
-    // An unknown stored value falls back and is rewritten by the workspace save.
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).workingIndicator === "bars");
+    // An unknown stored value falls back and is rewritten by the settings save.
+    await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).workingIndicator === "bars");
     await app.press("id:settings");
     expect(app.shows("id:settings-interface")).toBe(false);
     expect(app.shows("id:appearance-dark")).toBe(true);
     await app.press("id:working-indicator-vinyl");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).workingIndicator === "vinyl");
+    await app.waitUntil(() => JSON.parse(app.storage().settings).workingIndicator === "vinyl");
     await app.press("id:working-indicator-beat");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).workingIndicator === "beat");
+    await app.waitUntil(() => JSON.parse(app.storage().settings).workingIndicator === "beat");
     await app.scroll("id:settings-content", 500);
     await app.press("id:ui-font-Georgia");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).interfaceFont === "Georgia");
+    await app.waitUntil(() => JSON.parse(app.storage().settings).interfaceFont === "Georgia");
   } finally {
     app.dispose();
   }
@@ -273,11 +279,11 @@ test("system notification preference is saved and restored", async () => {
     storage: { workspace: JSON.stringify({ version: 1, systemNotifications: true }) },
   });
   try {
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).systemNotifications === true);
+    await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).systemNotifications === true);
     await app.press("id:settings");
     await app.press("id:settings-terminal");
     await app.press("id:system-notifications");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).systemNotifications === false);
+    await app.waitUntil(() => JSON.parse(app.storage().settings).systemNotifications === false);
   } finally { app.dispose(); }
 });
 
@@ -373,16 +379,16 @@ test("tab drop action is saved and restored", async () => {
     await app.press("id:settings");
     await app.press("id:settings-terminal");
     await app.press("id:tab-drop-split");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).tabDropAction === "split");
+    await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).tabDropAction === "split");
   } finally { app.dispose(); }
   const restored = await open("./fixtures/RestoreFixture.tsx", {
     ...options,
-    storage: { workspace: JSON.stringify({ version: 1, tabDropAction: "split" }) },
+    storage: { settings: JSON.stringify({ version: 1, tabDropAction: "split" }) },
   });
   try {
     await restored.press("id:settings");
     await restored.press("id:settings-terminal");
-    await restored.waitUntil(() => JSON.parse(restored.storage().workspace).tabDropAction === "split");
+    await restored.waitUntil(() => !!restored.storage().settings && JSON.parse(restored.storage().settings).tabDropAction === "split");
   } finally { restored.dispose(); }
 });
 
@@ -395,12 +401,12 @@ test("link editor and detection settings are saved through the Links page", asyn
     await app.press("id:settings");
     await app.press("id:settings-links");
     await app.press("id:open-link-editor-zed");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).openLinkEditor === "zed");
+    await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).openLinkEditor === "zed");
     await app.press("id:link-detect-urls");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).linkUrls === false);
+    await app.waitUntil(() => JSON.parse(app.storage().settings).linkUrls === false);
     await app.scroll("id:settings-content", 300);
     await app.type("id:link-schemes", "https, ssh");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).linkSchemes === "https, ssh");
+    await app.waitUntil(() => JSON.parse(app.storage().settings).linkSchemes === "https, ssh");
   } finally { app.dispose(); }
 });
 
@@ -409,7 +415,8 @@ test("macOS system settings persist through the System page and close all sessio
     ...options,
     storage: { workspace: JSON.stringify({ version: 1 }) },
   });
-  let saved: string;
+  let savedWorkspace: string;
+  let savedSettings: string;
   try {
     await app.press("id:empty-new-terminal");
     await app.waitFor("id:terminal-session-1");
@@ -419,21 +426,25 @@ test("macOS system settings persist through the System page and close all sessio
     await app.press("id:settings-system");
     await app.waitFor("id:setting-show-in-menu-bar");
     await app.press("id:setting-menu-bar-count");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).showSessionCountInMenuBar === false);
+    await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).showSessionCountInMenuBar === false);
     await app.press("id:setting-keep-sessions-on-quit");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).keepSessionsOnQuit === false);
+    await app.waitUntil(() => JSON.parse(app.storage().settings).keepSessionsOnQuit === false);
     await app.press("id:action-close-all-sessions");
     await app.waitUntil(() => JSON.parse(app.storage().workspace).tabs.length === 0);
-    saved = app.storage().workspace;
+    savedWorkspace = app.storage().workspace;
+    savedSettings = app.storage().settings;
   } finally { app.dispose(); }
 
-  const restored = await open("./fixtures/RestoreFixture.tsx", { ...options, storage: { workspace: saved } });
+  const restored = await open("./fixtures/RestoreFixture.tsx", {
+    ...options,
+    storage: { workspace: savedWorkspace, settings: savedSettings },
+  });
   try {
     await restored.waitFor("id:empty-state");
     await restored.press("id:settings");
     await restored.press("id:settings-system");
     await restored.waitFor("id:setting-show-in-menu-bar");
-    const doc = JSON.parse(saved);
+    const doc = JSON.parse(savedSettings);
     expect(doc.showSessionCountInMenuBar).toBe(false);
     expect(doc.keepSessionsOnQuit).toBe(false);
   } finally { restored.dispose(); }

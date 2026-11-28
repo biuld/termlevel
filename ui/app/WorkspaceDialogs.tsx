@@ -9,16 +9,16 @@ import type { SystemSettingsModel } from "../settings/SystemSettings";
 import { Action, AppDialog, DialogActions, fieldClass } from "../shared/controls";
 import { errorMessage, pathBasename } from "../shared/format";
 import { Icon } from "../shared/icons";
-import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import type { SettingsStore } from "../state";
 import { GroupPathDialog } from "../workspace/GroupPathDialog";
 import type { Workspace } from "../workspace/state";
-import type { Appearance, SidebarPosition, TabDropAction, TerminalIdentity } from "../workspace/workspace-snapshot";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
 export type NameEditor = { title: string; value: string; save: (value: string) => void };
 
 export function WorkspaceDialogs(props: {
   store: Workspace;
+  settings: SettingsStore;
   preview: boolean;
   version: string;
   search?: SearchTransport;
@@ -36,13 +36,7 @@ export function WorkspaceDialogs(props: {
   pathError: Signal<string>;
   notifying: Signal<boolean>;
   searchOpen: Signal<boolean>;
-  settings: Signal<boolean>;
-  appearance: Signal<Appearance>;
-  sidebarPosition: Signal<SidebarPosition>;
-  terminalIdentity: Signal<TerminalIdentity>;
-  workingIndicator: Signal<WorkingIndicatorKind>;
-  tabDropAction: Signal<TabDropAction>;
-  systemNotifications: Signal<boolean>;
+  settingsOpen: Signal<boolean>;
   systemNotificationStatus: Signal<string>;
   toggleSystemNotifications: (on: boolean) => void;
   system: SystemSettingsModel;
@@ -141,16 +135,15 @@ export function WorkspaceDialogs(props: {
 
     <If when={props.searchOpen()}>
       <WorkspaceSearch store={store} preview={props.preview} files={props.search}
-        windowHeight={props.windowHeight()} windowWidth={props.windowWidth()} indicator={props.workingIndicator()}
+        windowHeight={props.windowHeight()} windowWidth={props.windowWidth()} indicator={props.settings.workingIndicator()}
         close={() => props.searchOpen.set(false)} report={notifications.report} />
     </If>
 
-    <SettingsDialog open={props.settings()} dismiss={() => props.settings.set(false)} appearance={props.appearance} sidebarPosition={props.sidebarPosition}
-      terminalIdentity={props.terminalIdentity} fontSize={store.fontSize} version={props.version} preview={props.preview} scrollback={store.scrollback} clipboardRead={store.clipboardRead}
-      workingIndicator={props.workingIndicator} tabDropAction={props.tabDropAction}
-      openLinkEditor={store.openLinkEditor} openLinkCommand={store.openLinkCommand}
-      linkSchemes={store.linkSchemes} linkUrls={store.linkUrls} linkPaths={store.linkPaths} linkRules={store.linkRules}
-      systemNotifications={props.systemNotifications} systemNotificationStatus={props.systemNotificationStatus} setSystemNotifications={props.toggleSystemNotifications}
+    <SettingsDialog open={props.settingsOpen()} dismiss={() => props.settingsOpen.set(false)}
+      settings={props.settings} clipboardRead={store.clipboardRead}
+      version={props.version} preview={props.preview}
+      systemNotificationStatus={props.systemNotificationStatus}
+      setSystemNotifications={props.toggleSystemNotifications}
       system={props.system} sessionCount={() => store.tabs().length}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
   </>;

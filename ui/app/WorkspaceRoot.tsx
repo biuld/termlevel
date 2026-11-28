@@ -2,35 +2,36 @@ import { setColorScheme, signal, View } from "nsh";
 import { Runtime } from "termlevel/native";
 import { WorkspaceApp } from "./WorkspaceApp";
 import { applyFonts, interfaceFont, interfaceFonts, monoFont, monoFonts } from "../shared/fonts";
-import { loadWorkspaceSnapshot } from "../workspace/persistence";
-import type { WorkspaceSnapshot } from "../workspace/workspace-snapshot";
+import { loadPersistedState, type PersistedAppState } from "../state";
 
 /**
- * Loads the saved workspace before mounting the app, so restored fonts and
- * appearance apply on the first frame. A first launch has no document: the
- * workspace starts empty instead of opening a shell by itself.
+ * Loads persisted settings and workspace structure before mounting the app,
+ * so restored fonts and appearance apply on the first frame. A first launch
+ * has no document: the workspace starts empty instead of opening a shell.
  */
 export function WorkspaceRoot() {
   // Preview stays synchronous and deterministic: it never reads real storage.
   if (Runtime.previewMode()) return <WorkspaceApp />;
 
-  const loaded = signal<{ snapshot: WorkspaceSnapshot | null } | null>(null);
-  void loadWorkspaceSnapshot().then((snapshot) => {
+  const loaded = signal<PersistedAppState | null>(null);
+  void loadPersistedState().then((state) => {
     if (loaded()) return;
-    if (snapshot) {
-      if (snapshot.interfaceFont && interfaceFonts.some((font) => font.id === snapshot.interfaceFont)) {
-        interfaceFont.set(snapshot.interfaceFont);
+    if (state.settings) {
+      if (state.settings.interfaceFont && interfaceFonts.some((font) => font.id === state.settings!.interfaceFont)) {
+        interfaceFont.set(state.settings.interfaceFont);
       }
-      if (snapshot.monoFont && monoFonts.some((font) => font.id === snapshot.monoFont)) {
-        monoFont.set(snapshot.monoFont);
+      if (state.settings.monoFont && monoFonts.some((font) => font.id === state.settings!.monoFont)) {
+        monoFont.set(state.settings.monoFont);
       }
-      setColorScheme(snapshot.appearance);
+      setColorScheme(state.settings.appearance);
       applyFonts();
     }
-    loaded.set({ snapshot });
+    loaded.set(state);
   });
 
   return <View class="flex-1 bg-chrome">
-    <If when={loaded()}>{(value) => <WorkspaceApp snapshot={value().snapshot} persist />}</If>
+    <If when={loaded()}>{(value) =>
+      <WorkspaceApp snapshot={value().workspace} settingsSnapshot={value().settings} persist />
+    }</If>
   </View>;
 }

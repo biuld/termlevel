@@ -1,12 +1,12 @@
-import { batch, computed, effect, signal, token } from "nsh";
-import { Runtime, Sessions } from "termlevel/native";
+import { batch, computed, signal, token } from "nsh";
+import { Sessions } from "termlevel/native";
 import { geometry, minimum, panes, updateNode, type Pane, type Rect, type Size, type TilingState } from "../tiling";
-import type { EditorPanelMode, GitView, SnapshotPreferences, WorkspaceSnapshot } from "../workspace-snapshot";
+import type { EditorPanelMode, GitView, WorkspaceSnapshot } from "../workspace-snapshot";
 import { createRepositoryPreferences } from "../repository-preferences";
+import { createSessionStore, createSettingsStore, parseSettingsRecord } from "../../state";
 import { swapTerminal } from "./swap-terminal";
 import { createFiles } from "./files";
 import { createStandaloneEditor } from "./standalone-editor";
-import { createLinkSettings } from "./links";
 import { initialWorkspace } from "./initial";
 import { groupOperations } from "./groups";
 import { createRuntimeRegistry, extractRuntime, splitTabPatch, type TabRuntime } from "./runtime";
@@ -26,6 +26,9 @@ export interface EditorCommandTarget {
 
 export function createWorkspace(transport?: SessionTransport, options: WorkspaceOptions = {}) {
   const { snapshot, groups, tabs, NO_LAYOUT, layoutKey, layouts, initialActiveId, workspaceKey, ...counters } = initialWorkspace(transport, options);
+  const settings = options.settings
+    ?? createSettingsStore(snapshot ? parseSettingsRecord(snapshot as unknown as Record<string, unknown>) : null);
+  const session = options.session ?? createSessionStore();
   let { sequence, layoutSequence } = counters;
 
   // Separate runtime telemetry into per-session signals so OSC updates never
@@ -42,8 +45,8 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
 
   const repositories = createRepositoryPreferences(snapshot?.gitRepositories ?? {}, () => groups().map((group) => group.id));
   const savedFiles = snapshot?.files ?? {};
-  const fileViews = createFiles({});
-  const standalone = createStandaloneEditor();
+  const fileViews = createFiles({}, session);
+  const standalone = createStandaloneEditor(session);
   let activeEditorTarget: EditorCommandTarget | null = null;
   const registerEditorTarget = (target: EditorCommandTarget) => {
     activeEditorTarget = target;
@@ -87,19 +90,10 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   const canvasSize = signal<Size>({ width: 0, height: 0 });
   const recent: string[] = [];
   const expanded = signal(snapshot?.expanded ?? true);
-  const links = createLinkSettings(snapshot);
   const savedWidth = snapshot?.sidebarWidth;
   const sidebarWidth = signal(savedWidth != null ? Math.min(288, Math.max(176, savedWidth)) : token("width-sidebar"));
-  const savedFont = snapshot?.fontSize;
-  const fontSize = signal(savedFont != null ? Math.min(24, Math.max(10, savedFont)) : token("text-terminal"));
-  const clipboardRead = signal(false);
-  effect(() => { Sessions.setClipboardRead(clipboardRead()); });
-  const scrollStep = Runtime.scrollbackStep();
-  const savedScrollback = snapshot?.scrollback;
-  const scrollback = signal(savedScrollback != null && scrollStep > 0
-    ? Math.min(Runtime.scrollbackMax(), Math.max(Runtime.scrollbackMin(), Math.round(savedScrollback / scrollStep) * scrollStep))
-    : Runtime.scrollbackLimit());
-  effect(() => { Sessions.setScrollback(scrollback()); });
+  const { fontSize, scrollback, openLinkEditor, openLinkCommand, linkSchemes, linkUrls, linkPaths, linkRules, linkSettingsJson } = settings;
+  const { clipboardRead } = session;
 
   const tabStructural = (id: string) => tabsById().get(id);
   const tab = (id: string): Tab | undefined => {
@@ -433,7 +427,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     rawUngroup(id);
   }
 
-  function snapshotFile(preferences: SnapshotPreferences): WorkspaceSnapshot {
+  function snapshotFile(): WorkspaceSnapshot {
     return buildWorkspaceSnapshot({
       groups: groups(),
       tabs: tabs(),
@@ -444,10 +438,6 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       files: fileViews.files(),
       expanded: expanded(),
       sidebarWidth: sidebarWidth(),
-      fontSize: fontSize(),
-      scrollback: scrollback(),
-      linkFields: links.snapshotFields(),
-      preferences,
     });
   }
 
@@ -465,8 +455,9 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   }
 
   return {
+    settings, session,
     tabs, groups, activeId, activeTab, expanded, sidebarWidth, fontSize, scrollback, clipboardRead, workspaceKey, snapshot: snapshotFile,
-    ...links,
+    openLinkEditor, openLinkCommand, linkSchemes, linkUrls, linkPaths, linkRules, linkSettingsJson,
     ...repositories, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles, revealFileInGroup,
     openFilesTab: fileViews.openTab, closeFilesTab: fileViews.closeTab, setFilesMode: fileViews.setMode,
     patchFiles: fileViews.patch, filesPreviewModes: fileViews.previewModes, setFilesPreviewMode: fileViews.setPreviewMode, filesUnsaved: fileViews.unsaved, filesDirtyPaths: fileViews.dirtyPaths, filesLeave: fileViews.leave, releaseFiles: fileViews.release, filesReveal: fileViews.revealFile, filesRevealState: fileViews.reveal, clearFilesReveal: fileViews.clearReveal,

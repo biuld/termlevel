@@ -1,6 +1,6 @@
 import { token, View, type InputRef, type JSX } from "nsh";
 import { Input } from "nsh/base";
-import { DialogKeys, IconButton } from "./controls";
+import { DialogKeys, Hint, IconButton } from "./controls";
 import { interfaceFont } from "./fonts";
 import { Icon } from "./icons";
 import { Type } from "./type";
@@ -11,6 +11,13 @@ export interface FloatingFindBarTestIDs {
   count: string;
   previous: string;
   next: string;
+  close: string;
+}
+
+export interface FloatingFilterBarTestIDs {
+  root: string;
+  input: string;
+  count: string;
   close: string;
 }
 
@@ -79,5 +86,60 @@ export function FloatingFindBar(props: {
       <IconButton icon="close" label="Close find" testID={props.testIDs.close} onPress={props.onClose} />
     </View>
     {props.extraRow}
+  </View>;
+}
+
+/**
+ * Shared floating top-right filter bar overlay for filterable lists (e.g. Git
+ * History commits). Reuses the exact popover chrome, border, shadow and width
+ * clamping of `FloatingFindBar` without prev/next match navigation buttons.
+ */
+export function FloatingFilterBar(props: {
+  paneWidth: number;
+  maxWidth: number;
+  query: string;
+  placeholder: string;
+  accessibilityLabel: string;
+  countText: string;
+  countTooltip?: string;
+  noMatches?: boolean;
+  autoFocus?: boolean;
+  testIDs: FloatingFilterBarTestIDs;
+  onQuery: (value: string) => void;
+  onClose: () => void;
+}) {
+  const inset = token("gap-pane");
+  const width = () => props.paneWidth > 0
+    ? Math.min(props.maxWidth, Math.max(0, props.paneWidth - 2 * inset))
+    : props.maxWidth;
+
+  return <View testID={props.testIDs.root} role="search" accessibilityLabel={props.accessibilityLabel}
+    class="absolute flex-col gap-1 rounded-(--radius-dialog) border border-border bg-popover p-1"
+    style={{
+      top: inset,
+      right: inset,
+      width: width(),
+      zIndex: 10,
+      boxShadow: [{ x: 0, y: 2, blur: 8, color: token("panel-shadow") }],
+    }}>
+    <DialogKeys dismiss={props.onClose} />
+    <View class="h-[28px] flex-row items-center gap-0.5">
+      <View class="h-(--height-control) min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-search-field px-2">
+        <Icon name="search" size={token("icon-size")} color={token("icon")} />
+        <Input testID={props.testIDs.input} accessibilityLabel={props.accessibilityLabel}
+          value={props.query} autoFocus={props.autoFocus} placeholder={props.placeholder}
+          onChange={({ value }) => props.onQuery(value)}
+          class="h-full min-w-0 flex-1 bg-transparent text-(length:--text-body) text-foreground"
+          style={{ fontFamily: interfaceFont() }} />
+        <If when={!!props.countText}>
+          <Type testID={props.testIDs.count} role="caption"
+            tone={props.noMatches ? "destructive" : "muted-foreground"}
+            tooltip={props.countTooltip ? <Hint>{props.countTooltip}</Hint> : undefined}
+            class="max-w-[45%] shrink-0 tabular-nums" lines={1}>{props.countText}</Type>
+        </If>
+      </View>
+      <View class="h-4 w-px shrink-0 bg-border" />
+      <IconButton icon="close" label="Close search" testID={props.testIDs.close} onPress={props.onClose} />
+    </View>
   </View>;
 }

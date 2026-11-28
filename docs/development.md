@@ -10,7 +10,8 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 |---|---|
 | `App.tsx` | NSH mount entry. It only mounts the workspace. |
 | `ui/app/` | Startup restore, window, menus, shortcuts, dialogs and application wiring. |
-| `ui/workspace/` | Workspace state, snapshot and persistence, sidebar, groups, tiling and native window UI. |
+| `ui/state/` | Unified application state layers: persistent global settings (`Storage["settings"]`), session-only ephemeral UI/editor state, and storage persistence/migration. |
+| `ui/workspace/` | Workspace structure state, tiling, sidebar, groups and native window UI. |
 | `ui/git/` | Repository selection, Changes, History, branch and worktree views, and commit lanes. |
 | `ui/files/` | Group file tree, file previews and text editing, Git status overlays and directory-watch subscriptions. |
 | `ui/search/` | Floating Search Everywhere panel, its transports and result list. |

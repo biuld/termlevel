@@ -1,8 +1,10 @@
 import { cleanup, Clipboard, computed, effect, signal, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
+import type { DockAreaLayout } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import type { FilesLeave, FilesReveal } from "../../workspace/state/files";
 import type { EditorCommandTarget, Workspace } from "../../workspace/state";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
+import type { SessionStore } from "../../state/session";
 import { Action, AppDialog, DialogActions, IconButton } from "../../shared/controls";
 import { errorMessage, pathDirname } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
@@ -13,7 +15,7 @@ import type { FilesTransport } from "../types";
 import { startOpenFileWatch } from "../watch";
 import {
   createBufferStore, createEditorFind, createEditorLeaveGuard,
-  EditorDock, EditorStatusBar, isVirtualTab, LeaveDialog,
+  EditorDock, EditorStatusBar, HISTORY_TAB, isVirtualTab, LeaveDialog,
 } from "../editor";
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
 import { createDirectoryTreeController } from "./directory-tree";
@@ -22,6 +24,7 @@ import { createEditorTabOrder } from "./tab-order";
 
 export function FilesPanel(props: {
   workspace?: Workspace;
+  session?: SessionStore;
   groupId?: string;
   preview?: boolean;
   root: string;
@@ -33,6 +36,8 @@ export function FilesPanel(props: {
   selected: string | null;
   previewModes?: Readonly<Record<string, boolean>>;
   onPreviewModeChange?: (path: string, enabled: boolean) => void;
+  dockLayout?: () => DockAreaLayout | undefined;
+  onDockLayoutChange?: (layout: DockAreaLayout) => void;
   reveal?: FilesReveal | null;
   onRevealed?: () => void;
   transport?: FilesTransport;
@@ -56,10 +61,20 @@ export function FilesPanel(props: {
 }) {
   const confirmTrash = signal(false);
   const trashPath = signal<string | null>(null);
-  const treeWidth = signal(260);
+  const session = props.session ?? props.workspace?.session;
+  const sessionScope = () => props.groupId ?? props.root;
+  const localTreeWidth = signal(260);
+  const treeWidth = () => session ? session.treeWidth(sessionScope()) : localTreeWidth();
+  const setTreeWidth = (width: number) => {
+    if (session) session.setTreeWidth(sessionScope(), width);
+    else localTreeWidth.set(width);
+  };
 
   const mode = (): EditorPanelMode => props.panelMode ?? "files";
   const tabOrder = createEditorTabOrder({
+    scopeKey: sessionScope,
+    loadScope: session ? (scope) => session.tabOrderFor(scope) : undefined,
+    saveScope: session ? (scope, state) => session.setTabOrder(scope, state) : undefined,
     realTabs: () => props.openTabs,
     selectedReal: () => props.selected,
     revealNonce: () => props.reveal?.nonce,
@@ -109,6 +124,7 @@ export function FilesPanel(props: {
   const gitBridge = props.workspace
     ? createWorkspaceGitBridge({
       workspace: props.workspace,
+      scope: sessionScope,
       git: props.git,
       preview: !!props.preview,
       notify: props.notify,
@@ -138,22 +154,24 @@ export function FilesPanel(props: {
     onInvalidateDirectories: buffers.invalidateDirectories,
     onInvalidateAllBuffers: buffers.invalidateAll,
     onCloseTab: props.onCloseTab,
-    onScopeSwitched: () => {
-      tabOrder.resetVirtualTabs();
-      if (mode() === "history" && props.git && gitBridge) gitBridge.openHistoryTab();
-    },
+    onScopeSwitched: () => {},
   });
   dirTree = treeCtrl;
 
   const selectedGit = computed(() => tabOrder.activeFilePath() ? treeCtrl.gitMarks().files.get(tabOrder.activeFilePath()!) : undefined);
 
-  let lastPanelMode: EditorPanelMode | null = null;
+  let localLastMode: EditorPanelMode | null = null;
   effect(() => {
+    const scope = sessionScope();
     const currentMode = mode();
-    if (currentMode === "history" && lastPanelMode !== "history" && props.git && gitBridge) {
-      untracked(() => gitBridge.openHistoryTab());
-    }
-    lastPanelMode = currentMode;
+    untracked(() => {
+      const previousMode = session ? session.lastPanelMode(scope) : localLastMode;
+      if (currentMode === "history" && previousMode !== "history" && props.git && gitBridge) {
+        gitBridge.openHistoryTab();
+      }
+      if (session) session.setLastPanelMode(scope, currentMode);
+      else localLastMode = currentMode;
+    });
   });
 
   const guard = createEditorLeaveGuard({
@@ -180,6 +198,10 @@ export function FilesPanel(props: {
         if (path) void buffers.save(path);
       },
       find: () => {
+        if (tabOrder.activeTabId() === HISTORY_TAB && gitBridge) {
+          gitBridge.openHistorySearch();
+          return;
+        }
         const current = activeEntry();
         if (current && !current.loading() && !current.fileNote() && !current.readOnly()) {
           if (current.previewMode()) current.previewMode.set(false);
@@ -239,7 +261,7 @@ export function FilesPanel(props: {
   const beginResize = (event: GestureResponderEvent) => { if (!dragStart) dragStart = { x: event.pageX, width: treeWidth() }; };
   const moveResize = (event: GestureResponderEvent) => {
     if (!dragStart) return;
-    treeWidth.set(Math.min(480, Math.max(200, dragStart.width + event.pageX - dragStart.x)));
+    setTreeWidth(Math.min(480, Math.max(200, dragStart.width + event.pageX - dragStart.x)));
   };
   const endResize = () => { dragStart = null; };
 
@@ -285,6 +307,9 @@ export function FilesPanel(props: {
 
       <View class="h-full min-h-0 min-w-0 flex-1 flex-col">
         <EditorDock
+          scopeKey={scopeKey}
+          initialLayout={props.dockLayout}
+          onLayoutPersist={props.onDockLayoutChange}
           openTabs={tabOrder.allOpenTabs}
           activePath={tabOrder.activeTabId}
           buffers={buffers}

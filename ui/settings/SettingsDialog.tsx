@@ -7,7 +7,7 @@ import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIn
 import { LinksSettings } from "./LinksSettings";
 import { SystemSettings, type SystemSettingsModel } from "./SystemSettings";
 
-import type { Appearance, LinkEditor, LinkRule, SidebarPosition, TabDropAction, TerminalIdentity } from "../workspace/workspace-snapshot";
+import type { Appearance, SettingsStore, SidebarPosition, TabDropAction, TerminalIdentity } from "../state";
 
 const pages = [
   { id: "appearance", label: "Appearance" },
@@ -75,34 +75,22 @@ const shortcuts: { label: string; keys?: string; literal?: string }[] = [
 export function SettingsDialog(props: {
   open: boolean;
   dismiss: () => void;
-  appearance: Signal<Appearance>;
-  sidebarPosition: Signal<SidebarPosition>;
-  fontSize: Signal<number>;
+  settings: SettingsStore;
+  clipboardRead: Signal<boolean>;
   version: string;
   preview: boolean;
-  terminalIdentity: Signal<TerminalIdentity>;
-  workingIndicator: Signal<WorkingIndicatorKind>;
-  tabDropAction: Signal<TabDropAction>;
-  systemNotifications: Signal<boolean>;
   systemNotificationStatus: Signal<string>;
   setSystemNotifications: (on: boolean) => void;
   system: SystemSettingsModel;
   sessionCount: () => number;
-  openLinkEditor: Signal<LinkEditor>;
-  openLinkCommand: Signal<string>;
-  linkSchemes: Signal<string>;
-  linkUrls: Signal<boolean>;
-  linkPaths: Signal<boolean>;
-  linkRules: Signal<LinkRule[]>;
-  scrollback: Signal<number>;
-  clipboardRead: Signal<boolean>;
   scrollbackMin: number;
   scrollbackMax: number;
   scrollbackStep: number;
 }) {
+  const s = props.settings;
   const page = signal<SettingsPage>("appearance");
   const content = signal<ScrollRef | null>(null);
-  const lineHeight = () => props.fontSize() + token("line-gap-terminal");
+  const lineHeight = () => s.fontSize() + token("line-gap-terminal");
   return <AppDialog testID="settings-dialog" open={props.open} label="Settings" title="Settings"
     frame="w-[760px]" dismiss={props.dismiss} closeLabel="Close settings" padded={false}>
     <View class="h-[480px] flex-row gap-2 px-2 pb-2">
@@ -128,14 +116,14 @@ export function SettingsDialog(props: {
           <If when={page() === "appearance"}>
             <View class="gap-2">
               <Type role="body">Color theme</Type>
-              <SegmentedControl options={appearanceOptions} value={props.appearance()}
-                onChange={(mode) => { props.appearance.set(mode); setColorScheme(mode); }} />
+              <SegmentedControl options={appearanceOptions} value={s.appearance()}
+                onChange={(mode) => { s.appearance.set(mode); setColorScheme(mode); }} />
               <Type role="caption">Applies immediately. Open terminals stay mounted.</Type>
             </View>
             <View class="gap-2">
               <Type role="body">Sidebar position</Type>
-              <SegmentedControl options={sidebarPositionOptions} value={props.sidebarPosition()}
-                onChange={(side) => props.sidebarPosition.set(side)} />
+              <SegmentedControl options={sidebarPositionOptions} value={s.sidebarPosition()}
+                onChange={(side) => s.sidebarPosition.set(side)} />
             </View>
             <View class="gap-3">
               <View class="gap-1">
@@ -145,13 +133,13 @@ export function SettingsDialog(props: {
                   <Each of={workingIndicators}>{(item) =>
                     <Radio testID={`working-indicator-${item().id}`}
                       accessibilityLabel={`${item().label} working indicator`}
-                      checked={props.workingIndicator() === item().id}
-                      onChange={({ checked }) => { if (checked) props.workingIndicator.set(item().id); }}
+                      checked={s.workingIndicator() === item().id}
+                      onChange={({ checked }) => { if (checked) s.workingIndicator.set(item().id); }}
                       class="group h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-tab) px-2 checked:bg-tab-selected hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring">
                       <WorkingIndicator kind={item().id} size={16} active={props.open} />
                       <Text class="font-medium" style={{
                         fontSize: token("text-body"), lineHeight: token("leading-body"),
-                        color: token(props.workingIndicator() === item().id ? "tab-selected-foreground" : "sidebar-foreground"),
+                        color: token(s.workingIndicator() === item().id ? "tab-selected-foreground" : "sidebar-foreground"),
                       }}>{item().label}</Text>
                       <Text class="ml-auto" style={{
                         fontSize: token("text-caption"), lineHeight: token("leading-caption"),
@@ -179,8 +167,8 @@ export function SettingsDialog(props: {
             <View class="gap-1">
               <Type role="body">Drop a terminal onto another terminal</Type>
               <Type role="caption">Choose what happens when a tab is dropped onto the middle of another tab.</Type>
-              <SegmentedControl options={tabDropOptions} value={props.tabDropAction()}
-                onChange={(mode) => props.tabDropAction.set(mode)} />
+              <SegmentedControl options={tabDropOptions} value={s.tabDropAction()}
+                onChange={(mode) => s.tabDropAction.set(mode)} />
             </View>
             <SwitchRow
               label="System notifications"
@@ -189,7 +177,7 @@ export function SettingsDialog(props: {
                 <Type role="caption" tone="destructive">{props.systemNotificationStatus()}</Type>
               </If>}
               testID="system-notifications"
-              checked={props.systemNotifications()}
+              checked={s.systemNotifications()}
               onChange={props.setSystemNotifications} />
             <View class="gap-3">
               <View class="flex-row items-center gap-2">
@@ -197,25 +185,25 @@ export function SettingsDialog(props: {
                   <Type role="body">Font size</Type>
                   <Type role="caption">Size is the terminal only. The family is shared with the toolbar path, which stays at body size.</Type>
                 </View>
-                <Step label="Smaller terminal font" onPress={() => props.fontSize.update((n) => Math.max(10, n - 1))}>−</Step>
-                <Type role="mono" class="w-12 text-center">{props.fontSize()} pt</Type>
-                <Step label="Larger terminal font" onPress={() => props.fontSize.update((n) => Math.min(24, n + 1))}>+</Step>
+                <Step label="Smaller terminal font" onPress={() => s.fontSize.update((n) => Math.max(10, n - 1))}>−</Step>
+                <Type role="mono" class="w-12 text-center">{s.fontSize()} pt</Type>
+                <Step label="Larger terminal font" onPress={() => s.fontSize.update((n) => Math.min(24, n + 1))}>+</Step>
               </View>
               <View class="flex-row items-center gap-2">
                 <View class="min-w-0 flex-1 gap-0.5">
                   <Type role="body">Scrollback</Type>
-                  <Type role="caption">Open terminals keep this many lines. Lowering it drops the oldest lines now. The setting is saved with the workspace.</Type>
+                  <Type role="caption">Open terminals keep this many lines. Lowering it drops the oldest lines now. Saved with application settings.</Type>
                 </View>
-                <Step testID="scrollback-less" label="Fewer scrollback lines" onPress={() => props.scrollback.update((n) => Math.max(props.scrollbackMin, n - props.scrollbackStep))}>−</Step>
-                <Type role="mono" class="w-16 text-center">{props.scrollback().toLocaleString("en-US")}</Type>
-                <Step testID="scrollback-more" label="More scrollback lines" onPress={() => props.scrollback.update((n) => Math.min(props.scrollbackMax, n + props.scrollbackStep))}>+</Step>
+                <Step testID="scrollback-less" label="Fewer scrollback lines" onPress={() => s.scrollback.update((n) => Math.max(props.scrollbackMin, n - props.scrollbackStep))}>−</Step>
+                <Type role="mono" class="w-16 text-center">{s.scrollback().toLocaleString("en-US")}</Type>
+                <Step testID="scrollback-more" label="More scrollback lines" onPress={() => s.scrollback.update((n) => Math.min(props.scrollbackMax, n + props.scrollbackStep))}>+</Step>
               </View>
               <View class="gap-1">
                 <Type role="body">Terminal identity</Type>
                 <Type role="caption">Choose how new terminals identify themselves to programs. Saved for the next launch; existing sessions keep their identity.</Type>
-                <SegmentedControl options={terminalIdentityOptions} value={props.terminalIdentity()}
-                  onChange={(identity) => props.terminalIdentity.set(identity)} />
-                <Type role="mono">TERM_PROGRAM={props.terminalIdentity()}</Type>
+                <SegmentedControl options={terminalIdentityOptions} value={s.terminalIdentity()}
+                  onChange={(identity) => s.terminalIdentity.set(identity)} />
+                <Type role="mono">TERM_PROGRAM={s.terminalIdentity()}</Type>
                 <Type role="caption">Compatibility mode changes the reported identity. Available terminal features are provided by Termlevel.</Type>
               </View>
               <SwitchRow
@@ -228,14 +216,14 @@ export function SettingsDialog(props: {
                 onChange={(checked) => props.clipboardRead.set(checked)} />
               <FontChoices fonts={monoFonts} selected={monoFont} testID="mono-font" onSelect={(id) => { monoFont.set(id); applyFonts(); }} />
               <View class="rounded-(--radius-tab) bg-chrome px-3 py-2">
-                <Text style={{ fontFamily: monoFont(), fontSize: props.fontSize(), lineHeight: lineHeight(), color: token("terminal-prompt") }}>~/Projects/termlevel</Text>
-                <Text style={{ fontFamily: monoFont(), fontSize: props.fontSize(), lineHeight: lineHeight(), color: token("terminal-foreground") }}>echo typography · 中文 ①②③</Text>
+                <Text style={{ fontFamily: monoFont(), fontSize: s.fontSize(), lineHeight: lineHeight(), color: token("terminal-prompt") }}>~/Projects/termlevel</Text>
+                <Text style={{ fontFamily: monoFont(), fontSize: s.fontSize(), lineHeight: lineHeight(), color: token("terminal-foreground") }}>echo typography · 中文 ①②③</Text>
               </View>
             </View>
           </If>
           <If when={page() === "links"}>
-            <LinksSettings openLinkEditor={props.openLinkEditor} openLinkCommand={props.openLinkCommand}
-              linkSchemes={props.linkSchemes} linkUrls={props.linkUrls} linkPaths={props.linkPaths} linkRules={props.linkRules} />
+            <LinksSettings openLinkEditor={s.openLinkEditor} openLinkCommand={s.openLinkCommand}
+              linkSchemes={s.linkSchemes} linkUrls={s.linkUrls} linkPaths={s.linkPaths} linkRules={s.linkRules} />
           </If>
           <If when={page() === "system"}>
             <SystemSettings system={props.system} sessionCount={props.sessionCount} />

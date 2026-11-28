@@ -1,51 +1,93 @@
 import { cleanup, effect, platform, untracked } from "nsh";
 import { Application, type currentWindow } from "nsh/desktop";
 import { Sessions } from "termlevel/native";
-import { writeWorkspaceSnapshot } from "../workspace/persistence";
+import {
+  serializeSettingsSnapshot,
+  writeSettingsSnapshot,
+  writeWorkspaceSnapshot,
+  type SettingsStore,
+} from "../state";
 import type { Workspace } from "../workspace/state";
-import { serializeSnapshot, type SnapshotPreferences } from "../workspace/workspace-snapshot";
+import { serializeSnapshot } from "../workspace/workspace-snapshot";
 import type { SystemIntegration } from "./system-integration";
 
-export function installPersistenceSync(options: {
-  store: Workspace;
-  win: ReturnType<typeof currentWindow>;
-  persist: boolean;
-  preview: boolean;
-  preferences: () => SnapshotPreferences;
-  system: SystemIntegration;
-}) {
-  const { store, win, persist, preview, preferences, system } = options;
-  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+function createDebouncedWriter(
+  enabled: boolean,
+  read: () => string,
+  write: (serialized: string) => Promise<void>,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let lastSaved = "";
   let dirty = false;
 
-  const serialize = () => serializeSnapshot(untracked(() => store.snapshot(preferences())));
-
   async function flush() {
-    if (!persist) return;
-    if (saveTimer !== undefined) {
-      clearTimeout(saveTimer);
-      saveTimer = undefined;
+    if (!enabled) return;
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
     }
     if (!dirty && lastSaved !== "") return;
     dirty = false;
-    const serialized = serialize();
+    const serialized = untracked(read);
     if (serialized === lastSaved) return;
     lastSaved = serialized;
-    await writeWorkspaceSnapshot(serialized);
+    await write(serialized);
+  }
+
+  function schedule() {
+    dirty = true;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      void flush();
+    }, 250);
+  }
+
+  function cancel() {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  }
+
+  return { flush, schedule, cancel };
+}
+
+export function installPersistenceSync(options: {
+  store: Workspace;
+  settings: SettingsStore;
+  win: ReturnType<typeof currentWindow>;
+  persist: boolean;
+  preview: boolean;
+  system: SystemIntegration;
+}) {
+  const { store, settings, win, persist, preview, system } = options;
+
+  const settingsWriter = createDebouncedWriter(
+    persist,
+    () => serializeSettingsSnapshot(settings.snapshot()),
+    writeSettingsSnapshot,
+  );
+  const workspaceWriter = createDebouncedWriter(
+    persist,
+    () => serializeSnapshot(store.snapshot()),
+    writeWorkspaceSnapshot,
+  );
+
+  async function flush() {
+    await Promise.all([settingsWriter.flush(), workspaceWriter.flush()]);
   }
 
   if (persist) {
-    // Track persisted inputs without running JSON.stringify on every burst tick;
-    // serialization runs once when the 250 ms timer flushes.
+    // Track settings and workspace structure independently so toggling a file
+    // tab does not re-serialize settings and vice versa.
     effect(() => {
-      store.snapshot(preferences());
-      dirty = true;
-      if (saveTimer !== undefined) clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => {
-        saveTimer = undefined;
-        void flush();
-      }, 250);
+      settings.snapshot();
+      settingsWriter.schedule();
+    });
+    effect(() => {
+      store.snapshot();
+      workspaceWriter.schedule();
     });
   }
 
@@ -96,10 +138,8 @@ export function installPersistenceSync(options: {
   });
 
   cleanup(() => {
-    if (saveTimer !== undefined) {
-      clearTimeout(saveTimer);
-      saveTimer = undefined;
-    }
+    settingsWriter.cancel();
+    workspaceWriter.cancel();
     if (isMac && !preview) {
       win.set({ closeOnPress: true });
     }

@@ -1,0 +1,36 @@
+export {
+  loadPersistedState,
+  SETTINGS_STORAGE_KEY,
+  WORKSPACE_STORAGE_KEY,
+  writeSettingsSnapshot,
+  writeWorkspaceSnapshot,
+  type PersistedAppState,
+} from "./persistence";
+export {
+  createSessionStore,
+  DEFAULT_DOCK_PREFERENCES,
+  STANDALONE_EDITOR_SCOPE,
+  type DockPreferences,
+  type PinnedDiffMode,
+  type SessionStore,
+  type TabOrderState,
+} from "./session";
+export {
+  createSettingsStore,
+  type SettingsStore,
+} from "./settings";
+export {
+  linkEditors,
+  migrateLegacySettings,
+  parseSettingsRecord,
+  parseSettingsSnapshot,
+  serializeSettingsSnapshot,
+  SETTINGS_VERSION,
+  type Appearance,
+  type LinkEditor,
+  type LinkRule,
+  type SettingsSnapshot,
+  type SidebarPosition,
+  type TabDropAction,
+  type TerminalIdentity,
+} from "./settings-schema";

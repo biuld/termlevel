@@ -1,4 +1,5 @@
 import { signal, type Signal } from "nsh";
+import { STANDALONE_EDITOR_SCOPE, type SessionStore } from "../../state/session";
 import { addCappedTab } from "./files";
 
 const MAX_STANDALONE_TABS = 32;
@@ -22,30 +23,20 @@ export interface StandaloneReveal {
 /** A pending standalone editor transition blocked by unsaved edits. */
 export type StandaloneLeave = { action: "hide" | "close" | "quit"; then?: () => void };
 
-export function createStandaloneEditor() {
+export function createStandaloneEditor(session: SessionStore) {
   const state = signal<StandaloneEditorState>({ open: false, showing: false, openTabs: [], activePath: null });
-  const previewModes = signal<Record<string, boolean>>({});
   const unsaved = signal(false);
   const dirtyPaths = signal<ReadonlySet<string>>(new Set());
   const leave = signal<StandaloneLeave | null>(null);
   const reveal = signal<StandaloneReveal | null>(null);
   let revealNonce = 0;
 
+  const previewModes = () => session.previewModesFor(STANDALONE_EDITOR_SCOPE) ?? {};
   const prunePreviewModes = (openTabs: readonly string[]) => {
-    const existing = previewModes();
-    const keep = new Set(openTabs);
-    let changed = false;
-    const next: Record<string, boolean> = {};
-    for (const [path, enabled] of Object.entries(existing)) {
-      if (keep.has(path)) next[path] = enabled;
-      else changed = true;
-    }
-    if (changed) previewModes.set(next);
+    session.prunePreviewModes(STANDALONE_EDITOR_SCOPE, openTabs);
   };
-
   const setPreviewMode = (path: string, enabled: boolean) => {
-    if (previewModes()[path] === enabled) return;
-    previewModes.update((all) => ({ ...all, [path]: enabled }));
+    session.setPreviewMode(STANDALONE_EDITOR_SCOPE, path, enabled);
   };
 
   const applyHide = () => {
@@ -58,7 +49,7 @@ export function createStandaloneEditor() {
     const old = state();
     if (!old.open && !old.showing) return;
     state.set({ open: false, showing: false, openTabs: [], activePath: null });
-    previewModes.set({});
+    session.forgetScope(STANDALONE_EDITOR_SCOPE);
     reveal.set(null);
   };
 

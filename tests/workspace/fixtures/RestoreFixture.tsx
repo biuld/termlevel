@@ -3,8 +3,7 @@ import { previewGit } from "./preview/git";
 import { mount, signal, View } from "nsh";
 import { createWorkspace } from "../../../ui/workspace/state";
 import { WorkspaceApp } from "../../../ui/app/WorkspaceApp";
-import { loadWorkspaceSnapshot } from "../../../ui/workspace/persistence";
-import type { WorkspaceSnapshot } from "../../../ui/workspace/workspace-snapshot";
+import { createSettingsStore, loadPersistedState, type PersistedAppState } from "../../../ui/state";
 
 // The fake transport gives restored tabs deterministic new session ids without
 // starting processes. Storage is the headless test's own seeded key-value store.
@@ -22,15 +21,17 @@ const transport = {
   close: () => {},
 };
 
-function RestoredWorkspace(props: { snapshot: WorkspaceSnapshot | null }) {
-  const workspace = createWorkspace(transport, { snapshot: props.snapshot });
-  return <WorkspaceApp workspace={workspace} snapshot={props.snapshot} git={previewGit} previewSurface={PreviewTerminal} persist />;
+function RestoredWorkspace(props: { state: PersistedAppState }) {
+  const settings = createSettingsStore(props.state.settings);
+  const workspace = createWorkspace(transport, { snapshot: props.state.workspace, settings });
+  return <WorkspaceApp workspace={workspace} snapshot={props.state.workspace} settingsSnapshot={props.state.settings}
+    git={previewGit} previewSurface={PreviewTerminal} persist />;
 }
 
 mount(() => {
-  const loaded = signal<{ snapshot: WorkspaceSnapshot | null } | null>(null);
-  void loadWorkspaceSnapshot().then((snapshot) => { if (!loaded()) loaded.set({ snapshot }); });
+  const loaded = signal<PersistedAppState | null>(null);
+  void loadPersistedState().then((state) => { if (!loaded()) loaded.set(state); });
   return <View class="flex-1">
-    <If when={loaded()}>{(value) => <RestoredWorkspace snapshot={value().snapshot} />}</If>
+    <If when={loaded()}>{(value) => <RestoredWorkspace state={value()} />}</If>
   </View>;
 });

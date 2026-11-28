@@ -1,10 +1,14 @@
-import { SNAPSHOT_VERSION, type SnapshotPreferences, type WorkspaceSnapshot } from "../workspace-snapshot";
+import { SNAPSHOT_VERSION, type WorkspaceSnapshot } from "../workspace-snapshot";
 import type { RepositoryPreferences } from "../repository-preferences";
 import type { TilingState } from "../tiling";
 import type { FilesState } from "./files";
 import type { Tab, TabGroup } from "./types";
 
-/** Builds the serializable workspace snapshot. Transient session state and bells stay out. */
+/**
+ * Builds the serializable workspace structure snapshot. Global application
+ * settings persist separately under `Storage["settings"]`; transient session
+ * state and bells stay out of Storage altogether.
+ */
 export function buildWorkspaceSnapshot(input: {
   groups: TabGroup[];
   tabs: Tab[];
@@ -15,10 +19,6 @@ export function buildWorkspaceSnapshot(input: {
   files: Record<string, FilesState>;
   expanded: boolean;
   sidebarWidth: number;
-  fontSize: number;
-  scrollback: number;
-  linkFields: Partial<WorkspaceSnapshot>;
-  preferences: SnapshotPreferences;
 }): WorkspaceSnapshot {
   const validGroups = new Set(input.groups.map((g) => g.id));
   const open: Record<string, TilingState> = {};
@@ -40,9 +40,5 @@ export function buildWorkspaceSnapshot(input: {
     files: Object.fromEntries(Object.entries(input.files).filter(([id]) => validGroups.has(id))),
     expanded: input.expanded,
     sidebarWidth: input.sidebarWidth,
-    fontSize: input.fontSize,
-    scrollback: input.scrollback,
-    ...input.linkFields,
-    ...input.preferences,
   };
 }

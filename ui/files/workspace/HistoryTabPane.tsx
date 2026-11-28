@@ -1,7 +1,7 @@
-import { Clipboard, Scroll, signal, Text, token, View } from "nsh";
-import { Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
-import { DialogKeys, Hint, IconButton, resizeHandleClass } from "../../shared/controls";
-import { monoFont } from "../../shared/fonts";
+import { Clipboard, Scroll, signal, token, View } from "nsh";
+import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { IconButton, resizeHandleClass } from "../../shared/controls";
+import { FloatingFilterBar } from "../../shared/FindBar";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import { fullDate, RefChip } from "../../git/HistoryPanel/common";
@@ -52,10 +52,12 @@ export function HistoryTabPane(props: {
   history: () => HistoryController | null;
   preview: boolean;
   inspectorOpen: () => boolean;
+  inspectorWidth: () => number;
+  onInspectorWidth: (width: number) => void;
   onCloseInspector: () => void;
   onInspectFileDiff: (path: string) => void;
 }) {
-  const inspectorWidth = signal(310);
+  const graphWidth = signal(0);
 
   return <View testID="history-tab-pane" class="h-full min-h-0 flex-col bg-terminal-background">
     <If when={!props.history()}>
@@ -101,40 +103,49 @@ export function HistoryTabPane(props: {
               <Type role="caption" tone="foreground">{opError()}</Type>
             </View>
           </If>
-          <If when={searchOpen()}>
-            <View class="shrink-0 flex-row items-center gap-1.5 border-b border-border bg-sidebar px-3 py-1.5">
-              <DialogKeys dismiss={() => { searchOpen.set(false); query.set(""); }} />
-              <View class="h-(--height-control) min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) border border-sidebar-border bg-search-surface px-2">
-                <Icon name="search" size={12} color={token("muted-foreground")} />
-                <Input testID="history-search" value={query()} onChange={({ value }) => query.set(value)} autoFocus
-                  placeholder="Search commits…" accessibilityLabel="Search loaded commits"
-                  class="h-full min-w-0 flex-1 text-(length:--text-body) text-foreground" />
-                <If when={!!query()}>
-                  <Type role="caption" tone="muted-foreground" tooltip={<Hint>Matches in loaded commits</Hint>}>
-                    {`${filtered().length}/${commits().length}`}
-                  </Type>
-                </If>
-                <IconButton icon="close" label="Close commit search" testID="history-search-close"
-                  onPress={() => { searchOpen.set(false); query.set(""); }} />
-              </View>
-            </View>
-          </If>
 
-          <If when={!props.inspectorOpen()}>
-            <View class="min-h-0 flex-1 flex-col">
-              <CommitPane />
-            </View>
-          </If>
-          <If when={props.inspectorOpen()}>
-            <ResizablePanelGroup axis="horizontal" class="min-h-0 flex-1"
-              handleClass={resizeHandleClass} handleAccessibilityLabel="Resize commit graph and inspector">
-              <ResizablePanel minSize={300}>
-                <View class="h-full min-h-0 flex-col">
-                  <CommitPane />
-                </View>
-              </ResizablePanel>
-              <ResizablePanel size={inspectorWidth()} minSize={220} maxSize={460}
-                onResize={({ size }) => inspectorWidth.set(size)}>
+          {(() => {
+            const renderGraph = () => (
+              <View class="relative h-full min-h-0 flex-1 flex-col"
+                onLayout={({ bounds }) => {
+                  if (graphWidth() !== bounds.size.width) graphWidth.set(bounds.size.width);
+                }}>
+                <CommitPane />
+                <If when={searchOpen()}>
+                  <FloatingFilterBar
+                    paneWidth={graphWidth()}
+                    maxWidth={340}
+                    query={query()}
+                    placeholder="Search commits…"
+                    accessibilityLabel="Search loaded commits"
+                    countText={query() ? `${filtered().length}/${commits().length}` : ""}
+                    countTooltip="Matches in loaded commits"
+                    noMatches={!!query() && filtered().length === 0}
+                    autoFocus
+                    testIDs={{
+                      root: "history-search-bar",
+                      input: "history-search",
+                      count: "history-search-count",
+                      close: "history-search-close",
+                    }}
+                    onQuery={(value) => query.set(value)}
+                    onClose={() => { searchOpen.set(false); query.set(""); }} />
+                </If>
+              </View>
+            );
+
+            return <>
+              <If when={!props.inspectorOpen()}>
+                {renderGraph()}
+              </If>
+              <If when={props.inspectorOpen()}>
+                <ResizablePanelGroup axis="horizontal" class="min-h-0 flex-1"
+                  handleClass={resizeHandleClass} handleAccessibilityLabel="Resize commit graph and inspector">
+                  <ResizablePanel minSize={300}>
+                    {renderGraph()}
+                  </ResizablePanel>
+                  <ResizablePanel size={props.inspectorWidth()} minSize={220} maxSize={460}
+                    onResize={({ size }) => props.onInspectorWidth(size)}>
                 <View testID="history-commit-inspector" class="h-full min-h-0 flex-col border-l border-border bg-sidebar">
                   <View class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border px-2.5">
                     <If when={!!detail()}>
@@ -206,8 +217,10 @@ export function HistoryTabPane(props: {
                   }</If>
                 </View>
               </ResizablePanel>
-            </ResizablePanelGroup>
-          </If>
+              </ResizablePanelGroup>
+              </If>
+            </>;
+          })()}
         </If>
       </View>;
     }}</If>

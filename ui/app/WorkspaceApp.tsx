@@ -9,16 +9,16 @@ import { nativeGit } from "../git/native-git";
 import { createNotificationCenter } from "../notifications/notifications";
 import type { SearchTransport } from "../search/types";
 import { IconButton, resizeHandleClass } from "../shared/controls";
-import { applyFonts, interfaceFont, monoFont } from "../shared/fonts";
+import { applyFonts } from "../shared/fonts";
 import { pathBasename } from "../shared/format";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
-import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import { createSettingsStore, parseSettingsRecord, type SettingsSnapshot } from "../state";
 import type { PreviewSurface } from "../terminal/TerminalSurface";
 import { Sidebar, type SidebarActions } from "../workspace/Sidebar";
 import { createWorkspace, type Workspace } from "../workspace/state";
 import { TilingCanvas } from "../workspace/TilingCanvas";
-import type { Appearance, SidebarPosition, TabDropAction, TerminalIdentity, WorkspaceSnapshot } from "../workspace/workspace-snapshot";
+import type { WorkspaceSnapshot } from "../workspace/workspace-snapshot";
 import { installMenusAndKeys } from "./menus-and-keys";
 import { installPersistenceSync } from "./persistence-sync";
 import { createSystemIntegration } from "./system-integration";
@@ -28,7 +28,8 @@ export function WorkspaceApp(props: {
   shell?: string;
   workspace?: Workspace;
   snapshot?: WorkspaceSnapshot | null;
-  /** Persist the workspace document after changes. The app entry opts in. */
+  settingsSnapshot?: SettingsSnapshot | null;
+  /** Persist settings and workspace documents after changes. The app entry opts in. */
   persist?: boolean;
   /** Git transport, injectable for isolated tests. */
   git?: GitTransport;
@@ -40,26 +41,29 @@ export function WorkspaceApp(props: {
   const preview = Runtime.previewMode();
   const git = props.git ?? (preview ? undefined : nativeGit);
   const files = props.files ?? (preview ? undefined : nativeFileTransport);
-  const terminalIdentity = signal<TerminalIdentity>(props.snapshot?.terminalIdentity ?? "termlevel");
+  const settings = props.workspace?.settings
+    ?? createSettingsStore(
+      props.settingsSnapshot
+        ?? (props.snapshot ? parseSettingsRecord(props.snapshot as unknown as Record<string, unknown>) : null),
+    );
   const store = props.workspace ?? createWorkspace(preview ? undefined : {
     cwd: Runtime.cwd(), list: Sessions.list,
-    open: (cwd) => Sessions.open(cwd, token("terminal-foreground"), token("terminal-background"), props.shell, terminalIdentity()),
+    open: (cwd) => Sessions.open(cwd, token("terminal-foreground"), token("terminal-background"), props.shell, settings.terminalIdentity()),
     close: Sessions.close,
-  }, { snapshot: props.snapshot ?? null });
+  }, { snapshot: props.snapshot ?? null, settings });
   const win = currentWindow();
   const editor = signal<NameEditor | null>(null);
   const editingGroup = signal<string | null>(null);
   const draft = signal("");
   const searching = signal(false);
   const query = signal("");
-  const settings = signal(false);
+  const settingsOpen = signal(false);
   const notifying = signal(false);
-  const systemNotifications = signal(props.snapshot?.systemNotifications ?? false);
   const systemNotificationStatus = signal("");
   const windowHeight = signal(420);
   const windowWidth = signal(640);
   let notificationAnchor: ViewRef | undefined;
-  const notifications = createNotificationCenter(preview, notifying, systemNotifications, (notice) => {
+  const notifications = createNotificationCenter(preview, notifying, settings.systemNotifications, (notice) => {
     if (notice.sessionId && store.tabStructural(notice.sessionId)) store.select(notice.sessionId);
     else if (notice.git?.groupId && store.group(notice.git.groupId)) store.openGitView("history", notice.git.groupId);
   });
@@ -67,17 +71,17 @@ export function WorkspaceApp(props: {
   async function toggleSystemNotifications(on: boolean) {
     systemNotificationStatus.set("");
     if (!on) {
-      systemNotifications.set(false);
+      settings.systemNotifications.set(false);
       notifications.closeSystemNotifications();
       return;
     }
     const permission = await notifications.requestSystemPermission();
     if (permission === "granted") {
-      systemNotifications.set(true);
+      settings.systemNotifications.set(true);
       notifications.dismissToast();
       return;
     }
-    systemNotifications.set(false);
+    settings.systemNotifications.set(false);
     systemNotificationStatus.set(permission === "unavailable"
       ? "Unavailable in this build. Use a packaged Termlevel.app: the development host has no bundle identifier."
       : permission === "denied"
@@ -88,14 +92,7 @@ export function WorkspaceApp(props: {
   const finding = signal(false);
   const findQuery = signal("");
   const searchOpen = signal(false);
-  const appearance = signal<Appearance>(props.snapshot?.appearance ?? "system");
-  const sidebarPosition = signal<SidebarPosition>(props.snapshot?.sidebarPosition ?? "left");
-  const tabDropAction = signal<TabDropAction>(props.snapshot?.tabDropAction ?? "group");
-  const workingIndicator = signal<WorkingIndicatorKind>(props.snapshot?.workingIndicator ?? "bars");
-  const showInMenuBar = signal(props.snapshot?.showInMenuBar ?? true);
-  const showSessionCountInMenuBar = signal(props.snapshot?.showSessionCountInMenuBar ?? true);
-  const keepSessionsOnQuit = signal(props.snapshot?.keepSessionsOnQuit ?? true);
-  effect(() => { setColorScheme(appearance()); });
+  effect(() => { setColorScheme(settings.appearance()); });
   effect(() => { applyFonts(); });
 
   let flushPersistence: () => Promise<void> = async () => {};
@@ -103,36 +100,24 @@ export function WorkspaceApp(props: {
     store,
     win,
     preview,
-    settingsOpen: settings,
+    settingsOpen,
     preferences: {
-      showInMenuBar,
-      showSessionCountInMenuBar,
-      keepSessionsOnQuit,
+      showInMenuBar: settings.showInMenuBar,
+      showSessionCountInMenuBar: settings.showSessionCountInMenuBar,
+      keepSessionsOnQuit: settings.keepSessionsOnQuit,
     },
     flushPersistence: () => flushPersistence(),
     onNewTerminal: () => { store.addTab(store.workspaceKey() || null); },
-    onOpenSettings: () => settings.set(true),
+    onOpenSettings: () => settingsOpen.set(true),
   });
 
   const { flush } = installPersistenceSync({
     store,
+    settings,
     win,
     persist: !!props.persist,
     preview,
     system,
-    preferences: () => ({
-      terminalIdentity: terminalIdentity(),
-      appearance: appearance(),
-      interfaceFont: interfaceFont(),
-      monoFont: monoFont(),
-      workingIndicator: workingIndicator(),
-      tabDropAction: tabDropAction(),
-      sidebarPosition: sidebarPosition(),
-      systemNotifications: systemNotifications(),
-      showInMenuBar: showInMenuBar(),
-      showSessionCountInMenuBar: showSessionCountInMenuBar(),
-      keepSessionsOnQuit: keepSessionsOnQuit(),
-    }),
   });
   flushPersistence = flush;
 
@@ -142,7 +127,7 @@ export function WorkspaceApp(props: {
   const version = Runtime.version();
 
   const hasModalOpen = () =>
-    editingGroup() !== null || editor() !== null || searching() || settings()
+    editingGroup() !== null || editor() !== null || searching() || settingsOpen()
     || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen();
 
   effect(() => {
@@ -165,9 +150,9 @@ export function WorkspaceApp(props: {
   }
 
   const sidebarHovered = signal(false);
-  const sidebarOnRight = () => sidebarPosition() === "right";
+  const sidebarOnRight = () => settings.sidebarPosition() === "right";
   effect(() => {
-    sidebarPosition();
+    settings.sidebarPosition();
     sidebarHovered.set(false);
   });
   const sidebarLayoutWidth = signal(store.sidebarWidth() + token("gap-pane") / 2);
@@ -212,7 +197,7 @@ export function WorkspaceApp(props: {
     newGroup: () => { pathError.set(""); choosingPath.set(true); },
     closeGroup: closingGroup.set,
     search: () => { query.set(""); searching.set(true); },
-    settings: () => settings.set(true),
+    settings: () => settingsOpen.set(true),
     toggleSidebar,
     newTerminal: () => { store.addTab(store.workspaceKey() || null); },
   };
@@ -341,20 +326,18 @@ export function WorkspaceApp(props: {
         borderRadius: token("radius-panel"),
         boxShadow: sidebarFloating() ? [{ x: sidebarOnRight() ? -6 : 6, y: 0, blur: 28, color: token("panel-shadow") }] : [],
       }}>
-      <Sidebar workspace={store} actions={actions} groupEditor={editingGroup} position={sidebarPosition()}
-        expanded={sidebarOpen} indicator={workingIndicator} tabDropAction={tabDropAction} />
+      <Sidebar workspace={store} actions={actions} groupEditor={editingGroup} position={settings.sidebarPosition()}
+        expanded={sidebarOpen} indicator={settings.workingIndicator} tabDropAction={settings.tabDropAction} />
     </View>
 
-    <WorkspaceDialogs store={store} preview={preview} version={version} search={props.search}
+    <WorkspaceDialogs store={store} settings={settings} preview={preview} version={version} search={props.search}
       notifications={notifications} notificationAnchor={() => notificationAnchor}
       windowHeight={windowHeight} windowWidth={windowWidth}
       editor={editor} draft={draft} saveEditor={saveEditor}
       searching={searching} query={query} closingGroup={closingGroup}
       choosingPath={choosingPath} pathError={pathError} notifying={notifying}
-      searchOpen={searchOpen} settings={settings} appearance={appearance}
-      sidebarPosition={sidebarPosition} terminalIdentity={terminalIdentity}
-      workingIndicator={workingIndicator} tabDropAction={tabDropAction}
-      systemNotifications={systemNotifications} systemNotificationStatus={systemNotificationStatus}
+      searchOpen={searchOpen} settingsOpen={settingsOpen}
+      systemNotificationStatus={systemNotificationStatus}
       toggleSystemNotifications={toggleSystemNotifications} system={system} />
 
     <ModifierGestures modifier="shift" active={!preview}
