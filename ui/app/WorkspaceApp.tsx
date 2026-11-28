@@ -48,7 +48,7 @@ export function WorkspaceApp(props: {
     );
   const store = props.workspace ?? createWorkspace(preview ? undefined : {
     cwd: Runtime.cwd(), list: Sessions.list,
-    open: (cwd) => Sessions.open(cwd, token("terminal-foreground"), token("terminal-background"), props.shell, settings.terminalIdentity()),
+    open: (cwd, hostId) => Sessions.open(cwd, token("terminal-foreground"), token("terminal-background"), props.shell, settings.terminalIdentity(), hostId ?? null),
     close: Sessions.close,
   }, { snapshot: props.snapshot ?? null, settings });
   const win = currentWindow();

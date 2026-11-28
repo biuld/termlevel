@@ -273,11 +273,13 @@ export function FilesPanel(props: {
     }
   }
 
+  const isRemote = () => !!props.transport?.remote;
+
   const openWithDefaultApp = (path: string) => {
-    if (props.transport) void run("Could not open file", () => props.transport!.openWithDefaultApp(props.root, path));
+    if (props.transport && !isRemote()) void run("Could not open file", () => props.transport!.openWithDefaultApp(props.root, path));
   };
   const revealInFinder = (path: string) => {
-    if (props.transport) void run("Could not reveal file", () => props.transport!.reveal(props.root, path));
+    if (props.transport && !isRemote()) void run("Could not reveal file", () => props.transport!.reveal(props.root, path));
   };
   const copyPath = (path: string) => {
     if (props.transport) void run("Could not copy path", async () => { await Clipboard.writeText(await props.transport!.absolute(props.root, path)); });
@@ -285,13 +287,18 @@ export function FilesPanel(props: {
 
   function menu(path: string, at?: { x: number; y: number }) {
     if (!props.transport) return;
+    const remote = isRemote();
     void Menu.popup([
-      { label: "Reveal in Finder", onSelect: () => revealInFinder(path) },
-      { label: "Open with default app", onSelect: () => openWithDefaultApp(path) },
+      ...(!remote ? [
+        { label: "Reveal in Finder", onSelect: () => revealInFinder(path) },
+        { label: "Open with default app", onSelect: () => openWithDefaultApp(path) },
+      ] : []),
       { label: "Open terminal here", onSelect: () => { void run("Could not open terminal", async () => props.onOpenTerminal(await props.transport!.terminalDirectory(props.root, path))); } },
       { label: "Copy path", onSelect: () => copyPath(path) },
-      { type: "separator" },
-      { label: "Move to Trash", destructive: true, onSelect: () => { trashPath.set(path); confirmTrash.set(true); } },
+      ...(!remote ? [
+        { type: "separator" as const },
+        { label: "Move to Trash", destructive: true, onSelect: () => { trashPath.set(path); confirmTrash.set(true); } },
+      ] : []),
     ], at);
   }
 
@@ -374,9 +381,9 @@ export function FilesPanel(props: {
           onReorderTabs={tabOrder.reorderTabs}
           onRequestCloseTab={guard.requestCloseTab}
           onRequestCloseOthers={(keep) => guard.requestCloseOthers(keep, tabOrder.allOpenTabs())}
-          onOpenWithDefaultApp={props.transport ? openWithDefaultApp : undefined}
+          onOpenWithDefaultApp={props.transport && !isRemote() ? openWithDefaultApp : undefined}
           onRevealInFiles={props.transport ? revealInFiles : undefined}
-          onRevealInFinder={props.transport ? revealInFinder : undefined}
+          onRevealInFinder={props.transport && !isRemote() ? revealInFinder : undefined}
           onCopyPath={props.transport ? copyPath : undefined} />
         <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} git={selectedGit}
           custom={() => gitBridge?.statusFor(tabOrder.activeTabId()) ?? null} />

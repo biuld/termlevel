@@ -1,6 +1,6 @@
 import { OutputSearch } from "termlevel/native";
 import { revealInFiles } from "../files/open-at";
-import { nativeSearch } from "../search/native-search";
+import { createNativeSearch, nativeSearch } from "../search/native-search";
 import { SearchPanel } from "../search/SearchPanel";
 import type { OutputTransport, SearchTransport, TerminalHit } from "../search/types";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
@@ -50,9 +50,16 @@ export function WorkspaceSearch(props: {
     },
   };
   const group = () => store.workspaceKey();
+  const groupHostId = () => store.group(group())?.hostId;
+  const searchTransport = () => {
+    if (props.files) return props.files;
+    if (props.preview) return undefined;
+    const hid = groupHostId();
+    return hid && hid !== "local" ? createNativeSearch(hid) : nativeSearch;
+  };
   return <SearchPanel groupId={group()}
     root={store.group(group())?.cwd ?? ""} groupTitle={store.groupTitle(group() || null)}
-    transport={props.files ?? (props.preview ? undefined : nativeSearch)}
+    transport={searchTransport()}
     output={output} describeTerminal={describeTerminal}
     windowHeight={props.windowHeight} windowWidth={props.windowWidth}
     searchTerminals={terminals} openTerminal={openTerminal} indicator={props.indicator}

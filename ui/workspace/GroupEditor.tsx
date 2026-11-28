@@ -17,6 +17,11 @@ export function GroupEditor(props: {
 }) {
   const store = props.workspace;
   const id = props.id;
+  const hostLabel = () => {
+    const hid = store.group(id)?.hostId;
+    if (!hid || hid === "local") return null;
+    return store.settings.hosts().find((h) => h.id === hid)?.label ?? hid;
+  };
   let nameInput: InputRef | undefined;
   effect(() => nameInput?.focus());
 
@@ -38,7 +43,9 @@ export function GroupEditor(props: {
         <View class="h-4 w-4 rounded-full" style={{ backgroundColor: groupColor(color().id) }} />
       </Button>}</Each>
     </View>
-    <Type role="caption" family="mono" lines={1} class="mb-2">{store.group(id)?.cwd}</Type>
+    <Type role="caption" family="mono" lines={1} class="mb-2">
+      {hostLabel() ? `${hostLabel()} · ${store.group(id)?.cwd}` : store.group(id)?.cwd}
+    </Type>
     <Input testID="group-name-input" accessibilityLabel="Group name" ref={(ref) => { nameInput = ref; }}
       value={store.group(id)?.title ?? ""} placeholder="Example: Project" maxLength={80}
       onChange={({ value }) => store.patchGroup(id, { title: value })}

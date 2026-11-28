@@ -1,8 +1,9 @@
 import { Git, GitOps, GitDiscovery, GitQueries } from "termlevel/native";
 import type { GitBranch, GitTransport } from "./git-types";
 
-/** Each fork is a read lease. Importing the module (including preview) starts no work. */
-function createNativeGit(): GitTransport {
+/** Each fork is a read lease scoped to `hostId`. Importing this module starts no work. */
+export function createNativeGit(hostId?: string | null): GitTransport {
+  const host = hostId && hostId !== "local" ? hostId : null;
   let owner: number | null = null;
   let disposed = false;
   let generation = 0;
@@ -13,10 +14,10 @@ function createNativeGit(): GitTransport {
   }
   const lease = () => {
     if (disposed) throw new Error("Git view closed.");
-    return owner ??= GitQueries.open();
+    return owner ??= GitQueries.open(host);
   };
   return {
-    fork: createNativeGit,
+    fork: () => createNativeGit(host),
     cancel: (channel) => {
       if (channel) { if (owner !== null) GitQueries.cancelRead(owner, channel); return; }
       generation++;
@@ -29,7 +30,7 @@ function createNativeGit(): GitTransport {
       owner = null;
       revision = "";
     },
-    startDiscovery: (root, contexts = []) => GitDiscovery.start(root, contexts),
+    startDiscovery: (root, contexts = []) => GitDiscovery.start(root, contexts, host),
     pollDiscovery: (id, revision = 0, offset = 0) => GitDiscovery.poll(id, revision, offset),
     updateDiscovery: (id, contexts) => GitDiscovery.update(id, contexts),
     refreshDiscovery: (id) => GitDiscovery.refresh(id),
@@ -62,17 +63,17 @@ function createNativeGit(): GitTransport {
     commit: (root, oid) => Git.commit(root, oid, lease()),
     formatPatch: (root, oids) => Git.formatPatch(root, oids, lease()),
     exportPatch: (root, oids, suggestedName) => Git.exportPatch(root, oids, suggestedName, lease()),
-    fetch: (root) => GitOps.fetch(root),
-    pull: (root) => GitOps.pull(root),
-    push: (root) => GitOps.push(root),
-    checkout: (root, branch) => GitOps.checkout(root, branch),
-    createBranch: (root, name, start, checkout) => GitOps.createBranch(root, name, start, checkout),
-    deleteBranch: (root, name) => GitOps.deleteBranch(root, name),
-    addWorktree: (root, path, branch) => GitOps.addWorktree(root, path, branch),
-    removeWorktree: (root, path) => GitOps.removeWorktree(root, path),
-    lockWorktree: (root, path) => GitOps.lockWorktree(root, path),
-    unlockWorktree: (root, path) => GitOps.unlockWorktree(root, path),
-    pruneWorktrees: (root) => GitOps.pruneWorktrees(root),
+    fetch: (root) => GitOps.fetch(root, host),
+    pull: (root) => GitOps.pull(root, host),
+    push: (root) => GitOps.push(root, host),
+    checkout: (root, branch) => GitOps.checkout(root, branch, host),
+    createBranch: (root, name, start, checkout) => GitOps.createBranch(root, name, start, checkout, host),
+    deleteBranch: (root, name) => GitOps.deleteBranch(root, name, host),
+    addWorktree: (root, path, branch) => GitOps.addWorktree(root, path, branch, host),
+    removeWorktree: (root, path) => GitOps.removeWorktree(root, path, host),
+    lockWorktree: (root, path) => GitOps.lockWorktree(root, path, host),
+    unlockWorktree: (root, path) => GitOps.unlockWorktree(root, path, host),
+    pruneWorktrees: (root) => GitOps.pruneWorktrees(root, host),
   };
 }
 export const nativeGit = createNativeGit();

@@ -11,8 +11,9 @@ let sequence = 0;
 const transport = {
   cwd: "/Users/test",
   list: () => [],
-  open: (cwd: string) => {
-    const id = `session-${++sequence}`;
+  open: (cwd: string, hostId?: string) => {
+    const rawId = `session-${++sequence}`;
+    const id = hostId && hostId !== "local" ? `${hostId}::${rawId}` : rawId;
     // One sentinel lets a test exercise the missing-directory fallback.
     return cwd === "/missing"
       ? { id, cwd, title: "", state: "error", exitCode: null, error: "Cannot open directory" }

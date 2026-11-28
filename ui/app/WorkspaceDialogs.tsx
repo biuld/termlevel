@@ -104,7 +104,8 @@ export function WorkspaceDialogs(props: {
 
     <GroupPathDialog open={props.choosingPath()} error={props.pathError()} dismiss={() => props.choosingPath.set(false)}
       paths={suggestedPaths()}
-      onChoose={(cwd) => { props.choosingPath.set(false); store.addGroup(cwd); }}
+      hosts={props.settings.hosts()}
+      onChoose={(cwd, hostId) => { props.choosingPath.set(false); store.addGroup(cwd, hostId); }}
       onBrowse={() => {
         const start = store.activeTab()?.liveCwd ?? store.activeTab()?.cwd ?? "";
         void Runtime.pickFolder(start).then((picked) => {

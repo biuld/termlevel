@@ -1,5 +1,5 @@
 import { computed, effect, signal, token } from "nsh";
-import { Runtime, Sessions } from "termlevel/native";
+import { Hosts, Runtime, Sessions } from "termlevel/native";
 import { interfaceFont, interfaceFonts, monoFont, monoFonts } from "../shared/fonts";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import {
@@ -9,6 +9,7 @@ import {
   type DiffLayout,
   type LinkEditor,
   type LinkRule,
+  type RemoteHostConfig,
   type SettingsSnapshot,
   type SidebarPosition,
   type TabDropAction,
@@ -58,6 +59,39 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   const linkUrls = signal(initial?.linkUrls !== false);
   const linkPaths = signal(initial?.linkPaths !== false);
   const linkRules = signal<LinkRule[]>(initial?.linkRules ?? []);
+  const hosts = signal<RemoteHostConfig[]>(initial?.hosts ?? []);
+
+  // Keep the native HostRegistry synchronized with persisted SSH hosts.
+  // Preview mode never registers or dials real remote daemons.
+  const syncedHostIds = new Set<string>();
+  effect(() => {
+    const configured = hosts();
+    if (Runtime.previewMode()) return;
+    const nextIds = new Set<string>();
+    for (const host of configured) {
+      nextIds.add(host.id);
+      try {
+        Hosts.upsert({
+          id: host.id,
+          label: host.label,
+          kind: host.kind,
+          target: host.target,
+          port: host.port,
+          remoteBin: host.remoteBin,
+          socket: host.socket,
+        });
+      } catch {
+        // Invalid host entries are surfaced in Settings -> Hosts.
+      }
+    }
+    for (const prev of syncedHostIds) {
+      if (!nextIds.has(prev)) {
+        try { Hosts.remove(prev); } catch { /* ignore */ }
+      }
+    }
+    syncedHostIds.clear();
+    for (const id of nextIds) syncedHostIds.add(id);
+  });
 
   // The native link resolver receives one compact JSON prop; computed keeps it
   // stable until a link detection setting actually changes.
@@ -94,6 +128,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       linkUrls: linkUrls(),
       linkPaths: linkPaths(),
       linkRules: linkRules(),
+      hosts: hosts(),
     };
   }
 
@@ -121,6 +156,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     linkUrls,
     linkPaths,
     linkRules,
+    hosts,
     linkSettingsJson,
     snapshot,
   };

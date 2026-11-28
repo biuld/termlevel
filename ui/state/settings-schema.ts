@@ -16,6 +16,19 @@ export interface LinkRule {
   template: string;
 }
 
+export type RemoteHostKind = "ssh";
+
+/** A configured remote SSH `termleveld` host persisted in global application settings. */
+export interface RemoteHostConfig {
+  id: string;
+  label: string;
+  kind: RemoteHostKind;
+  target: string;
+  port: number | null;
+  remoteBin: string | null;
+  socket: string | null;
+}
+
 export const linkEditors: readonly LinkEditor[] = ["system", "files", "zed", "custom"];
 
 /** Global application settings, persisted independently of workspace layout under `Storage["settings"]`. */
@@ -59,6 +72,8 @@ export interface SettingsSnapshot {
   linkPaths: boolean;
   /** Extra token rules tried after built-in URL/path detection. */
   linkRules: LinkRule[];
+  /** Configured remote SSH `termleveld` hosts. */
+  hosts: RemoteHostConfig[];
 }
 
 const appearances: readonly string[] = ["system", "light", "dark"];
@@ -98,6 +113,36 @@ function parseLinkRules(value: unknown): LinkRule[] {
   return rules;
 }
 
+export function isValidHostId(id: string): boolean {
+  return id.length > 0 && id.length <= 64 && id !== "local" && !id.includes("::") && !/[\s\u0000-\u001f\u007f]/.test(id);
+}
+
+export function isValidSshTarget(target: string): boolean {
+  return target.length > 0 && target.length <= 256 && !target.startsWith("-") && !/[\s\u0000-\u001f\u007f]/.test(target);
+}
+
+function parseHosts(value: unknown): RemoteHostConfig[] {
+  const hosts: RemoteHostConfig[] = [];
+  if (!Array.isArray(value)) return hosts;
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (hosts.length === 32) break;
+    const raw = object(entry);
+    if (!raw || raw.kind !== "ssh") continue;
+    const id = boundedText(raw.id, 64)?.trim() ?? "";
+    const target = boundedText(raw.target, 256)?.trim() ?? "";
+    if (!isValidHostId(id) || seen.has(id) || !isValidSshTarget(target)) continue;
+    seen.add(id);
+    const label = boundedText(raw.label, 80)?.trim() || target;
+    const rawPort = finite(raw.port);
+    const port = rawPort !== null && Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : null;
+    const remoteBin = boundedText(raw.remoteBin, 512)?.trim() || null;
+    const socket = boundedText(raw.socket, 512)?.trim() || null;
+    hosts.push({ id, label, kind: "ssh", target, port, remoteBin, socket });
+  }
+  return hosts;
+}
+
 /** Extracts normalized settings fields from a validated v1 JSON object (settings or legacy workspace). */
 export function parseSettingsRecord(document: Record<string, unknown>): SettingsSnapshot {
   return {
@@ -131,6 +176,7 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     linkUrls: document.linkUrls !== false,
     linkPaths: document.linkPaths !== false,
     linkRules: parseLinkRules(document.linkRules),
+    hosts: parseHosts(document.hosts),
   };
 }
 

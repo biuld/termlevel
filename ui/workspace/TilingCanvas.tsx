@@ -11,6 +11,7 @@ import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import { groupColor } from "../shared/theme";
 import { FilesWorkspace } from "../files/FilesWorkspace";
+import { createNativeFileTransport, nativeFileTransport } from "../files/native-files";
 import { StandaloneEditor } from "../files/StandaloneEditor";
 import { openFileAt } from "../files/open-at";
 import type { FilesTransport } from "../files/types";
@@ -94,6 +95,17 @@ export function TilingCanvas(props: {
     const frame = () => { const next = store.frameForSession(id); if (next) lastFrame = next; return lastFrame; };
     const showPath = () => store.paneList().length === 1 && frame().width >= 520;
     const cwd = () => tab()?.liveCwd ?? tab()?.cwd;
+    const hostId = () => {
+      const gid = tab()?.groupId;
+      const hid = gid ? store.group(gid)?.hostId : undefined;
+      return hid && hid !== "local" ? hid : undefined;
+    };
+    const isRemote = () => !!hostId();
+    const filesForLink = () => {
+      const hid = hostId();
+      if (props.files === nativeFileTransport && hid) return createNativeFileTransport(hid);
+      return props.files;
+    };
     const title = () => showPath() ? cwd() : tab()?.title;
     const endDrag = () => { store.finishPaneDrag(); };
     return <View testID={`pane-${id}`} class="absolute overflow-hidden rounded-(--radius-panel) bg-terminal-background"
@@ -156,12 +168,12 @@ export function TilingCanvas(props: {
             <IconButton icon={store.tiling().zoomed ? "restore" : "maximize"} label={store.tiling().zoomed ? "Restore layout" : "Maximize pane"}
               testID={focused() ? "zoom-pane" : `zoom-pane-${id}`} onPress={() => { store.select(id); store.toggleZoom(); }} />
           </If>
-          <IconButton icon="finder" label="Open in Finder"
+          <IconButton icon="finder" label={isRemote() ? "Finder unavailable for remote hosts" : "Open in Finder"}
             testID={focused() ? "open-in-finder" : `open-in-finder-${id}`}
-            disabled={props.preview || !cwd()}
+            disabled={props.preview || isRemote() || !cwd()}
             onPress={() => {
               const path = cwd();
-              if (!path) return;
+              if (!path || isRemote()) return;
               void Runtime.openInFinder(path).catch(error => {
                 props.notify("error", "Could not open Finder", errorMessage(error));
               });
@@ -169,7 +181,7 @@ export function TilingCanvas(props: {
           <IconButton icon="more" label="Terminal actions" testID={focused() ? "terminal-actions" : `terminal-actions-${id}`} onPress={() => menu(id)} />
         </View>
       </View>
-      <View class="relative min-h-0 flex-1"><TerminalSurface id={id} workspace={store} preview={props.preview} openFileInFiles={(link) => openFileAt(store, props.files, id, link)} notify={props.notify} previewSurface={props.previewSurface} finding={props.finding} findQuery={props.findQuery} /></View>
+      <View class="relative min-h-0 flex-1"><TerminalSurface id={id} workspace={store} preview={props.preview} openFileInFiles={(link) => openFileAt(store, filesForLink(), id, link)} notify={props.notify} previewSurface={props.previewSurface} finding={props.finding} findQuery={props.findQuery} /></View>
       <If when={focused() && store.paneList().length > 1}>
         <View testID="focused-pane-ring" class="absolute inset-0 rounded-(--radius-panel) border border-ring" style={{ pointerEvents: "none" }} />
       </If>

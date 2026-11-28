@@ -43,7 +43,7 @@ export function FilePreview(props: {
   resolvePreviewUrl?: (path: string) => Promise<string> | undefined;
   renderMermaid?: MermaidRenderer;
   onOpenTab?: (path: string) => void;
-  openWith: () => void;
+  openWith?: () => void;
 }) {
   const error = signal("");
   const loaded = signal(false);
@@ -371,7 +371,9 @@ export function FilePreview(props: {
     <If when={!!error()}>
       <View class="flex-1 items-center justify-center gap-2 px-6">
         <Type role="body" tone="muted-foreground">This file could not be previewed.</Type>
-        <Action onPress={props.openWith}>Open with default app</Action>
+        <If when={!!props.openWith}>
+          <Action onPress={() => props.openWith?.()}>Open with default app</Action>
+        </If>
       </View>
     </If>
     <If when={!error() && props.kind === "image"}>

@@ -331,7 +331,11 @@ export function EditorDock(props: EditorDockProps) {
       </If>
       <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !!entry()!.fileNote()}>
         <View class="flex-1 items-center justify-center gap-2 px-6">
-          <Type role="body" tone="muted-foreground" class="text-center">{entry()!.fileNote()}</Type>
+          <Type role="body" tone="muted-foreground" class="text-center">
+            {!props.onOpenWithDefaultApp && entry()!.fileNote() === "This file is binary. Open it with the default app."
+              ? "This binary file cannot be edited on a remote host."
+              : entry()!.fileNote()}
+          </Type>
           <If when={!!props.onOpenWithDefaultApp}>
             <Action testID={isActive() ? `${props.testPrefix}-open-with` : `${props.testPrefix}-open-with-${slug}`}
               onPress={openExternal}>Open with default app</Action>
@@ -348,7 +352,7 @@ export function EditorDock(props: EditorDockProps) {
           text={entry()!.text()}
           resolvePreviewUrl={props.buffers.resolvePreviewUrl}
           onOpenTab={props.onOpenTab}
-          openWith={openExternal} />
+          openWith={props.onOpenWithDefaultApp ? openExternal : undefined} />
       </If>
       <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
         <MountedEditor id={id} entry={entry()!}

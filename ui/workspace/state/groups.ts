@@ -29,13 +29,15 @@ export function groupOperations(context: Context) {
     return pool[Math.floor(Math.random() * pool.length)].id;
   }
 
-  function addGroup(cwd: string) {
+  function addGroup(cwd: string, hostId?: string) {
     const directory = cwd.trim() || "~";
     const id = `group-${nextSequence()}`;
     const color = nextGroupColor();
+    const remoteHost = hostId && hostId !== "local" ? hostId : undefined;
     batch(() => {
       groups.update((all) => [...all, {
         id, title: groupName(directory), cwd: directory, color, collapsed: false,
+        ...(remoteHost ? { hostId: remoteHost } : {}),
       }]);
       expanded.set(true);
     });

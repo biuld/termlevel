@@ -54,7 +54,7 @@ export interface SessionTransport {
     currentCwd?: string | null; iconName?: string; context?: TabContext | null; comment?: string; userVars?: TabUserVar[]; mouseShape?: string; atPrompt?: boolean;
     status?: TabStatus; statusRevision?: number; shellPhase?: string; lastCommand?: string | null; lastExitCode?: number | null;
   }>;
-  open(cwd: string): ReturnType<SessionTransport["list"]>[number];
+  open(cwd: string, hostId?: string): ReturnType<SessionTransport["list"]>[number];
   close(id: string): void;
 }
 
@@ -64,6 +64,8 @@ export interface TabGroup {
   cwd: string;
   color: GroupColor;
   collapsed: boolean;
+  /** Remote SSH host ID when this group targets a remote `termleveld`. */
+  hostId?: string;
 }
 
 export interface WorkspaceOptions {

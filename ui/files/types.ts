@@ -27,6 +27,8 @@ export interface WatchNote {
 
 /** Disk access for the file view. Preview and tests supply a fixture. */
 export interface FilesTransport {
+  /** True when backed by a remote SSH `termleveld` (hides local-only macOS Finder/Default App/Trash actions). */
+  remote?: boolean;
   list: (root: string, directory: string) => Promise<DirectoryListing>;
   read: (root: string, path: string) => Promise<FileText>;
   readAbsolute?: (path: string) => Promise<FileText>;

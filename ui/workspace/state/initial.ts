@@ -28,13 +28,13 @@ function idSuffix(id: string) {
 }
 
 /** Reopens a saved tab in its directory; one that disappeared falls back to home. */
-function openRestored(transport: SessionTransport, cwd: string): ReturnType<SessionTransport["open"]> {
+function openRestored(transport: SessionTransport, cwd: string, hostId?: string): ReturnType<SessionTransport["open"]> {
   const requested = cwd || "~";
-  const opened = transport.open(requested);
+  const opened = transport.open(requested, hostId);
   if (opened.state !== "error" || requested === "~") return opened;
   // The failed entry owns no process; close it so the fallback is the only tab.
   transport.close(opened.id);
-  return transport.open("~");
+  return transport.open("~", hostId);
 }
 
 export function initialWorkspace(transport?: SessionTransport, options: WorkspaceOptions = {}) {
@@ -43,7 +43,8 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
   const demo = !transport && !snapshot;
   const live = transport?.list() ?? [];
   const groups = signal<TabGroup[]>(demo ? DEMO_GROUPS.map((item) => ({ ...item })) : (snapshot?.groups ?? []).map((item) => ({ ...item })));
-  const groupIds = new Set(groups().map((item) => item.id));
+  const groupById = new Map(groups().map((item) => [item.id, item]));
+  const groupIds = new Set(groupById.keys());
 
   // Saved tabs are reopened under new session ids; the old id only keys the layout.
   const remap = new Map<string, string>();
@@ -51,10 +52,11 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
   if (snapshot) {
     for (const saved of snapshot.tabs) {
       const existing = live.find((session) => session.id === saved.id);
-      const session = existing ?? (transport ? openRestored(transport, saved.cwd) : undefined);
+      const groupId = saved.groupId && groupIds.has(saved.groupId) ? saved.groupId : null;
+      const hostId = groupId ? groupById.get(groupId)?.hostId : undefined;
+      const session = existing ?? (transport ? openRestored(transport, saved.cwd, hostId) : undefined);
       const id = session?.id ?? saved.id;
       remap.set(saved.id, id);
-      const groupId = saved.groupId && groupIds.has(saved.groupId) ? saved.groupId : null;
       initialTabs.push({
         id,
         title: saved.customTitle ? saved.title : session?.title || saved.title,

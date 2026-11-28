@@ -2,6 +2,7 @@ import { parseRepositoryPreferences, type RepositoryPreferences } from "./reposi
 import { groupColorIds, type GroupColor } from "../shared/theme";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import {
+  isValidHostId,
   linkEditors,
   parseSettingsRecord,
   type Appearance,
@@ -46,6 +47,8 @@ export interface PersistedGroup {
   cwd: string;
   color: GroupColor;
   collapsed: boolean;
+  /** Configured remote SSH host ID. Absent or `"local"` means this Mac. */
+  hostId?: string;
 }
 
 export interface WorkspaceSnapshot {
@@ -181,12 +184,15 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
       const id = group ? nonEmpty(group.id) : null;
       if (!group || !id || groupIds.has(id)) continue;
       groupIds.add(id);
+      const rawHostId = nonEmpty(group.hostId)?.trim();
+      const hostId = rawHostId && isValidHostId(rawHostId) ? rawHostId : undefined;
       groups.push({
         id,
         title: typeof group.title === "string" && group.title.trim() ? group.title : id,
         cwd: nonEmpty(group.cwd) ?? "~",
         color: color(group.color),
         collapsed: group.collapsed === true,
+        ...(hostId ? { hostId } : {}),
       });
     }
   }

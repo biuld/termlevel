@@ -1,30 +1,38 @@
 import { Files } from "termlevel/native";
 import type { FilesTransport } from "./types";
 
-/** Real disk access. Importing this module does not list anything. */
-export const nativeFileTransport: FilesTransport = {
-    list: (root, directory) => Files.list(root, directory),
-    read: (root, path) => Files.read(root, path),
-    readAbsolute: (path) => Files.readAbsolute(path),
-    save: (root, path, text, modifiedMs, bytes) => Files.save(root, path, text, modifiedMs, bytes),
-    saveAbsolute: (path, text, modifiedMs, bytes) => Files.saveAbsolute(path, text, modifiedMs, bytes),
-    absolute: (root, path) => Files.absolute(root, path),
-    relative: (root, absolute) => Files.relative(root, absolute),
-    previewUrl: (root, path) => Files.previewUrl(root, path),
-    previewUrlAbsolute: (path) => Files.previewUrlAbsolute(path),
-    terminalDirectory: (root, path) => Files.terminalDirectory(root, path),
-    reveal: (root, path) => Files.reveal(root, path),
-    revealAbsolute: (path) => Files.revealAbsolute(path),
-    openWithDefaultApp: (root, path) => Files.openWithDefaultApp(root, path),
-    openWithDefaultAppAbsolute: (path) => Files.openWithDefaultAppAbsolute(path),
-    pickFile: (start) => Files.pickFile(start),
-    trash: (root, path) => Files.trash(root, path),
-    watchOpen: () => Files.watchOpen(),
+/** Create a host-scoped native `FilesTransport` backed by `termleveld` gRPC. */
+export function createNativeFileTransport(hostId?: string | null): FilesTransport {
+  const host = hostId && hostId !== "local" ? hostId : null;
+  const remote = host !== null;
+  return {
+    remote,
+    list: (root, directory) => Files.list(root, directory, host),
+    read: (root, path) => Files.read(root, path, host),
+    readAbsolute: (path) => Files.readAbsolute(path, host),
+    save: (root, path, text, modifiedMs, bytes) => Files.save(root, path, text, modifiedMs, bytes, host),
+    saveAbsolute: (path, text, modifiedMs, bytes) => Files.saveAbsolute(path, text, modifiedMs, bytes, host),
+    absolute: (root, path) => Files.absolute(root, path, host),
+    relative: (root, absolute) => Files.relative(root, absolute, host),
+    previewUrl: (root, path) => Files.previewUrl(root, path, host),
+    previewUrlAbsolute: (path) => Files.previewUrlAbsolute(path, host),
+    terminalDirectory: (root, path) => Files.terminalDirectory(root, path, host),
+    reveal: (root, path) => Files.reveal(root, path, host),
+    revealAbsolute: (path) => Files.revealAbsolute(path, host),
+    openWithDefaultApp: (root, path) => Files.openWithDefaultApp(root, path, host),
+    openWithDefaultAppAbsolute: (path) => Files.openWithDefaultAppAbsolute(path, host),
+    ...(remote ? {} : { pickFile: (start: string) => Files.pickFile(start) }),
+    trash: (root, path) => Files.trash(root, path, host),
+    watchOpen: () => Files.watchOpen(host),
     watchSet: (id, root, directories) => Files.watchSet(id, root, directories),
     watchNext: (id) => Files.watchNext(id),
     watchClose: (id) => Files.watchClose(id),
-    fileWatchOpen: () => Files.fileWatchOpen(),
+    fileWatchOpen: () => Files.fileWatchOpen(host),
     fileWatchSet: (id, root, paths) => Files.fileWatchSet(id, root, paths),
     fileWatchNext: (id) => Files.fileWatchNext(id),
     fileWatchClose: (id) => Files.fileWatchClose(id),
-};
+  };
+}
+
+/** Real local disk access. Importing this module does not list anything. */
+export const nativeFileTransport: FilesTransport = createNativeFileTransport();

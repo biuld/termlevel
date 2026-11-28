@@ -61,7 +61,21 @@ export function TerminalSurface(props: {
       if (next) matchIndex.set(next);
     })();
   };
+  const isRemoteHost = () => {
+    const gid = tab()?.groupId;
+    const hid = gid ? store.group(gid)?.hostId : undefined;
+    return Boolean(hid && hid !== "local");
+  };
   const openFileLink = async (link: FileLink) => {
+    if (isRemoteHost()) {
+      if (link.directory) {
+        props.notify?.("info", "Remote folder", "Local Finder is unavailable for remote SSH hosts.");
+        return;
+      }
+      if (await props.openFileInFiles?.(link)) return;
+      props.notify?.("error", "Could not open remote file", "The file is outside this group or could not be opened in Editor.");
+      return;
+    }
     if (link.directory) {
       void Runtime.openPath(link.path).catch(error => {
         props.notify?.("error", "Could not open folder", errorMessage(error));

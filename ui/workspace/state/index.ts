@@ -336,7 +336,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     // With no active terminal, a new one starts in the home folder.
     const active = activeId() ? tabStructural(activeId()!) : undefined;
     const cwd = directory || destination?.cwd || active?.liveCwd || active?.cwd || "~";
-    const session = transport?.open(cwd);
+    const session = transport?.open(cwd, destination?.hostId);
     const id = session?.id ?? `tab-${sequence}`;
     const validGroup = destination ? groupId : null;
     const fullTab: Tab = {

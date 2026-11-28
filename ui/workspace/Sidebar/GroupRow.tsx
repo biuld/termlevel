@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import { DetailHint } from "../../shared/controls";
 import { interfaceFont } from "../../shared/fonts";
 import { groupColor, groupLine, groupTint } from "../../shared/theme";
+import { Type } from "../../shared/type";
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
 import { GroupEditor } from "../GroupEditor";
 import type { Tab, Workspace } from "../state";
@@ -62,6 +63,11 @@ export function GroupRow(props: {
   const { id, store, drag } = props;
   const group = () => store.group(id);
   const title = () => store.groupTitle(id);
+  const hostLabel = () => {
+    const hid = group()?.hostId;
+    if (!hid || hid === "local") return undefined;
+    return store.settings.hosts().find((h) => h.id === hid)?.label ?? hid;
+  };
   const isEmpty = () => props.members(id).length === 0 && !store.files()[id]?.open;
   function activateGroup() {
     if (drag.dragMoved() || drag.dragging()) return;
@@ -150,8 +156,9 @@ export function GroupRow(props: {
         style={{ ...badgeCorners(), backgroundColor: groupColor(group()?.color) }}
         tooltip={badgeHovered() ? <DetailHint
           title={title()}
-          meta={`${props.members(id).length} ${props.members(id).length === 1 ? "terminal" : "terminals"}`}
+          meta={hostLabel() ?? `${props.members(id).length} ${props.members(id).length === 1 ? "terminal" : "terminals"}`}
           path={group()?.cwd}
+          detail={hostLabel() ? `${props.members(id).length} ${props.members(id).length === 1 ? "terminal" : "terminals"} · SSH` : undefined}
           pathLines={2}
         /> : undefined}>
         <View testID={`group-hover-${id}`} class="absolute inset-0 bg-group-hover-overlay"
@@ -162,6 +169,10 @@ export function GroupRow(props: {
           {props.expanded() ? title() : Array.from(title())[0]}
         </Text>
       </View>
+      <If when={props.expanded() && !!hostLabel()}>
+        <Type testID={`group-host-badge-${id}`} role="caption" tone="muted-foreground" lines={1}
+          class="ml-1.5 min-w-0 shrink">{hostLabel()}</Type>
+      </If>
       <If when={props.groupEditor() === id && anchor() !== null}>
         <GroupEditor id={id} anchor={anchor()!} placement={props.position === "left" ? "right" : "left"}
           workspace={store} close={close} deleteGroup={() => props.closeGroup(id)} />

@@ -5,6 +5,7 @@ import { applyFonts, interfaceFont, interfaceFonts, monoFont, monoFonts } from "
 import { Type } from "../shared/type";
 import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import { EditorSettings } from "./EditorSettings";
+import { HostsSettings } from "./HostsSettings";
 import { LinksSettings } from "./LinksSettings";
 import { SystemSettings, type SystemSettingsModel } from "./SystemSettings";
 
@@ -15,6 +16,7 @@ const pages = [
   { id: "terminal", label: "Terminal" },
   { id: "editor", label: "Editor" },
   { id: "links", label: "Links" },
+  { id: "hosts", label: "Hosts" },
   { id: "system", label: "System" },
   { id: "shortcuts", label: "Shortcuts" },
   { id: "about", label: "About" },
@@ -229,6 +231,9 @@ export function SettingsDialog(props: {
           <If when={page() === "links"}>
             <LinksSettings openLinkEditor={s.openLinkEditor} openLinkCommand={s.openLinkCommand}
               linkSchemes={s.linkSchemes} linkUrls={s.linkUrls} linkPaths={s.linkPaths} linkRules={s.linkRules} />
+          </If>
+          <If when={page() === "hosts"}>
+            <HostsSettings hosts={s.hosts} preview={props.preview} />
           </If>
           <If when={page() === "system"}>
             <SystemSettings system={props.system} sessionCount={props.sessionCount} />

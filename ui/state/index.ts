@@ -20,6 +20,8 @@ export {
   type SettingsStore,
 } from "./settings";
 export {
+  isValidHostId,
+  isValidSshTarget,
   linkEditors,
   migrateLegacySettings,
   parseSettingsRecord,
@@ -31,6 +33,8 @@ export {
   type DiffLayout,
   type LinkEditor,
   type LinkRule,
+  type RemoteHostConfig,
+  type RemoteHostKind,
   type SettingsSnapshot,
   type SidebarPosition,
   type TabDropAction,
