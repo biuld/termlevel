@@ -238,8 +238,7 @@ export function SettingsDialog(props: {
               linkSchemes={props.linkSchemes} linkUrls={props.linkUrls} linkPaths={props.linkPaths} linkRules={props.linkRules} />
           </If>
           <If when={page() === "system"}>
-            <SystemSettings system={props.system} sessionCount={props.sessionCount}
-              preview={props.preview} dismiss={props.dismiss} />
+            <SystemSettings system={props.system} sessionCount={props.sessionCount} />
           </If>
           <If when={page() === "shortcuts"}>
             <View>
@@ -255,7 +254,7 @@ export function SettingsDialog(props: {
           <If when={page() === "about"}>
             <View class="gap-1">
               <Type role="body">Termlevel {props.version}</Type>
-              <Type role="caption">{props.preview ? "Interactive UI preview. No shell is connected. Workspace and settings are not saved in preview." : "Native terminal sessions powered by Ghostty and termleveld. Closing the window or quitting the foreground UI detaches without ending running sessions; closing a terminal or choosing Close All Sessions ends its processes."}</Type>
+              <Type role="caption">{props.preview ? "Interactive UI preview. No shell is connected. Workspace and settings are not saved in preview." : "Native terminal sessions powered by Ghostty and termleveld. Closing the window hides it while Termlevel stays in the menu bar; quitting detaches without ending running sessions when enabled; closing a terminal or choosing Close All Sessions ends its processes."}</Type>
               <If when={!props.preview}>
                 <Type role="caption">Settings live in ~/Library/Application Support/app.termlevel.desktop/storage.json.</Type>
               </If>

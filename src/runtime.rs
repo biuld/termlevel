@@ -117,6 +117,8 @@ impl Runtime {
     }
 
     /// Bring Termlevel to the foreground on macOS (e.g. from the menu bar status item).
+    /// Only unhides and activates the application; the UI focuses the user window through NSH
+    /// so NSH's invisible Window Model v2 host window is never ordered on screen.
     pub async fn activate_app() {
         #[cfg(target_os = "macos")]
         {
@@ -130,16 +132,6 @@ impl Runtime {
                 app.unhide(None);
                 #[allow(deprecated)]
                 app.activateIgnoringOtherApps(true);
-                let windows = app.windows();
-                for i in 0..windows.count() {
-                    let window = windows.objectAtIndex(i);
-                    if window.canBecomeMainWindow() {
-                        if window.isMiniaturized() {
-                            window.deminiaturize(None);
-                        }
-                        window.makeKeyAndOrderFront(None);
-                    }
-                }
             })
             .await;
         }

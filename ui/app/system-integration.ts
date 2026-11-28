@@ -16,7 +16,7 @@ export interface SystemIntegration extends SystemPreferences {
   setLaunchAtLogin: (enabled: boolean) => void;
   focusWindow: () => void;
   closeAllSessions: () => void;
-  quitForeground: () => void;
+  quitApp: () => void;
   quitAndCloseAllSessions: () => Promise<void>;
 }
 
@@ -72,12 +72,10 @@ export function createSystemIntegration(options: {
   function focusWindow() {
     if (isMac && !preview) {
       void Runtime.activateApp().finally(() => {
-        win.show();
         win.focus();
       });
       return;
     }
-    win.show();
     win.focus();
   }
 
@@ -85,15 +83,25 @@ export function createSystemIntegration(options: {
     store.closeAllTabs();
   }
 
-  function quitForeground() {
-    if (!store.requestAppQuit()) return;
+  function quitApp() {
+    if (!preview && !keepSessionsOnQuit()) {
+      void quitAndCloseAllSessions();
+      return;
+    }
+    if (!store.requestAppQuit()) {
+      focusWindow();
+      return;
+    }
     void flushPersistence().finally(() => {
       Application.quit();
     });
   }
 
   async function quitAndCloseAllSessions() {
-    if (!store.requestAppQuit()) return;
+    if (!store.requestAppQuit()) {
+      focusWindow();
+      return;
+    }
     await flushPersistence();
     if (!preview) {
       Sessions.shutdown();
@@ -173,12 +181,12 @@ export function createSystemIntegration(options: {
         },
         { type: "separator" },
         {
-          label: "Keep Sessions Running After Closing",
+          label: "Keep Sessions Running After Quitting",
           checked: keepSessionsOnQuit(),
           onSelect: () => keepSessionsOnQuit.update((value) => !value),
         },
         { type: "separator" },
-        { label: "Quit Foreground (Keep Sessions)", onSelect: quitForeground },
+        { label: "Quit Termlevel", onSelect: quitApp },
         { label: "Quit and Close All Sessions", onSelect: () => { void quitAndCloseAllSessions(); } },
       ],
     });
@@ -195,7 +203,7 @@ export function createSystemIntegration(options: {
     setLaunchAtLogin,
     focusWindow,
     closeAllSessions,
-    quitForeground,
+    quitApp,
     quitAndCloseAllSessions,
   };
 }

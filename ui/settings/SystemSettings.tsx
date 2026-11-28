@@ -10,14 +10,11 @@ export interface SystemSettingsModel {
   launchAtLoginStatus: Signal<string>;
   setLaunchAtLogin: (enabled: boolean) => void;
   closeAllSessions: () => void;
-  quitForeground: () => void;
 }
 
 export function SystemSettings(props: {
   system: SystemSettingsModel;
   sessionCount: () => number;
-  preview: boolean;
-  dismiss: () => void;
 }) {
   const { system } = props;
   const menuBarOn = () => system.showInMenuBar();
@@ -45,8 +42,8 @@ export function SystemSettings(props: {
     <View class="gap-3">
       <Type role="label" tone="muted-foreground">Session lifecycle &amp; startup</Type>
       <SwitchRow
-        label="Keep sessions running after closing"
-        detail="Closing the window or quitting (⌘Q) exits the foreground app while termleveld keeps terminal sessions alive in the background. Reopening Termlevel reattaches automatically."
+        label="Keep sessions running after quitting"
+        detail="Closing the window hides it while Termlevel stays in the menu bar. Quitting (⌘Q) exits Termlevel while termleveld keeps terminal sessions alive in the background so reopening Termlevel reattaches automatically."
         testID="setting-keep-sessions-on-quit"
         checked={system.keepSessionsOnQuit()}
         onChange={(checked) => system.keepSessionsOnQuit.set(checked)} />
@@ -71,10 +68,6 @@ export function SystemSettings(props: {
           : `${props.sessionCount()} active terminal ${props.sessionCount() === 1 ? "session" : "sessions"} in this workspace.`}
       </Type>
       <View class="flex-row flex-wrap gap-2">
-        <Action testID="action-quit-foreground" disabled={props.preview} onPress={() => {
-          props.dismiss();
-          system.quitForeground();
-        }}>Quit foreground</Action>
         <Action destructive testID="action-close-all-sessions" disabled={props.sessionCount() === 0} onPress={() => {
           system.closeAllSessions();
         }}>Close all sessions</Action>

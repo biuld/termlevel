@@ -1,4 +1,4 @@
-import { cleanup, effect, untracked } from "nsh";
+import { cleanup, effect, platform, untracked } from "nsh";
 import { Application, type currentWindow } from "nsh/desktop";
 import { Sessions } from "termlevel/native";
 import { writeWorkspaceSnapshot } from "../workspace/persistence";
@@ -49,23 +49,40 @@ export function installPersistenceSync(options: {
     });
   }
 
-  // Closing the main window exits the foreground UI cleanly; termleveld keeps
-  // terminal sessions running in the background and the next launch reattaches.
-  Application.setQuitMode("lastWindowClosed");
+  const isMac = platform.os === "macos";
+
+  // On macOS, clicking the window's close button only hides the user window
+  // while the app host and menu bar icon remain alive; explicit Quit exits the
+  // app (keeping or closing termleveld sessions per keepSessionsOnQuit).
+  Application.setQuitMode("platform");
+  if (isMac && !preview) {
+    win.set({ closeOnPress: false });
+  }
+
+  const offClosePress = isMac && !preview
+    ? win.on("closePress", () => {
+      void flush();
+      win.hide();
+    })
+    : () => {};
 
   const offClose = win.on("close", () => {
     void flush();
   });
 
+  const offReopen = Application.on("reopen", () => {
+    system.focusWindow();
+  });
+
   // Own application quit interception at the app root so mounted editors never
   // race on global quitRequest state or call Application.quit() out of turn.
-  Application.setQuitRequestOptions({ mainWindowClose: true });
   const offQuitRequest = Application.on("quitRequest", () => {
     if (!preview && !system.keepSessionsOnQuit()) {
       void system.quitAndCloseAllSessions();
       return;
     }
     if (store.requestAppQuit()) Application.quit();
+    else system.focusWindow();
   });
 
   const offQuit = Application.on("quit", async () => {
@@ -83,9 +100,13 @@ export function installPersistenceSync(options: {
       clearTimeout(saveTimer);
       saveTimer = undefined;
     }
+    if (isMac && !preview) {
+      win.set({ closeOnPress: true });
+    }
+    offClosePress();
     offClose();
+    offReopen();
     offQuitRequest();
-    Application.setQuitRequestOptions({ mainWindowClose: false });
     Application.setQuitMode("platform");
     offQuit();
   });

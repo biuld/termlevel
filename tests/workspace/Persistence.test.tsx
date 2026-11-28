@@ -438,3 +438,38 @@ test("macOS system settings persist through the System page and close all sessio
     expect(doc.keepSessionsOnQuit).toBe(false);
   } finally { restored.dispose(); }
 });
+
+test("closing the macOS user window hides it without quitting the app host and reopen restores it", async () => {
+  let activated = 0;
+  const app = await open("./fixtures/RestoreFixture.tsx", {
+    ...options,
+    modules: {
+      "termlevel/native": {
+        "Runtime.previewMode": false,
+        "Runtime.activateApp": async () => { activated += 1; },
+        "Sessions.shutdown": () => {},
+        "Sessions.settled": () => true,
+      },
+    },
+    storage: { workspace: JSON.stringify({ version: 1 }) },
+  });
+  try {
+    await app.press("id:empty-new-terminal");
+    await app.waitFor("id:terminal-session-1");
+    expect(app.window("main").state()?.visible).toBe(true);
+
+    await app.window("main").pressClose();
+    await app.waitUntil(() => app.window("main").state()?.visible === false);
+    expect(app.quit()).toBe(false);
+    expect(app.windowIds()).toEqual(["main"]);
+
+    await app.reopen();
+    await app.waitUntil(() => app.window("main").state()?.visible === true);
+    expect(activated).toBe(1);
+    expect(app.windowIds()).toEqual(["main"]);
+    await app.waitFor("id:terminal-session-1");
+
+    await app.quitRequest();
+    await app.waitUntil(() => app.quit());
+  } finally { app.dispose(); }
+});
