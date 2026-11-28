@@ -32,6 +32,7 @@
 | 2026-11-24 | macOS system notifications |
 | 2026-11-24 | System banners replace the in-app toast |
 | 2026-11-29 | Multi-host SSH transport, Settings → Hosts, and group hostId binding |
+| 2026-11-29 | Workspace engine hardening, P0 search, P1 remote file ops, and P3 watcher multiplexing & diagnostics |
 
 ## 2026-11-12 · Sidebar surface and hierarchy adjustment
 
@@ -540,3 +541,24 @@ Based on commits `568a260`, `fda15b7`, and `e665a73` on `master` (macOS arm64, R
 ### Native automation and manual GUI acceptance
 
 - Native macOS AppKit automation (`./scripts/test-native ...`), real cross-machine SSH connections over `ssh -T ... termleveld proxy`, SSH host key / `ssh-agent` prompts, and manual GUI acceptance of remote terminal latency and reconnect UX were not exercised and remain unverified.
+
+## 2026-11-29 · Workspace engine hardening, P0 search, P1 remote file ops, and P3 watcher multiplexing & diagnostics
+
+Based on commits `baa1b6f`, `98e470e`, `375285d`, and `70c2590` on `master` (macOS arm64, Rust/Cargo 1.99.0, NSH 0.7.2).
+
+- **Engine fixes (`baa1b6f`):** per-request cancellation in `search/` (drop-triggered without cross-client interference), non-blocking Tokio watch coalescing and server-streaming `GitDiscoveryService.Watch`, combined `--raw --numstat -z` commit inspection + `GitService.CommitFileDiff`, atomic sibling-temp-file saves preserving Unix permissions, and omission of redundant text echo on `FilesService.Save` wire responses.
+- **P0 search (`98e470e`):** gitignore-aware fuzzy path search (`FileSearchService.QueryPaths` with short-lived per-root cache and UTF-16 ranges) wired into Search Everywhere (`ui/search/`), `include_globs` / `exclude_globs` overrides, and `FileSearchService.QueryStream`.
+- **P1 remote ergonomics & file ops (`375285d`):** `FilesService.{HomeDir,ListAbsolute,Stat,StatAbsolute,ReadRange,ReadRangeAbsolute,ReadBytesStream,ReadBytesAbsoluteStream,CreateFile,CreateDir,Rename,Delete}`, streaming remote preview fetches, and `FilesPanel` New file / New folder / Rename / remote Delete dialogs (`ui/files/FilesPanel/FileOpDialogs.tsx`).
+- **P3 watcher multiplexing, cross-platform & diagnostics (`70c2590`):** process-wide shared OS watcher multiplexer (`crates/termlevel-workspace/src/fs_watch/multiplexer.rs`) with strict `OS_WATCHER -> DISPATCH_TABLE` lock ordering, Windows `notify` + `taskkill` process-tree cleanup, Linux `inotify` limit error classification, `WorkspaceLifecycleService.GetDiagnostics`, and `termleveld status` workspace reporting.
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `cargo test -p termlevel-workspace`: **82/82 passed, 0 failed** (including concurrent search isolation, glob filters, streaming search, fuzzy path ranking/UTF-16, atomic save permission preservation, confined create/rename/delete/stat, UTF-8 range alignment & chunked byte streaming, combined `--raw --numstat -z`, `commit_file_diff`, discovery `watch_next`, shared watcher multiplexer refcounting, path boundaries, and `WorkspaceHost::diagnostics`).
+- `./scripts/nsh build` and `./scripts/nsh check`: passed.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **447/447 passed, 0 failed** across all Rust crates, `termleveld` daemon + SSH stdio proxy integration suites, real-PTY terminal suites, `tests/workspace/Search.test.tsx` (11/11 including fuzzy file name search), and `tests/files/FileOps.test.tsx` (1/1).
+
+### Native automation and manual GUI acceptance
+
+- Native macOS AppKit automation (`./scripts/test-native ...`), manual GUI acceptance of Search Everywhere fuzzy file-name opening and Files create/rename/delete dialogs, live Linux `inotify` exhaustion tests, Windows builds/execution, and multi-machine SSH acceptance remain unverified.

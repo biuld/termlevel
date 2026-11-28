@@ -6,8 +6,9 @@ Search Everywhere finds open terminals and their retained output across the work
 
 - Terminals match their title, live working directory and group, ignoring case, across every group.
 - Output matches literal text in the retained buffer of every open terminal, including hidden panes. The search scans only while a session's primary screen is active. The active-screen Ghostty ABI skips sessions currently in the alternate screen or holding a synchronized update and marks that result partial.
-- File contents match the selected group's directory, using the same root as Files. Results open in the Files editor at the line and column.
-- Search does not index the tree, replace text, or search file names, symbols or actions yet. File contents are group-scoped; terminal results are workspace-wide. It keeps query and output excerpts in memory.
+- File names match the selected group's directory via fuzzy path scoring (`FileSearchService.QueryPaths`), respecting `.gitignore` and returning UTF-16 highlight ranges over relative paths. Selecting a path hit opens the file in the Files editor at line 1, column 1.
+- File contents match the selected group's directory, using the same root as Files, with optional `include_globs` / `exclude_globs` overrides and streaming delivery (`FileSearchService.QueryStream`). Results open in the Files editor at the line and column.
+- Search does not replace text or search symbols or actions yet. File name and content searches are group-scoped; terminal results are workspace-wide. It keeps query, short-lived per-root path cache (5 s TTL, max 8 roots) and output excerpts in memory.
 - Terminal results work in preview and without a group. Output works without a group in real sessions. File results require a selected group and a file search transport.
 
 ## Data path
@@ -16,15 +17,19 @@ Search Everywhere finds open terminals and their retained output across the work
 TSX SearchPanel
   terminal query ── workspace tabs ── title, live cwd, group, resolved status (synchronous)
   output query ─── 150 ms debounce ── Rust OutputSearch → retained grids
-  file query ───── 150 ms debounce ── src/search/ ── gRPC FileSearchService.Query ── termleveld (termlevel-workspace)
-                                                                                      isolated Tokio blocking pool
-                                                                                      admission: two concurrent tasks
-                                                                                      ignore::WalkBuilder
-                                                                                        .gitignore, hidden, max file size
-                                                                                      grep-regex matcher per line
-                                                                                      grep-searcher line scan per file
-                                                                                      ▼
-                                                                            SearchResults { matches, files, truncated, timed_out }
+  file path query ─ 150 ms debounce ── src/search/ ── gRPC FileSearchService.QueryPaths ── termleveld (termlevel-workspace)
+                                                                                           2-slot path admission pool
+                                                                                           short-lived per-root path cache (5 s TTL)
+                                                                                           fuzzy subsequence scorer + UTF-16 ranges
+  file query ───── 150 ms debounce ── src/search/ ── gRPC FileSearchService.{Query,QueryStream} ── termleveld (termlevel-workspace)
+                                                                                       isolated Tokio blocking pool
+                                                                                       admission: two concurrent tasks
+                                                                                       ignore::WalkBuilder + glob overrides
+                                                                                         .gitignore, hidden, max file size
+                                                                                       grep-regex matcher per line
+                                                                                       grep-searcher line scan per file
+                                                                                       ▼
+                                                                             SearchResults { matches, files, truncated, timed_out }
 
   rows = terminals, then output and file matches
   Enter on a terminal ── store.select(id)
@@ -99,7 +104,7 @@ An output result carries an opaque ID and its session ID. Rust maps the ID to a 
 | One output logical-line segment | 16 physical rows |
 | Mixed view | Up to 4 results per source before the link to its full view |
 
-A process-wide generation token marks the newest file query; older walks stop at their next file or match and their results are ignored by the panel. The panel also ignores a file response whose request is no longer the newest. Reaching a match, file or time bound sets `truncated` or `timed_out`; the status line reports the partial result. Terminal filtering is synchronous. Terminal output has an independent generation and reports a partial scan when its bounds or current screen availability leave results uncovered.
+Each file content or path search carries its own per-request cancellation token (`Arc<AtomicBool>`): dropping the async gRPC future or stream receiver cancels that walk promptly without cancelling independent concurrent searches from other windows or clients. The panel also ignores a file response whose request is no longer the newest. Reaching a match, file or time bound sets `truncated` or `timed_out`; the status line reports the partial result. Terminal filtering is synchronous. Terminal output has an independent generation and reports a partial scan when its bounds or current screen availability leave results uncovered.
 
 ## Double Shift
 
