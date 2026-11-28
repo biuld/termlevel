@@ -32,7 +32,7 @@ Record new Files evidence in [files.md](files.md). Record new Search evidence in
 
 ## Environment
 
-The log began on 2026-11-11 on macOS arm64 with Rust/Cargo 1.99.0 and NSH 0.5.0 (`f4d68f7`). The original preface also stated that new records appear at the end of the log. The project now pins NSH 0.7.1. Individual entries name the toolchain, archive override and revision actually used; do not assume they share one environment.
+The log began on 2026-11-11 on macOS arm64 with Rust/Cargo 1.99.0 and NSH 0.5.0 (`f4d68f7`). The original preface also stated that new records appear at the end of the log. The project now pins NSH 0.7.2. Individual entries name the toolchain, archive override and revision actually used; do not assume they share one environment.
 
 Generated logs and screenshots referenced by entries live under `artifacts/`, which is ignored by git. Treat missing artifacts as missing evidence, not as a pass.
 

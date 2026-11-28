@@ -85,3 +85,22 @@ Uncommitted changes on `4b49c56`, including the separate link-hover fix. The com
 ### Native and manual acceptance
 
 See the [Git](git.md), [terminal](terminal.md), and [workspace](workspace.md) entries for AppKit automation and manual coverage.
+
+## 2026-11-28 · NSH 0.7.1 → 0.7.2 upgrade
+
+Uncommitted changes on `0c9716f`. `Cargo.toml`, `scripts/bootstrap` and `scripts/nsh` move the CLI and every `nsh-*` crate from 0.7.1 to 0.7.2; no Rust or TSX source change was required. `cargo update -p nsh-core -p nsh-base -p nsh-platform-macos` moved `nsh-base`, `nsh-core`, `nsh-engine`, `nsh-macros`, `nsh-platform-apple`, `nsh-platform-macos` and `nsh-updater` to 0.7.2 in `Cargo.lock`.
+
+### Commands and tests
+
+- `./scripts/bootstrap` downloaded `nsh-macos-arm64.tar.gz`, its SHA-256 matched, and the installed CLI reports `nsh 0.7.2 (0c29b5e)`.
+- `./scripts/nsh check` and `./scripts/nsh build` exited 0. The build regenerated `.nsh/types/nsh/desktop.d.ts` and still emits the Grok SVG `foreignObject` warning.
+- `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `git diff --check`, and `sh -n scripts/nsh scripts/bootstrap` passed.
+- `./scripts/nsh test --junit artifacts/nsh-0.7.2-clean.xml` passed 402/402 in 2 minutes 30 seconds; log `artifacts/nsh-0.7.2-clean.log`. One `a call into Rust failed: termlevel_native::session_view::SessionTerminal has no ref of this method's type` warning remains in the passing macOS window-close case; whether it is new in 0.7.2 was not determined.
+
+### Development-host environment
+
+The first test run, `artifacts/nsh-0.7.2.log` with `artifacts/nsh-0.7.2.xml`, reported 365 passed and 37 failed. Every failure traced to `Refusing recursive daemon spawn inside daemon child process`: the command was launched from a terminal inside the Termlevel app, whose shell inherits `TERMLEVEL_DAEMON_CHILD=1` from `termleveld`, so each test's isolated daemon spawn was refused. The same command with `env -u TERMLEVEL_DAEMON_CHILD` passed. This is a pre-existing environment interaction, not a 0.7.2 regression; the failed run is kept as evidence.
+
+### Not covered
+
+NSH native automation (`./scripts/test-native`) and manual GUI acceptance were not run for this upgrade. The release's macOS timer fix and the Windows-only fixes were not exercised.
