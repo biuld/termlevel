@@ -16,6 +16,7 @@ export function SearchPanel(props: {
   groupId: string;
   root: string;
   groupTitle: string;
+  hostLabel?: string;
   transport?: SearchTransport;
   output?: OutputTransport;
   describeTerminal: (id: string) => TerminalHit | undefined;
@@ -45,6 +46,7 @@ export function SearchPanel(props: {
   let input: InputRef | null = null;
   cleanup(() => { disposed = true; });
 
+  const groupLabel = () => props.hostLabel ? `${props.groupTitle} · ${props.hostLabel}` : props.groupTitle;
   const fileSearch = () => !!props.groupId && !!props.transport && !!props.root;
   const pathSearch = () => fileSearch() && !!props.transport?.queryPaths;
   const fileScope = computed(() => scope() === "all" || scope() === "files");
@@ -113,7 +115,7 @@ export function SearchPanel(props: {
       const shown = mixed ? hits.slice(0, ALL_LIMIT) : hits;
       if (shown.length || pathHits.error()) {
         const note = pathHits.error() || String(shown.length);
-        header("paths", `File names · ${props.groupTitle}`, note);
+        header("paths", `File names · ${groupLabel()}`, note);
       }
       for (let index = 0; index < shown.length; index++) {
         const match = shown[index];
@@ -128,7 +130,7 @@ export function SearchPanel(props: {
       const shown = mixed ? previewRows(groups, ALL_LIMIT) : [...groups.values()].flat();
       if (shown.length || file.pending() || file.error()) {
         const note = file.error() || (file.pending() ? "Searching…" : String(shown.length));
-        header("files", `Files · ${props.groupTitle}`, note);
+        header("files", `Files · ${groupLabel()}`, note);
       }
       let previousPath: string | undefined;
       for (const { match, index } of shown) {
@@ -199,7 +201,7 @@ export function SearchPanel(props: {
   ];
   cleanup(() => unbind.forEach((remove) => remove()));
 
-  const groupSuffix = () => fileSearch() && fileScope() ? ` · ${props.groupTitle}` : "";
+  const groupSuffix = () => fileSearch() && fileScope() ? ` · ${groupLabel()}` : "";
   const status = computed(() => {
     if (openError()) return openError();
     if (scope() === "output" && !props.output) return "Terminal output is unavailable in preview.";

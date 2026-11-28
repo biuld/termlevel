@@ -63,9 +63,10 @@ export function TerminalResultRow(props: {
     return [current?.app, current?.detail, current?.pendingCount ? `+${current.pendingCount} pending` : ""]
       .filter(Boolean).join(" · ");
   };
+  const groupContext = () => props.hit.host ? `${props.hit.group} · ${props.hit.host}` : props.hit.group;
   const runtime = () => [status()?.label, idleTerminalAgent(status())?.name, progress()?.label, task()]
     .filter(Boolean).join(" · ");
-  const summary = () => [props.hit.title, props.hit.group, props.hit.cwd, status()?.label, idleTerminalAgent(status())?.name, progress()?.label, task()]
+  const summary = () => [props.hit.title, groupContext(), props.hit.cwd, status()?.label, idleTerminalAgent(status())?.name, progress()?.label, task()]
     .filter(Boolean);
   return <ResultButton testID={`search-terminal-${props.hit.id}`} open={props.open} active={props.active}
     label={summary().join(", ")}
@@ -77,13 +78,13 @@ export function TerminalResultRow(props: {
     <View class="min-w-0 flex-1 flex-col gap-0.5">
       <Type role="body" class="font-semibold" lines={1}>{markField(props.hit.title, props.query)}</Type>
       <Type role="caption" lines={1} overflow="ellipsis-middle">
-        {markField(activity() ? `${props.hit.group} · ${props.hit.cwd}` : props.hit.cwd, props.query)}
+        {markField(activity() ? `${groupContext()} · ${props.hit.cwd}` : props.hit.cwd, props.query)}
       </Type>
     </View>
     <View class="min-w-0 flex-col items-end gap-0.5" style={{ width: "34%", maxWidth: 180 }}>
       <Text class="w-full text-right text-(length:--text-caption) font-semibold"
         style={{ fontFamily: interfaceFont(), lineHeight: token("leading-caption"), numberOfLines: 1, color: activityColor() }}>
-        {activity() || markField(props.hit.group, props.query)}
+        {activity() || markField(groupContext(), props.query)}
       </Text>
       <If when={activity() && task()}>
         <Type role="caption" class="w-full text-right" lines={1}>{task()}</Type>
@@ -193,6 +194,7 @@ export function PathResultRow(props: { match: PathMatch; index: number; active: 
 }
 
 export function OutputResultRow(props: { hit: OutputMatch; terminal: TerminalHit; active: boolean; open: () => void }) {
+  const detail = () => props.terminal.host ? `${props.terminal.group} · ${props.terminal.host}` : props.terminal.group;
   return <ContentResult testID={`search-output-${props.hit.id}`} icon="output" active={props.active} open={props.open}
-    source={props.terminal.title} detail={props.terminal.group} text={props.hit.text} ranges={props.hit.ranges} />;
+    source={props.terminal.title} detail={detail()} text={props.hit.text} ranges={props.hit.ranges} />;
 }

@@ -115,9 +115,9 @@ An inset search field at the shared toolbar height uses the title text role. It 
 
 | Source | Main line | Context | Return |
 |---|---|---|---|
-| Terminals | Title, with the matching title, path or group text highlighted | Group and live directory, with resolved status, task detail and progress at the right when reported | Switch to the terminal |
-| Files | Monospace excerpt with highlighted matches | File name and relative path, with the line number at the right. In the Files scope, multiple matches from one file share a heading | Open the file at the matched line and column |
-| Output | Monospace excerpt with highlighted matches | Terminal and group. Matches from the same terminal stay together, newest first | Switch to that terminal and highlight the exact hit |
+| Terminals | Title, with the matching title, path, group or remote host highlighted | Group (with remote host label when applicable) and live directory, with resolved status, task detail and progress at the right when reported | Switch to the terminal |
+| Files | Monospace excerpt with highlighted matches | File name and relative path, with the line number at the right. Section headings and status include the remote host label when the current group targets SSH; in the Files scope, multiple matches from one file share a heading | Open the file at the matched line and column |
+| Output | Monospace excerpt with highlighted matches | Terminal and group (with remote host label when applicable). Matches from the same terminal stay together, newest first | Switch to that terminal and highlight the exact hit |
 
 The 46 pt result row fits the shared body and caption text roles. Excerpts start near the match so long indentation and prefixes leave room for the keyword. Result icons sit on outlined tiles with their own surface. Neutral glyphs, the search and close icons, and the keycaps use the search contrast tokens. The selected row uses a tinted fill and border with a Return keycap. Selectable rows follow the arrow keys and Page Up or Page Down. Arriving results or OSC 7501 updates preserve the selected result. Terminal results share the sidebar's status icon, including idle agent icons, pinned glyphs and working motion. The indicator respects Reduce Motion. Working status and normal progress follow the tab group's color, with the primary accent for ungrouped terminals. Approval, completion and failure keep the OSC status palette. The footer reports matches and scan limits. Press Escape or click outside to dismiss.
 

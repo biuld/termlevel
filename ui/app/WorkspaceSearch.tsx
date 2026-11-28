@@ -19,12 +19,23 @@ export function WorkspaceSearch(props: {
   const store = props.store;
   // Freeze scan order for this panel. OSC metadata updates do not restart a query.
   const sessionIds = [...new Set([...store.recentTerminals(), ...store.tabs().map(tab => tab.id)])];
+  const hostLabelForId = (hostId?: string): string | undefined => {
+    if (!hostId || hostId === "local") return undefined;
+    return store.settings.hosts().find((host) => host.id === hostId)?.label ?? hostId;
+  };
+  const terminalHostId = (tabId: string, groupHostId?: string): string | undefined => {
+    const sep = tabId.indexOf("::");
+    if (sep > 0) return tabId.slice(0, sep);
+    return groupHostId && groupHostId !== "local" ? groupHostId : undefined;
+  };
   const describeTerminal = (id: string): TerminalHit | undefined => {
     const tab = store.tab(id);
     if (!tab) return;
+    const groupObj = tab.groupId ? store.group(tab.groupId) : undefined;
     return {
       id, title: tab.title, group: store.groupTitle(tab.groupId), cwd: tab.liveCwd ?? tab.cwd,
-      groupColor: tab.groupId ? store.group(tab.groupId)?.color ?? "purple" : undefined,
+      host: hostLabelForId(terminalHostId(id, groupObj?.hostId)),
+      groupColor: tab.groupId ? groupObj?.color ?? "purple" : undefined,
       status: tab.status, pinned: tab.pinned,
     };
   };
@@ -32,7 +43,7 @@ export function WorkspaceSearch(props: {
     const needle = query.trim().toLowerCase();
     const hits = sessionIds.flatMap(id => describeTerminal(id) ?? []);
     if (!needle) return hits.slice(0, 8);
-    return hits.filter(hit => [hit.title, hit.cwd, hit.group].some(field => field.toLowerCase().includes(needle)))
+    return hits.filter(hit => [hit.title, hit.cwd, hit.group, hit.host ?? ""].some(field => field.toLowerCase().includes(needle)))
       .sort((a, b) => Number(b.title.toLowerCase() === needle) - Number(a.title.toLowerCase() === needle))
       .slice(0, 20);
   };
@@ -59,6 +70,7 @@ export function WorkspaceSearch(props: {
   };
   return <SearchPanel groupId={group()}
     root={store.group(group())?.cwd ?? ""} groupTitle={store.groupTitle(group() || null)}
+    hostLabel={hostLabelForId(groupHostId())}
     transport={searchTransport()}
     output={output} describeTerminal={describeTerminal}
     windowHeight={props.windowHeight} windowWidth={props.windowWidth}

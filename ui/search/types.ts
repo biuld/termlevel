@@ -21,6 +21,7 @@ export interface TerminalHit {
   title: string;
   group: string;
   cwd: string;
+  host?: string;
   groupColor?: GroupColor;
   pinned?: boolean;
   status?: TerminalStatusInfo;

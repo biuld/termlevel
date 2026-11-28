@@ -224,3 +224,89 @@ test("Sidebar HOSTS footer reflects live status and toggles manual connect / dis
     expect(calls).toEqual(["connect:mac-studio", "disconnect:mac-studio", "connect:build-box"]);
   } finally { app.dispose(); }
 });
+
+test("Search Everywhere distinguishes remote host labels in terminals, output, and file headers", async () => {
+  const app = await open("./fixtures/RestoreFixture.tsx", {
+    ...options,
+    storage: {
+      workspace: JSON.stringify({
+        version: 1,
+        groups: [
+          { id: "group-remote", title: "api", cwd: "~/remote/api", color: "blue", collapsed: false, hostId: "mac-studio" },
+          { id: "group-local", title: "api", cwd: "~/local/api", color: "green", collapsed: false },
+        ],
+        tabs: [
+          { id: "mac-studio::s1", title: "cargo", groupId: "group-remote", pinned: false, cwd: "~/remote/api", customTitle: true },
+          { id: "s2", title: "zsh", groupId: "group-local", pinned: false, cwd: "~/local/api", customTitle: true },
+        ],
+        activeId: "mac-studio::s1",
+        workspaceKey: "group-remote",
+      }),
+      settings: JSON.stringify({
+        version: 1,
+        hosts: [
+          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", port: null, remoteBin: null, socket: null },
+        ],
+      }),
+    },
+    modules: {
+      "termlevel/native": {
+        "Runtime.previewMode": false,
+        "Hosts.list": () => [
+          { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 1, sessionCount: 1, capabilities: [], error: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", state: "connected", daemonVersion: "0.1.0", daemonPid: 2, sessionCount: 1, capabilities: [], error: null },
+        ],
+        "Hosts.upsert": () => {},
+        "Hosts.remove": () => {},
+        "Search.queryPaths": async () => ({
+          matches: [{ path: "src/server.rs", score: 100, ranges: [{ start: 4, end: 10 }] }],
+          truncated: false,
+        }),
+        "Search.query": async () => ({
+          matches: [{ path: "src/server.rs", line: 12, column: 1, text: "fn server() {}", ranges: [{ start: 3, end: 9 }] }],
+          files: 1,
+          truncated: false,
+          timedOut: false,
+        }),
+        "OutputSearch.query": async (ids: string[]) => ({
+          matches: ids
+            .filter((id) => id.startsWith("mac-studio::"))
+            .map((sessionId) => ({
+              id: "out-remote-1",
+              sessionId,
+              text: "server listening on :8080",
+              ranges: [{ start: 0, end: 6 }],
+            })),
+          partial: false,
+        }),
+        "OutputSearch.cancel": () => {},
+      },
+    },
+  });
+
+  try {
+    await app.waitFor("id:group-host-badge-group-remote");
+    await app.press("id:search-files");
+    await app.waitFor("id:search-panel");
+
+    // Empty query shows remote terminal with "<group> · <host>".
+    await app.waitFor("text:api · Mac Studio");
+
+    // Querying file/output shows remote host label on headers, status, and output row.
+    await app.type("id:search-files-query", "server");
+    await app.waitFor("text:File names · api · Mac Studio");
+    await app.waitFor("text:Files · api · Mac Studio");
+    await app.waitFor("id:search-output-out-remote-1");
+    expect(app.texts()).toContain("· api · Mac Studio");
+
+    // Searching by host name matches the remote terminal without matching the local one.
+    await app.press("id:search-close");
+    await app.waitUntil(() => !app.shows("id:search-panel"));
+    await app.press("id:search-files");
+    await app.waitFor("id:search-panel");
+    await app.type("id:search-files-query", "Mac Studio");
+    await app.waitFor("id:search-panel >> text:cargo");
+    expect(app.shows("id:search-panel >> text:zsh")).toBe(false);
+    expect(app.shows("text:1 terminal · api · Mac Studio")).toBe(true);
+  } finally { app.dispose(); }
+});
