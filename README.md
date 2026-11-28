@@ -120,6 +120,7 @@ The application bundle is written to `.nsh/out` by default; pass `--out` to choo
 | Action | macOS shortcut |
 |---|---|
 | New terminal | ⌘T |
+| Refresh workspace | ⌘R |
 | Close current terminal | ⌘W |
 | Split right / down | ⌘D / ⌘⇧D |
 | Focus adjacent pane | ⌘⌥ + arrow key |

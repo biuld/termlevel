@@ -1,6 +1,8 @@
 import { cleanup, computed, effect, signal, untracked } from "nsh";
 import type { GitRepoStatus, GitTransport } from "../../git/git-types";
+import { createTrailingDebounce } from "../../shared/async";
 import { errorMessage, pathDirname } from "../../shared/format";
+import type { AsyncWatchHandle } from "../../shared/watch";
 import { emptyGitOverlay, startGitStatus, type GitOverlay } from "../git-status";
 import { buildFileTree, type FileTree } from "../tree";
 import type { DirectoryListing, FilesTransport } from "../types";
@@ -41,9 +43,18 @@ export function createDirectoryTreeController(input: {
   let lastIgnoreKey = "";
   let refreshGit = () => {};
   let applyExternalGitStatus = (_repo: GitRepoStatus | null) => {};
+  let dirWatch: AsyncWatchHandle | null = null;
   let seenScope = "";
   let alive = true;
-  cleanup(() => { alive = false; });
+  const debouncedLocalGit = createTrailingDebounce(300, () => {
+    if (!alive) return;
+    if (input.gitPaused()) input.onRefreshExternalGit();
+    else refreshGit();
+  });
+  cleanup(() => {
+    alive = false;
+    debouncedLocalGit.cancel();
+  });
 
   const tree = computed<FileTree>(() =>
     buildFileTree(listings(), input.expanded(), input.showHidden(), watchNotes(), gitMarks(), ignoredPaths()),
@@ -102,7 +113,8 @@ export function createDirectoryTreeController(input: {
     }
   }
 
-  function refresh() {
+  function refresh(options?: { refreshGit?: boolean }) {
+    dirWatch?.ensureAlive();
     pendingListings = {};
     verifiedTabs.clear();
     listings.set({});
@@ -112,8 +124,14 @@ export function createDirectoryTreeController(input: {
     input.onInvalidateAllBuffers();
     rootError.set("");
     for (const directory of ["", ...input.expanded()]) void load(directory);
-    if (input.gitPaused()) input.onRefreshExternalGit();
-    else refreshGit();
+    if (options?.refreshGit !== false) {
+      if (input.gitPaused()) input.onRefreshExternalGit();
+      else refreshGit();
+    }
+  }
+
+  function refreshGitStatus() {
+    if (!input.gitPaused()) refreshGit();
   }
 
   function reloadDirectory(directory: string) {
@@ -242,7 +260,7 @@ export function createDirectoryTreeController(input: {
     const root = input.root();
     const transport = input.transport();
     if (!transport) return;
-    const stop = startDirectoryWatch({
+    const handle = startDirectoryWatch({
       transport,
       root: () => root,
       expanded: input.expanded,
@@ -255,7 +273,7 @@ export function createDirectoryTreeController(input: {
         }
         ignoreRefreshTick.update((tick) => tick + 1);
         if (input.gitPaused()) input.onRefreshExternalGit();
-        else refreshGit();
+        else debouncedLocalGit.trigger();
       },
       onFailures: (notes) => {
         const next: Record<string, string> = {};
@@ -263,7 +281,11 @@ export function createDirectoryTreeController(input: {
         watchNotes.set(next);
       },
     });
-    cleanup(stop);
+    dirWatch = handle;
+    cleanup(() => {
+      if (dirWatch === handle) dirWatch = null;
+      handle.stop();
+    });
   });
 
   return {
@@ -272,6 +294,7 @@ export function createDirectoryTreeController(input: {
     ignoredPaths,
     rootError,
     refresh,
+    refreshGitStatus,
     reloadDirectory,
     ensureDirectory,
     hasListing,

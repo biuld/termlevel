@@ -1,5 +1,7 @@
-import { startAsyncWatch } from "../shared/watch";
+import { startAsyncWatch, type AsyncWatchHandle } from "../shared/watch";
 import type { FilesTransport, WatchNote } from "./types";
+
+const NOOP_WATCH: AsyncWatchHandle = { stop: () => {}, ensureAlive: () => {} };
 
 /** Event-driven expanded-directory watch. Missing transport methods leave refresh manual. */
 export function startDirectoryWatch(input: {
@@ -9,9 +11,9 @@ export function startDirectoryWatch(input: {
   active?: () => boolean;
   onChanged: (directories: string[]) => void;
   onFailures: (notes: WatchNote[]) => void;
-}): () => void {
+}): AsyncWatchHandle {
   const { watchOpen, watchSet, watchNext, watchClose } = input.transport;
-  if (!watchOpen || !watchSet || !watchNext || !watchClose) return () => {};
+  if (!watchOpen || !watchSet || !watchNext || !watchClose) return NOOP_WATCH;
   return startAsyncWatch({
     open: watchOpen,
     set: (id) => watchSet(id, input.root(), ["", ...input.expanded()]),
@@ -31,9 +33,9 @@ export function startOpenFileWatch(input: {
   paths: () => readonly string[];
   active?: () => boolean;
   onChanged: (paths: string[]) => void;
-}): () => void {
+}): AsyncWatchHandle {
   const { fileWatchOpen, fileWatchSet, fileWatchNext, fileWatchClose } = input.transport;
-  if (!fileWatchOpen || !fileWatchSet || !fileWatchNext || !fileWatchClose) return () => {};
+  if (!fileWatchOpen || !fileWatchSet || !fileWatchNext || !fileWatchClose) return NOOP_WATCH;
   return startAsyncWatch({
     open: fileWatchOpen,
     set: (id) => fileWatchSet(id, input.root(), [...input.paths()]),

@@ -20,15 +20,15 @@ test("the overview renders Git changes, a clean tree, no repository and an old G
   await app.waitUntil(() => app.texts().some((text) => text.includes("staged-diff")));
 
   await app.press("id:mode-clean");
-  await app.press("id:dashboard-refresh");
+  await app.press("id:fixture-refresh");
   await app.waitFor("text:Working tree clean.");
 
   await app.press("id:mode-norepo");
-  await app.press("id:dashboard-refresh");
+  await app.press("id:fixture-refresh");
   await app.waitFor("text:No Git working tree in this folder.");
 
   await app.press("id:mode-old");
-  await app.press("id:dashboard-refresh");
+  await app.press("id:fixture-refresh");
   await app.waitFor("text:Git 2.17.1 is too old. Termlevel needs Git 2.20 or newer.");
   expect(app.shows("id:dashboard")).toBe(true);
   app.dispose();

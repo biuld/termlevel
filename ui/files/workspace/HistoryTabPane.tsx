@@ -29,8 +29,6 @@ export function HistoryTabToolbar(props: {
           h.state.searchOpen.set(true);
         }
       }} />
-    <IconButton icon="refresh" label="Refresh history" testID="history-tab-refresh" tooltipPlacement="bottom"
-      onPress={() => props.history()?.data.refresh()} />
     <IconButton icon="sidebarRight" label={props.inspectorOpen() ? "Hide commit inspector" : "Show commit inspector"}
       testID="history-toggle-inspector" tooltipPlacement="bottom" selected={props.inspectorOpen()}
       onPress={props.onToggleInspector} />

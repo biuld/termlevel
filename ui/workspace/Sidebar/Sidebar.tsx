@@ -32,6 +32,7 @@ export function Sidebar(props: {
   indicator: () => WorkingIndicatorKind;
   tabDropAction: Signal<TabDropAction>;
   preview?: boolean;
+  hostRefreshTick?: () => number;
   notify?: (level: "info" | "success" | "error", title: string, body: string) => void;
 }) {
   const store = props.workspace;
@@ -187,6 +188,7 @@ export function Sidebar(props: {
       store={store}
       expanded={props.expanded}
       preview={props.preview ?? false}
+      refreshTick={props.hostRefreshTick}
       onManageHosts={actions.manageHosts}
       notify={props.notify}
     />

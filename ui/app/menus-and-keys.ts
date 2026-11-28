@@ -11,13 +11,17 @@ export function installMenusAndKeys(options: {
   openCurrentFiles: () => void;
   openSearch: () => void;
   openFindInTerminal: () => void;
+  refreshWorkspace: () => void;
 }) {
-  const { store, actions, system, openCurrentFiles, openSearch, openFindInTerminal } = options;
+  const { store, actions, system, openCurrentFiles, openSearch, openFindInTerminal, refreshWorkspace } = options;
   const terminalAction = (action: () => void) => () => { if (!store.inputBlocked()) action(); };
 
   // Application shortcuts use Command on macOS, preserving shell Control keys.
   const shortcuts: Record<string, () => void> = {
     "mod+t": actions.newTerminal,
+    "mod+r": () => {
+      if (!store.inputBlocked() || store.filesShowing() || store.editorShowing()) refreshWorkspace();
+    },
     "mod+s": () => {
       if (store.editorShowing() || store.filesShowing()) store.editorActions.save();
     },
@@ -89,6 +93,7 @@ export function installMenusAndKeys(options: {
       ] },
       { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
       { label: "View", submenu: [
+        { label: "Refresh workspace", shortcut: "mod+r", onSelect: refreshWorkspace },
         { label: "Toggle sidebar", shortcut: "mod+b", onSelect: shortcuts["mod+b"] },
         { label: "Find a terminal…", shortcut: "mod+k", onSelect: actions.search },
         { label: "Find in terminal…", shortcut: "mod+f", onSelect: openFindInTerminal },

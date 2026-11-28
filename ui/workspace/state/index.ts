@@ -22,6 +22,7 @@ export interface EditorCommandTarget {
   find(): void;
   closeActiveTab(): void;
   toggleTree?(): void;
+  refresh?(): void | Promise<void>;
 }
 
 export function createWorkspace(transport?: SessionTransport, options: WorkspaceOptions = {}) {
@@ -57,6 +58,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     find: () => activeEditorTarget?.find(),
     closeActiveTab: () => activeEditorTarget?.closeActiveTab(),
     toggleTree: () => activeEditorTarget?.toggleTree?.(),
+    refresh: () => activeEditorTarget?.refresh?.(),
   };
   const filesShowing = computed(() => !!fileViews.files()[workspaceKey()]?.showing);
   const activeGitView = computed<GitView | null>(() => {

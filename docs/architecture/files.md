@@ -155,14 +155,14 @@ A separate open-file watch subscription (`fileWatchOpen` / `fileWatchSet` / `fil
 
 Access events and metadata-only modifications are ignored so listing a directory does not loop. Other events, and rescan events, mark the owning targets due inside a Tokio-managed coalescing window (200 ms for directories, 150 ms for open files; first deadline retained) and wake `watchNext` / `fileWatchNext` asynchronously with zero JS polling timers while idle. Events arriving while the application or surface is inactive are buffered in TSX and flushed immediately on return to foreground.
 
-A failed `watch` call puts "This folder cannot be watched." on that directory. If the watcher itself cannot be created, every requested directory reports "Directory watching is unavailable." Messages appear as disabled state rows, and manual Refresh remains available. Collapsing a directory drops its watch when the set is re-armed; closing Files closes the subscription; deleting the group forgets the state. On other platforms the install call reports watching unavailable and only manual refresh is effective.
+A failed `watch` call puts "This folder cannot be watched." on that directory. If the watcher itself cannot be created, every requested directory reports "Directory watching is unavailable." Messages appear as disabled state rows, and manual global Refresh remains available. Triggering manual Refresh re-arms only failed or disconnected `WatchDirs`/`WatchFiles` streams without tearing down healthy subscriptions, and file/directory watch pushes trigger a 300 ms trailing-debounced Git status/diff refresh. Collapsing a directory drops its watch when the set is re-armed; closing Files closes the subscription; deleting the group forgets the state. On other platforms the install call reports watching unavailable and only manual refresh is effective.
 
 ## Actions
 
 | Action | Behavior |
 |---|---|
 | Locate active file / Reveal in Files | Opens the Files sidebar if hidden or in another mode, enables hidden files when needed, expands missing ancestor folders, scrolls the target file row into view (`TreeRef.revealItem`), and focuses the tree. |
-| Refresh | Clears listings and generations, lists the root and every expanded level, and refreshes Git status. |
+| Refresh workspace (`titlebar-refresh` / `⌘R`) | Single-flight and 1 s cooldown-throttled window action that reconnects a disconnected or errored active daemon host when needed, syncs host/session metadata, re-arms disconnected watch streams, reloads the root, expanded levels and clean buffers, and refreshes active Git views (with a 5 s repository-rescan cooldown). |
 | Show hidden files | Controlled globally in Settings → Editor (`showHiddenFiles`) and filters the existing listings without re-reading the disk. |
 | Reveal in Finder | Checks the relative path, then calls `reveal_path`. Failure enters notification history. |
 | Open with default app | Checks the relative path, then calls `open_path`. Failure enters notification history. |

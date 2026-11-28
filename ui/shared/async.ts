@@ -34,3 +34,25 @@ export function pollWhileActive(ms: number, callback: () => void): () => void {
   cleanup(stop);
   return stop;
 }
+
+/** Trailing-edge debounce that coalesces bursts of events into one callback. */
+export function createTrailingDebounce(ms: number, callback: () => void): {
+  trigger: () => void;
+  cancel: () => void;
+} {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+  const trigger = () => {
+    cancel();
+    timer = setTimeout(() => {
+      timer = undefined;
+      callback();
+    }, ms);
+  };
+  return { trigger, cancel };
+}

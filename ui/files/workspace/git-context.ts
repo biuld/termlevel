@@ -94,6 +94,26 @@ export function createGroupGitContext(input: {
     });
   }
 
+  const RESCAN_COOLDOWN_MS = 5_000;
+  let lastRescanAt = 0;
+
+  function rescan() {
+    lastRescanAt = Date.now();
+    catalog.rescan();
+  }
+
+  function rescanThrottled(minIntervalMs = RESCAN_COOLDOWN_MS) {
+    const now = Date.now();
+    if (now - lastRescanAt < minIntervalMs) return false;
+    lastRescanAt = now;
+    catalog.rescan();
+    return true;
+  }
+
+  function bumpRefreshTick() {
+    refreshTick.update((value) => value + 1);
+  }
+
   return {
     catalog,
     preference,
@@ -105,13 +125,15 @@ export function createGroupGitContext(input: {
     addError,
     choose,
     follow: () => workspace.selectRepository(groupId(), null, false),
-    rescan: catalog.rescan,
+    rescan,
+    rescanThrottled,
+    bumpRefreshTick,
     add: (path: string) => {
       catalog.prepare();
       addError.set("");
       pendingRoot.set(path);
       workspace.addRepositoryRoot(groupId(), path);
-      catalog.rescan();
+      rescan();
     },
   };
 }

@@ -56,6 +56,7 @@ export function HostsFooter(props: {
   store: Workspace;
   expanded: () => boolean;
   preview: boolean;
+  refreshTick?: () => number;
   onManageHosts?: () => void;
   notify?: (level: "info" | "success" | "error", title: string, body: string) => void;
 }) {
@@ -91,6 +92,7 @@ export function HostsFooter(props: {
     store.settings.hosts();
     store.tabs();
     store.groups();
+    props.refreshTick?.();
     refreshStatuses();
   });
 

@@ -215,8 +215,8 @@ export function createChangesState(props: GitPanelProps) {
     });
   });
 
-  function refresh() {
-    props.rescan?.();
+  function refresh(options?: { rescan?: boolean }) {
+    if (options?.rescan !== false) props.rescan?.();
     epoch.update((value) => value + 1);
     diffEpoch.update((value) => value + 1);
   }

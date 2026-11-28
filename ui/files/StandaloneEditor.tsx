@@ -1,6 +1,7 @@
 import { cleanup, Clipboard, computed, effect, View } from "nsh";
 import { IconButton } from "../shared/controls";
 import { errorMessage } from "../shared/format";
+import type { AsyncWatchHandle } from "../shared/watch";
 import { STANDALONE_EDITOR_SCOPE } from "../state";
 import type { Workspace } from "../workspace/state";
 import type { FilesTransport } from "./types";
@@ -48,14 +49,19 @@ export function StandaloneEditor(props: {
     }),
   });
 
+  let fileWatch: AsyncWatchHandle | null = null;
   effect(() => {
-    const stop = startOpenFileWatch({
+    const handle = startOpenFileWatch({
       transport: props.files,
       root: () => "",
       paths: openTabs,
       onChanged: buffers.invalidatePaths,
     });
-    cleanup(stop);
+    fileWatch = handle;
+    cleanup(() => {
+      if (fileWatch === handle) fileWatch = null;
+      handle.stop();
+    });
   });
 
   const activeEntry = computed(() => buffers.entry(activePath()));
@@ -86,6 +92,10 @@ export function StandaloneEditor(props: {
       const path = activePath();
       if (path) guard.requestCloseTab(path);
       else store.closeEditor();
+    },
+    refresh: () => {
+      fileWatch?.ensureAlive();
+      buffers.invalidateAll();
     },
   });
   cleanup(unregister);

@@ -29,9 +29,6 @@ export function EditorSidebar(props: {
   hasGitChanges: boolean;
   onHide: () => void;
   onSelectMode: (mode: EditorPanelMode) => void;
-  onRefreshFiles: () => void;
-  onRefreshChanges: () => void;
-  onRefreshHistory: () => void;
   onLocateActiveFile: () => void;
   onTreeRef?: (ref: TreeRef | null) => void;
   onExpanded: (paths: string[]) => void;
@@ -125,13 +122,6 @@ export function EditorSidebar(props: {
       <If when={props.mode === "files"}>
         <IconButton icon="locate" label="Locate active file" testID="files-locate" tooltipPlacement="bottom"
           disabled={!props.activeFilePath} onPress={props.onLocateActiveFile} />
-        <IconButton icon="refresh" label="Refresh files" testID="files-refresh" tooltipPlacement="bottom" onPress={props.onRefreshFiles} />
-      </If>
-      <If when={props.mode === "changes"}>
-        <IconButton icon="refresh" label="Refresh changes" testID="dashboard-refresh" tooltipPlacement="bottom" onPress={props.onRefreshChanges} />
-      </If>
-      <If when={props.mode === "history"}>
-        <IconButton icon="refresh" label="Refresh history" testID="history-refresh" tooltipPlacement="bottom" onPress={props.onRefreshHistory} />
       </If>
       <IconButton icon="sidebar" label="Hide sidebar" testID="files-toggle-tree" tooltipPlacement="bottom" onPress={props.onHide} />
     </View>

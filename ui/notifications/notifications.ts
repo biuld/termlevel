@@ -82,6 +82,7 @@ export function createNotificationCenter(
     toast,
     dismissToast,
     unread,
+    refresh: () => refresh(true),
     read: () => { if (!isPreview) Notifications.readAll(); refresh(true); },
     clear: () => {
       if (!isPreview) { Notifications.clear(); system.closeAll(); }

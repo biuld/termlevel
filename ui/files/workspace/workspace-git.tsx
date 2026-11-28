@@ -444,8 +444,16 @@ export function createWorkspaceGitBridge(input: {
     openCommitDiffPreview,
     hasGitChanges: () => (changesState()?.changes().length ?? 0) > 0,
     liveRepoStatus: () => changesState()?.status() ?? historyCtrl()?.state.status() ?? null,
-    refreshChanges: () => changesState()?.refresh(),
-    refreshHistory: () => historyCtrl()?.data.refresh(),
+    notifyFilesChanged: () => {
+      changesState()?.refresh({ rescan: false });
+      gitCtx()?.bumpRefreshTick();
+    },
+    refreshAll: () => {
+      gitCtx()?.rescanThrottled();
+      changesState()?.refresh({ rescan: false });
+      historyCtrl()?.data.refresh({ rescan: false });
+      gitCtx()?.bumpRefreshTick();
+    },
     openHistorySearch: () => {
       const h = historyCtrl();
       if (!h) return;

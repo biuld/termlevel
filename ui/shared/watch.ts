@@ -1,5 +1,11 @@
 import { effect, lifecycle } from "nsh";
 
+export interface AsyncWatchHandle {
+  stop: () => void;
+  /** Re-arms and restarts the subscription only when the stream previously failed or stopped. */
+  ensureAlive: () => void;
+}
+
 /**
  * Shared async-push watch runner for native Tokio-backed watch subscriptions.
  * Suspends cleanly with zero JS polling timers while idle, buffers events
@@ -16,12 +22,14 @@ export function startAsyncWatch<TResult = void>(input: {
   rearmOnChange?: boolean;
   onSet?: (result: TResult) => void;
   onChanged: (items: string[]) => void;
-}): () => void {
-  const id = input.open();
+}): AsyncWatchHandle {
+  let id = input.open();
   let stopped = false;
   let setting = false;
   let pendingRearm = false;
   let applied = "";
+  let setFailed = false;
+  let pumpAlive = true;
   const buffered = new Set<string>();
 
   const isActive = () => lifecycle() === "active" && (input.active?.() ?? true);
@@ -34,14 +42,19 @@ export function startAsyncWatch<TResult = void>(input: {
     }
     const key = input.key();
     if (!force && key === applied) return;
+    const watchId = id;
     setting = true;
-    void input.set(id).then((result) => {
-      if (stopped || input.key() !== key) return;
+    void input.set(watchId).then((result) => {
+      if (stopped || watchId !== id || input.key() !== key) return;
       applied = key;
+      setFailed = false;
       input.onSet?.(result);
     }).catch(() => {
+      if (watchId !== id) return;
       applied = "";
+      setFailed = true;
     }).finally(() => {
+      if (watchId !== id) return;
       setting = false;
       if (stopped) return;
       const rearm = pendingRearm;
@@ -56,18 +69,43 @@ export function startAsyncWatch<TResult = void>(input: {
     if (input.rearmOnChange) sync(true);
   };
 
-  const pump = async () => {
-    while (!stopped) {
+  const pump = async (watchId: number) => {
+    while (!stopped && watchId === id) {
       let changed: string[];
       try {
-        changed = await input.next(id);
+        changed = await input.next(watchId);
       } catch {
+        if (!stopped && watchId === id) pumpAlive = false;
         return;
       }
-      if (stopped || changed.length === 0) return;
+      if (stopped || watchId !== id) return;
+      if (changed.length === 0) {
+        pumpAlive = false;
+        return;
+      }
       if (isActive()) deliver(changed);
       else for (const item of changed) buffered.add(item);
     }
+  };
+
+  const ensureAlive = () => {
+    if (stopped) return;
+    if (pumpAlive && !setFailed) return;
+    if (!pumpAlive) {
+      const oldId = id;
+      input.close(oldId);
+      id = input.open();
+      applied = "";
+      setting = false;
+      pendingRearm = false;
+      setFailed = false;
+      pumpAlive = true;
+      sync(true);
+      void pump(id);
+      return;
+    }
+    setFailed = false;
+    sync(true);
   };
 
   effect(() => {
@@ -83,11 +121,15 @@ export function startAsyncWatch<TResult = void>(input: {
     }
   });
 
-  void pump();
+  void pump(id);
 
-  return () => {
-    stopped = true;
-    buffered.clear();
-    input.close(id);
+  return {
+    stop: () => {
+      stopped = true;
+      pumpAlive = false;
+      buffered.clear();
+      input.close(id);
+    },
+    ensureAlive,
   };
 }

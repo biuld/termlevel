@@ -20,6 +20,7 @@ import { Sidebar, type SidebarActions } from "../workspace/Sidebar";
 import { createWorkspace, type Workspace } from "../workspace/state";
 import { TilingCanvas } from "../workspace/TilingCanvas";
 import type { WorkspaceSnapshot } from "../workspace/workspace-snapshot";
+import { createGlobalRefresh } from "./global-refresh";
 import { installMenusAndKeys } from "./menus-and-keys";
 import { installPersistenceSync } from "./persistence-sync";
 import { createSystemIntegration } from "./system-integration";
@@ -228,7 +229,26 @@ export function WorkspaceApp(props: {
     store.openFiles();
   }
 
-  installMenusAndKeys({ store, actions, system, openCurrentFiles, openSearch, openFindInTerminal });
+  const hostRefreshTick = signal(0);
+  const globalRefresh = createGlobalRefresh({
+    store,
+    preview,
+    notifications,
+    onHostsRefresh: () => hostRefreshTick.update((value) => value + 1),
+  });
+  const triggerGlobalRefresh = () => {
+    if (!hasModalOpen()) void globalRefresh.refresh();
+  };
+
+  installMenusAndKeys({
+    store,
+    actions,
+    system,
+    openCurrentFiles,
+    openSearch,
+    openFindInTerminal,
+    refreshWorkspace: triggerGlobalRefresh,
+  });
 
   function SidebarToggle() {
     return <IconButton circle icon={sidebarOnRight() ? "sidebarRight" : "sidebar"} tooltipPlacement="bottom"
@@ -251,6 +271,11 @@ export function WorkspaceApp(props: {
         <IconButton icon="files" tooltipPlacement="bottom" label="Editor" testID="titlebar-editor" onPress={openCurrentFiles} />
         <IconButton icon="folderPlus" tooltipPlacement="bottom" label="New group" testID="new-group" onPress={actions.newGroup} />
         <IconButton icon="search" tooltipPlacement="bottom" label="Search" testID="search-files" onPress={openSearch} />
+        <IconButton icon="refresh" tooltipPlacement="bottom"
+          label={globalRefresh.refreshing() ? "Refreshing…" : "Refresh workspace"}
+          testID="titlebar-refresh"
+          disabled={globalRefresh.refreshing()}
+          onPress={triggerGlobalRefresh} />
         <View ref={ref => { notificationAnchor = ref; }} class="relative">
           <IconButton icon="bell" tooltipPlacement="bottom" label={notifications.unread() ? `Notifications (${notifications.unread()} unread)` : "Notifications"} testID="notifications" selected={notifying()}
             onPress={() => { notifying.update(value => !value); if (notifying()) notifications.read(); }} />
@@ -331,7 +356,7 @@ export function WorkspaceApp(props: {
       }}>
       <Sidebar workspace={store} actions={actions} groupEditor={editingGroup} position={settings.sidebarPosition()}
         expanded={sidebarOpen} indicator={settings.workingIndicator} tabDropAction={settings.tabDropAction}
-        preview={preview} notify={notifications.publish} />
+        preview={preview} hostRefreshTick={hostRefreshTick} notify={notifications.publish} />
     </View>
 
     <WorkspaceDialogs store={store} settings={settings} preview={preview} version={version} search={props.search}

@@ -47,12 +47,14 @@ test("branch actions stay in one fixed toolbar as the selected branch changes", 
 test("branch loading keeps the history toolbar in place", async () => {
   const app = await open("./fixtures/HistoryStatesFixture.tsx", options);
   await app.press("id:dashboard-view-history");
-  await app.waitFor("id:history-refresh");
+  await app.waitFor("id:history-search-open");
+  expect(app.shows("id:history-refresh")).toBe(false);
+  expect(app.shows("id:history-tab-refresh")).toBe(false);
   await app.press("id:history-filter-branch");
   await app.waitFor("id:history-scope-refs-remotes-origin-main");
   await app.press("id:history-scope-refs-remotes-origin-main");
   await app.waitFor("id:history-refreshing");
-  for (const id of ["history-fetch", "history-pull", "history-push", "history-search-open", "history-refresh"]) expect(app.shows(`id:${id}`)).toBe(true);
+  for (const id of ["history-fetch", "history-pull", "history-push", "history-search-open"]) expect(app.shows(`id:${id}`)).toBe(true);
   expect(app.texts()).not.toContain("Loading…");
   await app.waitUntil(() => !app.shows("id:history-refreshing"));
   app.dispose();

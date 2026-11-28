@@ -23,6 +23,8 @@ export function GitPanelHarness(props: { workspace: Workspace; git: GitTransport
         onPress={() => props.workspace.settings.diffLayout.set("split")}>Split</Button>
       <Button class="h-10 px-2" testID="fixture-changed-files-toggle"
         onPress={() => props.workspace.settings.changedFilesView.update((mode) => mode === "tree" ? "list" : "tree")}>View</Button>
+      <Button class="h-10 px-2" testID="fixture-refresh"
+        onPress={() => { void props.workspace.editorActions.refresh?.(); }}>Refresh</Button>
       <If when={props.workspace.filesShowing()}>
         <Type testID="changes-files-target" role="caption">{`files:${props.workspace.files()[props.workspace.workspaceKey()]?.selected ?? ""}|${(props.workspace.files()[props.workspace.workspaceKey()]?.expanded ?? []).join(",")}`}</Type>
       </If>

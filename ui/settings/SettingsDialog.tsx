@@ -54,6 +54,7 @@ const workingIndicators: { id: WorkingIndicatorKind; label: string; detail: stri
 
 const shortcuts: { label: string; keys?: string; literal?: string }[] = [
   { label: "New terminal", keys: "mod+t" },
+  { label: "Refresh workspace", keys: "mod+r" },
   { label: "Close terminal or editor tab", keys: "mod+w" },
   { label: "Save file", keys: "mod+s" },
   { label: "Toggle file tree", keys: "mod+\\" },

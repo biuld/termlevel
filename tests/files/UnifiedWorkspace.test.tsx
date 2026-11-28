@@ -18,13 +18,18 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     expect(app.shows("id:titlebar-git")).toBe(false);
     await app.waitUntil(() => !app.shows("id:editor-tab-src"));
 
-    // Sidebar toggle sits on the right side of the sidebar header, and hidden files moved to Settings -> Editor.
+    // Sidebar toggle sits on the right side of the sidebar header; refresh lives once in the window title bar.
     expect(app.shows("id:files-hidden")).toBe(false);
+    expect(app.shows("id:files-refresh")).toBe(false);
+    expect(app.shows("id:dashboard-refresh")).toBe(false);
+    expect(app.shows("id:history-refresh")).toBe(false);
+    expect(app.shows("id:history-tab-refresh")).toBe(false);
+    expect(app.shows("id:global-actions >> id:titlebar-refresh")).toBe(true);
     const modeHistory = app.layout("id:editor-mode-history")!;
-    const refreshBtn = app.layout("id:files-refresh")!;
+    const locateBtn = app.layout("id:files-locate")!;
     const toggleBtn = app.layout("id:files-toggle-tree")!;
     expect(toggleBtn.x).toBeGreaterThan(modeHistory.x);
-    expect(toggleBtn.x).toBeGreaterThan(refreshBtn.x);
+    expect(toggleBtn.x).toBeGreaterThan(locateBtn.x);
     expect(app.shows("id:file--env")).toBe(false);
 
     // Enabling Show hidden files in Settings -> Editor immediately reveals dotfiles in the tree.

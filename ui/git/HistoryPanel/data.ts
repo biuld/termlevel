@@ -241,7 +241,10 @@ export function createHistoryData(state: HistoryState) {
     }, 100);
   });
 
-  function refresh() { props.rescan?.(); epoch.update(value => value + 1); }
+  function refresh(options?: { rescan?: boolean }) {
+    if (options?.rescan !== false) props.rescan?.();
+    epoch.update(value => value + 1);
+  }
   effect(() => { cwd(); epoch(); untracked(() => { void load(); }); });
   effect(() => { if (props.refreshTick) { props.refreshTick(); untracked(() => { void syncRefs(); }); } });
   effect(() => { selectedOid(); cwd(); untracked(() => { void loadDetail(); }); });

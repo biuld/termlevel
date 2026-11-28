@@ -6,8 +6,10 @@ import type { EditorCommandTarget, Workspace } from "../../workspace/state";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import type { SessionStore } from "../../state/session";
 import { Action, AppDialog, DialogActions, IconButton } from "../../shared/controls";
+import { createTrailingDebounce } from "../../shared/async";
 import { errorMessage, pathDirname } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
+import type { AsyncWatchHandle } from "../../shared/watch";
 import type { GitTransport } from "../../git/git-types";
 import { watchGitHunks } from "../git-hunks";
 import { isMarker } from "../tree";
@@ -110,22 +112,37 @@ export function FilesPanel(props: {
     }),
   });
 
+  let fileWatch: AsyncWatchHandle | null = null;
+  let gitBridge: ReturnType<typeof createWorkspaceGitBridge> | null = null;
+  const debouncedWatchGit = createTrailingDebounce(300, () => {
+    if (gitBridge && (gitBridge.changesState() || gitBridge.historyCtrl())) gitBridge.notifyFilesChanged();
+    else dirTree?.refreshGitStatus();
+  });
+  cleanup(debouncedWatchGit.cancel);
+
   effect(() => {
     const transport = props.transport;
     if (!transport) return;
-    const stop = startOpenFileWatch({
+    const handle = startOpenFileWatch({
       transport,
       root: () => props.root,
       paths: () => props.openTabs.filter((id) => !isVirtualTab(id)),
-      onChanged: buffers.invalidatePaths,
+      onChanged: (paths) => {
+        buffers.invalidatePaths(paths);
+        debouncedWatchGit.trigger();
+      },
     });
-    cleanup(stop);
+    fileWatch = handle;
+    cleanup(() => {
+      if (fileWatch === handle) fileWatch = null;
+      handle.stop();
+    });
   });
 
   const activeEntry = computed(() => buffers.entry(tabOrder.activeFilePath()));
   const find = createEditorFind();
 
-  const gitBridge = props.workspace
+  gitBridge = props.workspace
     ? createWorkspaceGitBridge({
       workspace: props.workspace,
       scope: sessionScope,
@@ -154,7 +171,7 @@ export function FilesPanel(props: {
     watchActive: () => (props.treeOpen && mode() === "files") || props.openTabs.length > 0,
     gitPaused: () => !!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl()),
     liveRepoStatus: () => gitBridge?.liveRepoStatus() ?? null,
-    onRefreshExternalGit: () => gitBridge?.refreshChanges(),
+    onRefreshExternalGit: debouncedWatchGit.trigger,
     onInvalidateDirectories: buffers.invalidateDirectories,
     onInvalidateAllBuffers: buffers.invalidateAll,
     onCloseTab: props.onCloseTab,
@@ -238,6 +255,13 @@ export function FilesPanel(props: {
         else props.onCloseFiles();
       },
       toggleTree: () => props.onTreeOpen(!props.treeOpen),
+      refresh: () => {
+        debouncedWatchGit.cancel();
+        fileWatch?.ensureAlive();
+        const hasActiveGitBridge = !!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl());
+        treeCtrl.refresh({ refreshGit: !hasActiveGitBridge });
+        if (hasActiveGitBridge) gitBridge!.refreshAll();
+      },
     });
     cleanup(unregister);
   }
@@ -373,9 +397,6 @@ export function FilesPanel(props: {
           hasGitChanges={treeCtrl.gitMarks().files.size > 0 || !!gitBridge?.hasGitChanges()}
           onHide={() => props.onTreeOpen(false)}
           onSelectMode={selectMode}
-          onRefreshFiles={treeCtrl.refresh}
-          onRefreshChanges={() => gitBridge?.refreshChanges()}
-          onRefreshHistory={() => gitBridge?.refreshHistory()}
           onLocateActiveFile={locateActiveFile}
           onTreeRef={(ref) => treeRef.set(ref)}
           onExpanded={(paths) => {
