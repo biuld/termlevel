@@ -102,6 +102,29 @@ export function LiveCommitDetailPane(props: {
   </View>;
 }
 
+const COMMIT_DETAIL_CACHE_CAP = 16;
+const commitDetailCache = new Map<string, Promise<GitCommitDetail>>();
+
+function loadCachedCommit(git: GitTransport, repoRoot: string, oid: string): Promise<GitCommitDetail> {
+  const key = `${repoRoot}\0${oid}`;
+  const hit = commitDetailCache.get(key);
+  if (hit) {
+    commitDetailCache.delete(key);
+    commitDetailCache.set(key, hit);
+    return hit;
+  }
+  const pending = git.commit(repoRoot, oid).catch((err) => {
+    if (commitDetailCache.get(key) === pending) commitDetailCache.delete(key);
+    throw err;
+  });
+  commitDetailCache.set(key, pending);
+  if (commitDetailCache.size > COMMIT_DETAIL_CACHE_CAP) {
+    const oldest = commitDetailCache.keys().next().value;
+    if (oldest !== undefined) commitDetailCache.delete(oldest);
+  }
+  return pending;
+}
+
 /** Self-contained pinned commit file diff tab so multiple commit diffs can be compared side by side. */
 export function PinnedCommitDetailPane(props: {
   git?: GitTransport;
@@ -125,7 +148,7 @@ export function PinnedCommitDetailPane(props: {
     }
     untracked(() => {
       loading.set(true);
-      void git.commit(props.repoRoot, props.oid).then((next) => {
+      void loadCachedCommit(git, props.repoRoot, props.oid).then((next) => {
         if (disposed) return;
         detail.set(next);
         error.set("");

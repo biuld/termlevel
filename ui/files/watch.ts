@@ -6,6 +6,7 @@ export function startDirectoryWatch(input: {
   transport: FilesTransport;
   root: () => string;
   expanded: () => readonly string[];
+  active?: () => boolean;
   onChanged: (directories: string[]) => void;
   onFailures: (notes: WatchNote[]) => void;
 }): () => void {
@@ -17,11 +18,14 @@ export function startDirectoryWatch(input: {
   let applied = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  const watchKey = (root: string, directories: readonly string[]) =>
+    `${root}\0${[...directories].sort().join("\0")}`;
+
   const sync = () => {
     if (stopped || setting) return;
     const root = input.root();
     const directories = ["", ...input.expanded()];
-    const key = `${root}\0${directories.join("\0")}`;
+    const key = watchKey(root, directories);
     if (key === applied) return;
     setting = true;
     void watchSet(id, root, directories).then((notes) => {
@@ -33,7 +37,7 @@ export function startDirectoryWatch(input: {
     }).finally(() => {
       setting = false;
       if (stopped) return;
-      const now = `${input.root()}\0${["", ...input.expanded()].join("\0")}`;
+      const now = watchKey(input.root(), ["", ...input.expanded()]);
       if (now !== key) sync();
     });
   };
@@ -48,6 +52,25 @@ export function startDirectoryWatch(input: {
     }
   };
 
+  const clearTimer = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+
+  const schedulePoll = () => {
+    if (stopped || timer !== undefined) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (stopped) return;
+      if (lifecycle() === "active" && (input.active?.() ?? true)) {
+        pollNow();
+        schedulePoll();
+      }
+    }, 200);
+  };
+
   // Re-arm watches reactively when root or expanded directories change instead of
   // rebuilding the key string on every 200 ms poll tick.
   effect(() => {
@@ -56,21 +79,21 @@ export function startDirectoryWatch(input: {
     sync();
   });
 
-  // Pause polling while the app is inactive and poll once when returning to active.
+  // Pause polling while the app is inactive or the watch surface is hidden,
+  // polling once immediately on becoming active again.
   effect(() => {
-    if (lifecycle() === "active") pollNow();
+    const enabled = lifecycle() === "active" && (input.active?.() ?? true);
+    if (enabled) {
+      pollNow();
+      schedulePoll();
+    } else {
+      clearTimer();
+    }
   });
 
-  const tick = () => {
-    if (stopped) return;
-    if (lifecycle() === "active") pollNow();
-    timer = setTimeout(tick, 200);
-  };
-
-  timer = setTimeout(tick, 200);
   return () => {
     stopped = true;
-    if (timer !== undefined) clearTimeout(timer);
+    clearTimer();
     watchClose(id);
   };
 }

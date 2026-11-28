@@ -25,7 +25,7 @@ export function EditorSidebar(props: {
   rootError: string;
   expanded: string[];
   activeFilePath: string | null;
-  tree: FileTree;
+  tree: () => FileTree;
   gitMarks: GitOverlay;
   hasGitChanges: boolean;
   onHide: () => void;
@@ -34,7 +34,6 @@ export function EditorSidebar(props: {
   onRefreshFiles: () => void;
   onRefreshChanges: () => void;
   onRefreshHistory: () => void;
-  onToggleHistorySearch: () => void;
   onExpanded: (paths: string[]) => void;
   onLoadDirectory: (directory: string) => void;
   onChooseFile: (id: string) => void;
@@ -48,7 +47,7 @@ export function EditorSidebar(props: {
   const expandedSet = computed(() => new Set(props.expanded));
 
   const renderItem = (entry: TreeEntry) => {
-    const item = props.tree.entries.get(entry.id);
+    const item = props.tree().entries.get(entry.id);
     const marker = isMarker(entry.id);
     const slug = slugifyId(entry.id);
     const mark = marker ? undefined : props.gitMarks.files.get(entry.id);
@@ -134,7 +133,7 @@ export function EditorSidebar(props: {
       </If>
       <If when={props.hasTransport && !props.rootError}>
         <Tree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Files"
-          items={props.tree.items} expanded={props.expanded} selected={props.activeFilePath}
+          items={props.tree().items} expanded={props.expanded} selected={props.activeFilePath}
           itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
           renderItem={renderItem}
           onExpandedChange={({ expanded: next }) => {

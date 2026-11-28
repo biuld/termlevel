@@ -1,4 +1,4 @@
-import { Text, token, View } from "nsh";
+import { computed, Text, token, View } from "nsh";
 import { Button, Tree, type TreeEntry } from "nsh/base";
 import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
@@ -26,10 +26,10 @@ export function ChangesSidebar(props: {
   const showPicker = () =>
     ctx.catalog.repositories().length > 1 || ctx.preference().manual || !!ctx.addError() || !!ctx.catalog.error();
 
-  const renderItem = (state: ChangesState) => (entry: TreeEntry) => {
+  const renderItem = (state: ChangesState, expandedSet: () => ReadonlySet<string>) => (entry: TreeEntry) => {
     const testID = `change-${slugifyId(entry.id)}`;
     if (entry.folder) {
-      const open = () => state.expanded().includes(entry.id);
+      const open = () => expandedSet().has(entry.id);
       return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
         style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}>
         <Icon name={open() ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
@@ -86,6 +86,7 @@ export function ChangesSidebar(props: {
     </If>
     <If when={props.changes()}>{(state) => {
       const s = state();
+      const expandedSet = computed(() => new Set(s.expanded()));
       return <View class="min-h-0 flex-1 flex-col">
         <View class="h-7 shrink-0 flex-row items-center gap-1.5 border-b border-border px-2.5">
           <Icon name="gitBranch" size={12} color={token("icon")} />
@@ -142,7 +143,7 @@ export function ChangesSidebar(props: {
             accessibilityLabel="Changed files"
             items={s.tree().items} expanded={s.expanded()} selected={s.selected()}
             itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
-            renderItem={renderItem(s)}
+            renderItem={renderItem(s, expandedSet)}
             onExpandedChange={({ expanded: next }) => s.expanded.set(next)}
             onSelectedChange={({ selected: id }) => {
               const item = s.tree().changes.get(id);

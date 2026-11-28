@@ -1,4 +1,4 @@
-import { lifecycle } from "nsh";
+import { effect, lifecycle } from "nsh";
 import { gitScopeLabel, gitStatusColor, groupFilePath, macPathVariants, parentDirectories } from "../shared/format";
 import type { GitChange, GitRepoStatus } from "../git/git-types";
 
@@ -125,19 +125,37 @@ export function startGitStatus(input: {
       // Keep the last marks. The file tree stays usable.
     });
   };
-  const tick = () => {
-    if (stopped) return;
-    if (lifecycle() === "active" && !input.paused?.()) load();
-    timer = setTimeout(tick, 3000);
+  const clearTimer = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
   };
-  timer = setTimeout(tick, 0);
+  const schedule = (delay: number) => {
+    if (stopped) return;
+    clearTimer();
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (stopped) return;
+      if (lifecycle() === "active" && !input.paused?.()) {
+        load();
+        schedule(3000);
+      }
+    }, delay);
+  };
+  // Pause the 3 s polling timer completely while inactive or mirrored by GitBridge.
+  effect(() => {
+    const running = lifecycle() === "active" && !input.paused?.();
+    if (running) schedule(0);
+    else clearTimer();
+  });
   return {
     refresh: load,
     applyRepoStatus,
     stop: () => {
       stopped = true;
       generation++;
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimer();
     },
   };
 }

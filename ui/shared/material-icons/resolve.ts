@@ -59,17 +59,31 @@ function folderBaseName(name: string): string {
   return name;
 }
 
+const ICON_CACHE_CAP = 1024;
+const fileIconCache = new Map<string, string>();
+const folderIconCache = new Map<string, string>();
+
+function cacheSet(cache: Map<string, string>, key: string, value: string): string {
+  if (cache.size >= ICON_CACHE_CAP) cache.clear();
+  cache.set(key, value);
+  return value;
+}
+
 /** Resolve the Material Icon Theme SVG basename (without `.svg`) for a file path or name. */
 export function resolveFileIcon(path: string, scheme: IconColorScheme = "dark"): string {
   const name = basename(path).toLowerCase();
   if (!name) return data.file;
 
+  const cacheKey = `${scheme === "light" ? "l" : "d"}:${name}`;
+  const cached = fileIconCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
   if (scheme === "light") {
     const lightExact = lightFileNames.get(name);
-    if (lightExact) return lightExact;
+    if (lightExact) return cacheSet(fileIconCache, cacheKey, lightExact);
   }
   const exact = fileNames.get(name);
-  if (exact) return exact;
+  if (exact) return cacheSet(fileIconCache, cacheKey, exact);
 
   // Check compound and single extensions from longest to shortest (e.g. `d.ts` before `ts`).
   let dot = name.indexOf(".");
@@ -78,14 +92,14 @@ export function resolveFileIcon(path: string, scheme: IconColorScheme = "dark"):
     const ext = name.slice(dot + 1);
     if (scheme === "light") {
       const lightExt = lightFileExtensions.get(ext);
-      if (lightExt) return lightExt;
+      if (lightExt) return cacheSet(fileIconCache, cacheKey, lightExt);
     }
     const matched = fileExtensions.get(ext);
-    if (matched) return matched;
+    if (matched) return cacheSet(fileIconCache, cacheKey, matched);
     dot = name.indexOf(".", dot + 1);
   }
 
-  return data.file;
+  return cacheSet(fileIconCache, cacheKey, data.file);
 }
 
 /** Resolve the Material Icon Theme SVG basename (without `.svg`) for a folder path or name. */
@@ -97,6 +111,10 @@ export function resolveFolderIcon(
   const name = basename(path).toLowerCase();
   if (!name) return expanded ? data.folderExpanded : data.folder;
 
+  const cacheKey = `${scheme === "light" ? "l" : "d"}:${expanded ? "1" : "0"}:${name}`;
+  const cached = folderIconCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
   const base = folderBaseName(name);
   let closed: string | undefined;
   if (scheme === "light") {
@@ -105,8 +123,8 @@ export function resolveFolderIcon(
   if (!closed) {
     closed = folderNames.get(name) ?? folderNames.get(base);
   }
-  if (!closed) return expanded ? data.folderExpanded : data.folder;
-  return expanded ? expandedFolderIcon(closed) : closed;
+  if (!closed) return cacheSet(folderIconCache, cacheKey, expanded ? data.folderExpanded : data.folder);
+  return cacheSet(folderIconCache, cacheKey, expanded ? expandedFolderIcon(closed) : closed);
 }
 
 /** Resolve either a file or folder icon name. */

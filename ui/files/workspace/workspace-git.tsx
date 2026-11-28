@@ -1,7 +1,7 @@
 import { cleanup, computed, effect, signal, token, untracked, View } from "nsh";
 import type { DiffLayout } from "nsh/base";
 import { IconButton } from "../../shared/controls";
-import { gitScopeLabel, gitStatusColor, pathBasename } from "../../shared/format";
+import { gitScopeLabel, gitStatusColor, pathBasename, slugifyId } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
 import { createChangesState } from "../../git/changes-state";
 import type { GitTransport } from "../../git/git-types";
@@ -271,7 +271,10 @@ export function createWorkspaceGitBridge(input: {
     onPinTab: pinTab,
     renderFileToolbarExtra(relativePath) {
       if (!input.git || !input.fileHasGitChange(relativePath)) return null;
-      return <IconButton icon="diffUnified" label="View Git diff" testID="files-open-diff" tooltipPlacement="bottom"
+      const isActive = () => input.activeTabId() === relativePath;
+      return <IconButton icon="diffUnified" label="View Git diff"
+        testID={isActive() ? "files-open-diff" : `files-open-diff-${slugifyId(relativePath)}`}
+        tooltipPlacement="bottom"
         onPress={() => openDiffForRelativeFile(relativePath)} />;
     },
     renderToolbar(id) {

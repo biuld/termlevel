@@ -8,15 +8,14 @@ import { errorMessage, pathDirname } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
 import type { GitTransport } from "../../git/git-types";
 import { watchGitHunks } from "../git-hunks";
-import { emptyGitOverlay, startGitStatus, type GitOverlay } from "../git-status";
-import { buildFileTree, isMarker } from "../tree";
-import type { DirectoryListing, FilesTransport } from "../types";
-import { startDirectoryWatch } from "../watch";
+import { isMarker } from "../tree";
+import type { FilesTransport } from "../types";
 import {
   createBufferStore, createEditorFind, createEditorLeaveGuard,
   EditorDock, EditorFindBar, EditorStatusBar, isVirtualTab, LeaveDialog,
 } from "../editor";
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
+import { createDirectoryTreeController } from "./directory-tree";
 import { EditorSidebar } from "./EditorSidebar";
 
 export function FilesPanel(props: {
@@ -51,21 +50,11 @@ export function FilesPanel(props: {
   releaseFiles: () => void;
   registerEditorTarget?: (target: EditorCommandTarget) => () => void;
 }) {
-  const listings = signal<Record<string, DirectoryListing>>({});
-  const watchNotes = signal<Record<string, string>>({});
-  const gitMarks = signal<GitOverlay>(emptyGitOverlay());
-  const rootError = signal("");
   const confirmTrash = signal(false);
   const trashPath = signal<string | null>(null);
   const treeWidth = signal(260);
   const virtualTabs = signal<string[]>([]);
   const activeVirtual = signal<string | null>(null);
-  const generations = new Map<string, number>();
-  let refreshGit = () => {};
-  let applyExternalGitStatus = (_repo: import("../../git/git-types").GitRepoStatus | null) => {};
-  let seenRoot = "";
-  let alive = true;
-  cleanup(() => { alive = false; });
 
   const mode = (): EditorPanelMode => props.panelMode ?? "files";
   const allOpenTabs = computed(() => [...props.openTabs, ...virtualTabs()]);
@@ -92,25 +81,8 @@ export function FilesPanel(props: {
     if (revealed || switchedExplicitly) activeVirtual.set(null);
   });
 
-  const tree = computed(() => buildFileTree(listings(), props.expanded, props.showHidden, watchNotes(), gitMarks()));
-  const selectedGit = computed(() => activeFilePath() ? gitMarks().files.get(activeFilePath()!) : undefined);
-
-  // Auto-close any stale directory path restored from a legacy snapshot as an open tab.
-  effect(() => {
-    const allListings = listings();
-    const staleDirs = untracked(() => props.openTabs.filter((id) => {
-      const parent = pathDirname(id);
-      const name = parent ? id.slice(parent.length + 1) : id;
-      return allListings[parent]?.entries.some((entry) => entry.name === name && entry.kind === "directory");
-    }));
-    if (staleDirs.length > 0) {
-      untracked(() => {
-        for (const id of staleDirs) props.onCloseTab(id);
-      });
-    }
-  });
-
   const scopeKey = () => `${props.groupId ?? ""}\0${props.root}`;
+  let dirTree: ReturnType<typeof createDirectoryTreeController> | null = null;
   const buffers = createBufferStore({
     scopeKey,
     openTabs: () => props.openTabs.filter((id) => !isVirtualTab(id)),
@@ -118,7 +90,7 @@ export function FilesPanel(props: {
     reveal: () => props.reveal,
     onRevealed: props.onRevealed,
     notify: props.notify,
-    isDeleted: (path) => !!gitMarks().files.get(path)?.deleted,
+    isDeleted: (path) => !!dirTree?.gitMarks().files.get(path)?.deleted,
     io: () => ({
       read: (path) => props.transport ? props.transport.read(props.root, path) : Promise.reject(new Error("Files are unavailable.")),
       save: (path, value, modifiedMs, bytes) => props.transport
@@ -176,11 +148,36 @@ export function FilesPanel(props: {
       activeTabId,
       openVirtualTab,
       replaceTab,
-      fileHasGitChange: (path) => gitMarks().files.has(path),
-      gitRepoPrefix: () => gitMarks().prefix,
-      gitRepoRoot: () => gitMarks().repoRoot ?? null,
+      fileHasGitChange: (path) => !!dirTree?.gitMarks().files.has(path),
+      gitRepoPrefix: () => dirTree?.gitMarks().prefix ?? null,
+      gitRepoRoot: () => dirTree?.gitMarks().repoRoot ?? null,
     })
     : null;
+
+  const treeCtrl = createDirectoryTreeController({
+    scopeKey,
+    root: () => props.root,
+    expanded: () => props.expanded,
+    showHidden: () => props.showHidden,
+    openTabs: () => props.openTabs,
+    transport: () => props.transport,
+    git: () => props.git,
+    watchActive: () => (props.treeOpen && mode() === "files") || props.openTabs.length > 0,
+    gitPaused: () => !!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl()),
+    liveRepoStatus: () => gitBridge?.liveRepoStatus() ?? null,
+    onRefreshExternalGit: () => gitBridge?.refreshChanges(),
+    onInvalidateDirectories: buffers.invalidateDirectories,
+    onInvalidateAllBuffers: buffers.invalidateAll,
+    onCloseTab: props.onCloseTab,
+    onScopeSwitched: () => {
+      virtualTabs.set([]);
+      activeVirtual.set(null);
+      if (mode() === "history" && props.git && gitBridge) gitBridge.openHistoryTab();
+    },
+  });
+  dirTree = treeCtrl;
+
+  const selectedGit = computed(() => activeFilePath() ? treeCtrl.gitMarks().files.get(activeFilePath()!) : undefined);
 
   let lastPanelMode: EditorPanelMode | null = null;
   effect(() => {
@@ -205,7 +202,7 @@ export function FilesPanel(props: {
     root: () => props.root,
     entry: activeEntry,
     mark: () => selectedGit(),
-    prefix: () => gitMarks().prefix,
+    prefix: () => treeCtrl.gitMarks().prefix,
   });
 
   if (props.registerEditorTarget) {
@@ -231,117 +228,11 @@ export function FilesPanel(props: {
     cleanup(unregister);
   }
 
-  async function load(directory: string) {
-    if (!props.transport) return;
-    const tokenId = (generations.get(directory) ?? 0) + 1;
-    generations.set(directory, tokenId);
-    const root = props.root;
-    try {
-      const listing = await props.transport.list(root, directory);
-      if (!alive || generations.get(directory) !== tokenId || props.root !== root) return;
-      listings.update((all) => ({ ...all, [directory]: listing }));
-      if (directory === "") rootError.set(listing.unreadable ?? "");
-    } catch (error) {
-      if (!alive || generations.get(directory) !== tokenId) return;
-      const message = errorMessage(error, "The folder cannot be read.");
-      if (directory === "") rootError.set(message);
-      listings.update((all) => ({ ...all, [directory]: { entries: [], truncated: false, unreadable: message } }));
-    }
-  }
-
-  function refreshFiles() {
-    listings.set({});
-    generations.clear();
-    buffers.invalidateAll();
-    rootError.set("");
-    for (const directory of ["", ...props.expanded]) void load(directory);
-    refreshGit();
-  }
-
-  effect(() => {
-    const scope = scopeKey();
-    const expanded = props.expanded;
-    if (scope !== seenRoot) {
-      const switchedGroup = seenRoot !== "";
-      seenRoot = scope;
-      listings.set({});
-      watchNotes.set({});
-      gitMarks.set(emptyGitOverlay());
-      if (switchedGroup) {
-        virtualTabs.set([]);
-        activeVirtual.set(null);
-        if (mode() === "history" && props.git && gitBridge) {
-          untracked(() => gitBridge.openHistoryTab());
-        }
-      }
-      generations.clear();
-      rootError.set("");
-    }
-    untracked(() => {
-      if (!props.transport) return;
-      for (const directory of ["", ...expanded]) {
-        if (!listings()[directory]) void load(directory);
-      }
-    });
-  });
-
-  effect(() => {
-    const root = props.root;
-    gitMarks.set(emptyGitOverlay());
-    if (!props.transport) return;
-    const transport = props.transport;
-    // Pause independent 3s status polling while the Git bridge is actively polling
-    // status for Changes/History, and mirror its live status into the file tree overlay.
-    const git = startGitStatus({
-      status: props.git ? (directory) => props.git!.status(directory) : undefined,
-      root: () => root,
-      absolute: () => transport.absolute(root, ""),
-      paused: () => !!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl()),
-      onOverlay: (overlay) => gitMarks.set(overlay),
-    });
-    refreshGit = git.refresh;
-    applyExternalGitStatus = git.applyRepoStatus;
-    cleanup(() => {
-      refreshGit = () => {};
-      applyExternalGitStatus = () => {};
-      git.stop();
-    });
-  });
-
-  effect(() => {
-    const live = gitBridge?.liveRepoStatus() ?? null;
-    if (live) untracked(() => applyExternalGitStatus(live));
-  });
-
-  effect(() => {
-    const root = props.root;
-    if (!props.transport) return;
-    const stop = startDirectoryWatch({
-      transport: props.transport,
-      root: () => root,
-      expanded: () => props.expanded,
-      onChanged: (directories) => {
-        buffers.invalidateDirectories(directories);
-        const open = new Set(props.expanded);
-        for (const directory of directories) {
-          if (directory === "" || open.has(directory)) void load(directory);
-        }
-        refreshGit();
-      },
-      onFailures: (notes) => {
-        const next: Record<string, string> = {};
-        for (const note of notes) next[note.directory] = note.message;
-        watchNotes.set(next);
-      },
-    });
-    cleanup(stop);
-  });
-
   function choose(id: string) {
     if (!id || isMarker(id)) return;
-    const item = tree().entries.get(id);
+    const item = treeCtrl.tree().entries.get(id);
     if (item?.kind === "directory") return;
-    if (!item && !gitMarks().files.has(id)) return;
+    if (!item && !treeCtrl.gitMarks().files.has(id)) return;
     activeVirtual.set(null);
     props.onOpenTab(id);
   }
@@ -400,21 +291,20 @@ export function FilesPanel(props: {
           hasGit={!!props.git}
           hasGitBridge={!!gitBridge}
           showHidden={props.showHidden}
-          rootError={rootError()}
+          rootError={treeCtrl.rootError()}
           expanded={props.expanded}
           activeFilePath={activeFilePath()}
-          tree={tree()}
-          gitMarks={gitMarks()}
-          hasGitChanges={gitMarks().files.size > 0 || !!gitBridge?.hasGitChanges()}
+          tree={treeCtrl.tree}
+          gitMarks={treeCtrl.gitMarks()}
+          hasGitChanges={treeCtrl.gitMarks().files.size > 0 || !!gitBridge?.hasGitChanges()}
           onHide={() => props.onTreeOpen(false)}
           onSelectMode={selectMode}
           onShowHidden={props.onShowHidden}
-          onRefreshFiles={refreshFiles}
+          onRefreshFiles={treeCtrl.refresh}
           onRefreshChanges={() => gitBridge?.refreshChanges()}
           onRefreshHistory={() => gitBridge?.refreshHistory()}
-          onToggleHistorySearch={() => gitBridge?.toggleHistorySearch()}
           onExpanded={props.onExpanded}
-          onLoadDirectory={(id) => { if (!listings()[id]) void load(id); }}
+          onLoadDirectory={treeCtrl.ensureDirectory}
           onChooseFile={choose}
           onContextMenu={menu}
           renderChanges={() => gitBridge?.renderChangesSidebar()}
@@ -487,9 +377,7 @@ export function FilesPanel(props: {
               props.onCloseTab(path);
             }
             const parent = pathDirname(path);
-            generations.delete(parent);
-            void load(parent);
-            refreshGit();
+            treeCtrl.reloadDirectory(parent);
           });
         }}>Move to Trash</Action>
       </DialogActions>
