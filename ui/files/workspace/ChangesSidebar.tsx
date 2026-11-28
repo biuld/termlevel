@@ -2,7 +2,7 @@ import { computed, Text, token, View } from "nsh";
 import { Button, Tree, type TreeEntry } from "nsh/base";
 import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
-import { gitStatusColor, slugifyId } from "../../shared/format";
+import { gitStatusColor, pathBasename, slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
@@ -24,22 +24,30 @@ export function ChangesSidebar(props: {
 }) {
   const ctx = props.gitCtx;
   const showPicker = () =>
-    ctx.catalog.repositories().length > 1 || ctx.preference().manual || !!ctx.addError() || !!ctx.catalog.error();
+    ctx.catalog.scanning()
+    || ctx.catalog.repositories().length > 1
+    || ctx.preference().manual
+    || !!ctx.addError()
+    || !!ctx.catalog.error();
 
   const renderItem = (state: ChangesState, expandedSet: () => ReadonlySet<string>) => (entry: TreeEntry) => {
     const testID = `change-${slugifyId(entry.id)}`;
+    const visualDepth = Math.min(entry.depth, 6);
     if (entry.folder) {
       const open = () => expandedSet().has(entry.id);
+      const folderPath = entry.id.startsWith("dir:") ? entry.id.slice(4) : entry.label;
       return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-        style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}>
+        style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}
+        tooltip={<Hint>{folderPath}</Hint>}>
         <Icon name={open() ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
-        <MaterialFileIcon path={entry.label} folder expanded={open()} size={15} />
-        <Type role="body" class="min-w-0 flex-1" lines={1}>{entry.label}</Type>
+        <MaterialFileIcon path={pathBasename(entry.label, entry.label)} folder expanded={open()} size={15} />
+        <Type role="body" class="min-w-0 flex-1" lines={1} overflow="ellipsis-middle">{entry.label}</Type>
       </View>;
     }
     const item = () => state.tree().changes.get(entry.id);
     return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-      style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}
+      style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}
+      tooltip={item() ? <Hint>{item()!.path}</Hint> : undefined}
       onPress={(event) => {
         const current = item();
         if (!current) return;
@@ -49,7 +57,7 @@ export function ChangesSidebar(props: {
       }}>
       <View style={{ width: 10 }} />
       <MaterialFileIcon path={item()?.path ?? entry.label} size={15} />
-      <Type role="body" class="min-w-0 flex-1" lines={1}>{entry.label}</Type>
+      <Type role="body" class="min-w-0 flex-1" lines={1} overflow="ellipsis">{entry.label}</Type>
       <If when={!!item()}>
         <View style={{
           width: 5, height: 5, borderRadius: 2.5,
@@ -77,14 +85,20 @@ export function ChangesSidebar(props: {
       <View class="flex-1 items-center justify-center gap-2 px-4">
         <Icon name="folder" size={18} />
         <Type role="body" tone="muted-foreground" class="text-center">
-          {ctx.catalog.scanning() ? "Searching for repositories…" : "No Git repository found."}
+          {ctx.catalog.scanning()
+            ? "Searching for repositories…"
+            : ctx.selected()
+              ? "Selected repository is unavailable."
+              : ctx.catalog.repositories().length > 0
+                ? "Select a repository."
+                : "No Git repository found."}
         </Type>
         <Button testID="git-empty-rescan" class="h-7 px-3 hover:bg-control-hover" onPress={ctx.rescan}>
           <Type role="label">Rescan</Type>
         </Button>
       </View>
     </If>
-    <If when={props.changes()}>{(state) => {
+    <Each of={props.changes() ? [props.changes()!] : []} key={(state) => state.instanceId}>{(state) => {
       const s = state();
       const expandedSet = computed(() => new Set(s.expanded()));
       return <View class="min-h-0 flex-1 flex-col">
@@ -157,6 +171,6 @@ export function ChangesSidebar(props: {
             }} />
         </If>
       </View>;
-    }}</If>
+    }}</Each>
   </View>;
 }

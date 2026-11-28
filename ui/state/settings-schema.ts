@@ -7,6 +7,7 @@ export type TabDropAction = "group" | "split";
 export type Appearance = "system" | "light" | "dark";
 export type SidebarPosition = "left" | "right";
 export type LinkEditor = "system" | "files" | "zed" | "custom";
+export type ChangedFilesView = "tree" | "list";
 
 /** A user regex and its replacement template; `$0`/`$1` follow Rust's regex crate. */
 export interface LinkRule {
@@ -37,6 +38,10 @@ export interface SettingsSnapshot {
   showSessionCountInMenuBar: boolean;
   /** Detach and keep daemon sessions running on window close / Cmd+Q. */
   keepSessionsOnQuit: boolean;
+  /** Automatically expand folders and scroll the Files tree to the active editor tab. */
+  autoRevealActiveFile: boolean;
+  /** Preferred layout for History commit changed files (tree or flat list). */
+  changedFilesView: ChangedFilesView;
   /** How local file links open. */
   openLinkEditor: LinkEditor;
   /** Argv template for the custom editor; `{path}`, `{line}`, `{column}`. */
@@ -109,6 +114,8 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     showInMenuBar: document.showInMenuBar !== false,
     showSessionCountInMenuBar: document.showSessionCountInMenuBar !== false,
     keepSessionsOnQuit: document.keepSessionsOnQuit !== false,
+    autoRevealActiveFile: document.autoRevealActiveFile !== false,
+    changedFilesView: document.changedFilesView === "list" ? "list" : "tree",
     openLinkEditor: typeof document.openLinkEditor === "string" && (linkEditors as readonly string[]).includes(document.openLinkEditor)
       ? document.openLinkEditor as LinkEditor
       : "system",

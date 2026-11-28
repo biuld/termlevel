@@ -6,20 +6,16 @@ import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import { fullDate, RefChip } from "../../git/HistoryPanel/common";
 import { CommitChangedFiles, LineDelta } from "../../git/HistoryPanel/CommitChangedFiles";
+import { HistoryFilterBar } from "./HistoryFilterBar";
 import type { HistoryController } from "./HistorySidebar";
 
 /** Right-aligned toolbar buttons rendered in DockArea's tab bar for the wide History tab. */
 export function HistoryTabToolbar(props: {
   history: () => HistoryController | null;
-  preview: boolean;
+  preview?: boolean;
   inspectorOpen: () => boolean;
   onToggleInspector: () => void;
 }) {
-  const canExport = () => {
-    const h = props.history();
-    return !props.preview && !!h && !h.state.exporting() && h.state.repo()
-      && h.state.selectedOids().length > 0 && !!h.state.props.git.exportPatch;
-  };
   return <>
     <IconButton icon="search" label="Search commits" testID="history-search-open" tooltipPlacement="bottom"
       selected={!!props.history()?.state.searchOpen()}
@@ -33,8 +29,6 @@ export function HistoryTabToolbar(props: {
           h.state.searchOpen.set(true);
         }
       }} />
-    <IconButton icon="export" label="Export selected commit patch" testID="history-export-patch" tooltipPlacement="bottom"
-      disabled={!canExport()} onPress={() => { void props.history()?.actions.exportSelectedPatch(); }} />
     <IconButton icon="refresh" label="Refresh history" testID="history-tab-refresh" tooltipPlacement="bottom"
       onPress={() => props.history()?.data.refresh()} />
     <IconButton icon="sidebarRight" label={props.inspectorOpen() ? "Hide commit inspector" : "Show commit inspector"}
@@ -66,15 +60,15 @@ export function HistoryTabPane(props: {
         <Type role="body" tone="muted-foreground">Git history is unavailable.</Type>
       </View>
     </If>
-    <If when={props.history()}>{(ctrl) => {
+    <Each of={props.history() ? [props.history()!] : []} key={(ctrl) => ctrl.instanceId}>{(ctrl) => {
       const { state, data, actions, views } = ctrl();
       const {
         cwd, status, commits, detail, selectedFile, detailLoading, exporting,
-        query, searchOpen, loading, failure, repo, filtered, opError,
+        query, searchOpen, loading, logLoading, failure, repo, filtered, opError,
         selectedRefs, selectedRefCount, commitStats,
       } = state;
       const { refresh } = data;
-      const { exportSelectedPatch, openHistoryFile } = actions;
+      const { exportSelectedPatch } = actions;
       const { CommitPane } = views;
 
       return <View class="h-full min-h-0 flex-col">
@@ -110,6 +104,10 @@ export function HistoryTabPane(props: {
                 onLayout={({ bounds }) => {
                   if (graphWidth() !== bounds.size.width) graphWidth.set(bounds.size.width);
                 }}>
+                <HistoryFilterBar state={state} actions={actions} />
+                <If when={logLoading() && commits().length > 0}>
+                  <View testID="history-refreshing" class="h-0.5 shrink-0 bg-primary/60" />
+                </If>
                 <CommitPane />
                 <If when={searchOpen()}>
                   <FloatingFilterBar
@@ -207,11 +205,15 @@ export function HistoryTabPane(props: {
                           detail={detail}
                           selectedFile={selectedFile}
                           commitStats={commitStats}
+                          viewMode={state.props.workspace.settings.changedFilesView}
+                          onViewModeChange={(mode) => state.props.workspace.settings.changedFilesView.set(mode)}
                           onSelectFile={(path) => {
                             selectedFile.set(path);
-                            props.onInspectFileDiff(path);
                           }}
-                          onOpenFile={openHistoryFile} />
+                          onOpenDiff={(path) => {
+                            selectedFile.set(path);
+                            props.onInspectFileDiff(path);
+                          }} />
                       </View>
                     </View>
                   }</If>
@@ -223,6 +225,6 @@ export function HistoryTabPane(props: {
           })()}
         </If>
       </View>;
-    }}</If>
+    }}</Each>
   </View>;
 }

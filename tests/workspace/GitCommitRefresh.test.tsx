@@ -17,21 +17,21 @@ test("push moves remote decorations on existing rows and the selected detail", a
   const app = await open("./fixtures/GitRefsRefreshFixture.tsx", { platform: "macos", width: 1400, height: 800 });
   try {
     await app.waitFor("id:history-commit-row-2b6f0d9 >> text:origin/main");
-    await app.waitFor("id:history-detail-wide >> text:main");
+    await app.waitFor("id:history-commit-inspector >> text:main");
     await app.press("id:history-push");
     await app.waitFor("id:history-commit-row-9f3c1a2 >> text:origin/main");
     await app.waitUntil(() => !app.shows("id:history-commit-row-2b6f0d9 >> text:origin/main"));
-    await app.waitFor("id:history-detail-wide >> text:origin/main");
+    await app.waitFor("id:history-commit-inspector >> text:origin/main");
   } finally { app.dispose(); }
 });
 
 test("a scheduled refresh updates HEAD decorations without changing ref targets", async () => {
   const app = await open("./fixtures/GitRefsRefreshFixture.tsx", { platform: "macos", width: 1400, height: 800 });
   try {
-    await app.waitFor("id:history-detail-wide >> text:main");
+    await app.waitFor("id:history-commit-inspector >> text:main");
     await app.press("id:detach-head");
     await app.waitFor("id:history-commit-row-9f3c1a2 >> text:HEAD");
-    await app.waitFor("id:history-detail-wide >> text:HEAD");
+    await app.waitFor("id:history-commit-inspector >> text:HEAD");
   } finally { app.dispose(); }
 });
 
@@ -40,11 +40,11 @@ test("push clears moved refs from an older selected commit without changing sele
   try {
     await app.waitFor("id:history-commit-2b6f0d9");
     await app.press("id:history-commit-2b6f0d9");
-    await app.waitFor("id:history-detail-wide >> text:2b6f0d9");
-    await app.waitFor("id:history-detail-wide >> text:origin/main");
+    await app.waitFor("id:history-commit-inspector >> text:2b6f0d9");
+    await app.waitFor("id:history-commit-inspector >> text:origin/main");
     await app.press("id:history-push");
     await app.waitFor("id:history-commit-row-9f3c1a2 >> text:origin/main");
-    await app.waitUntil(() => !app.shows("id:history-detail-wide >> text:origin/main"));
-    await app.waitFor("id:history-detail-wide >> text:2b6f0d9");
+    await app.waitUntil(() => !app.shows("id:history-commit-inspector >> text:origin/main"));
+    await app.waitFor("id:history-commit-inspector >> text:2b6f0d9");
   } finally { app.dispose(); }
 });

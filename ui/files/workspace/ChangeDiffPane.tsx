@@ -44,7 +44,7 @@ export function LiveChangeDiffPane(props: {
         <Type role="body" tone="muted-foreground">Git is unavailable.</Type>
       </View>
     </If>
-    <If when={props.changes()}>{(state) => {
+    <Each of={props.changes() ? [props.changes()!] : []} key={(state) => state.instanceId}>{(state) => {
       const s = state();
       const layout = () => props.layout ? props.layout() : s.diffLayout();
       return <View class="h-full min-h-0 flex-col">
@@ -106,7 +106,7 @@ export function LiveChangeDiffPane(props: {
           </If>
         </If>
       </View>;
-    }}</If>
+    }}</Each>
   </View>;
 }
 

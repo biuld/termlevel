@@ -128,6 +128,10 @@ export function createDirectoryTreeController(input: {
     if (!listings()[directory]) void load(directory);
   }
 
+  function hasListing(directory: string): boolean {
+    return listings()[directory] !== undefined;
+  }
+
   effect(() => {
     const scope = input.scopeKey();
     const expanded = input.expanded();
@@ -270,6 +274,7 @@ export function createDirectoryTreeController(input: {
     refresh,
     reloadDirectory,
     ensureDirectory,
+    hasListing,
   };
 }
 

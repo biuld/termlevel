@@ -32,7 +32,7 @@ test("repository history restores its search, selected commit and native read cu
     await choose(app, "/work/beta"); await app.waitFor("text:beta commit 0");
     await choose(app, "/work/alpha");
     await app.waitFor("text:11/200");
-    await app.waitFor("id:history-detail-wide >> text:alpha commit 17");
+    await app.waitFor("id:history-commit-inspector >> text:alpha commit 17");
     await app.waitUntil(() => app.texts().some(text => text.includes("Alpha logs 1 · Beta logs 1 · Resumes")));
     await app.press("id:history-search-close");
     await app.scroll("id:history-commits", 6000);

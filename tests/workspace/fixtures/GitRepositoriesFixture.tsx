@@ -1,6 +1,6 @@
 import { mount, View } from "nsh";
 import { Button } from "nsh/base";
-import { GitWorkspace } from "../../../ui/git/GitWorkspace";
+import { FilesWorkspace } from "../../../ui/files/FilesWorkspace";
 import { createWorkspace } from "../../../ui/workspace/state";
 import { parseSnapshot } from "../../../ui/workspace/workspace-snapshot";
 import { previewGit } from "./preview/git";
@@ -21,6 +21,6 @@ mount(() => {
   return <View class="flex-1 flex-col">
     <View class="h-10 shrink-0 flex-row"><Button class="h-10 px-3" testID="show-history" onPress={() => workspace.openGitView("history", "group")}>History</Button>
     <Button class="h-10 px-3" testID="show-changes" onPress={() => workspace.openGitView("changes", "group")}>Changes</Button></View>
-    <GitWorkspace workspace={workspace} git={git} preview={true} notify={() => {}} />
+    <FilesWorkspace workspace={workspace} git={git} preview={true} notify={() => {}} />
   </View>;
 });

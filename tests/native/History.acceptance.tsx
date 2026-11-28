@@ -6,19 +6,17 @@ test("capture history pane divider at its resize limits", async () => {
   });
   try {
     await app.waitFor("id:history-panel");
-    await app.waitFor("id:history-detail-wide");
-    await app.drag("label:Resize history panes >> nth=1", { x: -180 });
+    await app.waitFor("id:history-commit-inspector");
+    await app.drag("label:Resize commit graph and inspector", { x: -180 });
     await app.wait(300);
     await app.screenshot("artifacts/history-divider-drop.png");
-    await app.drag("label:Resize history panes >> nth=1", { x: -900 });
+    await app.drag("label:Resize commit graph and inspector", { x: -900 });
     await app.wait(300);
     await app.screenshot("artifacts/history-divider-limit-left.png");
-    await app.drag("label:Resize history panes >> nth=1", { x: 900 });
+    await app.drag("label:Resize commit graph and inspector", { x: 900 });
     await app.wait(300);
     await app.screenshot("artifacts/history-divider-limit-right.png");
     await app.setViewport(900, 700);
-    await app.waitFor("id:history-detail-narrow");
-    await app.drag("label:Resize commits and commit details", { y: -500 });
     await app.wait(300);
     await app.screenshot("artifacts/history-divider-narrow.png");
   } finally { app.dispose(); }
@@ -33,9 +31,10 @@ test("the history panel draws lanes, branches, worktrees and a commit patch", as
     await app.press("id:dashboard-view-history");
     await app.waitFor("id:history-panel");
     await app.screenshot("artifacts/history-branch-actions-all.png");
-    await app.press("text:origin/main");
+    await app.press("id:history-branch-refs-remotes-origin-main");
     await app.screenshot("artifacts/history-branch-actions-remote.png");
-    await app.press("text:All branches");
+    await app.press("id:history-filter-branch");
+    await app.press("id:history-scope-all");
     await app.press("id:history-fetch");
     await app.waitUntil(() => app.texts().some(text => text.includes("Fetch complete")));
     await app.press("id:history-pull");
@@ -55,8 +54,11 @@ test("the history panel draws lanes, branches, worktrees and a commit patch", as
     await app.wait(200);
     await app.screenshot("artifacts/history-file-hover.png");
     await app.press("id:history-file-src-git-rs");
+    await app.press("id:history-file-src-git-rs");
     await app.wait(200);
     await app.screenshot("artifacts/history-file-diff-empty.png");
+    await app.press("id:editor-tab-history");
+    await app.press("id:history-file-ui-git-HistoryPanel-panel-tsx");
     await app.press("id:history-file-ui-git-HistoryPanel-panel-tsx");
     await app.wait(200);
     await app.screenshot("artifacts/history-file-diff.png");

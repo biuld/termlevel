@@ -125,6 +125,12 @@ export function SettingsDialog(props: {
               <SegmentedControl options={sidebarPositionOptions} value={s.sidebarPosition()}
                 onChange={(side) => s.sidebarPosition.set(side)} />
             </View>
+            <SwitchRow
+              label="Auto-reveal active file"
+              detail="Automatically expand folders and scroll the Files tree to the active editor tab."
+              testID="setting-auto-reveal-active-file"
+              checked={s.autoRevealActiveFile()}
+              onChange={(checked) => s.autoRevealActiveFile.set(checked)} />
             <View class="gap-3">
               <View class="gap-1">
                 <Type role="body">Working indicator</Type>

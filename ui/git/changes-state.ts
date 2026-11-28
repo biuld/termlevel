@@ -34,7 +34,10 @@ function effectiveMode(change: GitChange, requested: GitDiffMode): GitDiffMode {
   return defaultMode(change);
 }
 
+let nextChangesInstance = 0;
+
 export function createChangesState(props: GitPanelProps) {
+  const instanceId = `changes-${++nextChangesInstance}`;
   const store = props.workspace;
   const saved = props.session?.changesPreferences;
   const git = scopedGit(props.git);
@@ -222,9 +225,14 @@ export function createChangesState(props: GitPanelProps) {
   function select(id: string) {
     const item = tree().changes.get(id);
     if (!item) return;
+    const nextScope = defaultMode(item);
+    if (selected() === id && scope() === nextScope) {
+      if (!patch() && !patchLoading()) diffEpoch.update((value) => value + 1);
+      return;
+    }
     batch(() => {
       selected.set(id);
-      scope.set(defaultMode(item));
+      scope.set(nextScope);
       patch.set("");
       patchError.set("");
     });
@@ -236,6 +244,7 @@ export function createChangesState(props: GitPanelProps) {
   }
 
   return {
+    instanceId,
     store, groupId, status, loading, refreshing, selected, expanded, scope, diffLayout,
     patch, patchError, patchLoading, tree, change, openablePath, changes, failure, counts, clean,
     refresh, select, openSelected,

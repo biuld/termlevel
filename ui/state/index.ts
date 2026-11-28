@@ -27,6 +27,7 @@ export {
   serializeSettingsSnapshot,
   SETTINGS_VERSION,
   type Appearance,
+  type ChangedFilesView,
   type LinkEditor,
   type LinkRule,
   type SettingsSnapshot,

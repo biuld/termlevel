@@ -1,6 +1,6 @@
 import { cleanup, mount, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { HistoryPanel } from "../../../ui/git/HistoryPanel";
+import { HistoryTestHost } from "./HistoryTestHost";
 import type { GitBranch, GitCommit, GitTransport } from "../../../ui/git/git-types";
 import { createWorkspace } from "../../../ui/workspace/state";
 import { parseSnapshot } from "../../../ui/workspace/workspace-snapshot";
@@ -46,6 +46,6 @@ mount(() => {
       <Button class="h-8 shrink-0 px-3" testID="scale-refresh" onPress={() => tick.update(value => value + 1)}>Refresh refs</Button>
       <Type role="caption">{`Snapshots ${deliveries()} · Unchanged ${unchanged()} · Logs ${logs()} · Heartbeats ${heartbeats()}`}</Type>
     </View>
-    <HistoryPanel workspace={workspace} git={git} preview={false} refreshTick={tick} notify={() => {}} />
+    <HistoryTestHost workspace={workspace} git={git} preview={false} refreshTick={tick} notify={() => {}} />
   </View>;
 });

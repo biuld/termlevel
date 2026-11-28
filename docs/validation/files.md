@@ -18,6 +18,10 @@
 | 2026-11-28 | Horizontal and vertical image stage centering inside Scroll |
 | 2026-11-28 | Native pure-Rust Mermaid rendering via merman |
 | 2026-11-28 | Fleet-themed Mermaid cards and centered block-image figures in Markdown |
+| 2026-11-28 | Auto-reveal and manual locate for the active file in the Files tree |
+| 2026-11-28 | Persisted History changed-files view mode and compact folders for deep trees |
+| 2026-11-28 | Removed legacy GitPanel, GitWorkspace, and HistoryPanel shells and migrated tests |
+| 2026-11-29 | History top filter bar and branch-manager sidebar separation |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -277,3 +281,81 @@ Based on uncommitted changes on `135c5bb`. Overrode `merman`'s `EditorDark` and 
 ### Unverified
 
 - Live macOS AppKit visual verification of Fleet Dark/Light Mermaid card contrast, narrow/tall figure framing, hover tooltips, and `zoom-in` cursor transitions in a real GUI window remains unverified.
+
+## 2026-11-28 · Auto-reveal and manual locate for the active file in the Files tree
+
+Based on uncommitted changes on `592cedb`. Added VS Code-aligned automatic and manual active-file reveal in the Files tree: global `autoRevealActiveFile` setting (default `true`, persisted in `Storage["settings"]` and exposed in Settings → Appearance), lazy-listing-aware reveal coordination in `ui/files/FilesPanel/tree-reveal.ts` (`createTreeRevealController`, `hasTreeItem`), `MountedTree` ref lifecycle management in `EditorSidebar`, the **Locate active file** (`files-locate`) toolbar button, and the **Reveal in Files** tab menu item in `EditorDock`.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`907.5 KB js, 3.0 MB bytecode, 1291 assets`).
+- `./scripts/nsh test tests/files/RevealInTree.test.tsx`: **1/1 passed** (auto-reveal on tab switch with lazy nested directory loading, no re-expansion after manual collapse, manual **Locate active file** button including enabling `showHidden` on hidden paths while auto-reveal leaves `showHidden` untouched, disabling `autoRevealActiveFile`, **Reveal in Files** reopening a hidden sidebar and scrolling a deep row past 28 directories into the tree viewport, and switching from Changes back to Files to reveal an inactive tab).
+- `./scripts/nsh test tests/files/Tree.test.tsx`: **5/5 passed** (including `hasTreeItem` for nested, collapsed, marker, hidden, and Git-deleted entries).
+- `./scripts/nsh test tests/workspace/Snapshot.test.tsx`: **11/11 passed** (including `autoRevealActiveFile` default and round-trip persistence).
+- `./scripts/nsh test` (sandboxed full run): **185/223 passed, 38 failed** — every test under `tests/files/` passed; failures were sandboxed `termlevel-native` Rust lib-test linking (`xcode-select` blocked on `/var/db/xcode_select_link`), 36 sandboxed PTY/daemon tests under `tests/terminal/`, and 1 pre-existing failure in `tests/workspace/GitActions.test.tsx` (`id:notifications-unread` not shown within 5000 ms).
+
+### Unverified
+
+- Native macOS AppKit automation and manual GUI acceptance of smooth `TreeRef.revealItem` scrolling, keyboard focus transfer on manual locate, sidebar resize down to 220 pt, and Settings → Appearance toggle persistence across app restarts remain unverified.
+
+## 2026-11-28 · Persisted History changed-files view mode and compact folders for deep trees
+
+Based on uncommitted changes on `592cedb`. Persisted the History Changed files Tree / Flat list preference as `changedFilesView` (`"tree" | "list"`, default `"tree"`) in `Storage["settings"]` (`ui/state/settings-schema.ts`, `ui/state/settings.ts`) and wired it to `CommitChangedFiles` from both `HistoryTabPane` and `detail-views.tsx`. Updated `buildPathTree` (`ui/git/changes-tree.ts`) to compact single-child directory chains (such as Java package paths `src/main/java/com/example/app`) into a single folder node shared across History Changed files and Git Changes (`ChangesSidebar`, `GitPanel`), with middle-ellipsis truncation, full-path tooltips, leaf-folder Material icons, and a capped visual indent depth (`<= 6` levels at 12 pt/level). Updated `CommitChangedFiles` Flat list rows to lead with the filename followed by a muted middle-ellipsized parent directory path.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`910.8 KB js, 3.0 MB bytecode, 1291 assets`).
+- `./scripts/nsh test tests/files/ChangedFilesView.test.tsx`: **1/1 passed** (Java package chain compaction in tree view, filename + parent path split in flat view, and `changedFilesView` persistence across remount).
+- `./scripts/nsh test tests/files/Tree.test.tsx`: **6/6 passed** (including `buildPathTree` compacting Java package chains, single deep chains, and mixed folder + sibling file cases).
+- `./scripts/nsh test tests/files/UnifiedWorkspace.test.tsx`: **1/1 passed**.
+- `./scripts/nsh test tests/workspace/Snapshot.test.tsx`: **11/11 passed** (including `changedFilesView` default and round-trip persistence).
+- `./scripts/nsh test tests/workspace/History.test.tsx`: **7/7 passed**.
+- `./scripts/nsh test tests/workspace/Git.test.tsx`: **3/3 passed**.
+
+### Unverified
+
+- Native macOS AppKit automation (`tests/native/History.acceptance.tsx`) and manual GUI verification of compacted deep-package ellipsis rendering, hover tooltips, and cross-restart persistence of `changedFilesView` remain unverified.
+
+## 2026-11-28 · Removed legacy GitPanel, GitWorkspace, and HistoryPanel shells and migrated tests
+
+Based on uncommitted changes on `592cedb`. Removed the unused standalone shell files (`ui/git/HistoryPanel/panel.tsx`, `ui/git/HistoryPanel/detail-views.tsx`, `ui/git/HistoryPanel/index.ts`, `ui/git/GitPanel.tsx`, and `ui/git/GitWorkspace.tsx`), dropped `DetailWide` / `DetailNarrow` from `ui/git/HistoryPanel/views.tsx`, and migrated all 8 test fixtures (`GitPanelHarness`, `MultiRepositoryFixture`, `MultiRepositoryNativeFixture`, `GitRepositoriesFixture`, `GitScaleFixture`, `GitScaleNativeFixture`, `GitStaleReadFixture`, `GitRefsRefreshFixture`) onto the production unified Editor (`FilesWorkspace` or `HistoryTestHost` wrapping `HistorySidebar` + `HistoryTabPane`). Migrating the tests surfaced and fixed three production bugs:
+1. Re-clicking the already-selected file in `ChangesSidebar` cleared `patch` in `ui/git/changes-state.ts` without re-triggering diff loading.
+2. `ChangesSidebar`, `ChangeDiffPane`, `HistorySidebar`, `HistoryTabPane`, and `CommitDetailPane` used unkeyed `<If>` over controller signals, leaving views bound to the old repository controller when switching repositories; switched all five to keyed `<Each>` by controller `instanceId`.
+3. `tab-order.ts`'s `openVirtualTab` could write `HISTORY_TAB` to the previous scope before its scope-switch effect ran on group switches; added `syncScope()` before mutating in `openVirtualTab`.
+
+Also improved `ChangesSidebar` and `HistorySidebar` empty/scanning states to show `RepositoryPicker` while scanning and distinguish `"Selected repository is unavailable."` / `"Select a repository."` from `"No Git repository found."`, removed per-row `Open in Files` buttons from `CommitChangedFiles`, and switched History Changed files to double-click (or Return) to open the Commit Diff tab.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed.
+- `./scripts/nsh test tests/workspace/Git.test.tsx`: **3/3 passed**.
+- `./scripts/nsh test tests/workspace/History.test.tsx`: **7/7 passed**.
+- `./scripts/nsh test tests/workspace/GitCommitRefresh.test.tsx`: **4/4 passed**.
+- `./scripts/nsh test tests/workspace/GitRepositories.test.tsx`: **1/1 passed**.
+- `./scripts/nsh test tests/workspace/GitScale.test.tsx`: **3/3 passed**.
+- `./scripts/nsh test tests/workspace/MultiRepository.test.tsx`: **5/5 passed**.
+- `./scripts/nsh test tests/files/UnifiedWorkspace.test.tsx`: **1/1 passed**.
+
+### Unverified
+
+- Native macOS AppKit acceptance suites (`tests/native/History.acceptance.tsx`, `tests/native/GitScale.acceptance.tsx`, `tests/native/MultiRepository.acceptance.tsx`) and manual GUI acceptance of multi-repository switching and History inspector resizing remain unverified.
+
+## 2026-11-29 · History top filter bar and branch-manager sidebar separation
+
+Based on uncommitted changes on `592cedb`. Separated branch management in `HistorySidebar` from commit history filtering in `HistoryTabPane`: removed the `All branches` row (`scope:all`) from the left sidebar Branches tree so the sidebar strictly lists Local / Remote / Tags for checkout, creation, worktrees, deletion, and an explicit right-click `Filter history by <name>` action, keeping the header anchored on the checked-out branch and a single `✓` indicator for the current branch. Added `ui/files/workspace/HistoryFilterBar.tsx` (28 pt bar aligned with the Commit Detail inspector header) with a searchable virtualized Branch / Tag scope popover (`All branches`, `Current (<branch>)`, and all refs), Author popover with commit counts, Date range popover (`Any time`, `24h`, `7d`, `30d`, `90d`), `No merges` toggle, filtered match count, and one-click `Clear`.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`913.2 KB js, 2.9 MB bytecode, 1291 assets`).
+- `./scripts/nsh test tests/workspace/History.test.tsx`: **8/8 passed** (including branch scope popover reload indicator, `No merges`, `Author`, `Branch` scope switch, `Clear`, and sidebar isolation from `All branches`).
+- `./scripts/nsh test tests/files/UnifiedWorkspace.test.tsx`: **1/1 passed**.
+- `./scripts/nsh test tests/workspace/GitCommitRefresh.test.tsx`: **4/4 passed**.
+- `./scripts/nsh test tests/workspace/MultiRepository.test.tsx`: **5/5 passed**.
+
+### Unverified
+
+- Native macOS AppKit visual verification of the `HistoryFilterBar` popovers, searchable branch list scrolling on large repositories, date preset filtering against live timestamps, and right-click branch context menus remain unverified.

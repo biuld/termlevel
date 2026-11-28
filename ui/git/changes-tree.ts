@@ -37,23 +37,41 @@ export function buildPathTree<T extends { path: string }>(entries: readonly T[])
   const folders: string[] = [];
   const files: string[] = [];
   const byId = new Map<string, T>();
+  const compactFolder = (start: TreeNode<T>): { node: TreeNode<T>; label: string } => {
+    let current = start;
+    let label = start.name;
+    // Collapse single-child directory chains (e.g. `src/main/java/com/example/app`)
+    // into one compact folder node without swallowing files or nodes with items.
+    while (!current.item && current.children.size === 1) {
+      const only = current.children.values().next().value;
+      if (!only || only.children.size === 0 || only.item) break;
+      label = `${label}/${only.name}`;
+      current = only;
+    }
+    return { node: current, label };
+  };
   const toItems = (level: Map<string, TreeNode<T>>): TreeItem[] => [...level.values()]
-    .sort((a, b) => {
-      const aFolder = a.children.size > 0;
-      const bFolder = b.children.size > 0;
-      if (aFolder !== bFolder) return aFolder ? -1 : 1;
-      return a.name.localeCompare(b.name);
+    .map((raw) => {
+      if (raw.children.size > 0 && !raw.item) {
+        const compacted = compactFolder(raw);
+        return { folder: true, node: compacted.node, label: compacted.label };
+      }
+      return { folder: raw.children.size > 0, node: raw, label: raw.name };
     })
-    .map((node) => {
-      if (node.children.size > 0) {
+    .sort((a, b) => {
+      if (a.folder !== b.folder) return a.folder ? -1 : 1;
+      return a.label.localeCompare(b.label);
+    })
+    .map(({ folder, node, label }) => {
+      if (folder) {
         const id = `dir:${node.path}`;
         folders.push(id);
-        return { id, label: node.name, children: toItems(node.children) };
+        return { id, label, children: toItems(node.children) };
       }
       const id = `file:${node.path}`;
       files.push(id);
       if (node.item) byId.set(id, node.item);
-      return { id, label: node.name };
+      return { id, label };
     });
   return { items: toItems(root), folders, files, byId };
 }

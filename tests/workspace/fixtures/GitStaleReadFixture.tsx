@@ -1,6 +1,6 @@
 import { mount, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { HistoryPanel } from "../../../ui/git/HistoryPanel";
+import { HistoryTestHost } from "./HistoryTestHost";
 import { Type } from "../../../ui/shared/type";
 import { createWorkspace } from "../../../ui/workspace/state";
 import { parseSnapshot } from "../../../ui/workspace/workspace-snapshot";
@@ -33,6 +33,6 @@ mount(() => {
       <Button class="h-8 shrink-0 px-3" testID="close-history" onPress={() => visible.set(false)}>Close history</Button>
       <Type role="caption">{`Pending ${pending()} · Disposed ${disposed()}`}</Type>
     </View>
-    <If when={visible()}><HistoryPanel workspace={workspace} root={root} git={create()} preview={false} notify={() => {}} /></If>
+    <If when={visible()}><HistoryTestHost workspace={workspace} root={root} git={create()} preview={false} notify={() => {}} /></If>
   </View>;
 });

@@ -6,8 +6,8 @@ import type { HistoryState } from "./state";
 
 export function createHistoryData(state: HistoryState) {
   const {
-    props, cached, sessionVersion, scrollOffset, searchOpen, railTab, expanded, cwd, status, branches, worktrees, commits, graphRows, graphMaxLanes, graphClipped,
-    hasMore, logTruncated, selectedOid, selectedOids, selectionAnchor, detail, selectedFile, scope, query, refMatches, selectedBranch,
+    props, cached, sessionVersion, scrollOffset, searchOpen, railTab, expanded, cwd, status, branches, branchTree, worktrees, commits, graphRows, graphMaxLanes, graphClipped,
+    hasMore, logTruncated, selectedOid, selectedOids, selectionAnchor, detail, selectedFile, scope, query, authorFilter, dateFilter, noMerges, refMatches, selectedBranch,
     selectedWorktree, loading, logLoading, loadingMore, detailLoading, error, logError, busy, epoch,
   } = state;
   let disposed = false;
@@ -20,6 +20,7 @@ export function createHistoryData(state: HistoryState) {
   let lastRefs = cached?.refsKey ?? "";
   let lastBranches = cached?.branchVersion ?? "";
   let lastWorktrees = cached?.treeVersion ?? "";
+  const knownBranchFolders = new Set<string>(cached?.expanded ?? []);
   let searchGeneration = 0;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   const alive = (generation: number) => !disposed && generation === loadGeneration;
@@ -70,7 +71,20 @@ export function createHistoryData(state: HistoryState) {
     const changed = key !== lastRefs;
     batch(() => {
       status.set(next);
-      if (!refs.unchanged && branchVersion !== lastBranches) branches.set(refs.branches);
+      if (!refs.unchanged && branchVersion !== lastBranches) {
+        branches.set(refs.branches);
+        const folders = branchTree().folders;
+        const added = folders.filter((id) => !knownBranchFolders.has(id));
+        if (added.length > 0) {
+          for (const id of added) knownBranchFolders.add(id);
+          // Auto-expand newly discovered branch groups/prefix folders (bounded for large repos).
+          const expandBudget = Math.max(0, 64 - untracked(expanded).length);
+          if (expandBudget > 0) {
+            const toOpen = added.slice(0, expandBudget);
+            expanded.update((current) => [...new Set([...current, ...toOpen])]);
+          }
+        }
+      }
       if (treeVersion !== lastWorktrees) worktrees.set(trees.worktrees);
       error.set("");
     });
@@ -111,9 +125,12 @@ export function createHistoryData(state: HistoryState) {
     if (path !== lastPath) {
       lastPath = path;
       lastRefs = lastBranches = lastWorktrees = "";
+      knownBranchFolders.clear();
       batch(() => {
         scope.set(""); selectedBranch.set(null); selectedWorktree.set(null);
-        selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); detail.set(null); selectedFile.set(null); query.set("");
+        expanded.set(["group:local", "group:remote", "group:tags"]);
+        selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); detail.set(null); selectedFile.set(null);
+        query.set(""); authorFilter.set(""); dateFilter.set("all"); noMerges.set(false);
         branches.set([]); worktrees.set([]); commits.set([]); graphRows.set(null); hasMore.set(false);
       });
     }

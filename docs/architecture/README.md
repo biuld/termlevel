@@ -17,7 +17,7 @@ Termlevel is a macOS terminal workspace built as an NSH mixed project: TSX provi
 
 ```text
 ┌──────────────────────────── TSX workspace (QuickJS) ────────────────────────────┐
-│ Sidebar · TilingCanvas · GroupEditor · FilesPanel · GitPanel / HistoryPanel      │
+│ Sidebar · TilingCanvas · GroupEditor · FilesPanel (Files / Changes / History)   │
 │ NotificationPanel · Settings · SearchPanel                                      │
 └───────────────────────────────┬─────────────────────────────────────────────────┘
                                 │ termlevel/native exports (in-process NSH bindings)

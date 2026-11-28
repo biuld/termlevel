@@ -1,7 +1,7 @@
 import { cleanup, mount, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Runtime } from "termlevel/native";
-import { HistoryPanel } from "../../../ui/git/HistoryPanel";
+import { HistoryTestHost } from "./HistoryTestHost";
 import { nativeGit } from "../../../ui/git/native-git";
 import type { GitTransport } from "../../../ui/git/git-types";
 import { Type } from "../../../ui/shared/type";
@@ -46,6 +46,6 @@ mount(() => {
       <Button class="h-8 shrink-0 px-3" testID="scale-native-reset" onPress={() => { last = Date.now(); maxGap.set(0); }}>Reset measurement</Button>
       <Type testID="scale-native-stats" role="caption">{`Refs ${refCount()} · Unchanged ${unchanged()} · Logs ${logCount()} · Ticks ${heartbeat()} · Max gap ${maxGap()} ms`}</Type>
     </View>
-    <HistoryPanel workspace={workspace} root={() => root} git={observe(nativeGit)} preview={false} refreshTick={tick} notify={() => {}} />
+    <HistoryTestHost workspace={workspace} root={() => root} git={observe(nativeGit)} preview={false} refreshTick={tick} notify={() => {}} />
   </View>;
 });

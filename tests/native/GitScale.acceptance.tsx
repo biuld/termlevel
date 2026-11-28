@@ -54,7 +54,7 @@ test("Git scale native: long labels and search fit wide and narrow panes", async
     await app.screenshot("artifacts/git-long-refs-search.png");
     await app.press("id:history-search-close");
     await app.setViewport(800, 700);
-    await app.waitFor("id:history-detail-narrow");
+    await app.waitFor("id:history-commit-inspector");
     await app.screenshot("artifacts/git-long-refs-narrow.png");
   } finally { app.dispose(); }
 }, 60000);

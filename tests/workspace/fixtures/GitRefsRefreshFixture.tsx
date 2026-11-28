@@ -1,6 +1,6 @@
 import { mount, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { HistoryPanel } from "../../../ui/git/HistoryPanel";
+import { HistoryTestHost } from "./HistoryTestHost";
 import { previewGit } from "./preview/git";
 import { createWorkspace } from "../../../ui/workspace/state";
 import { parseSnapshot } from "../../../ui/workspace/workspace-snapshot";
@@ -31,6 +31,6 @@ mount(() => {
   };
   return <View class="flex-1 flex-col">
     <Button testID="detach-head" class="h-8 px-2" onPress={() => { detached = true; tick.update(value => value + 1); }}>Detach HEAD without moving refs</Button>
-    <HistoryPanel workspace={workspace} git={git} preview={false} refreshTick={tick} notify={() => {}} />
+    <HistoryTestHost workspace={workspace} git={git} preview={false} refreshTick={tick} notify={() => {}} />
   </View>;
 });

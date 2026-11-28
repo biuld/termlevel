@@ -51,6 +51,7 @@ export interface EditorDockProps {
   onRequestCloseTab: (id: string) => void;
   onRequestCloseOthers?: (keepId: string) => void;
   onOpenWithDefaultApp?: (path: string) => void;
+  onRevealInFiles?: (path: string) => void;
   onRevealInFinder?: (path: string) => void;
   onCopyPath?: (path: string) => void;
 }
@@ -179,6 +180,7 @@ export function EditorDock(props: EditorDockProps) {
       ...(multiGroup() ? [{ label: "Merge pane", onSelect: () => applyCloseGroup(id) }] : []),
       ...(!virtual ? [
         { type: "separator" as const },
+        ...(props.onRevealInFiles ? [{ label: "Reveal in Files", onSelect: () => props.onRevealInFiles!(id) }] : []),
         ...(props.onRevealInFinder ? [{ label: "Reveal in Finder", onSelect: () => props.onRevealInFinder!(id) }] : []),
         ...(props.onOpenWithDefaultApp ? [{ label: "Open with default app", onSelect: () => props.onOpenWithDefaultApp!(id) }] : []),
         ...(props.onCopyPath ? [{ label: "Copy path", onSelect: () => props.onCopyPath!(id) }] : []),

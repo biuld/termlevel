@@ -22,6 +22,22 @@ export function isMarker(id: string): boolean {
   return id.includes("\0");
 }
 
+/** Returns true when `id` is currently a non-marker row in `items`. */
+export function hasTreeItem(items: readonly TreeItem[], id: string): boolean {
+  if (!id || isMarker(id)) return false;
+  let level = items;
+  const parts = id.split("/");
+  for (let index = 0; index < parts.length; index++) {
+    const target = index === 0 ? parts[0] : parts.slice(0, index + 1).join("/");
+    const match = level.find((item) => item.id === target);
+    if (!match) return false;
+    if (index === parts.length - 1) return true;
+    if (!match.children) return false;
+    level = match.children;
+  }
+  return false;
+}
+
 /** Most recently expanded paths, capped so a deep walk cannot be persisted. */
 export function rememberExpanded(current: readonly string[], next: readonly string[]): string[] {
   const wanted = next.filter((id) => !isMarker(id));

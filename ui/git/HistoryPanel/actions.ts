@@ -11,7 +11,7 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
   const {
     props, store, groupId, cwd, status, branches, worktrees, commits, commitsByOid, visibleGraph,
     selectedOid, selectedOids, selectionAnchor, selectedOidsOrdered, exporting,
-    scope, railTab, selectedBranch,
+    scope, query, authorFilter, dateFilter, noMerges, railTab, selectedBranch,
     selectedWorktree, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     removeDialog, newBranchName, newBranchCheckout, branchStart, newWorktreePath,
     newWorktreeBranch, removeTarget, deleteTarget, repo, selectedBranchInfo, canCheckout,
@@ -50,24 +50,30 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     }
   }
 
-  function selectScope(id: string) {
-    if (id === "scope:all") {
-      if (!scope()) return;
-      batch(() => {
-        scope.set("");
-        selectedBranch.set(null);
-      });
-      void reloadLog("");
-      return;
-    }
+  /** Selects a branch/tag row in the left sidebar for branch operations without altering History filters. */
+  function selectBranchItem(id: string) {
     if (!id.startsWith("branch:")) return;
-    const full = id.slice("branch:".length);
-    if (scope() === full) return;
+    selectedBranch.set(id.slice("branch:".length));
+  }
+
+  /** Sets the History tab's branch/ref filter scope (`""` = all branches) and reloads the commit log. */
+  function setHistoryScope(nextScope: string) {
+    if (scope() === nextScope) return;
+    scope.set(nextScope);
+    void reloadLog(nextScope);
+  }
+
+  /** Clears all active History tab filters (branch scope, author, date, no-merges, and search text). */
+  function clearHistoryFilters() {
+    const scopeChanged = scope() !== "";
     batch(() => {
-      scope.set(full);
-      selectedBranch.set(full);
+      authorFilter.set("");
+      dateFilter.set("all");
+      noMerges.set(false);
+      query.set("");
+      if (scopeChanged) scope.set("");
     });
-    void reloadLog(full);
+    if (scopeChanged) void reloadLog("");
   }
 
   function checkoutBranch(fullName: string) {
@@ -338,7 +344,7 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
   }
 
   return {
-    updateRemote, selectScope, checkoutBranch, checkoutSelected, openBranchDialog,
+    updateRemote, selectBranchItem, setHistoryScope, clearHistoryFilters, checkoutBranch, checkoutSelected, openBranchDialog,
     openDeleteDialog, deleteBranch, openWorktreeDialog, openRemoveDialog, openWorktree,
     toggleWorktreeLock, runOp, createBranch, createWorktree, removeWorktree,
     selectCommit, toggleCommitSelection, clearMultiSelection,

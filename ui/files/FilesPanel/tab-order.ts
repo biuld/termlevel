@@ -63,27 +63,30 @@ export function createEditorTabOrder(input: {
   let lastSelected = untracked(input.selectedReal);
   let lastRevealNonce = initialReveal;
 
+  function syncScope(scope = untracked(() => input.scopeKey?.() ?? ""), real = untracked(input.realTabs)): boolean {
+    if (scope === seenScope) return false;
+    seenScope = scope;
+    const restored = hydrate(scope, real);
+    const reveal = untracked(input.revealNonce);
+    const revealedOnSwitch = reveal !== undefined && reveal !== lastRevealNonce;
+    const nextActive = revealedOnSwitch ? null : restored.activeVirtual;
+    lastSelected = untracked(input.selectedReal);
+    lastRevealNonce = reveal;
+    ordered.set(restored.ordered);
+    activeVirtual.set(nextActive);
+    if (revealedOnSwitch && restored.activeVirtual !== null) {
+      persist(restored.ordered, nextActive);
+    }
+    return true;
+  }
+
   // Reconcile scope switches and external real-tab additions/removals while preserving
   // interleaved positions of both surviving real tabs and ephemeral virtual tabs.
   effect(() => {
     const scope = input.scopeKey?.() ?? "";
     const real = input.realTabs();
     untracked(() => {
-      if (scope !== seenScope) {
-        seenScope = scope;
-        const restored = hydrate(scope, real);
-        const reveal = input.revealNonce();
-        const revealedOnSwitch = reveal !== undefined && reveal !== lastRevealNonce;
-        const nextActive = revealedOnSwitch ? null : restored.activeVirtual;
-        lastSelected = input.selectedReal();
-        lastRevealNonce = reveal;
-        ordered.set(restored.ordered);
-        activeVirtual.set(nextActive);
-        if (revealedOnSwitch && restored.activeVirtual !== null) {
-          persist(restored.ordered, nextActive);
-        }
-        return;
-      }
+      if (syncScope(scope, real)) return;
       const current = ordered();
       const next = reconcile(current, real);
       if (next.length !== current.length || next.some((id, idx) => id !== current[idx])) {
@@ -116,6 +119,7 @@ export function createEditorTabOrder(input: {
   });
 
   function openVirtualTab(id: string) {
+    syncScope();
     let next = untracked(ordered);
     if (!next.includes(id)) {
       next = [...next, id];

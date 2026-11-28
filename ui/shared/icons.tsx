@@ -55,6 +55,7 @@ const paths = {
   eye: "M2 12C4.5 7 8 5 12 5C16 5 19.5 7 22 12C19.5 17 16 19 12 19C8 19 4.5 17 2 12Z M12 9A3 3 0 1 0 12 15A3 3 0 1 0 12 9",
   listTree: "M4 6H12 M4 6V18 M4 12H10 M13 12H20 M4 18H10 M13 18H20",
   listFlat: "M4 6H20 M4 12H20 M4 18H20",
+  locate: "M12 3V6 M12 18V21 M3 12H6 M18 12H21 M12 6A6 6 0 1 0 12 18A6 6 0 1 0 12 6 M12 11A1 1 0 1 0 12 13A1 1 0 1 0 12 11",
 } as const;
 
 export type IconName = keyof typeof paths;

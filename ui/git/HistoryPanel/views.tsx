@@ -2,13 +2,13 @@ import { Canvas, Clipboard, List, token, View } from "nsh";
 import { Button, type TreeEntry } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { Action, Hint, IconButton } from "../../shared/controls";
+import { slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 
 import type { GraphRow } from "../commit-graph";
 import type { GitWorktree } from "../git-types";
 import { COMPACT_ROW_HEIGHT, ROW_HEIGHT, pathName, formatDate, drawGraph, RefChip, RefHint } from "./common";
-import { createHistoryDetailViews } from "./detail-views";
 import type { HistoryState } from "./state";
 import type { HistoryData } from "./data";
 import type { HistoryActions } from "./actions";
@@ -17,43 +17,109 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
   const {
     props, branchesByRef, worktreesByBranch, commits, hasMore, logTruncated,
     selectedOid, selectedOids, selectedOidSet, exporting,
-    commitWidth, scrollOffset, scope, query, selectedWorktree, expanded, logLoading, loadingMore,
+    commitWidth, scrollOffset, hasContentFilter, query, selectedWorktree, expanded, logLoading, loadingMore,
     logError, graphClipped, visibleGraph, columnWidths,
   } = state;
   const { loadMore } = data;
   const {
-    openBranchDialog, selectCommit, toggleCommitSelection, clearMultiSelection,
+    setHistoryScope, checkoutBranch, openBranchDialog, openDeleteDialog, openWorktreeDialog,
+    selectBranchItem, selectCommit, toggleCommitSelection, clearMultiSelection,
     exportSelectedPatch, copySelectedPatch,
   } = actions;
-  const { DetailWide, DetailNarrow } = createHistoryDetailViews(state, actions);
 
   const renderBranchItem = (entry: TreeEntry) => {
+    const visualDepth = Math.min(entry.depth, 6);
+    const guides = Array.from({ length: visualDepth }, (_, idx) => idx);
     if (entry.folder) {
       const open = () => expanded().includes(entry.id);
-      const icon = entry.id === "group:tags" ? "gitTag" : "gitBranch";
-      return <View class="h-(--height-tab) flex-row items-center gap-1.5"
-        style={{ paddingLeft: 4 + entry.depth * 10, paddingRight: 8 }}>
+      const isSection = entry.id.startsWith("group:");
+      const icon = isSection
+        ? (entry.id === "group:tags" ? "gitTag" : "gitBranch")
+        : "folder";
+      return <View testID={`history-folder-${slugifyId(entry.id)}`}
+        class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
+        style={{ paddingLeft: 8 + visualDepth * 14, paddingRight: 8 }}
+        tooltip={!isSection ? <RefHint label={entry.label} /> : undefined}>
+        <Each of={guides}>{(level) =>
+          <View class="absolute bottom-0 top-0 w-px bg-sidebar-border/60"
+            style={{ left: 12 + level() * 14, pointerEvents: "none" }} />
+        }</Each>
         <Icon name={open() ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
         <Icon name={icon} size={12} color={token("icon")} />
-        <Type role="label" class="min-w-0 flex-1" lines={1}>{entry.label}</Type>
+        <Type role={isSection ? "label" : "body"}
+          tone={isSection ? "muted-foreground" : "muted-foreground"}
+          class="min-w-0 flex-1" lines={1} overflow="ellipsis-middle">
+          {entry.label}
+        </Type>
       </View>;
     }
-    if (entry.id === "scope:all") {
-      return <View class="h-(--height-tab) flex-row items-center gap-1.5" style={{ paddingLeft: 4, paddingRight: 8 }}>
-        <Icon name="gitCommit" size={12} color={token("icon")} />
-        <Type role="body" class="min-w-0 flex-1" lines={1}>All branches</Type>
-        <If when={!scope()}><Icon name="check" size={11} color={token("primary")} /></If>
-      </View>;
-    }
-    const branch = () => branchesByRef().get(entry.id.slice("branch:".length));
+    const fullName = entry.id.slice("branch:".length);
+    const branch = () => branchesByRef().get(fullName);
     const holder = () => {
       const name = branch()?.name;
       return name ? worktreesByBranch().get(name) : undefined;
     };
-    return <View class="h-(--height-tab) flex-row items-center gap-1.5" style={{ paddingLeft: 4, paddingRight: 8 }}
-      tooltip={<RefHint label={branch()?.fullName ?? entry.label} />}>
-      <Icon name={branch()?.kind === "tag" ? "gitTag" : "gitBranch"} size={12} color={token("icon")} />
-      <Type role="body" class="min-w-0 flex-1" lines={1} overflow="ellipsis-middle">{branch()?.name ?? entry.label}</Type>
+    const openBranchMenu = (at?: { x: number; y: number }) => {
+      const b = branch();
+      if (!b) return;
+      const held = holder();
+      const canCheckoutThis = !props.preview && !b.current && b.kind !== "tag" && (!held || held.current);
+      const canDeleteThis = !props.preview && b.kind === "local" && !b.current && !held;
+      void Menu.popup([
+        ...(b.kind !== "tag" ? [{
+          label: `Checkout ${b.name}`,
+          disabled: !canCheckoutThis,
+          onSelect: () => checkoutBranch(b.fullName),
+        }] : []),
+        {
+          label: `Filter history by ${b.name}`,
+          onSelect: () => setHistoryScope(b.fullName),
+        },
+        { type: "separator" as const },
+        {
+          label: `New branch from ${b.name}…`,
+          disabled: props.preview,
+          onSelect: () => openBranchDialog(b.fullName),
+        },
+        ...(b.kind === "local" ? [{
+          label: "New worktree from this branch…",
+          disabled: props.preview,
+          onSelect: () => {
+            selectBranchItem(entry.id);
+            openWorktreeDialog();
+          },
+        }] : []),
+        ...(b.kind === "local" ? [
+          { type: "separator" as const },
+          {
+            label: `Delete ${b.name}`,
+            destructive: true,
+            disabled: !canDeleteThis,
+            onSelect: () => {
+              selectBranchItem(entry.id);
+              openDeleteDialog();
+            },
+          },
+        ] : []),
+      ], at);
+    };
+    return <View testID={`history-branch-${slugifyId(fullName)}`}
+      class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
+      style={{ paddingLeft: 8 + visualDepth * 14, paddingRight: 8 }}
+      tooltip={<RefHint label={branch()?.fullName ?? entry.label} />}
+      onContextMenu={(event) => openBranchMenu(event.pagePosition)}>
+      <Each of={guides}>{(level) =>
+        <View class="absolute bottom-0 top-0 w-px bg-sidebar-border/60"
+          style={{ left: 12 + level() * 14, pointerEvents: "none" }} />
+      }</Each>
+      <View style={{ width: 10 }} />
+      <Icon name={branch()?.kind === "tag" ? "gitTag" : "gitBranch"} size={12}
+        color={token(branch()?.current ? "primary" : "icon")} />
+      <Type role="body"
+        class={`min-w-0 flex-1 ${branch()?.current ? "font-medium" : ""}`}
+        lines={1} overflow="ellipsis-middle">
+        {entry.label}
+      </Type>
       <If when={!!branch()?.current}><Icon name="check" size={11} color={token("primary")} /></If>
       <If when={!branch()?.current && !!holder()}><Icon name="gitWorktree" size={11} color={token("subtle-foreground")} /></If>
     </View>;
@@ -143,7 +209,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
             <View class="absolute bottom-0 left-0 top-0 w-0.5 bg-primary" style={{ pointerEvents: "none" }} />
           </If>
           <Canvas style={{ width: widths().graph, height: rowHeight() }}
-            draw={(cx, size) => drawGraph(cx, size, row(), visibleGraph().maxLanes, !query().trim(), compact() ? 15 : size.height / 2)} />
+            draw={(cx, size) => drawGraph(cx, size, row(), visibleGraph().maxLanes, !hasContentFilter(), compact() ? 15 : size.height / 2)} />
           <If when={compact()}>
             <View class="min-w-0 flex-1 flex-col justify-center gap-0.5 pl-1 pr-2.5">
               <Type role="body" class="min-w-0" lines={1}>{row().commit.subject}</Type>
@@ -241,7 +307,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
           </If>
         </View>
       </If>
-      <If when={!!query().trim()}>
+      <If when={hasContentFilter()}>
         <View class="shrink-0 px-3 py-1"><Type role="caption" tone="subtle-foreground">Connections are hidden while filtering commits.</Type></View>
       </If>
       <If when={graphClipped()}>
@@ -270,7 +336,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
           <Type role="body" tone="muted-foreground">
             {commits().length ? hasMore() ? "Search covers loaded commits. Load more to extend it." : "Clear the search to see the history." : "Commit something in a terminal first."}
           </Type>
-          <If when={!!query() && hasMore()}>
+          <If when={hasContentFilter() && hasMore()}>
             <Button testID="history-load-more-empty" disabled={loadingMore()} onPress={() => { void loadMore(); }}
               class="h-(--height-control) rounded-(--radius-control) px-3 hover:bg-control-hover focus-visible:ring-2 ring-ring">
               <Type role="label">{loadingMore() ? "Loading…" : "Load more commits"}</Type>
@@ -286,5 +352,5 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
     </View>;
   }
 
-  return { renderBranchItem, WorktreeRowView, CommitPane, DetailWide, DetailNarrow };
+  return { renderBranchItem, WorktreeRowView, CommitPane };
 }

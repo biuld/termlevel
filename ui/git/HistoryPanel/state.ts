@@ -1,12 +1,21 @@
 import { computed, signal } from "nsh";
-import type { TreeItem } from "nsh/base";
 
+import { buildBranchTree } from "../branch-tree";
 import { layoutCommits, type GraphRow } from "../commit-graph";
 import type { GitBranch, GitCommit, GitCommitDetail, GitRepoStatus, GitWorktree } from "../git-types";
 import {
   LANE_GAP, GRAPH_LEFT, type HistoryProps, patchForFile,
   commitLineStats, fileLineStats, suggestedPatchFileName,
 } from "./common";
+
+export type HistoryDateFilter = "all" | "1d" | "7d" | "30d" | "90d";
+
+const DATE_FILTER_SECONDS: Record<Exclude<HistoryDateFilter, "all">, number> = {
+  "1d": 24 * 60 * 60,
+  "7d": 7 * 24 * 60 * 60,
+  "30d": 30 * 24 * 60 * 60,
+  "90d": 90 * 24 * 60 * 60,
+};
 
 export function createHistoryState(props: HistoryProps) {
   const store = props.workspace;
@@ -38,6 +47,9 @@ export function createHistoryState(props: HistoryProps) {
   const scrollOffset = signal(cached?.scrollOffset ?? saved?.scrollOffset ?? 0);
   const scope = signal(cached?.scope ?? saved?.scope ?? "");
   const query = signal(cached?.query ?? saved?.query ?? "");
+  const authorFilter = signal("");
+  const dateFilter = signal<HistoryDateFilter>("all");
+  const noMerges = signal(false);
   const refMatches = signal<Set<string>>(new Set());
   const searchOpen = signal(cached?.searchOpen ?? saved?.searchOpen ?? false);
   const railTab = signal<"branches" | "worktrees">(cached?.railTab ?? saved?.railTab ?? "branches");
@@ -68,16 +80,46 @@ export function createHistoryState(props: HistoryProps) {
 
   const failure = () => error() || status()?.error || "";
   const repo = () => !!status()?.repo;
+  const hasContentFilter = computed(() =>
+    !!query().trim() || !!authorFilter() || dateFilter() !== "all" || noMerges(),
+  );
+  const hasAnyFilter = computed(() => !!scope() || hasContentFilter());
+  const authorOptions = computed(() => {
+    const map = new Map<string, { count: number; emails: Set<string> }>();
+    for (const commit of commits()) {
+      const name = commit.author.trim();
+      if (!name) continue;
+      let entry = map.get(name);
+      if (!entry) {
+        entry = { count: 0, emails: new Set() };
+        map.set(name, entry);
+      }
+      entry.count++;
+      const email = commit.email.trim().toLowerCase();
+      if (email) entry.emails.add(email);
+    }
+    return [...map.entries()]
+      .map(([name, info]) => ({ name, count: info.count, searchText: `${name.toLowerCase()} ${[...info.emails].join(" ")}` }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  });
   const filtered = computed(() => {
     const text = query().trim().toLowerCase();
-    if (!text) return commits();
-    return commits().filter((commit) =>
-      refMatches().has(commit.oid)
-      || commit.subject.toLowerCase().includes(text)
-      || commit.author.toLowerCase().includes(text)
-      || commit.short.toLowerCase().includes(text)
-      || commit.refs.some((ref) => ref.toLowerCase().includes(text))
-    );
+    const author = authorFilter();
+    const date = dateFilter();
+    const hideMerges = noMerges();
+    if (!text && !author && date === "all" && !hideMerges) return commits();
+    const cutoff = date === "all" ? 0 : Math.floor(Date.now() / 1000) - DATE_FILTER_SECONDS[date];
+    return commits().filter((commit) => {
+      if (hideMerges && commit.parents.length > 1) return false;
+      if (author && commit.author !== author) return false;
+      if (cutoff > 0 && commit.timestamp < cutoff) return false;
+      if (!text) return true;
+      return refMatches().has(commit.oid)
+        || commit.subject.toLowerCase().includes(text)
+        || commit.author.toLowerCase().includes(text)
+        || commit.short.toLowerCase().includes(text)
+        || commit.refs.some((ref) => ref.toLowerCase().includes(text));
+    });
   });
   const loadedGraph = computed(() => {
     const rows = graphRows();
@@ -85,7 +127,7 @@ export function createHistoryState(props: HistoryProps) {
   });
   const visibleGraph = computed(() => {
     const graph = loadedGraph();
-    if (!query().trim()) return graph;
+    if (!hasContentFilter()) return graph;
     const matches = new Set(filtered().map(commit => commit.oid));
     return { ...graph, rows: graph.rows.filter(row => matches.has(row.commit.oid)) };
   });
@@ -160,32 +202,15 @@ export function createHistoryState(props: HistoryProps) {
   const startLabel = computed(() => {
     const start = branchStart();
     if (start) return /^[0-9a-f]{7,64}$/i.test(start) ? start.slice(0, 7) : start;
-    const full = scope();
-    if (full) return branches().find((branch) => branch.fullName === full)?.name ?? full;
+    const picked = selectedBranch();
+    if (picked) return branches().find((branch) => branch.fullName === picked)?.name ?? picked;
     return status()?.branch ?? "HEAD";
   });
-  const visibleGraphWidth = computed(() => query().trim() ? 32 : Math.max(28, GRAPH_LEFT + Math.max(1, visibleGraph().maxLanes) * LANE_GAP + 4));
+  const visibleGraphWidth = computed(() => hasContentFilter() ? 32 : Math.max(28, GRAPH_LEFT + Math.max(1, visibleGraph().maxLanes) * LANE_GAP + 4));
 
   const branchesByRef = computed(() => new Map(branches().map(branch => [branch.fullName, branch])));
-
-  const branchItems = computed<TreeItem[]>(() => {
-    const items: TreeItem[] = [{ id: "scope:all", label: "All branches" }];
-    const groups: Array<{ id: string; label: string; kind: GitBranch["kind"] }> = [
-      { id: "group:local", label: "Local", kind: "local" },
-      { id: "group:remote", label: "Remote", kind: "remote" },
-      { id: "group:tags", label: "Tags", kind: "tag" },
-    ];
-    for (const section of groups) {
-      const members = branches().filter((branch) => branch.kind === section.kind);
-      if (!members.length) continue;
-      items.push({
-        id: section.id,
-        label: `${section.label} · ${members.length}`,
-        children: members.map((branch) => ({ id: `branch:${branch.fullName}`, label: branch.name })),
-      });
-    }
-    return items;
-  });
+  const branchTree = computed(() => buildBranchTree(branches()));
+  const branchItems = computed(() => branchTree().items);
 
   const columnWidths = computed(() => {
     const width = commitWidth() || store.canvasSize().width || 1200;
@@ -205,16 +230,16 @@ export function createHistoryState(props: HistoryProps) {
   return {
     props, sessionVersion, cached, scrollOffset, store, groupId, group, cwd, status, branches, worktrees, commits, graphRows, graphMaxLanes, graphClipped, hasMore, logTruncated,
     selectedOid, selectedOids, selectionAnchor, exporting, selectedOidSet, selectedOidsOrdered, suggestedPatchName,
-    detail, selectedFile, commitWidth, scope, query, refMatches, searchOpen, railTab,
+    detail, selectedFile, commitWidth, scope, query, authorFilter, dateFilter, noMerges, refMatches, searchOpen, railTab,
     selectedBranch, selectedWorktree, expanded, loading, logLoading, loadingMore, detailLoading,
     error, logError, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     removeDialog, newBranchName, newBranchCheckout, branchStart, newWorktreePath,
-    newWorktreeBranch, removeTarget, deleteTarget, epoch, failure, repo, filtered, visibleGraph,
+    newWorktreeBranch, removeTarget, deleteTarget, epoch, failure, repo, hasContentFilter, hasAnyFilter, authorOptions, filtered, visibleGraph,
     commitsByOid, selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, selectedFileIndex,
     commitStats, selectedFileStats,
     selectedWorktreeIndex, worktreesByBranch, selectedBranchInfo, selectedBranchWorktree, canCheckout,
     canDeleteBranch, selectedWorktreeInfo, canRemoveWorktree, scopeLabel, startLabel,
-    visibleGraphWidth, branchItems, branchesByRef, columnWidths, wide,
+    visibleGraphWidth, branchTree, branchItems, branchesByRef, columnWidths, wide,
   };
 }
 

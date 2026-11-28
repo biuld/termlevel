@@ -51,7 +51,7 @@ export function LiveCommitDetailPane(props: {
         <Type role="body" tone="muted-foreground">Git is unavailable.</Type>
       </View>
     </If>
-    <If when={props.history()}>{(ctrl) => {
+    <Each of={props.history() ? [props.history()!] : []} key={(ctrl) => ctrl.instanceId}>{(ctrl) => {
       const { detail, selectedFile, selectedPatch, selectedFileInfo, selectedFileStats, detailLoading } = ctrl().state;
       return <View class="h-full min-h-0 flex-col">
         <If when={!detail() && detailLoading()}>
@@ -98,7 +98,7 @@ export function LiveCommitDetailPane(props: {
           </View>
         }</If>
       </View>;
-    }}</If>
+    }}</Each>
   </View>;
 }
 

@@ -1,7 +1,7 @@
 import { mount, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Runtime } from "termlevel/native";
-import { GitWorkspace } from "../../../ui/git/GitWorkspace";
+import { FilesWorkspace } from "../../../ui/files/FilesWorkspace";
 import { nativeGit } from "../../../ui/git/native-git";
 import type { GitTransport } from "../../../ui/git/git-types";
 import { Type } from "../../../ui/shared/type";
@@ -31,6 +31,6 @@ mount(() => {
       <Button class="h-8 shrink-0 px-3" testID="repo-hide" onPress={() => visible.set(!visible())}><Type role="label">Toggle Git</Type></Button>
       <Type role="caption">{`Logs ${logs()} · Resumes ${resumes()}`}</Type>
     </View>
-    <If when={visible()}><GitWorkspace workspace={workspace} git={observe(nativeGit)} preview={false} notify={() => {}} /></If>
+    <If when={visible()}><FilesWorkspace workspace={workspace} git={observe(nativeGit)} preview={false} notify={() => {}} /></If>
   </View>;
 });

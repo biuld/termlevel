@@ -1,5 +1,5 @@
-import { cleanup, Clipboard, computed, effect, signal, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
-import type { DockAreaLayout } from "nsh/base";
+import { batch, cleanup, Clipboard, computed, effect, signal, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
+import type { DockAreaLayout, TreeRef } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import type { FilesLeave, FilesReveal } from "../../workspace/state/files";
 import type { EditorCommandTarget, Workspace } from "../../workspace/state";
@@ -21,6 +21,7 @@ import { createWorkspaceGitBridge } from "../workspace/workspace-git";
 import { createDirectoryTreeController } from "./directory-tree";
 import { EditorSidebar } from "./EditorSidebar";
 import { createEditorTabOrder } from "./tab-order";
+import { createTreeRevealController } from "./tree-reveal";
 
 export function FilesPanel(props: {
   workspace?: Workspace;
@@ -30,6 +31,7 @@ export function FilesPanel(props: {
   root: string;
   showHidden: boolean;
   treeOpen: boolean;
+  autoReveal?: boolean;
   panelMode?: EditorPanelMode;
   expanded: string[];
   openTabs: string[];
@@ -61,6 +63,7 @@ export function FilesPanel(props: {
 }) {
   const confirmTrash = signal(false);
   const trashPath = signal<string | null>(null);
+  const treeRef = signal<TreeRef | null>(null);
   const session = props.session ?? props.workspace?.session;
   const sessionScope = () => props.groupId ?? props.root;
   const localTreeWidth = signal(260);
@@ -158,6 +161,26 @@ export function FilesPanel(props: {
   });
   dirTree = treeCtrl;
 
+  const treeReveal = createTreeRevealController({
+    scopeKey,
+    autoReveal: () => props.autoReveal ?? props.workspace?.settings.autoRevealActiveFile() ?? true,
+    treeVisible: () => props.treeOpen && mode() === "files" && !!props.transport && !treeCtrl.rootError(),
+    activeFilePath: tabOrder.activeFilePath,
+    revealNonce: () => props.reveal?.nonce,
+    expanded: () => props.expanded,
+    showHidden: () => props.showHidden,
+    tree: treeCtrl.tree,
+    hasListing: treeCtrl.hasListing,
+    treeRef,
+    onShowTree: () => {
+      if (!props.treeOpen) props.onTreeOpen(true);
+      if (mode() !== "files") props.onPanelMode?.("files");
+    },
+    onExpanded: props.onExpanded,
+    onShowHidden: props.onShowHidden,
+    onLoadDirectory: treeCtrl.ensureDirectory,
+  });
+
   const selectedGit = computed(() => tabOrder.activeFilePath() ? treeCtrl.gitMarks().files.get(tabOrder.activeFilePath()!) : undefined);
 
   let localLastMode: EditorPanelMode | null = null;
@@ -223,9 +246,24 @@ export function FilesPanel(props: {
     const item = treeCtrl.tree().entries.get(id);
     if (item?.kind === "directory") return;
     if (!item && !treeCtrl.gitMarks().files.has(id)) return;
+    treeReveal.noteChosenInTree(id);
     tabOrder.clearActiveVirtual();
     props.onOpenTab(id);
   }
+
+  const locateActiveFile = () => {
+    const path = tabOrder.activeFilePath();
+    if (path) treeReveal.revealManual(path);
+  };
+
+  const revealInFiles = (path: string) => {
+    if (!path || isVirtualTab(path)) return;
+    batch(() => {
+      tabOrder.clearActiveVirtual();
+      if (tabOrder.activeFilePath() !== path) props.onSelectTab(path);
+      treeReveal.revealManual(path);
+    });
+  };
 
   async function run(title: string, action: () => Promise<void>) {
     try {
@@ -261,7 +299,7 @@ export function FilesPanel(props: {
   const beginResize = (event: GestureResponderEvent) => { if (!dragStart) dragStart = { x: event.pageX, width: treeWidth() }; };
   const moveResize = (event: GestureResponderEvent) => {
     if (!dragStart) return;
-    setTreeWidth(Math.min(480, Math.max(200, dragStart.width + event.pageX - dragStart.x)));
+    setTreeWidth(Math.min(480, Math.max(220, dragStart.width + event.pageX - dragStart.x)));
   };
   const endResize = () => { dragStart = null; };
 
@@ -294,7 +332,12 @@ export function FilesPanel(props: {
           onRefreshFiles={treeCtrl.refresh}
           onRefreshChanges={() => gitBridge?.refreshChanges()}
           onRefreshHistory={() => gitBridge?.refreshHistory()}
-          onExpanded={props.onExpanded}
+          onLocateActiveFile={locateActiveFile}
+          onTreeRef={(ref) => treeRef.set(ref)}
+          onExpanded={(paths) => {
+            treeReveal.cancelPending();
+            props.onExpanded(paths);
+          }}
           onLoadDirectory={treeCtrl.ensureDirectory}
           onChooseFile={choose}
           onContextMenu={menu}
@@ -334,6 +377,7 @@ export function FilesPanel(props: {
           onRequestCloseTab={guard.requestCloseTab}
           onRequestCloseOthers={(keep) => guard.requestCloseOthers(keep, tabOrder.allOpenTabs())}
           onOpenWithDefaultApp={props.transport ? openWithDefaultApp : undefined}
+          onRevealInFiles={props.transport ? revealInFiles : undefined}
           onRevealInFinder={props.transport ? revealInFinder : undefined}
           onCopyPath={props.transport ? copyPath : undefined} />
         <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} git={selectedGit}

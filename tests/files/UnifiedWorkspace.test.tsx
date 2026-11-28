@@ -88,8 +88,10 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.waitFor("id:history-commit-inspector");
     await app.waitFor("id:history-file-src-util-ts");
 
-    // Clicking a changed file in the Commit inspector opens the Commit Diff preview tab
-    // sharing the same Split diff layout selected earlier in Changes.
+    // Single-clicking a changed file selects it while staying on History;
+    // double-clicking opens the Commit Diff preview tab sharing the Split diff layout.
+    await app.press("id:history-file-src-util-ts");
+    expect(app.shows("id:editor-tab-commit-preview")).toBe(false);
     await app.press("id:history-file-src-util-ts");
     await app.waitFor("id:editor-tab-commit-preview");
     await app.waitFor("id:commit-diff-split");
@@ -105,6 +107,7 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.press("id:history-commit-bbbbbbb");
     await app.waitFor("id:history-commit-inspector");
     await app.waitFor("id:history-file-README-md");
+    await app.press("id:history-file-README-md");
     await app.press("id:history-file-README-md");
     await app.waitFor("id:editor-tab-commit-preview");
 

@@ -5,6 +5,7 @@ import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import {
   SETTINGS_VERSION,
   type Appearance,
+  type ChangedFilesView,
   type LinkEditor,
   type LinkRule,
   type SettingsSnapshot,
@@ -45,6 +46,8 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   const showInMenuBar = signal(initial?.showInMenuBar ?? true);
   const showSessionCountInMenuBar = signal(initial?.showSessionCountInMenuBar ?? true);
   const keepSessionsOnQuit = signal(initial?.keepSessionsOnQuit ?? true);
+  const autoRevealActiveFile = signal(initial?.autoRevealActiveFile !== false);
+  const changedFilesView = signal<ChangedFilesView>(initial?.changedFilesView === "list" ? "list" : "tree");
 
   const openLinkEditor = signal<LinkEditor>(initial?.openLinkEditor ?? "system");
   const openLinkCommand = signal(initial?.openLinkCommand ?? "");
@@ -78,6 +81,8 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       showInMenuBar: showInMenuBar(),
       showSessionCountInMenuBar: showSessionCountInMenuBar(),
       keepSessionsOnQuit: keepSessionsOnQuit(),
+      autoRevealActiveFile: autoRevealActiveFile(),
+      changedFilesView: changedFilesView(),
       openLinkEditor: openLinkEditor(),
       openLinkCommand: openLinkCommand() || null,
       linkSchemes: linkSchemes() || null,
@@ -101,6 +106,8 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     showInMenuBar,
     showSessionCountInMenuBar,
     keepSessionsOnQuit,
+    autoRevealActiveFile,
+    changedFilesView,
     openLinkEditor,
     openLinkCommand,
     linkSchemes,

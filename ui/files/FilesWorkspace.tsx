@@ -25,6 +25,7 @@ export function FilesWorkspace(props: {
     root={store.group(groupId())?.cwd ?? ""}
     showHidden={!!state()?.showHidden}
     treeOpen={state()?.treeOpen !== false}
+    autoReveal={store.settings.autoRevealActiveFile()}
     panelMode={state()?.panelMode ?? "files"}
     expanded={state()?.expanded ?? []}
     openTabs={state()?.openTabs ?? []}

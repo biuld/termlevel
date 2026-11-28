@@ -282,6 +282,16 @@ test("standalone settings snapshot parses, round-trips, and migrates legacy work
   expect(migrated.tabDropAction).toBe("split");
   expect(migrated.openLinkEditor).toBe("zed");
   expect(migrated.showInMenuBar).toBe(false);
+  expect(migrated.autoRevealActiveFile).toBe(true);
+  expect(migrated.changedFilesView).toBe("tree");
+
+  const customSettings = parseSettingsSnapshot(serializeSettingsSnapshot({
+    ...migrated,
+    autoRevealActiveFile: false,
+    changedFilesView: "list",
+  }));
+  expect(customSettings?.autoRevealActiveFile).toBe(false);
+  expect(customSettings?.changedFilesView).toBe("list");
 
   const roundTripped = parseSettingsSnapshot(serializeSettingsSnapshot(migrated));
   expect(roundTripped).toEqual(migrated);

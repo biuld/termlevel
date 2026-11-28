@@ -25,7 +25,7 @@ test("the overview renders Git changes, a clean tree, no repository and an old G
 
   await app.press("id:mode-norepo");
   await app.press("id:dashboard-refresh");
-  await app.waitFor("text:No Git repository here.");
+  await app.waitFor("text:No Git working tree in this folder.");
 
   await app.press("id:mode-old");
   await app.press("id:dashboard-refresh");

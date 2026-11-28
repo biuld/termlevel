@@ -15,12 +15,15 @@ import type { Workspace } from "../../workspace/state";
 import type { GroupGitContext } from "./git-context";
 import { HistoryDialogs } from "./HistoryDialogs";
 
+let nextHistoryInstance = 0;
+
 export function createHistoryController(props: HistoryProps) {
+  const instanceId = `history-${++nextHistoryInstance}`;
   const state = createHistoryState({ ...props, git: scopedGit(props.git) });
   const data = createHistoryData(state);
   const actions = createHistoryActions(state, data);
   const views = createHistoryViews(state, data, actions);
-  return { state, data, actions, views };
+  return { instanceId, state, data, actions, views };
 }
 
 export type HistoryController = ReturnType<typeof createHistoryController>;
@@ -31,58 +34,73 @@ export type HistoryController = ReturnType<typeof createHistoryController>;
  */
 export function HistorySidebar(props: {
   workspace: Workspace;
-  gitCtx: GroupGitContext;
+  gitCtx?: GroupGitContext;
   history: () => HistoryController | null;
   preview: boolean;
   onOpenHistoryTab: () => void;
 }) {
   const ctx = props.gitCtx;
-  const showPicker = () =>
-    ctx.catalog.repositories().length > 1 || ctx.preference().manual || !!ctx.addError() || !!ctx.catalog.error();
+  const showPicker = () => !!ctx && (
+    ctx.catalog.scanning()
+    || ctx.catalog.repositories().length > 1
+    || ctx.preference().manual
+    || !!ctx.addError()
+    || !!ctx.catalog.error()
+  );
 
-  return <View testID="history-panel" class="min-h-0 flex-1 flex-col">
+  return <View class="min-h-0 flex-1 flex-col">
     <If when={showPicker()}>
-      <RepositoryPicker workspace={props.workspace} repositories={ctx.catalog.repositories} selected={ctx.selected}
-        manual={() => ctx.preference().manual} scanning={ctx.catalog.scanning}
-        error={() => ctx.addError() || ctx.catalog.error()}
-        choose={ctx.choose} follow={ctx.follow} rescan={ctx.rescan} add={ctx.add} />
+      <RepositoryPicker workspace={props.workspace} repositories={ctx!.catalog.repositories} selected={ctx!.selected}
+        manual={() => ctx!.preference().manual} scanning={ctx!.catalog.scanning}
+        error={() => ctx!.addError() || ctx!.catalog.error()}
+        choose={ctx!.choose} follow={ctx!.follow} rescan={ctx!.rescan} add={ctx!.add} />
     </If>
-    <If when={!!ctx.fetchError()}>
-      <Type role="caption" tone="muted-foreground" class="border-b border-border px-3 py-1">{`Fetch failed: ${ctx.fetchError()}`}</Type>
+    <If when={!!ctx?.fetchError()}>
+      <Type role="caption" tone="muted-foreground" class="border-b border-border px-3 py-1">{`Fetch failed: ${ctx!.fetchError()}`}</Type>
     </If>
     <If when={!props.history()}>
       <View class="flex-1 items-center justify-center gap-2 px-4">
         <Icon name="folder" size={18} />
         <Type role="body" tone="muted-foreground" class="text-center">
-          {ctx.catalog.scanning() ? "Searching for repositories…" : "No Git repository found."}
+          {ctx?.catalog.scanning()
+            ? "Searching for repositories…"
+            : ctx?.selected()
+              ? "Selected repository is unavailable."
+              : (ctx?.catalog.repositories().length ?? 0) > 0
+                ? "Select a repository."
+                : "No Git repository found."}
         </Type>
-        <Button testID="git-empty-rescan" class="h-7 px-3 hover:bg-control-hover" onPress={ctx.rescan}>
-          <Type role="label">Rescan</Type>
-        </Button>
+        <If when={!!ctx}>
+          <Button testID="git-empty-rescan" class="h-7 px-3 hover:bg-control-hover" onPress={ctx!.rescan}>
+            <Type role="label">Rescan</Type>
+          </Button>
+        </If>
       </View>
     </If>
-    <If when={props.history()}>{(ctrl) => {
+    <Each of={props.history() ? [props.history()!] : []} key={(ctrl) => ctrl.instanceId}>{(ctrl) => {
       const { state, data, actions, views } = ctrl();
       const {
-        cwd, status, worktrees, scope, railTab, expanded,
+        cwd, status, worktrees, railTab, expanded, selectedBranch,
         loading, opError, networkAction, busy, failure, repo, selectedWorktreeIndex,
         selectedBranchInfo, selectedBranchWorktree, canCheckout, canDeleteBranch, selectedWorktreeInfo,
-        canRemoveWorktree, scopeLabel, branchItems,
+        canRemoveWorktree, branchItems,
       } = state;
       const { refresh } = data;
       const {
-        updateRemote, selectScope, checkoutBranch, checkoutSelected, openBranchDialog,
+        updateRemote, selectBranchItem, checkoutBranch, checkoutSelected, openBranchDialog,
         openDeleteDialog, openWorktreeDialog, openRemoveDialog, openWorktree,
         toggleWorktreeLock,
       } = actions;
       const { renderBranchItem, WorktreeRowView } = views;
+      const currentBranchLabel = () =>
+        status()?.detached ? `HEAD@${status()?.branch ?? ""}` : (status()?.branch ?? "HEAD");
 
-      return <View class="min-h-0 flex-1 flex-col">
+      return <View testID="history-panel" class="min-h-0 flex-1 flex-col">
         <View class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border px-2">
           <If when={repo()}>
             <Type role="caption" family="mono" tone="foreground" class="min-w-0 flex-1 pl-0.5" lines={1}
-              overflow="ellipsis-middle" tooltip={<RefHint label={scopeLabel()} />}>
-              {scope() ? scopeLabel() : (status()?.detached ? `HEAD@${status()?.branch ?? ""}` : status()?.branch ?? "All branches")}
+              overflow="ellipsis-middle" tooltip={<RefHint label={currentBranchLabel()} />}>
+              {currentBranchLabel()}
             </Type>
             <If when={(status()?.ahead ?? 0) > 0 || (status()?.behind ?? 0) > 0}>
               <Type role="caption" tone="subtle-foreground">{`↑${status()?.ahead ?? 0} ↓${status()?.behind ?? 0}`}</Type>
@@ -155,14 +173,11 @@ export function HistorySidebar(props: {
 
           <If when={railTab() === "branches"}>
             <Tree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Branches and tags"
-              items={branchItems()} expanded={expanded()} selected={scope() ? `branch:${scope()}` : "scope:all"}
+              items={branchItems()} expanded={expanded()} selected={selectedBranch() ? `branch:${selectedBranch()}` : null}
               itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
               renderItem={renderBranchItem}
               onExpandedChange={({ expanded: next }) => expanded.set(next)}
-              onSelectedChange={({ selected }) => {
-                selectScope(selected);
-                props.onOpenHistoryTab();
-              }}
+              onSelectedChange={({ selected }) => selectBranchItem(selected)}
               onAction={({ id }) => { if (id.startsWith("branch:")) checkoutBranch(id.slice("branch:".length)); }} />
             <View testID="history-branch-actions" class="shrink-0 flex-row items-center gap-1 border-t border-border px-2 py-1">
               <IconButton icon="gitCheckout" label={selectedBranchWorktree() && !selectedBranchInfo()?.current
@@ -217,6 +232,6 @@ export function HistorySidebar(props: {
 
         <HistoryDialogs state={state} actions={actions} />
       </View>;
-    }}</If>
+    }}</Each>
   </View>;
 }

@@ -1,6 +1,6 @@
 import { mount, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { GitWorkspace } from "../../../ui/git/GitWorkspace";
+import { FilesWorkspace } from "../../../ui/files/FilesWorkspace";
 import type { GitCommit, GitRepository, GitTransport } from "../../../ui/git/git-types";
 import { createWorkspace } from "../../../ui/workspace/state";
 import { parseSnapshot } from "../../../ui/workspace/workspace-snapshot";
@@ -78,6 +78,6 @@ mount(() => {
       <Button class="h-8 px-2" testID="remove-beta" onPress={() => { removed.set(!removed()); revision.update(value => value + 1); }}><Type role="label">Toggle beta</Type></Button>
       <Type role="caption">{`Alpha logs ${calls()[alpha] ?? 0} · Beta logs ${calls()[beta] ?? 0} · Resumes ${resumes()}`}</Type>
     </View>
-    <If when={visible()}><GitWorkspace workspace={workspace} git={git} preview={true} notify={() => {}} /></If>
+    <If when={visible()}><FilesWorkspace workspace={workspace} git={git} preview={true} notify={() => {}} /></If>
   </View>;
 });
