@@ -31,6 +31,7 @@
 | 2026-11-16 | Collapsed sidebar selection background spacing |
 | 2026-11-24 | macOS system notifications |
 | 2026-11-24 | System banners replace the in-app toast |
+| 2026-11-29 | Multi-host SSH transport, Settings → Hosts, and group hostId binding |
 
 ## 2026-11-12 · Sidebar surface and hierarchy adjustment
 
@@ -522,3 +523,20 @@ Uncommitted changes on `8e11fa3`, including the preceding right-side sidebar set
 ### Manual GUI acceptance
 
 Manual interaction and VoiceOver were not exercised.
+
+## 2026-11-29 · Multi-host SSH transport, Settings → Hosts, and group hostId binding
+
+Based on commits `568a260`, `fda15b7`, and `e665a73` on `master` (macOS arm64, Rust/Cargo 1.99.0, NSH 0.7.2). Added `HostRegistry` (`src/core_client/registry.rs`), SSH stdio proxy HTTP/2 transport (`src/core_client/stdio.rs`), host-qualified session IDs (`<host_id>::<session_id>`), client-local `(host_id, remote_id)` lease/discovery tables, the `Hosts` NSH module (`src/hosts.rs`), Settings → Hosts UI (`ui/settings/HostsSettings.tsx`) with `Storage["settings"].hosts` persistence, group `hostId` binding (`GroupPathDialog`, `GroupRow`, `GroupEditor`, `PersistedGroup`), host-scoped Files/Git/Search transports, and remote desktop action gating (`Open in Finder`, terminal file links).
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `./scripts/nsh check`: passed (`termlevel-native` + TypeScript check).
+- `./scripts/nsh build`: passed (`949.0 KB js, 3.0 MB bytecode, 1291 assets`).
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test -p termlevel-native --lib`: **83/83 passed, 0 failed**, including `core_client::stdio::tests::ssh_argv_quotes_safely_and_rejects_flags`, `core_client::workspace::preview_cache::tests::remote_preview_cache_writes_file_url_and_reuses_same_version`, and `core_client::tests::multi_host_stdio_proxy_roundtrip_and_remote_preview_cache` (end-to-end `StdioIo` ↔ `termleveld proxy --socket <temp>` ↔ isolated `termleveld` daemon covering host status/capabilities, qualified remote session open/list/close, remote file read, `ReadBytes` → local temp preview cache, `FileSearchService`, `GitService` leases, and clean tunnel teardown).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **430/430 passed, 0 failed** (all Rust crate tests + all headless TSX suites, including `tests/workspace/RemoteHosts.test.tsx` covering Settings → Hosts validation/CRUD/persistence, remote group creation/restore, host badge, and disabled `Open in Finder`).
+
+### Native automation and manual GUI acceptance
+
+- Native macOS AppKit automation (`./scripts/test-native ...`), real cross-machine SSH connections over `ssh -T ... termleveld proxy`, SSH host key / `ssh-agent` prompts, and manual GUI acceptance of remote terminal latency and reconnect UX were not exercised and remain unverified.

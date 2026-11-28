@@ -378,3 +378,18 @@ Based on commits `a207fc5`, `105725a`, and `144302f` on top of `b206af5` (macOS 
 ### Unverified
 
 - Native macOS AppKit automation (`./scripts/test-native ...`), packaged `.app` bundle inspection, Linux `inotify` runtime execution, and manual GUI acceptance under sustained multi-tab editing, live directory/file watching, and large Git repositories over `termleveld` gRPC remain unverified.
+
+## 2026-11-29 · Remote media preview via FilesService.ReadBytes and remote desktop action gating
+
+Based on commits `568a260`, `fda15b7`, and `e665a73` on `master` (macOS arm64, Rust/Cargo 1.99.0, NSH 0.7.2). Added bounded `FilesService.ReadBytes` and `FilesService.ReadBytesAbsolute` RPCs (16 MiB cap, MIME inference, canonical root confinement) in `crates/termlevel-protocol/proto/workspace.proto` and `crates/termlevel-workspace/src/files/content.rs`; added a per-process 64-entry LRU local temp preview cache (`src/core_client/workspace/preview_cache.rs`) backing `Files.previewUrl` / `Files.previewUrlAbsolute` for remote hosts; rejected local-only desktop calls (`reveal`, `open_with_default_app`, `trash`) on remote hosts in `src/files.rs`; and hid local-only context menu actions and default-app fallback buttons in `FilesPanel`, `EditorDock`, and `FilePreview` when `transport.remote` is true.
+
+### Commands
+
+- `cargo test -p termlevel-workspace`: **67/67 passed**, including `read_bytes_respects_bounds_and_infers_mime`.
+- `cargo test -p termleveld`: `daemon.rs` **1/1 passed**, `workspace.rs` **1/1 passed** (including `FilesService.ReadBytes` gRPC assertion).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/RemoteFiles.test.tsx`: **1/1 passed** (remote image preview via `previewUrl`, remote binary note without `Open with default app`, context menu omitting Finder/Default App/Trash while retaining `Open terminal here` and `Copy path`, and remote text edit/save).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **430/430 passed, 0 failed**.
+
+### Unverified
+
+- Native macOS AppKit image/video rendering from a remote SSH `termleveld` host over a real LAN/WAN connection, 16 MiB media ceiling UX, and manual GUI acceptance remain unverified.

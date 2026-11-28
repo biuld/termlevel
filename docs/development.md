@@ -20,8 +20,9 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `ui/terminal/` | Native terminal display and find bar. |
 | `ui/shared/` | Stateless controls, icons, fonts, text roles and theme mapping. |
 | `src/` | Rust application crate (`termlevel-native`): native NSH exports, `CoreClient` daemon transport, terminal presentation and local desktop platform integration. |
-| `src/core_client/` | Async `tokio` + `tonic` gRPC client (Unix domain socket + daemon auto-spawn, `WatchViewport` delta stream, `StreamInput`, `WatchSessions`, `WatchNotifications`, reverse `HostBridgeService` clipboard bridge, `WorkspaceLifecycleService` attach stream, bidirectional `WatchDirs`/`WatchFiles`, unary Files/Git/GitOps/GitDiscovery/FileSearch RPCs, image cache, `SessionHandle`). |
-| `src/files.rs` | NSH `Files` module forwarding host-side listings, reads, saves and watches to `termleveld` while keeping local desktop actions (Finder, default app, open dialog, Trash) in the GUI. |
+| `src/core_client/` | Multi-host async `tokio` + `tonic` gRPC client (`HostRegistry` mapping `"local"` and configured SSH hosts to independent `CoreClient` instances over local Unix sockets or `ssh <dest> termleveld proxy` stdio pipes, host-qualified session IDs, `WatchViewport` delta stream, `StreamInput`, `WatchSessions`, `WatchNotifications`, reverse `HostBridgeService` clipboard bridge, `WorkspaceLifecycleService` attach stream, bidirectional `WatchDirs`/`WatchFiles`, unary Files/Git/GitOps/GitDiscovery/FileSearch RPCs, remote media `preview_cache`, image cache, `SessionHandle`). |
+| `src/files.rs` | NSH `Files` module forwarding host-side listings, reads, saves, remote bounded media byte fetches (`ReadBytes` → local temp cache) and watches to the target host's `termleveld`, while keeping local macOS desktop actions (Finder, default app, open dialog, Trash) local-only. |
+| `src/hosts.rs` | NSH `Hosts` module exposing `HostRegistry` registration, status snapshots, async SSH connect/test probes, and tunnel disconnect. |
 | `src/mermaid.rs` | Pure-Rust headless Mermaid-to-SVG rendering (`merman`) with `resvg`-safe output and render caching. |
 | `src/search/` | NSH `Search` and `OutputSearch` modules forwarding file and terminal output search queries to `termleveld`. |
 | `src/gestures/` | Platform-independent modifier double-tap detection. |
@@ -34,7 +35,7 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `crates/termlevel-protocol/` | `.proto` gRPC service/message definitions (`termlevel.proto` and `workspace.proto`, `prost` + `tonic` + `zstd`), packed style palette and row-level viewport delta encoder/decoder (zero UI/PTY/Ghostty dependencies). |
 | `crates/termlevel-core/` | Headless multiplexing core: `SessionManager`, PTY/process ownership, Ghostty VT emulation, OSC status/notifications, output search and async `tokio` + `tonic` gRPC core router. |
 | `crates/termlevel-workspace/` | Headless host-side workspace engine and gRPC services (`Files`, `fs_watch` with macOS `kqueue` + Linux `inotify`, `Git`, `GitOps`, `GitDiscovery`, `FileSearch`, isolated Tokio runtime and FIFO admission pools, zero NSH/AppKit/PTY/Ghostty dependencies). |
-| `crates/termleveld/` | Standalone `termleveld` CLI/daemon binary hosting both `termlevel-core` and `termlevel-workspace` over one Unix domain socket: `daemon`, `proxy` (stdio HTTP/2 byte bridge for future SSH remote transport), `ls`, `new`, `kill`, `status` and `shutdown`. |
+| `crates/termleveld/` | Standalone `termleveld` CLI/daemon binary hosting both `termlevel-core` and `termlevel-workspace` over one Unix domain socket: `daemon`, `proxy` (stdio HTTP/2 byte bridge for SSH remote transport), `ls`, `new`, `kill`, `status` and `shutdown`. |
 | `crates/ghostty-vt/` | Independent memory-safe wrapper around libghostty-vt. |
 | `crates/ghostty-vt-sys/` | Official C ABI, headers, bindings and prebuilt-library build. |
 | `tests/` | Headless tests, native acceptance tests and protocol probes. |
