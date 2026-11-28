@@ -5,7 +5,6 @@ mod clipboard;
 mod core_client;
 mod dialog_keys;
 mod files;
-mod fs_watch;
 mod gestures;
 mod git;
 mod git_discovery;
@@ -36,7 +35,7 @@ fn native(registry: &mut Registry) {
         .module::<search::Search>()
         .module::<search::output::OutputSearch>()
         .module::<git::Git>()
-        .module::<git::requests::GitQueries>()
+        .module::<git::GitQueries>()
         .module::<git_discovery::GitDiscovery>()
         .module::<git_ops::GitOps>()
         .module::<sessions::Sessions>()

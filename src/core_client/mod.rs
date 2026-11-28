@@ -5,6 +5,7 @@ pub(crate) mod convert;
 pub(crate) mod handle;
 mod rpc;
 mod transport;
+pub(crate) mod workspace;
 
 use crate::notifications::Notice;
 use std::{
@@ -59,6 +60,7 @@ impl NotificationCache {
 
 struct Connection {
     channel: Channel,
+    workspace_client_id: Option<String>,
     input_tx: mpsc::UnboundedSender<InputCommand>,
     closed: Arc<AtomicBool>,
     _isolated_stdin: Option<ChildStdin>,
@@ -145,6 +147,35 @@ impl CoreClient {
         Ok(self.connection()?.channel.clone())
     }
 
+    pub(crate) fn workspace_channel(&self) -> Result<(Channel, Option<String>), String> {
+        let conn = self.connection()?;
+        Ok((conn.channel.clone(), conn.workspace_client_id.clone()))
+    }
+
+    /// Returns a live `(Channel, workspace_client_id)` without blocking the caller
+    /// executor if initial daemon connection/spawn is needed.
+    pub(crate) async fn workspace_channel_async(
+        &'static self,
+    ) -> Result<(Channel, Option<String>), String> {
+        {
+            let slot = self.conn.lock().unwrap();
+            if let Some(existing) = slot.as_ref()
+                && !existing.is_closed()
+            {
+                return Ok((
+                    existing.channel.clone(),
+                    existing.workspace_client_id.clone(),
+                ));
+            }
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.runtime.spawn_blocking(move || {
+            let _ = tx.send(self.workspace_channel());
+        });
+        rx.await
+            .map_err(|_| "Daemon connection task failed.".to_owned())?
+    }
+
     pub(crate) fn send_input(&self, cmd: InputCommand) {
         if let Ok(conn) = self.connection() {
             let _ = conn.input_tx.send(cmd);
@@ -173,17 +204,26 @@ impl CoreClient {
             let closed = Arc::new(AtomicBool::new(false));
             let (input_tx, input_rx) = mpsc::unbounded_channel::<InputCommand>();
 
+            let (workspace_client_id, t_ws_lifecycle) =
+                attach_workspace_lifecycle(channel.clone(), closed.clone()).await;
+
             let t_input = spawn_input_stream(channel.clone(), input_rx, closed.clone());
             let t_sessions = spawn_session_watcher(channel.clone(), handles, closed.clone());
             let t_notices = spawn_notification_watcher(channel.clone(), notices);
             let t_bridge = spawn_host_bridge(channel.clone());
 
+            let mut tasks = vec![t_input, t_sessions, t_notices, t_bridge];
+            if let Some(task) = t_ws_lifecycle {
+                tasks.push(task);
+            }
+
             Ok(Arc::new(Connection {
                 channel,
+                workspace_client_id,
                 input_tx,
                 closed,
                 _isolated_stdin: isolated_stdin,
-                tasks: vec![t_input, t_sessions, t_notices, t_bridge],
+                tasks,
             }))
         })
     }
@@ -257,6 +297,28 @@ impl CoreClient {
 pub(crate) fn client() -> &'static CoreClient {
     static CLIENT: OnceLock<CoreClient> = OnceLock::new();
     CLIENT.get_or_init(CoreClient::new)
+}
+
+async fn attach_workspace_lifecycle(
+    channel: Channel,
+    closed: Arc<AtomicBool>,
+) -> (Option<String>, Option<JoinHandle<()>>) {
+    let Ok(resp) = transport::workspace_lifecycle_client(channel)
+        .attach(Empty {})
+        .await
+    else {
+        return (None, None);
+    };
+    let mut stream = resp.into_inner();
+    let Some(Ok(attached)) = stream.next().await else {
+        return (None, None);
+    };
+    let client_id = attached.client_id;
+    let task = tokio::spawn(async move {
+        while let Some(Ok(_)) = stream.next().await {}
+        closed.store(true, Ordering::Release);
+    });
+    (Some(client_id), Some(task))
 }
 
 fn spawn_input_stream(

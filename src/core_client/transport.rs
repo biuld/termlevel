@@ -23,10 +23,15 @@ use termlevel_protocol::{
     MAX_GRPC_MESSAGE_BYTES, home_directory,
     pb::{
         daemon_service_client::DaemonServiceClient,
+        file_search_service_client::FileSearchServiceClient,
+        files_service_client::FilesServiceClient,
+        git_discovery_service_client::GitDiscoveryServiceClient,
+        git_ops_service_client::GitOpsServiceClient, git_service_client::GitServiceClient,
         host_bridge_service_client::HostBridgeServiceClient,
         notification_service_client::NotificationServiceClient,
         session_service_client::SessionServiceClient,
         viewport_service_client::ViewportServiceClient,
+        workspace_lifecycle_service_client::WorkspaceLifecycleServiceClient,
     },
 };
 use tokio::net::UnixStream;
@@ -68,6 +73,52 @@ pub(super) fn notification_client(channel: Channel) -> NotificationServiceClient
 
 pub(super) fn bridge_client(channel: Channel) -> HostBridgeServiceClient<Channel> {
     HostBridgeServiceClient::new(channel)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd)
+}
+
+pub(super) fn workspace_lifecycle_client(
+    channel: Channel,
+) -> WorkspaceLifecycleServiceClient<Channel> {
+    WorkspaceLifecycleServiceClient::new(channel)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd)
+}
+
+pub(super) fn files_client(channel: Channel) -> FilesServiceClient<Channel> {
+    FilesServiceClient::new(channel)
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd)
+}
+
+pub(super) fn git_client(channel: Channel) -> GitServiceClient<Channel> {
+    GitServiceClient::new(channel)
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd)
+}
+
+pub(super) fn git_ops_client(channel: Channel) -> GitOpsServiceClient<Channel> {
+    GitOpsServiceClient::new(channel)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd)
+}
+
+pub(super) fn git_discovery_client(channel: Channel) -> GitDiscoveryServiceClient<Channel> {
+    GitDiscoveryServiceClient::new(channel)
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd)
+}
+
+pub(super) fn file_search_client(channel: Channel) -> FileSearchServiceClient<Channel> {
+    FileSearchServiceClient::new(channel)
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
         .accept_compressed(CompressionEncoding::Zstd)
         .send_compressed(CompressionEncoding::Zstd)
 }

@@ -87,12 +87,6 @@ pub(crate) struct Permit {
     pool: &'static Pool,
 }
 
-impl Permit {
-    pub(crate) fn new(pool: &'static Pool) -> Self {
-        Self { pool }
-    }
-}
-
 impl Drop for Permit {
     fn drop(&mut self) {
         self.pool.release();
