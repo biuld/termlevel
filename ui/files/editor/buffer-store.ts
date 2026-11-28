@@ -231,7 +231,12 @@ function makeBufferEntry(
     ensureLoaded,
     load,
     save,
-    markClean: () => { text.set(saved()); },
+    // Discard only resets JS buffer state (always immediately followed by tab
+    // or view close) so we do not trigger a native Editor setValue right before unmount.
+    markClean: () => {
+      rawText.set(untracked(saved));
+      dirtySignal.set(false);
+    },
     dispose: () => { disposed = true; generation++; },
   };
 }

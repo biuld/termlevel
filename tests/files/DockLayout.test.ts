@@ -239,8 +239,12 @@ test("syncFromEditor avoids echoing text back to native Editor while discard pus
   expect(entry.dirty()).toBe(true);
   expect(pushed).toEqual([]);
 
+  entry.text.set("programmatic");
+  expect(entry.text()).toBe("programmatic");
+  expect(pushed).toEqual(["programmatic"]);
+
   entry.markClean();
   expect(entry.text()).toBe("initial");
   expect(entry.dirty()).toBe(false);
-  expect(pushed).toEqual(["initial"]);
+  expect(pushed).toEqual(["programmatic"]);
 });
