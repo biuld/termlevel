@@ -2,6 +2,8 @@ import { effect, signal } from "nsh";
 import { expect, test } from "nsh/test";
 import type { DockAreaLayout } from "nsh/base";
 import { createBufferStore } from "../../ui/files/editor/buffer-store";
+import { DIFF_PREVIEW_TAB, HISTORY_TAB } from "../../ui/files/editor/tabs";
+import { createEditorTabOrder } from "../../ui/files/FilesPanel/tab-order";
 import {
   closeGroup,
   groupsOf,
@@ -247,4 +249,50 @@ test("syncFromEditor avoids echoing text back to native Editor while discard pus
   expect(entry.text()).toBe("initial");
   expect(entry.dirty()).toBe(false);
   expect(pushed).toEqual(["programmatic"]);
+});
+
+test("createEditorTabOrder preserves interleaved real and virtual tab order across reorders", () => {
+  const realTabs = signal(["a.ts", "b.ts"]);
+  const selectedReal = signal<string | null>("a.ts");
+  const reordered: string[][] = [];
+  const order = createEditorTabOrder({
+    realTabs,
+    selectedReal,
+    revealNonce: () => undefined,
+    onSelectReal: (path) => selectedReal.set(path),
+    onCloseReal: (path) => realTabs.update((tabs) => tabs.filter((t) => t !== path)),
+    onReorderReal: (paths) => {
+      reordered.push(paths);
+      realTabs.set(paths);
+    },
+  });
+
+  order.openVirtualTab(DIFF_PREVIEW_TAB);
+  expect(order.allOpenTabs()).toEqual(["a.ts", "b.ts", DIFF_PREVIEW_TAB]);
+  expect(order.activeTabId()).toBe(DIFF_PREVIEW_TAB);
+
+  // Drag virtual diff tab between a.ts and b.ts: interleaved position stays intact.
+  order.reorderTabs(["a.ts", DIFF_PREVIEW_TAB, "b.ts"]);
+  expect(order.allOpenTabs()).toEqual(["a.ts", DIFF_PREVIEW_TAB, "b.ts"]);
+  // Real tab subsequence did not change order, so persistence is not churned.
+  expect(reordered).toEqual([]);
+
+  // Dragging b.ts before a.ts updates both unified order and real tab order.
+  order.reorderTabs(["b.ts", DIFF_PREVIEW_TAB, "a.ts"]);
+  expect(order.allOpenTabs()).toEqual(["b.ts", DIFF_PREVIEW_TAB, "a.ts"]);
+  expect(reordered).toEqual([["b.ts", "a.ts"]]);
+
+  // Adding a new real tab keeps existing interleaved positions intact.
+  realTabs.set(["b.ts", "a.ts", "c.ts"]);
+  expect(order.allOpenTabs()).toEqual(["b.ts", DIFF_PREVIEW_TAB, "a.ts", "c.ts"]);
+
+  // Replacing a preview tab with a pinned tab keeps its exact slot.
+  order.replaceTab(DIFF_PREVIEW_TAB, HISTORY_TAB);
+  expect(order.allOpenTabs()).toEqual(["b.ts", HISTORY_TAB, "a.ts", "c.ts"]);
+  expect(order.activeTabId()).toBe(HISTORY_TAB);
+
+  // Closing the active virtual tab selects its neighbor cleanly.
+  order.closeTab(HISTORY_TAB);
+  expect(order.allOpenTabs()).toEqual(["b.ts", "a.ts", "c.ts"]);
+  expect(order.activeTabId()).toBe("a.ts");
 });

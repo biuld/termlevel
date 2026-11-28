@@ -1,4 +1,5 @@
 import { signal, type Signal } from "nsh";
+import { addCappedTab } from "./files";
 
 const MAX_STANDALONE_TABS = 32;
 
@@ -20,17 +21,6 @@ export interface StandaloneReveal {
 
 /** A pending standalone editor transition blocked by unsaved edits. */
 export type StandaloneLeave = { action: "hide" | "close" | "quit"; then?: () => void };
-
-function addPath(tabs: readonly string[], path: string, dirty: ReadonlySet<string>): string[] {
-  if (tabs.includes(path)) return [...tabs];
-  const next = [...tabs, path];
-  while (next.length > MAX_STANDALONE_TABS) {
-    const victim = next.findIndex((item) => item !== path && !dirty.has(item));
-    if (victim < 0) break;
-    next.splice(victim, 1);
-  }
-  return next;
-}
 
 export function createStandaloneEditor() {
   const state = signal<StandaloneEditorState>({ open: false, showing: false, openTabs: [], activePath: null });
@@ -65,7 +55,7 @@ export function createStandaloneEditor() {
       state.set({
         open: true,
         showing: true,
-        openTabs: addPath(current.openTabs, path, dirtyPaths()),
+        openTabs: addCappedTab(current.openTabs, path, dirtyPaths(), MAX_STANDALONE_TABS),
         activePath: path,
       });
       reveal.set({ path, line, column, nonce: ++revealNonce });

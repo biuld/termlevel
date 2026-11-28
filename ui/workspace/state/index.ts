@@ -178,14 +178,14 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     return true;
   }
 
-  function requestAppQuit(): boolean {
+  function requestAppQuit(onProceed?: () => void): boolean {
     if (editorShowing() && standalone.unsaved()) {
-      standalone.leave.set({ action: "quit" });
+      standalone.leave.set({ action: "quit", then: onProceed });
       return false;
     }
     const currentKey = workspaceKey();
     if (filesShowing() && currentKey && fileViews.unsaved()) {
-      fileViews.leave.set({ id: currentKey, action: "quit" });
+      fileViews.leave.set({ id: currentKey, action: "quit", then: onProceed });
       return false;
     }
     return true;
@@ -418,12 +418,20 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   /** A shell that exits 0, including Ctrl+D on an empty line, leaves no pane behind. */
   function closeCleanExit(id: string) { closeTab(id); }
 
-  const { addGroup, ungroup, closeGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder } = groupOperations({
+  const { addGroup, ungroup: rawUngroup, closeGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder } = groupOperations({
     groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence: () => ++sequence,
     tab: tabStructural, group, addTab, closeTabs, layoutOf, layoutKey, layoutSessions: tilingOps.layoutSessions,
     placeSplit: tilingOps.placeSplit, select, forgetSession: tilingOps.forgetSession, patchGroup,
     nextPane: tilingOps.nextPane, setLayout, forgetFiles: fileViews.forget,
   });
+
+  function ungroup(id: string) {
+    if (workspaceKey() === id && filesShowing() && fileViews.unsaved()) {
+      fileViews.close(id, () => rawUngroup(id));
+      return;
+    }
+    rawUngroup(id);
+  }
 
   function snapshotFile(preferences: SnapshotPreferences): WorkspaceSnapshot {
     return buildWorkspaceSnapshot({

@@ -134,3 +134,25 @@ test("opening past 32 tabs never silently evicts a dirty tab and background exit
   store.closeCleanExit(bg);
   expect(store.editorShowing()).toBe(true);
 });
+
+test("ungroup guards dirty Files edits and requestAppQuit preserves custom quit callbacks", () => {
+  const store = createWorkspace();
+  store.openFiles("termlevel");
+  store.filesUnsaved.set(true);
+
+  // Ungrouping while Files is dirty must block instead of silently forgetting edits.
+  store.ungroup("termlevel");
+  expect(store.group("termlevel")).toBeDefined();
+  expect(store.filesLeave()?.action).toBe("close");
+  store.releaseFiles();
+  expect(store.group("termlevel")).toBeUndefined();
+
+  // Re-open standalone with unsaved edits and verify requestAppQuit retains onProceed callback.
+  let quitProceeded = 0;
+  store.openEditorFile("/tmp/draft.md");
+  store.standaloneUnsaved.set(true);
+  expect(store.requestAppQuit(() => { quitProceeded++; })).toBe(false);
+  expect(store.standaloneLeave()?.action).toBe("quit");
+  store.standaloneLeave()?.then?.();
+  expect(quitProceeded).toBe(1);
+});

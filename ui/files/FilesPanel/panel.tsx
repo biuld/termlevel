@@ -17,6 +17,7 @@ import {
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
 import { createDirectoryTreeController } from "./directory-tree";
 import { EditorSidebar } from "./EditorSidebar";
+import { createEditorTabOrder } from "./tab-order";
 
 export function FilesPanel(props: {
   workspace?: Workspace;
@@ -53,32 +54,15 @@ export function FilesPanel(props: {
   const confirmTrash = signal(false);
   const trashPath = signal<string | null>(null);
   const treeWidth = signal(260);
-  const virtualTabs = signal<string[]>([]);
-  const activeVirtual = signal<string | null>(null);
 
   const mode = (): EditorPanelMode => props.panelMode ?? "files";
-  const allOpenTabs = computed(() => [...props.openTabs, ...virtualTabs()]);
-  const activeTabId = computed(() => activeVirtual() ?? props.selected);
-  const activeFilePath = computed(() => {
-    const id = activeTabId();
-    return id && !isVirtualTab(id) ? id : null;
-  });
-
-  // Selecting or revealing a real file externally (from search, link, or Git) clears
-  // activeVirtual, while closing a background file tab leaves the active virtual tab intact.
-  let lastSelected = props.selected;
-  let lastRevealNonce = props.reveal?.nonce;
-  effect(() => {
-    const selected = props.selected;
-    const revealNonce = props.reveal?.nonce;
-    const tabs = props.openTabs;
-    const revealed = revealNonce !== undefined && revealNonce !== lastRevealNonce;
-    const switchedExplicitly = selected !== null
-      && selected !== lastSelected
-      && (lastSelected === null || tabs.includes(lastSelected));
-    lastSelected = selected;
-    lastRevealNonce = revealNonce;
-    if (revealed || switchedExplicitly) activeVirtual.set(null);
+  const tabOrder = createEditorTabOrder({
+    realTabs: () => props.openTabs,
+    selectedReal: () => props.selected,
+    revealNonce: () => props.reveal?.nonce,
+    onSelectReal: (path) => props.onSelectTab(path),
+    onCloseReal: props.onCloseTab,
+    onReorderReal: props.onReorderTabs,
   });
 
   const scopeKey = () => `${props.groupId ?? ""}\0${props.root}`;
@@ -86,7 +70,7 @@ export function FilesPanel(props: {
   const buffers = createBufferStore({
     scopeKey,
     openTabs: () => props.openTabs.filter((id) => !isVirtualTab(id)),
-    activePath: activeFilePath,
+    activePath: tabOrder.activeFilePath,
     reveal: () => props.reveal,
     onRevealed: props.onRevealed,
     notify: props.notify,
@@ -102,40 +86,8 @@ export function FilesPanel(props: {
     }),
   });
 
-  const activeEntry = computed(() => buffers.entry(activeFilePath()));
+  const activeEntry = computed(() => buffers.entry(tabOrder.activeFilePath()));
   const find = createEditorFind();
-
-  function openVirtualTab(id: string) {
-    if (!virtualTabs().includes(id)) virtualTabs.update((tabs) => [...tabs, id]);
-    activeVirtual.set(id);
-  }
-
-  function closeAnyTab(id: string) {
-    if (isVirtualTab(id)) {
-      const current = virtualTabs();
-      const index = current.indexOf(id);
-      if (index < 0) return;
-      const next = current.filter((item) => item !== id);
-      virtualTabs.set(next);
-      if (activeVirtual() === id) {
-        activeVirtual.set(next[Math.min(index, next.length - 1)] ?? null);
-      }
-      return;
-    }
-    props.onCloseTab(id);
-  }
-
-  function replaceTab(fromId: string, toId: string) {
-    virtualTabs.update((tabs) => {
-      const without = tabs.filter((item) => item !== toId);
-      const index = without.indexOf(fromId);
-      if (index < 0) return [...without, toId];
-      const copy = [...without];
-      copy[index] = toId;
-      return copy;
-    });
-    if (activeVirtual() === fromId) activeVirtual.set(toId);
-  }
 
   const gitBridge = props.workspace
     ? createWorkspaceGitBridge({
@@ -144,10 +96,10 @@ export function FilesPanel(props: {
       preview: !!props.preview,
       notify: props.notify,
       mode,
-      virtualTabs,
-      activeTabId,
-      openVirtualTab,
-      replaceTab,
+      virtualTabs: tabOrder.virtualTabs,
+      activeTabId: tabOrder.activeTabId,
+      openVirtualTab: tabOrder.openVirtualTab,
+      replaceTab: tabOrder.replaceTab,
       fileHasGitChange: (path) => !!dirTree?.gitMarks().files.has(path),
       gitRepoPrefix: () => dirTree?.gitMarks().prefix ?? null,
       gitRepoRoot: () => dirTree?.gitMarks().repoRoot ?? null,
@@ -170,14 +122,13 @@ export function FilesPanel(props: {
     onInvalidateAllBuffers: buffers.invalidateAll,
     onCloseTab: props.onCloseTab,
     onScopeSwitched: () => {
-      virtualTabs.set([]);
-      activeVirtual.set(null);
+      tabOrder.resetVirtualTabs();
       if (mode() === "history" && props.git && gitBridge) gitBridge.openHistoryTab();
     },
   });
   dirTree = treeCtrl;
 
-  const selectedGit = computed(() => activeFilePath() ? treeCtrl.gitMarks().files.get(activeFilePath()!) : undefined);
+  const selectedGit = computed(() => tabOrder.activeFilePath() ? treeCtrl.gitMarks().files.get(tabOrder.activeFilePath()!) : undefined);
 
   let lastPanelMode: EditorPanelMode | null = null;
   effect(() => {
@@ -192,9 +143,9 @@ export function FilesPanel(props: {
     buffers,
     unsavedSignal: props.filesUnsaved,
     dirtyPathsSignal: props.filesDirtyPaths,
-    leaveSignal: props.filesLeave as Signal<{ action: "hide" | "close" | "switch" | "quit" } | null>,
+    leaveSignal: props.filesLeave as Signal<{ action: "hide" | "close" | "switch" | "quit"; then?: () => void } | null>,
     releaseLeave: props.releaseFiles,
-    closeTab: closeAnyTab,
+    closeTab: tabOrder.closeTab,
   });
 
   watchGitHunks({
@@ -208,7 +159,7 @@ export function FilesPanel(props: {
   if (props.registerEditorTarget) {
     const unregister = props.registerEditorTarget({
       save: () => {
-        const path = activeFilePath();
+        const path = tabOrder.activeFilePath();
         if (path) void buffers.save(path);
       },
       find: () => {
@@ -219,7 +170,7 @@ export function FilesPanel(props: {
         }
       },
       closeActiveTab: () => {
-        const id = activeTabId();
+        const id = tabOrder.activeTabId();
         if (id) guard.requestCloseTab(id);
         else props.onCloseFiles();
       },
@@ -233,7 +184,7 @@ export function FilesPanel(props: {
     const item = treeCtrl.tree().entries.get(id);
     if (item?.kind === "directory") return;
     if (!item && !treeCtrl.gitMarks().files.has(id)) return;
-    activeVirtual.set(null);
+    tabOrder.clearActiveVirtual();
     props.onOpenTab(id);
   }
 
@@ -293,7 +244,7 @@ export function FilesPanel(props: {
           showHidden={props.showHidden}
           rootError={treeCtrl.rootError()}
           expanded={props.expanded}
-          activeFilePath={activeFilePath()}
+          activeFilePath={tabOrder.activeFilePath()}
           tree={treeCtrl.tree}
           gitMarks={treeCtrl.gitMarks()}
           hasGitChanges={treeCtrl.gitMarks().files.size > 0 || !!gitBridge?.hasGitChanges()}
@@ -316,8 +267,8 @@ export function FilesPanel(props: {
 
       <View class="h-full min-h-0 min-w-0 flex-1 flex-col">
         <EditorDock
-          openTabs={allOpenTabs}
-          activePath={activeTabId}
+          openTabs={tabOrder.allOpenTabs}
+          activePath={tabOrder.activeTabId}
           buffers={buffers}
           find={find}
           testPrefix="files"
@@ -331,30 +282,20 @@ export function FilesPanel(props: {
           leadingButton={() => !props.treeOpen
             ? <IconButton icon="sidebar" label="Show sidebar" testID="files-toggle-tree" tooltipPlacement="bottom" onPress={() => props.onTreeOpen(true)} />
             : null}
-          onSelectTab={(id) => {
-            if (isVirtualTab(id)) {
-              activeVirtual.set(id);
-            } else {
-              activeVirtual.set(null);
-              props.onSelectTab(id);
-            }
-          }}
+          onSelectTab={tabOrder.selectTab}
           onOpenTab={(path) => {
-            activeVirtual.set(null);
+            tabOrder.clearActiveVirtual();
             props.onOpenTab(path);
           }}
-          onReorderTabs={(ids) => {
-            props.onReorderTabs(ids.filter((id) => !isVirtualTab(id)));
-            virtualTabs.set(ids.filter((id) => isVirtualTab(id)));
-          }}
+          onReorderTabs={tabOrder.reorderTabs}
           onRequestCloseTab={guard.requestCloseTab}
-          onRequestCloseOthers={(keep) => guard.requestCloseOthers(keep, allOpenTabs())}
+          onRequestCloseOthers={(keep) => guard.requestCloseOthers(keep, tabOrder.allOpenTabs())}
           onOpenWithDefaultApp={props.transport ? openWithDefaultApp : undefined}
           onRevealInFinder={props.transport ? revealInFinder : undefined}
           onCopyPath={props.transport ? copyPath : undefined} />
         <EditorFindBar state={find} editor={() => activeEntry()?.editor() ?? null} readOnly={() => !!activeEntry()?.readOnly()} />
-        <EditorStatusBar path={activeFilePath} entry={activeEntry} git={selectedGit}
-          custom={() => gitBridge?.statusFor(activeTabId()) ?? null} />
+        <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} git={selectedGit}
+          custom={() => gitBridge?.statusFor(tabOrder.activeTabId()) ?? null} />
       </View>
     </View>
     <LeaveDialog open={guard.confirmDiscard} pending={guard.pending}

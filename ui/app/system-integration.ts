@@ -83,25 +83,13 @@ export function createSystemIntegration(options: {
     store.closeAllTabs();
   }
 
-  function quitApp() {
-    if (!preview && !keepSessionsOnQuit()) {
-      void quitAndCloseAllSessions();
-      return;
-    }
-    if (!store.requestAppQuit()) {
-      focusWindow();
-      return;
-    }
+  function finishQuit() {
     void flushPersistence().finally(() => {
       Application.quit();
     });
   }
 
-  async function quitAndCloseAllSessions() {
-    if (!store.requestAppQuit()) {
-      focusWindow();
-      return;
-    }
+  async function finishQuitAndCloseAllSessions() {
     await flushPersistence();
     if (!preview) {
       Sessions.shutdown();
@@ -110,6 +98,26 @@ export function createSystemIntegration(options: {
       }
     }
     Application.quit();
+  }
+
+  function quitApp() {
+    if (!preview && !keepSessionsOnQuit()) {
+      void quitAndCloseAllSessions();
+      return;
+    }
+    if (!store.requestAppQuit(finishQuit)) {
+      focusWindow();
+      return;
+    }
+    finishQuit();
+  }
+
+  async function quitAndCloseAllSessions() {
+    if (!store.requestAppQuit(() => { void finishQuitAndCloseAllSessions(); })) {
+      focusWindow();
+      return;
+    }
+    await finishQuitAndCloseAllSessions();
   }
 
   // Reactive macOS menu bar icon and dropdown menu (active while foreground UI runs).

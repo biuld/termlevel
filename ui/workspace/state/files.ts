@@ -23,10 +23,15 @@ function mergeExpanded(previous: readonly string[], next: readonly string[]): st
   return kept.slice(0, MAX_EXPANDED);
 }
 
-function addTab(tabs: readonly string[], path: string, dirty: ReadonlySet<string>): string[] {
+export function addCappedTab(
+  tabs: readonly string[],
+  path: string,
+  dirty: ReadonlySet<string>,
+  limit = MAX_OPEN_TABS,
+): string[] {
   if (tabs.includes(path)) return [...tabs];
   const next = [...tabs, path];
-  while (next.length > MAX_OPEN_TABS) {
+  while (next.length > limit) {
     const victim = next.findIndex((item) => item !== path && !dirty.has(item));
     if (victim < 0) break;
     next.splice(victim, 1);
@@ -114,7 +119,7 @@ export function createFiles(initial: Record<string, FilesState>) {
         ...state,
         open: true,
         showing: true,
-        openTabs: addTab(state.openTabs, relative, dirtyPaths()),
+        openTabs: addCappedTab(state.openTabs, relative, dirtyPaths()),
         selected: relative,
         expanded,
         ...(hidden || state.showHidden ? { showHidden: true } : {}),
@@ -127,7 +132,7 @@ export function createFiles(initial: Record<string, FilesState>) {
       const state = current(id);
       write(id, {
         ...state,
-        openTabs: addTab(state.openTabs, relative, dirtyPaths()),
+        openTabs: addCappedTab(state.openTabs, relative, dirtyPaths()),
         selected: relative,
       });
     },
@@ -186,7 +191,7 @@ export function createFiles(initial: Record<string, FilesState>) {
       const state = current(id);
       const next: FilesState = { ...state, ...patch };
       if (patch.selected && !next.openTabs.includes(patch.selected)) {
-        next.openTabs = addTab(next.openTabs, patch.selected, dirtyPaths());
+        next.openTabs = addCappedTab(next.openTabs, patch.selected, dirtyPaths());
       }
       write(id, next);
     },

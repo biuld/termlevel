@@ -5,6 +5,7 @@ import type { PendingEditorLeave } from "./LeaveDialog";
 
 export interface ExternalLeaveSignal {
   action: "hide" | "close" | "switch" | "quit";
+  then?: () => void;
 }
 
 /**
@@ -19,7 +20,6 @@ export function createEditorLeaveGuard(input: {
   leaveSignal: Signal<ExternalLeaveSignal | null>;
   releaseLeave: () => void;
   closeTab: (path: string) => void;
-  closeOthers?: (keepPath: string) => void;
 }) {
   const confirmDiscard = signal(false);
   const pending = signal<PendingEditorLeave | null>(null);
@@ -99,8 +99,10 @@ export function createEditorLeaveGuard(input: {
     input.buffers.discardAll();
     input.unsavedSignal.set(false);
     if (next.kind === "quit") {
+      const onQuit = untracked(input.leaveSignal)?.then;
       input.leaveSignal.set(null);
-      Application.quit();
+      if (onQuit) onQuit();
+      else Application.quit();
       return;
     }
     input.releaseLeave();
@@ -124,8 +126,10 @@ export function createEditorLeaveGuard(input: {
     pending.set(null);
     input.unsavedSignal.set(false);
     if (next.kind === "quit") {
+      const onQuit = untracked(input.leaveSignal)?.then;
       input.leaveSignal.set(null);
-      Application.quit();
+      if (onQuit) onQuit();
+      else Application.quit();
       return;
     }
     input.releaseLeave();
