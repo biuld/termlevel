@@ -6,7 +6,7 @@ The group Editor view (`FilesWorkspace` / `FilesPanel`) unifies file browsing an
 
 The Files mode is rooted at the group's `cwd`. It lists one directory level at a time, opens UTF-8 text files up to 2 MiB, saves them explicitly, previews selected media and documents, and colors file and folder rows by Git and gitignore state. It also exposes a small set of system file actions. Alongside Files, the collapsible left sidebar switches between **Files**, **Changes**, and **History**, while the shared right-hand `DockArea` hosts source/preview tabs, working-tree Diff tabs, and Commit Detail tabs together.
 
-It does not provide rename, create, multi-select, drag-to-terminal, recursive tree search, a language server, remote or SSH filesystems, Quick Look or permanent deletion. It does not follow the terminal's live working directory to change the root, and it does not watch directories recursively. PDF, Office documents, archives and other unsupported files offer an action to open them in the default application. Directory watching is implemented only on macOS; other platforms keep manual refresh.
+It does not provide rename, create, multi-select, drag-to-terminal, recursive tree search, a language server, remote or SSH filesystems yet, Quick Look or permanent deletion. It does not follow the terminal's live working directory to change the root, and it does not watch directories recursively. PDF, Office documents, archives and other unsupported files offer an action to open them in the default application. Directory and open-file watching run inside `termleveld` using macOS `kqueue` or Linux `inotify`; other platforms keep manual refresh.
 
 ## Placement
 
@@ -28,29 +28,29 @@ While the Editor is showing, `TilingCanvas` overlays it on the split area. Termi
 
 ```text
 TSX FilesPanel
-  list(root, directory) ── Rust Files (read-only)
-                            blocking off the engine thread
-                            std::fs::read_dir + symlink_metadata
-                            ▼
-                     DirectoryListing { entries, truncated, unreadable }
+  list(root, directory) ── src/files.rs ── gRPC FilesService.List ── termleveld (termlevel-workspace)
+                                                                      isolated Tokio blocking pool
+                                                                      std::fs::read_dir + DirEntry::file_type
+                                                                      ▼
+                                                               DirectoryListing { entries, truncated, unreadable }
 
   expand / refresh ── list one level
-  read / save ─────── Rust Files ── bounded UTF-8 text, whole-file write
-  previewUrl ──────── Rust Files ── validated in-root regular-file URL
+  read / save ─────── gRPC FilesService.{Read,Save} ── bounded UTF-8 text, whole-file write
+  previewUrl ──────── gRPC ResolveRegularFile ── local validated file:// URL in GUI
 
-  expanded folders ── watchOpen / watchSet ── fs_watch (Tokio + kqueue, non-recursive)
+  expanded folders ── watchOpen / watchSet ── gRPC WatchDirs stream ── fs_watch (kqueue/inotify, non-recursive)
   coalesced events ── watchNext (async) ── list the changed level again
-  open file tabs ──── fileWatchOpen / fileWatchSet ── fs_watch (file + parent + inode)
+  open file tabs ──── fileWatchOpen / fileWatchSet ── gRPC WatchFiles stream ── fs_watch (file + parent + inode)
   coalesced events ── fileWatchNext (async) ── silent reload of clean buffers in place
 
   reveal / openWithDefaultApp / trash
-      ── nsh_core::element::{reveal_path, open_path, move_to_trash}
-  absolute → relative ── Rust Files ── canonical root containment for links
+      ── gRPC Absolute/ResolveAbsoluteFile → local nsh_core::element::{reveal_path, open_path, move_to_trash}
+  absolute → relative ── gRPC FilesService.Relative ── canonical root containment for links
   Open terminal here
       ── workspace addTab → Sessions.open
 ```
 
-Rust owns directory enumeration and validates file paths. NSH image and media views read validated local URLs. TSX stores only the listed levels, the expanded set, the selected path and the current text buffers. Files tasks do not enter the terminal frame scheduler. They use two separate two-slot admission pools—one for interactive operations (`read`, `save`, previews, paths and file actions) and one for background directory work (`list` and `watchSet`)—so restoring many expanded folders cannot head-of-line block opening or saving the active file. Git's four read slots are unaffected.
+`crates/termlevel-workspace` inside `termleveld` owns directory enumeration, bounded reads/saves, path validation and filesystem watching; `src/files.rs` forwards those calls over `CoreClient` gRPC without blocking the NSH engine thread and keeps only local macOS desktop actions (Finder reveal, default app, open dialog, Trash, `file://` URL construction) in the GUI process. NSH image and media views read validated local URLs. TSX stores only the listed levels, the expanded set, the selected path and the current text buffers. Files tasks run on `termlevel-workspace`'s dedicated Tokio runtime and never enter the terminal frame scheduler or contend with `termlevel-core` PTY/viewport scheduling. They use two separate two-slot admission pools—one for interactive operations (`read`, `save`, path resolution) and one for background directory work (`list`, `watchSet`, `fileWatchSet`)—so restoring many expanded folders cannot head-of-line block opening or saving the active file. Git's four read slots are unaffected.
 
 Preview mode has no native Files or Git transport. `FilesWorkspace` shows "Files are unavailable in preview." in Files mode and "Git is unavailable in preview." in Changes/History modes, and no disk or Git access occurs.
 
@@ -145,7 +145,7 @@ Line marks appear only when the selected file has a Git mark, is editable, is no
 
 ## Directory and open-file watching
 
-Filesystem watching is owned centrally by `src/fs_watch.rs` (macOS `notify` `macos_kqueue` + Tokio coalescing queue and executor-agnostic async delivery; raises the macOS soft `RLIMIT_NOFILE` up to `min(rlim_max, 8192)` on first initialization) and `ui/shared/watch.ts` (`startAsyncWatch`), while each domain applies its own quota, confinement and event-routing strategy. Files and Git discovery keep independent watcher instances and quotas.
+Filesystem watching is owned centrally by `crates/termlevel-workspace/src/fs_watch.rs` inside `termleveld` (`notify` `macos_kqueue` on macOS and `inotify` on Linux + dedicated Tokio coalescing queue; raises the Unix soft `RLIMIT_NOFILE` up to `min(rlim_max, 8192)` on first initialization) and consumed over bidirectional gRPC streams (`FilesService.WatchDirs` and `FilesService.WatchFiles`, managed by `src/core_client/workspace/watch.rs`) and `ui/shared/watch.ts` (`startAsyncWatch`), while each domain applies its own quota, confinement and event-routing strategy. Files and Git discovery keep independent watcher instances and quotas. Dropping or closing a watch stream (including GUI exit or disconnect) immediately drops the server-side RAII guard and releases all OS watcher handles.
 
 One directory-watch subscription is opened per mounted panel. `watchSet` receives the root and the expanded paths; duplicates are removed and the set is capped at 129 directories (the root plus 128 expanded paths). Excess directories receive "This folder is not watched." Every path is checked off the engine thread; a symlink target must stay inside the root and be a directory. Each directory is watched with `RecursiveMode::NonRecursive`.
 
@@ -195,7 +195,7 @@ The parser does not compare saved paths with the group's new root. A retained ex
 
 ## Security and privacy
 
-File selection and URL resolution go through the `src/files/` APIs with a root and a relative path. Rust rebuilds and checks the path before issuing a media URL or performing a file operation. Root confinement uses canonical paths and component-boundary checks. Symlinks cannot lead listing, reading, saving or watching outside the root.
+File selection and URL resolution go through `src/files.rs` and `FilesService` (`crates/termlevel-workspace/src/files/`) with a root and a relative path. Rust rebuilds and checks the path before issuing a media URL or performing a file operation. Root confinement uses canonical paths and component-boundary checks. Symlinks cannot lead listing, reading, saving or watching outside the root.
 
 The workspace snapshot stores only view state, never file content. Unsaved text stays in group memory. Saving writes only the selected path after the root and modification checks. Move to Trash requires confirmation and acts on one path; there is no directory clearing or permanent deletion. File names and contents are not sent to the terminal or to notifications. Action failures write a short message to the in-app notification history, not file content. Preview mode never reads the disk or Git.
 

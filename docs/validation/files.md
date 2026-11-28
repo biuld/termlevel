@@ -359,3 +359,22 @@ Based on uncommitted changes on `592cedb`. Separated branch management in `Histo
 ### Unverified
 
 - Native macOS AppKit visual verification of the `HistoryFilterBar` popovers, searchable branch list scrolling on large repositories, date preset filtering against live timestamps, and right-click branch context menus remain unverified.
+
+
+## 2026-11-29 · Host-side termlevel-workspace crate and daemon gRPC migration
+
+Based on commits `a207fc5`, `105725a`, and `144302f` on top of `b206af5` (macOS arm64, Rust/Cargo 1.99.0, NSH 0.7.2). Extracted all host-side workspace capabilities (`files`, `fs_watch` with macOS `kqueue` and Linux `inotify` support, `git`, `git_ops`, `git_discovery`, `search`, `admission`, and `paths`) into the standalone pure-Rust `crates/termlevel-workspace` crate with its own isolated Tokio runtime; defined `crates/termlevel-protocol/proto/workspace.proto` (`FilesService` including bidirectional `WatchDirs`/`WatchFiles` streams with RAII cleanup, `GitService`, `GitOpsService`, `GitDiscoveryService`, `FileSearchService`, and `WorkspaceLifecycleService.Attach` for disconnect lease/discovery cleanup); mounted all workspace services onto the single `termleveld` daemon router alongside `termlevel-core` (`"workspace"` capability advertised in `DaemonStatus`); and replaced the in-process `src/` modules with thin `CoreClient` gRPC wrappers (`src/files.rs`, `src/git.rs`, `src/git_ops.rs`, `src/git_discovery.rs`, `src/search/mod.rs`, `src/core_client/workspace/`), removing `notify`, `ignore`, and `grep-*` from the GUI crate with zero in-process fallback.
+
+### Commands
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `./scripts/nsh check`: passed (`termlevel-native` + TypeScript check).
+- `./scripts/nsh build`: passed (`922.2 KB js, 2.9 MB bytecode, 1291 assets`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **423/423 passed, 0 failed** (all Rust crate tests + all headless TSX suites; `TERMLEVEL_DAEMON_CHILD` was unset because the shell itself ran inside Termlevel).
+- `cargo test --workspace`: **all passed, 0 failed**, including `termlevel-workspace` (66/66), `termlevel-core` (12/12), `termlevel-protocol` (4/4), `termlevel-native` (80/80), `termlevel-ghostty-vt` (16/16 + 13/13 + 3 doc tests), `termlevel-ghostty-vt-sys` (1/1), `termleveld/tests/daemon.rs` (1/1), and `termleveld/tests/workspace.rs` (1/1 end-to-end UDS gRPC test covering Files, bidirectional `WatchDirs`/`WatchFiles`, FileSearch, Git, GitOps, GitDiscovery, and automatic server-side cleanup on client disconnect).
+- `git diff --check`: passed; all source files remain under 500 lines.
+
+### Unverified
+
+- Native macOS AppKit automation (`./scripts/test-native ...`), packaged `.app` bundle inspection, Linux `inotify` runtime execution, and manual GUI acceptance under sustained multi-tab editing, live directory/file watching, and large Git repositories over `termleveld` gRPC remain unverified.

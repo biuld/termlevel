@@ -16,15 +16,15 @@ Search Everywhere finds open terminals and their retained output across the work
 TSX SearchPanel
   terminal query ── workspace tabs ── title, live cwd, group, resolved status (synchronous)
   output query ─── 150 ms debounce ── Rust OutputSearch → retained grids
-  file query ───── 150 ms debounce ── Rust Search
-                                        blocking off the engine thread
-                                        admission: two concurrent tasks
-                                        ignore::WalkBuilder
-                                          .gitignore, hidden, max file size
-                                        grep-regex matcher per line
-                                        grep-searcher line scan per file
-                                        ▼
-                              SearchResults { matches, files, truncated, timed_out }
+  file query ───── 150 ms debounce ── src/search/ ── gRPC FileSearchService.Query ── termleveld (termlevel-workspace)
+                                                                                      isolated Tokio blocking pool
+                                                                                      admission: two concurrent tasks
+                                                                                      ignore::WalkBuilder
+                                                                                        .gitignore, hidden, max file size
+                                                                                      grep-regex matcher per line
+                                                                                      grep-searcher line scan per file
+                                                                                      ▼
+                                                                            SearchResults { matches, files, truncated, timed_out }
 
   rows = terminals, then output and file matches
   Enter on a terminal ── store.select(id)
