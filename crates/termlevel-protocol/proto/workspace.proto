@@ -218,6 +218,13 @@ message GitCommitRequest {
   uint32 owner = 3;
 }
 
+message GitCommitFileDiffRequest {
+  string root = 1;
+  string oid = 2;
+  string path = 3;
+  uint32 owner = 4;
+}
+
 message GitFormatPatchRequest {
   string root = 1;
   repeated string oids = 2;
@@ -353,6 +360,7 @@ service GitService {
   rpc ResumeHistory(GitResumeHistoryRequest) returns (BoolValue);
   rpc MatchRefs(GitMatchRefsRequest) returns (StringList);
   rpc Commit(GitCommitRequest) returns (RepoCommitDetail);
+  rpc CommitFileDiff(GitCommitFileDiffRequest) returns (StringValue);
   rpc FormatPatch(GitFormatPatchRequest) returns (StringValue);
 }
 
@@ -445,9 +453,16 @@ message Repositories {
   optional string error = 10;
 }
 
+message GitDiscoveryWatchRequest {
+  string root = 1;
+  repeated string contexts = 2;
+  optional string client_id = 3;
+}
+
 service GitDiscoveryService {
   rpc Start(GitDiscoveryStartRequest) returns (U32Value);
   rpc Poll(GitDiscoveryPollRequest) returns (Repositories);
+  rpc Watch(GitDiscoveryWatchRequest) returns (stream Repositories);
   rpc Update(GitDiscoveryUpdateRequest) returns (Empty);
   rpc Refresh(U32Value) returns (Empty);
   rpc Cancel(U32Value) returns (Empty);

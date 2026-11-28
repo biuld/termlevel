@@ -1,14 +1,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::types::{SearchOptions, SearchRange, SearchResults};
 use super::walk;
 
 static TEMP: AtomicU64 = AtomicU64::new(0);
-static LOCK: Mutex<()> = Mutex::new(());
 
 struct TempDir(PathBuf);
 impl TempDir {
@@ -42,10 +41,7 @@ fn options() -> SearchOptions {
     }
 }
 
-/// Searches run one at a time: a newer query cancels an older one. Tests must
-/// not cancel each other.
 fn run(dir: &TempDir, query: &str, options: SearchOptions) -> Result<SearchResults, String> {
-    let _guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     walk::search(dir.path().to_str().unwrap(), query, options)
 }
 
@@ -236,4 +232,35 @@ fn windows_a_long_line_around_its_match() {
     assert!(hit.text.ends_with('…'));
     assert!(hit.text.contains("needle"));
     assert_eq!(hit.ranges, vec![SearchRange { start: 61, end: 67 }]);
+}
+
+#[test]
+fn concurrent_searches_do_not_cancel_each_other() {
+    let dir_a = TempDir::new();
+    let dir_b = TempDir::new();
+    for i in 0..40 {
+        fs::write(dir_a.path().join(format!("a-{i}.txt")), "alpha match\n").unwrap();
+        fs::write(dir_b.path().join(format!("b-{i}.txt")), "beta match\n").unwrap();
+    }
+    let root_a = dir_a.path().to_string_lossy().into_owned();
+    let root_b = dir_b.path().to_string_lossy().into_owned();
+    let (res_a, res_b) = crate::runtime::runtime().block_on(async {
+        tokio::join!(
+            super::Search::query(root_a, "alpha".into(), options()),
+            super::Search::query(root_b, "beta".into(), options()),
+        )
+    });
+    assert_eq!(res_a.unwrap().files, 40);
+    assert_eq!(res_b.unwrap().files, 40);
+}
+
+#[test]
+fn per_request_cancel_flag_stops_search() {
+    let dir = TempDir::new();
+    fs::write(dir.path().join("a.txt"), "needle\n").unwrap();
+    let cancel = Arc::new(AtomicBool::new(true));
+    let res = walk::search_with_cancel(dir.path().to_str().unwrap(), "needle", options(), cancel)
+        .unwrap();
+    assert!(res.matches.is_empty());
+    assert_eq!(res.files, 0);
 }

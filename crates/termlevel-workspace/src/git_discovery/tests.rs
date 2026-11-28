@@ -147,6 +147,7 @@ fn pages_are_bounded_and_new_revisions_restart_assembly() {
         subscribers: Mutex::new(HashMap::new()),
         plan: Mutex::new(Plan::default()),
         running_full: AtomicBool::new(false),
+        coalesce_pending: AtomicBool::new(false),
     });
     let entries: Vec<_> = (0..600)
         .map(|index| Repository {
@@ -168,6 +169,8 @@ fn pages_are_bounded_and_new_revisions_restart_assembly() {
             scanning: false,
             ..Default::default()
         }),
+        notify: Arc::new(tokio::sync::Notify::new()),
+        closed: AtomicBool::new(false),
     });
     subscriptions()
         .lock()
@@ -185,4 +188,42 @@ fn pages_are_bounded_and_new_revisions_restart_assembly() {
     assert!(changed.reset);
     assert_eq!(changed.repositories[0].id, 0);
     subscriptions().lock().unwrap().remove(&id);
+}
+
+#[test]
+fn watch_next_pushes_updates_and_exits_on_cancel() {
+    let root =
+        std::env::temp_dir().join(format!("termlevel-catalog-stream-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    let sub = GitDiscovery::start(root.to_string_lossy().into_owned(), vec![]);
+    let first = crate::runtime::runtime().block_on(async {
+        let mut rev = 0u32;
+        loop {
+            let next =
+                tokio::time::timeout(Duration::from_secs(5), GitDiscovery::watch_next(sub, rev))
+                    .await
+                    .expect("watch update")
+                    .expect("subscription active");
+            rev = next.revision;
+            if next.done {
+                break next;
+            }
+        }
+    });
+    assert_eq!(first.repositories.len(), 1);
+    let rev = first.revision;
+    let waiter =
+        crate::runtime::runtime().spawn(async move { GitDiscovery::watch_next(sub, rev).await });
+    std::thread::sleep(Duration::from_millis(20));
+    GitDiscovery::cancel(sub);
+    let closed = crate::runtime::runtime().block_on(async {
+        tokio::time::timeout(Duration::from_secs(2), waiter)
+            .await
+            .expect("cancel wakes watch_next")
+            .unwrap()
+    });
+    assert!(closed.is_none());
+    let _ = std::fs::remove_dir_all(&root);
 }

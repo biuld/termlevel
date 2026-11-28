@@ -298,6 +298,16 @@ impl Git {
         rpc::commit(root, oid, owner).await
     }
 
+    /// Unified diff for one file in a commit against its first parent.
+    pub async fn commit_file_diff(
+        root: String,
+        oid: String,
+        path: String,
+        owner: u32,
+    ) -> Result<String, String> {
+        rpc::commit_file_diff(root, oid, path, owner).await
+    }
+
     /// Generate a `git format-patch` document for one or more commits (oldest first).
     pub async fn format_patch(
         root: String,

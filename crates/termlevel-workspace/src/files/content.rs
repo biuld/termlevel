@@ -1,14 +1,16 @@
 //! Bounded text read and whole-file save. Binary and oversize files stay closed.
 
-use std::fs::File;
-use std::io::Read;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use super::{FileBytes, FileText, path};
 
 pub(crate) const MAX_BYTES: u64 = 2 * 1024 * 1024;
 pub(crate) const MAX_MEDIA_BYTES: u64 = 16 * 1024 * 1024;
+static NEXT_TEMP_SAVE: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) fn read_file(root: &str, relative: &str) -> Result<FileText, String> {
     let file = regular_file(root, relative)?;
@@ -186,7 +188,8 @@ fn save_regular_file(
     if meta.len() > MAX_BYTES || text.len() as u64 > MAX_BYTES {
         return Err("The file is too large to save here.".into());
     }
-    std::fs::write(file, text.as_bytes()).map_err(|_| "The file cannot be saved.".to_owned())?;
+    write_atomic(file, text.as_bytes(), meta)
+        .map_err(|_| "The file cannot be saved.".to_owned())?;
     let saved = std::fs::metadata(file).map_err(|_| "The file is unavailable.".to_owned())?;
     Ok(FileText {
         text,
@@ -196,6 +199,39 @@ fn save_regular_file(
         bytes: saved.len(),
         modified_ms: modified_ms(&saved),
     })
+}
+
+/// Writes `bytes` to a unique sibling temporary file in the same directory,
+/// preserves the original file's permissions, and atomically renames it over
+/// `file`. Falls back to in-place write only if the parent directory does not
+/// allow creating a temporary file.
+fn write_atomic(file: &Path, bytes: &[u8], orig_meta: &std::fs::Metadata) -> std::io::Result<()> {
+    let Some(parent) = file.parent() else {
+        return std::fs::write(file, bytes);
+    };
+    let pid = std::process::id();
+    let seq = NEXT_TEMP_SAVE.fetch_add(1, Ordering::Relaxed);
+    let temp = parent.join(format!(".termlevel-save-{pid}-{seq}.tmp"));
+    let mut handle = match OpenOptions::new().write(true).create_new(true).open(&temp) {
+        Ok(file) => file,
+        Err(_) => return std::fs::write(file, bytes),
+    };
+    let write_res = (|| -> std::io::Result<()> {
+        let _ = std::fs::set_permissions(&temp, orig_meta.permissions());
+        handle.write_all(bytes)?;
+        handle.sync_data()?;
+        Ok(())
+    })();
+    drop(handle);
+    if let Err(error) = write_res {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error);
+    }
+    if let Err(error) = std::fs::rename(&temp, file) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error);
+    }
+    Ok(())
 }
 
 pub(crate) fn regular_file(root: &str, relative: &str) -> Result<std::path::PathBuf, String> {
@@ -249,6 +285,48 @@ mod tests {
         // Reject root escape.
         assert!(read_bytes(&root, "../etc/passwd", 0).is_err());
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn atomic_save_preserves_permissions_and_leaves_no_temp_files() {
+        let dir =
+            std::env::temp_dir().join(format!("termlevel-atomic-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("script.sh");
+        std::fs::write(&file, "#!/bin/sh\necho hi\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let root = dir.to_string_lossy().into_owned();
+        let read = read_file(&root, "script.sh").unwrap();
+        let saved = save_file(
+            &root,
+            "script.sh",
+            "#!/bin/sh\necho bye\n".into(),
+            read.modified_ms,
+            read.bytes,
+        )
+        .unwrap();
+        assert_eq!(saved.bytes, 19);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "#!/bin/sh\necho bye\n"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o755);
+        }
+        let entries: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["script.sh"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

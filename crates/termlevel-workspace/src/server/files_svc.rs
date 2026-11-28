@@ -133,9 +133,12 @@ impl FilesService for FilesSvc {
 
     async fn save(&self, req: Request<FilesSaveRequest>) -> Result<Response<FileText>, Status> {
         let req = req.into_inner();
-        let saved = Files::save(req.root, req.path, req.text, req.modified_ms, req.bytes)
+        let mut saved = Files::save(req.root, req.path, req.text, req.modified_ms, req.bytes)
             .await
             .map_err(to_status)?;
+        // Avoid echoing up to 2 MiB of saved text back over the wire; callers
+        // already hold the buffer and only need updated metadata.
+        saved.text.clear();
         Ok(Response::new(to_pb_file_text(saved)))
     }
 
@@ -144,9 +147,10 @@ impl FilesService for FilesSvc {
         req: Request<FilesSaveAbsoluteRequest>,
     ) -> Result<Response<FileText>, Status> {
         let req = req.into_inner();
-        let saved = Files::save_absolute(req.path, req.text, req.modified_ms, req.bytes)
+        let mut saved = Files::save_absolute(req.path, req.text, req.modified_ms, req.bytes)
             .await
             .map_err(to_status)?;
+        saved.text.clear();
         Ok(Response::new(to_pb_file_text(saved)))
     }
 

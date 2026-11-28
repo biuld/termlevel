@@ -3,7 +3,10 @@
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -24,27 +27,20 @@ const MAX_SCANNED_FILES: usize = 50_000;
 const MAX_QUERY_CHARS: usize = 1024;
 const TIMEOUT: Duration = Duration::from_secs(3);
 
-/// The newest query's token. Older walks stop at their next check.
-static GENERATION: AtomicU64 = AtomicU64::new(0);
-
-pub(super) fn next_generation() -> u64 {
-    GENERATION.fetch_add(1, Ordering::SeqCst) + 1
-}
-
 #[cfg(test)]
 pub(crate) fn search(
     root: &str,
     query: &str,
     options: SearchOptions,
 ) -> Result<SearchResults, String> {
-    search_with_token(root, query, options, next_generation())
+    search_with_cancel(root, query, options, Arc::new(AtomicBool::new(false)))
 }
 
-pub(crate) fn search_with_token(
+pub(crate) fn search_with_cancel(
     root: &str,
     query: &str,
     options: SearchOptions,
-    token: u64,
+    cancel: Arc<AtomicBool>,
 ) -> Result<SearchResults, String> {
     if query.trim().is_empty() {
         return Ok(empty());
@@ -52,7 +48,7 @@ pub(crate) fn search_with_token(
     if query.chars().count() > MAX_QUERY_CHARS {
         return Err("The search text is too long.".into());
     }
-    if GENERATION.load(Ordering::Relaxed) != token {
+    if cancel.load(Ordering::Acquire) {
         return Ok(empty());
     }
     let root = root_path(root)?;
@@ -66,7 +62,7 @@ pub(crate) fn search_with_token(
         .build();
     let mut collector = Collector {
         matcher: &matcher,
-        token,
+        cancel,
         deadline: Instant::now() + TIMEOUT,
         path: String::new(),
         matches: Vec::new(),
@@ -162,7 +158,7 @@ fn root_path(root: &str) -> Result<PathBuf, String> {
 
 struct Collector<'m> {
     matcher: &'m grep_regex::RegexMatcher,
-    token: u64,
+    cancel: Arc<AtomicBool>,
     deadline: Instant,
     path: String,
     matches: Vec<SearchMatch>,
@@ -174,9 +170,9 @@ struct Collector<'m> {
 }
 
 impl Collector<'_> {
-    /// True when a newer query replaced this one or its time is up.
+    /// True when this request was cancelled or its time budget elapsed.
     fn expired(&mut self) -> bool {
-        if GENERATION.load(Ordering::Relaxed) != self.token {
+        if self.cancel.load(Ordering::Acquire) {
             return true;
         }
         if Instant::now() >= self.deadline {

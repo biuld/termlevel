@@ -176,6 +176,19 @@ impl Git {
         .unwrap_or_else(|error| RepoCommitDetail::failed(fallback, error))
     }
 
+    /// Unified diff for one file in a commit against its first parent.
+    pub async fn commit_file_diff(
+        root: String,
+        oid: String,
+        path: String,
+        owner: u32,
+    ) -> Result<String, String> {
+        requests::run(owner, "commit-diff", move |_| {
+            commit_file_diff_sync(&root, &oid, &path)
+        })
+        .await?
+    }
+
     /// Generate a `git format-patch` document for one or more commits (oldest first).
     pub async fn format_patch(
         root: String,

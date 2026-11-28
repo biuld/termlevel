@@ -1,3 +1,4 @@
+#[cfg(test)]
 use std::collections::HashMap;
 
 use super::*;
@@ -13,6 +14,7 @@ pub(super) struct FileLineStat {
 }
 
 /// Parse `git show --numstat -z --find-renames` output keyed by destination path.
+#[cfg(test)]
 pub(super) fn parse_numstat_z(bytes: &[u8]) -> HashMap<String, FileLineStat> {
     let mut stats = HashMap::new();
     let mut parts = bytes.split(|byte| *byte == 0);

@@ -16,9 +16,10 @@ use std::{
     },
 };
 use termlevel_protocol::pb::{
-    self, GitBranchPageRequest, GitBranchesRequest, GitCancelReadRequest, GitCommitRequest,
-    GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest, GitMatchRefsRequest,
-    GitOpenLeaseRequest, GitResumeHistoryRequest, GitRootOwnerRequest, U32Value,
+    self, GitBranchPageRequest, GitBranchesRequest, GitCancelReadRequest, GitCommitFileDiffRequest,
+    GitCommitRequest, GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest,
+    GitMatchRefsRequest, GitOpenLeaseRequest, GitResumeHistoryRequest, GitRootOwnerRequest,
+    U32Value,
 };
 
 struct LeaseBinding {
@@ -449,6 +450,28 @@ pub(crate) async fn commit(root: String, oid: String, owner: u32) -> RepoCommitD
     })
     .await
     .unwrap_or_else(|error| RepoCommitDetail::failed(fallback, error))
+}
+
+pub(crate) async fn commit_file_diff(
+    root: String,
+    oid: String,
+    path: String,
+    owner: u32,
+) -> Result<String, String> {
+    let (host_id, remote_owner) = resolve_lease(owner);
+    run_async_on(host_id, move |ch, _| async move {
+        git_client(ch)
+            .commit_file_diff(GitCommitFileDiffRequest {
+                root,
+                oid,
+                path,
+                owner: remote_owner,
+            })
+            .await
+            .map(|r| r.into_inner().value)
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
 }
 
 pub(crate) async fn format_patch(

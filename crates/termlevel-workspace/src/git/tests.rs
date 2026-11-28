@@ -314,7 +314,40 @@ fn reports_a_real_repository() {
     assert!(combined.contains("Subject: [PATCH] second"));
     assert!(combined.find("init").unwrap() < combined.find("second").unwrap());
 
+    let single = commit_file_diff_sync(dir.to_str().unwrap(), &newest.oid, "tracked.txt").unwrap();
+    assert!(
+        single.contains("+three"),
+        "unexpected single diff: {single}"
+    );
+    assert!(commit_file_diff_sync(dir.to_str().unwrap(), &newest.oid, "../outside").is_err());
+
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn parses_combined_raw_and_numstat_z_records() {
+    let raw = concat!(
+        ":100644 100644 aaaa bbbb M\0src/main.rs\0",
+        ":100644 100644 cccc dddd R100\0old/a.rs\0new/a.rs\0",
+        ":000000 100644 0000 eeee A\0assets/icon.png\0",
+        "12\t4\tsrc/main.rs\0",
+        "3\t1\t\0old/a.rs\0new/a.rs\0",
+        "-\t-\tassets/icon.png\0",
+    );
+    let files = parse_raw_and_numstat_z(raw.as_bytes());
+    assert_eq!(files.len(), 3);
+    assert_eq!(files[0].status, "M");
+    assert_eq!(files[0].path, "src/main.rs");
+    assert_eq!(files[0].additions, Some(12));
+    assert_eq!(files[0].deletions, Some(4));
+    assert_eq!(files[1].status, "R");
+    assert_eq!(files[1].old_path.as_deref(), Some("old/a.rs"));
+    assert_eq!(files[1].path, "new/a.rs");
+    assert_eq!(files[1].additions, Some(3));
+    assert_eq!(files[1].deletions, Some(1));
+    assert_eq!(files[2].status, "A");
+    assert!(files[2].binary);
+    assert_eq!(files[2].additions, None);
 }
 
 #[test]

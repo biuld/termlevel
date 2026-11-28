@@ -193,30 +193,7 @@ pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
             "show",
             "--no-color",
             "--format=",
-            "--name-status",
-            "-z",
-            "--find-renames",
-            "--first-parent",
-            oid,
-        ],
-        STATUS_TIMEOUT,
-        MAX_STATUS_BYTES,
-    )
-    .map(|output| {
-        if output.status.success() {
-            parse_name_status(&output.stdout)
-        } else {
-            Vec::new()
-        }
-    })
-    .unwrap_or_default();
-    let numstat = run_capture(
-        &git,
-        Some(&repo_root),
-        &[
-            "show",
-            "--no-color",
-            "--format=",
+            "--raw",
             "--numstat",
             "-z",
             "--find-renames",
@@ -228,25 +205,20 @@ pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
     )
     .map(|output| {
         if output.status.success() {
-            patch::parse_numstat_z(&output.stdout)
+            parse_raw_and_numstat_z(&output.stdout)
         } else {
-            Default::default()
+            Vec::new()
         }
     })
     .unwrap_or_default();
     let mut additions = 0u32;
     let mut deletions = 0u32;
     for file in &mut files {
-        if let Some(stat) = numstat.get(&file.path) {
-            file.additions = stat.additions;
-            file.deletions = stat.deletions;
-            file.binary = stat.binary;
-            if let Some(added) = stat.additions {
-                additions = additions.saturating_add(added);
-            }
-            if let Some(deleted) = stat.deletions {
-                deletions = deletions.saturating_add(deleted);
-            }
+        if let Some(added) = file.additions {
+            additions = additions.saturating_add(added);
+        }
+        if let Some(deleted) = file.deletions {
+            deletions = deletions.saturating_add(deleted);
         }
     }
     let patch = match run_capture(
@@ -304,6 +276,123 @@ pub(super) fn commit_sync(root: &str, oid: &str) -> RepoCommitDetail {
     }
 }
 
+/// Unified patch for a single file in a commit against its first parent.
+pub(super) fn commit_file_diff_sync(root: &str, oid: &str, path: &str) -> Result<String, String> {
+    let (git, repo_root) = open_repository(root)?;
+    if oid.is_empty()
+        || oid.len() > 64
+        || !oid.chars().all(|character| character.is_ascii_hexdigit())
+    {
+        return Err("Not a commit hash.".into());
+    }
+    let path = safe_relative(path)?;
+    let output = run_capture(
+        &git,
+        Some(&repo_root),
+        &[
+            "show",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--format=",
+            "--unified=3",
+            "--find-renames",
+            "--first-parent",
+            oid,
+            "--",
+            path.as_str(),
+        ],
+        DIFF_TIMEOUT,
+        MAX_DIFF_BYTES,
+    )?;
+    if !output.status.success() {
+        return Err(stderr_message(&output));
+    }
+    if output.truncated {
+        return Err("Diff is too large to display (over 2 MB). Open it in the terminal.".into());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Parses combined `git show --raw --numstat -z --find-renames` output in one pass.
+pub(super) fn parse_raw_and_numstat_z(bytes: &[u8]) -> Vec<RepoCommitFile> {
+    let mut files = Vec::new();
+    let mut stats = std::collections::HashMap::new();
+    let mut parts = bytes.split(|byte| *byte == 0);
+    while let Some(raw) = parts.next() {
+        let text = String::from_utf8_lossy(raw);
+        let trimmed = text.trim_start_matches(['\n', '\r']);
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(header) = trimmed.strip_prefix(':') {
+            let status_token = header.split_whitespace().last().unwrap_or("");
+            let status = status_token.chars().next().unwrap_or('?').to_string();
+            let Some(first) = parts.next() else { break };
+            if status == "R" || status == "C" {
+                let Some(second) = parts.next() else { break };
+                files.push(RepoCommitFile {
+                    path: String::from_utf8_lossy(second).into_owned(),
+                    old_path: Some(String::from_utf8_lossy(first).into_owned()),
+                    status,
+                    additions: None,
+                    deletions: None,
+                    binary: false,
+                });
+            } else {
+                files.push(RepoCommitFile {
+                    path: String::from_utf8_lossy(first).into_owned(),
+                    old_path: None,
+                    status,
+                    additions: None,
+                    deletions: None,
+                    binary: false,
+                });
+            }
+            continue;
+        }
+        let mut fields = trimmed.splitn(3, '\t');
+        let (Some(added_raw), Some(deleted_raw), Some(path_raw)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let path = if path_raw.is_empty() {
+            let Some(_old) = parts.next() else { break };
+            let Some(new) = parts.next() else { break };
+            String::from_utf8_lossy(new).into_owned()
+        } else {
+            path_raw.to_string()
+        };
+        if path.is_empty() {
+            continue;
+        }
+        let stat = if added_raw == "-" || deleted_raw == "-" {
+            patch::FileLineStat {
+                additions: None,
+                deletions: None,
+                binary: true,
+            }
+        } else {
+            patch::FileLineStat {
+                additions: added_raw.trim().parse::<u32>().ok(),
+                deletions: deleted_raw.trim().parse::<u32>().ok(),
+                binary: false,
+            }
+        };
+        stats.insert(path, stat);
+    }
+    for file in &mut files {
+        if let Some(stat) = stats.get(&file.path) {
+            file.additions = stat.additions;
+            file.deletions = stat.deletions;
+            file.binary = stat.binary;
+        }
+    }
+    files
+}
+
+#[cfg(test)]
 pub(super) fn parse_name_status(bytes: &[u8]) -> Vec<RepoCommitFile> {
     if bytes.contains(&0) {
         return parse_name_status_z(bytes);
@@ -339,6 +428,7 @@ pub(super) fn parse_name_status(bytes: &[u8]) -> Vec<RepoCommitFile> {
     files
 }
 
+#[cfg(test)]
 fn parse_name_status_z(bytes: &[u8]) -> Vec<RepoCommitFile> {
     let mut parts = bytes.split(|byte| *byte == 0);
     let mut files = Vec::new();

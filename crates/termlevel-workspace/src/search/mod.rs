@@ -11,12 +11,25 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
 use crate::admission::Pool;
 
 pub use types::{SearchMatch, SearchOptions, SearchRange, SearchResults};
 
 const SLOTS: usize = 2;
 static POOL: Pool = Pool::new(SLOTS);
+
+struct CancelOnDrop(Arc<AtomicBool>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
 
 async fn off_thread<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -39,13 +52,16 @@ pub struct Search;
 impl Search {
     /// Search file contents under `root`. Results use paths relative to the
     /// group directory, 1-based lines, and UTF-16 columns.
+    ///
+    /// Dropping the returned future cancels the in-flight walk without
+    /// interrupting independent concurrent queries.
     pub async fn query(
         root: String,
         query: String,
         options: SearchOptions,
     ) -> Result<SearchResults, String> {
-        // Supersede any in-flight or queued search immediately before awaiting admission.
-        let token = walk::next_generation();
-        off_thread(move || walk::search_with_token(&root, &query, options, token)).await
+        let cancel = Arc::new(AtomicBool::new(false));
+        let _guard = CancelOnDrop(Arc::clone(&cancel));
+        off_thread(move || walk::search_with_cancel(&root, &query, options, cancel)).await
     }
 }

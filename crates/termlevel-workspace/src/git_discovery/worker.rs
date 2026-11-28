@@ -9,20 +9,35 @@ const WATCH_COALESCE: Duration = Duration::from_millis(150);
 
 struct WorkItem {
     scope: Arc<Scope>,
-    coalesce: bool,
 }
 
 static WORKER: OnceLock<mpsc::Sender<WorkItem>> = OnceLock::new();
 
 pub(super) fn schedule(scope: &Arc<Scope>, full: bool) {
-    schedule_inner(scope, full, false);
+    schedule_inner(scope, full);
 }
 
+/// Coalesces rapid watcher bursts asynchronously on the workspace Tokio runtime
+/// so the shared `git-catalog` worker thread never blocks on a sleep.
 pub(super) fn schedule_from_watch(scope: &Arc<Scope>) {
-    schedule_inner(scope, true, true);
+    if scope
+        .coalesce_pending
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let scope = Arc::clone(scope);
+    crate::runtime::runtime().spawn(async move {
+        tokio::time::sleep(WATCH_COALESCE).await;
+        scope.coalesce_pending.store(false, Ordering::Release);
+        if !scope.subscribers().is_empty() {
+            schedule_inner(&scope, true);
+        }
+    });
 }
 
-fn schedule_inner(scope: &Arc<Scope>, full: bool, coalesce: bool) {
+fn schedule_inner(scope: &Arc<Scope>, full: bool) {
     let mut plan = lock_unpoison(&scope.plan);
     plan.full |= full || scope.running_full.load(Ordering::Relaxed);
     plan.cancel.store(true, Ordering::Relaxed);
@@ -37,9 +52,6 @@ fn schedule_inner(scope: &Arc<Scope>, full: bool, coalesce: bool) {
             .spawn(move || {
                 let mut states: HashMap<String, Source> = HashMap::new();
                 for item in receiver {
-                    if item.coalesce {
-                        std::thread::sleep(WATCH_COALESCE);
-                    }
                     let scope = item.scope;
                     let (full, cancel) = {
                         let mut plan = lock_unpoison(&scope.plan);
@@ -102,7 +114,6 @@ fn schedule_inner(scope: &Arc<Scope>, full: bool, coalesce: bool) {
     });
     let _ = sender.send(WorkItem {
         scope: scope.clone(),
-        coalesce,
     });
 }
 
@@ -329,6 +340,7 @@ impl Source {
                     .collect(),
             };
             let previous = std::mem::replace(&mut *lock_unpoison(&sub.snapshot), snapshot);
+            sub.notify.notify_waiters();
             crate::git::requests::release(previous);
         }
     }

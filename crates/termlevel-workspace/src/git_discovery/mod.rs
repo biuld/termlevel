@@ -83,6 +83,8 @@ struct Subscription {
     scope: Arc<Scope>,
     contexts: Mutex<Vec<String>>,
     snapshot: Mutex<Snapshot>,
+    notify: Arc<tokio::sync::Notify>,
+    closed: AtomicBool,
 }
 impl Drop for Subscription {
     fn drop(&mut self) {
@@ -108,6 +110,7 @@ struct Scope {
     subscribers: Mutex<HashMap<u32, Weak<Subscription>>>,
     plan: Mutex<Plan>,
     running_full: AtomicBool,
+    coalesce_pending: AtomicBool,
 }
 impl Scope {
     fn subscribers(&self) -> Vec<Arc<Subscription>> {
@@ -136,6 +139,7 @@ impl GitDiscovery {
                     subscribers: Mutex::new(HashMap::new()),
                     plan: Mutex::new(Plan::default()),
                     running_full: AtomicBool::new(false),
+                    coalesce_pending: AtomicBool::new(false),
                 })
             })
             .clone();
@@ -144,6 +148,8 @@ impl GitDiscovery {
             scope: scope.clone(),
             contexts: Mutex::new(contexts),
             snapshot: Mutex::new(Snapshot::default()),
+            notify: Arc::new(tokio::sync::Notify::new()),
+            closed: AtomicBool::new(false),
         });
         lock_unpoison(&scope.subscribers).insert(id, Arc::downgrade(&subscription));
         lock_unpoison(subscriptions()).insert(id, subscription);
@@ -206,10 +212,45 @@ impl GitDiscovery {
     }
     /// Releases this subscription. Other groups/views using the same root remain subscribed.
     pub fn cancel(id: u32) {
-        if let Some(subscription) = subscriptions().lock().unwrap().remove(&id) {
+        if let Some(subscription) = lock_unpoison(subscriptions()).remove(&id) {
+            subscription.closed.store(true, Ordering::Release);
+            subscription.notify.notify_waiters();
             let scope = &subscription.scope;
-            scope.subscribers.lock().unwrap().remove(&id);
+            lock_unpoison(&scope.subscribers).remove(&id);
             worker::schedule(scope, false);
+        }
+    }
+
+    /// Awaits the next snapshot revision newer than `last_revision` without polling.
+    /// Returns `None` once the subscription is cancelled or missing.
+    pub async fn watch_next(id: u32, last_revision: u32) -> Option<Repositories> {
+        let subscription = lock_unpoison(subscriptions()).get(&id).cloned()?;
+        loop {
+            let notified = subscription.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            {
+                let snapshot = lock_unpoison(&subscription.snapshot);
+                if snapshot.revision != 0 && snapshot.revision != last_revision {
+                    let entries = snapshot.entries.as_ref().clone();
+                    return Some(Repositories {
+                        context_roots: snapshot.context_roots.clone(),
+                        paths: entries.iter().map(|repo| repo.root.clone()).collect(),
+                        repositories: entries,
+                        revision: snapshot.revision,
+                        total: snapshot.entries.len() as u32,
+                        reset: false,
+                        scanning: snapshot.scanning,
+                        done: !snapshot.scanning,
+                        preferred_root: snapshot.preferred_root.clone(),
+                        error: snapshot.error.clone(),
+                    });
+                }
+            }
+            if subscription.closed.load(Ordering::Acquire) {
+                return None;
+            }
+            notified.await;
         }
     }
 }

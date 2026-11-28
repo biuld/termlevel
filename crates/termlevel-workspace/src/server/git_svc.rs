@@ -6,11 +6,11 @@ use crate::git::{self, Git, requests::GitQueries};
 use std::sync::Arc;
 use termlevel_protocol::pb::{
     BoolValue, Empty, GitBranchPageRequest, GitBranchesRequest, GitCancelReadRequest,
-    GitCommitRequest, GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest,
-    GitMatchRefsRequest, GitOpenLeaseRequest, GitResumeHistoryRequest, GitRootOwnerRequest,
-    GraphEdge, GraphRow, RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail, RepoCommitFile,
-    RepoEntry, RepoLog, RepoStatus, RepoWorktree, RepoWorktrees, StringList, StringValue, U32Value,
-    git_service_server::GitService,
+    GitCommitFileDiffRequest, GitCommitRequest, GitDiffRequest, GitFormatPatchRequest,
+    GitIgnoredRequest, GitLogRequest, GitMatchRefsRequest, GitOpenLeaseRequest,
+    GitResumeHistoryRequest, GitRootOwnerRequest, GraphEdge, GraphRow, RepoBranch, RepoBranches,
+    RepoCommit, RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog, RepoStatus, RepoWorktree,
+    RepoWorktrees, StringList, StringValue, U32Value, git_service_server::GitService,
 };
 use tonic::{Request, Response, Status};
 
@@ -285,6 +285,17 @@ impl GitService for GitSvc {
         Ok(Response::new(to_pb_commit_detail(
             Git::commit(req.root, req.oid, req.owner).await,
         )))
+    }
+
+    async fn commit_file_diff(
+        &self,
+        req: Request<GitCommitFileDiffRequest>,
+    ) -> Result<Response<StringValue>, Status> {
+        let req = req.into_inner();
+        let value = Git::commit_file_diff(req.root, req.oid, req.path, req.owner)
+            .await
+            .map_err(to_status)?;
+        Ok(Response::new(StringValue { value }))
     }
 
     async fn format_patch(
