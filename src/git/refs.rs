@@ -53,7 +53,7 @@ fn read_branches(git: &Path, repo_root: &Path) -> Result<RepoBranches, String> {
         Some(repo_root),
         &[
             "for-each-ref",
-            "--format=%(refname)%00%(refname:short)%00%(objectname)%00%(HEAD)%00%(upstream:short)",
+            "--format=%(refname)%00%(refname:short)%00%(objectname)%00%(HEAD)%00%(upstream:short)%00%(symref)",
             "refs/heads",
             "refs/remotes",
             "refs/tags",
@@ -159,6 +159,7 @@ pub(super) fn parse_branches(bytes: &[u8]) -> Vec<RepoBranch> {
         ) else {
             continue;
         };
+        let symref = fields.next().unwrap_or("");
         if full_name.is_empty() || name.is_empty() || target.is_empty() {
             continue;
         }
@@ -171,8 +172,9 @@ pub(super) fn parse_branches(bytes: &[u8]) -> Vec<RepoBranch> {
         } else {
             continue;
         };
-        // origin/HEAD is a symbolic convenience ref, not a branch to switch to.
-        if kind == "remote" && name.ends_with("/HEAD") {
+        // refs/remotes/<remote>/HEAD (shortened by Git to `<remote>`) and other
+        // remote symbolic refs are convenience aliases, not branches to switch to.
+        if kind == "remote" && (full_name.ends_with("/HEAD") || !symref.is_empty()) {
             continue;
         }
         branches.push(RepoBranch {

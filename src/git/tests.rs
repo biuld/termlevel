@@ -69,11 +69,12 @@ fn detached_head_uses_a_short_oid() {
 #[test]
 fn parses_branch_records() {
     let input = concat!(
-        "refs/heads/main\0main\0aaa\0*\0origin/main\n",
-        "refs/heads/topic\0topic\0bbb\0 \0\n",
-        "refs/remotes/origin/main\0origin/main\0aaa\0 \0\n",
-        "refs/remotes/origin/HEAD\0origin/HEAD\0aaa\0 \0\n",
-        "refs/tags/v1\0v1\0ccc\0\0\n",
+        "refs/heads/main\0main\0aaa\0*\0origin/main\0\n",
+        "refs/heads/topic\0topic\0bbb\0 \0\0\n",
+        "refs/remotes/origin/main\0origin/main\0aaa\0 \0\0\n",
+        "refs/remotes/origin/HEAD\0origin\0aaa\0 \0\0refs/remotes/origin/main\n",
+        "refs/remotes/upstream/HEAD\0upstream/HEAD\0aaa\0 \0\0\n",
+        "refs/tags/v1\0v1\0ccc\0\0\0\n",
     );
     let branches = parse_branches(input.as_bytes());
     assert_eq!(branches.len(), 4);
@@ -82,6 +83,7 @@ fn parses_branch_records() {
     assert_eq!(branches[0].upstream.as_deref(), Some("origin/main"));
     assert_eq!(branches[1].name, "topic");
     assert_eq!(branches[2].kind, "remote");
+    assert_eq!(branches[2].name, "origin/main");
     assert_eq!(branches[3].kind, "tag");
 }
 
@@ -249,6 +251,12 @@ fn reports_a_real_repository() {
     let patch = diff_sync(dir.to_str().unwrap(), "new.txt", "untracked").unwrap();
     assert!(patch.contains("+new"));
 
+    run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    run(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+    ]);
     let branches = branches_sync(dir.to_str().unwrap());
     assert!(branches.error.is_none(), "{:?}", branches.error);
     assert!(
@@ -257,6 +265,13 @@ fn reports_a_real_repository() {
             .iter()
             .any(|branch| branch.kind == "local" && branch.current)
     );
+    let remotes: Vec<_> = branches
+        .branches
+        .iter()
+        .filter(|branch| branch.kind == "remote")
+        .map(|branch| branch.name.as_str())
+        .collect();
+    assert_eq!(remotes, vec!["origin/main"]);
     let worktrees = worktrees_sync(dir.to_str().unwrap());
     assert!(worktrees.error.is_none(), "{:?}", worktrees.error);
     assert_eq!(worktrees.worktrees.len(), 1);
