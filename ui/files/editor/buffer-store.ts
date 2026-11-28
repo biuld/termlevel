@@ -34,6 +34,7 @@ export interface BufferEntry {
   lineMarks: Signal<EditorDecoration[]>;
   cursor: Signal<{ line: number; column: number }>;
   editor: Signal<EditorRef | null>;
+  syncFromEditor(value: string): void;
   isLoaded(): boolean;
   ensureLoaded(): void;
   load(): Promise<void>;
@@ -92,17 +93,31 @@ function makeBufferEntry(
   let generation = 0;
   let disposed = false;
 
+  const isDirtyText = (value: string, baseline: string) =>
+    value.length !== baseline.length || value !== baseline;
+
   // Keep dirty in a plain signal (not a computed created inside an effect scope)
   // so it survives openTabs effect re-runs and short-circuits on repeated edits.
+  // Programmatic writes (`text.set` / `markClean`) push into a mounted
+  // uncontrolled Editor, while user typing uses `syncFromEditor` to avoid a
+  // full-buffer JS -> Rust round-trip on every keystroke.
+  function syncFromEditor(value: string) {
+    rawText.set(value);
+    dirtySignal.set(isDirtyText(value, untracked(saved)));
+  }
+
+  function setProgrammaticText(value: string) {
+    rawText.set(value);
+    dirtySignal.set(isDirtyText(value, untracked(saved)));
+    untracked(editor)?.setValue(value);
+  }
+
   const text: Signal<string> = Object.assign(() => rawText(), {
     set(value: string) {
-      rawText.set(value);
-      dirtySignal.set(value !== untracked(saved));
+      setProgrammaticText(value);
     },
     update(fn: (value: string) => string) {
-      const next = fn(untracked(rawText));
-      rawText.set(next);
-      dirtySignal.set(next !== untracked(saved));
+      setProgrammaticText(fn(untracked(rawText)));
     },
   });
   const dirty = () => dirtySignal();
@@ -110,7 +125,8 @@ function makeBufferEntry(
   function setSavedAndText(nextText: string, nextSaved: string) {
     rawText.set(nextText);
     saved.set(nextSaved);
-    dirtySignal.set(nextText !== nextSaved);
+    dirtySignal.set(isDirtyText(nextText, nextSaved));
+    untracked(editor)?.setValue(nextText);
   }
 
   function applyFile(file: FileText) {
@@ -195,7 +211,7 @@ function makeBufferEntry(
       modifiedMs.set(file.modifiedMs);
       savedBytes.set(file.bytes);
       diskVersion.update((v) => v + 1);
-      dirtySignal.set(untracked(rawText) !== sent);
+      dirtySignal.set(isDirtyText(untracked(rawText), sent));
       return !dirty();
     } catch (error) {
       if (!disposed) {
@@ -210,6 +226,7 @@ function makeBufferEntry(
   return {
     path, text, saved, dirty, diskVersion, modifiedMs, savedBytes, loading, saving,
     readOnly, fileNote, previewUrl, previewMode, lineMarks, cursor, editor,
+    syncFromEditor,
     isLoaded: loaded,
     ensureLoaded,
     load,

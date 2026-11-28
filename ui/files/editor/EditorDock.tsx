@@ -86,7 +86,7 @@ function MountedEditor(props: {
   });
 
   return <Editor testID={props.testID}
-    class="min-h-0 flex-1" value={target.text()} language={props.id}
+    class="min-h-0 flex-1" defaultValue={untracked(target.text)} language={props.id}
     ref={(ref) => {
       mounted = ref;
       target.editor.set(ref);
@@ -95,7 +95,7 @@ function MountedEditor(props: {
     lineHeight={token("leading-body") + 4} decorations={target.lineMarks()} gutterDecorationsWidth={4}
     search={props.isActive() ? props.find.search() : null}
     onFocus={() => { if (!props.isActive()) props.onSelect(); }}
-    onChange={({ value }) => target.text.set(value)}
+    onChange={({ value }) => target.syncFromEditor(value)}
     onSelectionChange={({ selections }) => {
       const primary = selections[selections.length - 1];
       if (primary) target.cursor.set({ line: primary.head.line + 1, column: primary.head.column + 1 });

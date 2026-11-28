@@ -211,3 +211,36 @@ test("reveal clamps line and column without losing targets across preview-to-edi
   expect(entry.cursor()).toEqual({ line: 2, column: 12 });
   expect(reveal()).toBeNull();
 });
+
+test("syncFromEditor avoids echoing text back to native Editor while discard pushes saved content", async () => {
+  const openTabs = signal(["a.ts"]);
+  const activePath = signal<string | null>("a.ts");
+  const store = createBufferStore({
+    scopeKey: () => "g",
+    openTabs,
+    activePath,
+    reveal: () => null,
+    notify: () => {},
+    io: () => ({
+      read: async () => ({ text: "initial", binary: false, truncated: false, lossy: false, bytes: 7, modifiedMs: 1 }),
+      save: async (_path, value) => ({ text: value, binary: false, truncated: false, lossy: false, bytes: value.length, modifiedMs: 2 }),
+    }),
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const entry = store.entry("a.ts")!;
+  const pushed: string[] = [];
+  entry.editor.set({
+    setValue: (v: string) => { pushed.push(v); },
+  } as unknown as import("nsh/base").EditorRef);
+
+  entry.syncFromEditor("initial edited");
+  expect(entry.text()).toBe("initial edited");
+  expect(entry.dirty()).toBe(true);
+  expect(pushed).toEqual([]);
+
+  entry.markClean();
+  expect(entry.text()).toBe("initial");
+  expect(entry.dirty()).toBe(false);
+  expect(pushed).toEqual(["initial"]);
+});
