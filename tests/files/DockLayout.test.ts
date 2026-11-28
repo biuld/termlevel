@@ -417,7 +417,6 @@ test("createEditorTabOrder + SessionStore preserve virtual tabs, diff layout, an
   order1.openVirtualTab(HISTORY_TAB);
   order1.openVirtualTab(pinnedA);
   order1.reorderTabs(["src/a.ts", HISTORY_TAB, pinnedA, "README.md"]);
-  session.setDiffLayout("group-a", "split");
   session.setTreeWidth("group-a", 320);
   session.setHistoryInspectorOpen("group-a", false);
   session.setHistoryInspectorWidth("group-a", 380);
@@ -431,7 +430,6 @@ test("createEditorTabOrder + SessionStore preserve virtual tabs, diff layout, an
   });
   expect(order1.allOpenTabs()).toEqual(["pkg/b.ts"]);
   expect(order1.activeTabId()).toBe("pkg/b.ts");
-  expect(session.diffLayout("group-b")).toBe("unified");
 
   order1.openVirtualTab(DIFF_PREVIEW_TAB);
   expect(order1.allOpenTabs()).toEqual(["pkg/b.ts", DIFF_PREVIEW_TAB]);
@@ -450,7 +448,6 @@ test("createEditorTabOrder + SessionStore preserve virtual tabs, diff layout, an
   const order2 = makeOrder();
   expect(order2.allOpenTabs()).toEqual(["src/a.ts", HISTORY_TAB, pinnedA, "README.md"]);
   expect(order2.activeTabId()).toBe(pinnedA);
-  expect(session.diffLayout("group-a")).toBe("split");
   expect(session.treeWidth("group-a")).toBe(320);
   expect(session.historyInspectorOpen("group-a")).toBe(false);
   expect(session.historyInspectorWidth("group-a")).toBe(380);
@@ -470,7 +467,6 @@ test("createEditorTabOrder + SessionStore preserve virtual tabs, diff layout, an
   // Forgetting a scope cleans all session state for that group without affecting others.
   session.forgetScope("group-a");
   expect(session.tabOrderFor("group-a")).toBeUndefined();
-  expect(session.diffLayout("group-a")).toBe("unified");
   expect(session.treeWidth("group-a")).toBe(260);
   expect(session.historyInspectorOpen("group-a")).toBe(true);
   expect(session.tabOrderFor("group-b")?.ordered).toEqual(["pkg/b.ts", DIFF_PREVIEW_TAB]);

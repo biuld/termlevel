@@ -12,8 +12,6 @@ import type { ChangesState } from "./ChangesSidebar";
 
 /** Right-aligned toolbar buttons rendered in DockArea's tab bar for a Diff tab. */
 export function ChangeDiffToolbar(props: {
-  layout: () => DiffLayout;
-  onLayout: (layout: DiffLayout) => void;
   canOpenSource: () => boolean;
   onOpenSource: () => void;
   preview?: boolean;
@@ -23,10 +21,6 @@ export function ChangeDiffToolbar(props: {
     <If when={props.canOpenSource()}>
       <IconButton icon="file" label="Open source file" testID="changes-open-file" tooltipPlacement="bottom" onPress={props.onOpenSource} />
     </If>
-    <IconButton icon="diffUnified" label="Unified diff" testID="diff-layout-unified" tooltipPlacement="bottom"
-      selected={props.layout() === "unified"} onPress={() => props.onLayout("unified")} />
-    <IconButton icon="diffSplit" label="Side-by-side diff" testID="diff-layout-split" tooltipPlacement="bottom"
-      selected={props.layout() === "split"} onPress={() => props.onLayout("split")} />
     <If when={!!props.preview && !!props.onPin}>
       <IconButton icon="pin" label="Pin diff tab" testID="diff-pin-tab" tooltipPlacement="bottom" onPress={props.onPin!} />
     </If>

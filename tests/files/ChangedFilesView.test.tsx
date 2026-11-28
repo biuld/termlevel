@@ -27,8 +27,9 @@ test("CommitChangedFiles compacts Java package paths in tree view, separates fil
     await app.press("id:history-file-src-main-java-com-example-enterprise-billing-controller-UserController-java");
     await app.waitFor("text:diff:src/main/java/com/example/enterprise/billing/controller/UserController.java");
 
-    // Switch to flat list: filename and parent path render separately and view mode persists across remount.
-    await app.press("id:history-file-view-toggle");
+    // Switch to flat list via settings: filename and parent path render separately and view mode persists across remount.
+    expect(app.shows("id:history-file-view-toggle")).toBe(false);
+    await app.press("id:toggle-view-mode");
     await app.waitFor("text:mode:list");
     expect(app.texts()).toContain("UserService.java");
     expect(app.texts()).toContain("src/main/java/com/example/enterprise/billing/service");

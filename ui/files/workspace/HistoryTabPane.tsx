@@ -206,7 +206,6 @@ export function HistoryTabPane(props: {
                           selectedFile={selectedFile}
                           commitStats={commitStats}
                           viewMode={state.props.workspace.settings.changedFilesView}
-                          onViewModeChange={(mode) => state.props.workspace.settings.changedFilesView.set(mode)}
                           onSelectFile={(path) => {
                             selectedFile.set(path);
                           }}

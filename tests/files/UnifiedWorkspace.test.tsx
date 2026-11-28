@@ -18,6 +18,23 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     expect(app.shows("id:titlebar-git")).toBe(false);
     await app.waitUntil(() => !app.shows("id:editor-tab-src"));
 
+    // Sidebar toggle sits on the right side of the sidebar header, and hidden files moved to Settings -> Editor.
+    expect(app.shows("id:files-hidden")).toBe(false);
+    const modeHistory = app.layout("id:editor-mode-history")!;
+    const refreshBtn = app.layout("id:files-refresh")!;
+    const toggleBtn = app.layout("id:files-toggle-tree")!;
+    expect(toggleBtn.x).toBeGreaterThan(modeHistory.x);
+    expect(toggleBtn.x).toBeGreaterThan(refreshBtn.x);
+    expect(app.shows("id:file--env")).toBe(false);
+
+    // Enabling Show hidden files in Settings -> Editor immediately reveals dotfiles in the tree.
+    await app.press("id:settings");
+    await app.press("id:settings-editor");
+    await app.waitFor("id:setting-show-hidden-files");
+    await app.press("id:setting-show-hidden-files");
+    await app.press("label:Close settings");
+    await app.waitFor("id:file--env");
+
     // Clicking a directory never opens it as a file tab.
     await app.waitFor("id:file-src");
     await app.press("id:file-src");
@@ -48,8 +65,13 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.waitFor("id:changes-diff-unified");
     expect(app.count("id:editor-tab-diff-preview")).toBe(1);
 
-    // Pin the README.md diff tab, switch diff layout to Split, then select src/app.ts to get a fresh preview tab alongside it.
-    await app.press("id:diff-layout-split");
+    // Pin the README.md diff tab, switch diff layout to Split via Settings -> Editor, then select src/app.ts to get a fresh preview tab alongside it.
+    expect(app.shows("id:diff-layout-unified")).toBe(false);
+    expect(app.shows("id:diff-layout-split")).toBe(false);
+    await app.press("id:settings");
+    await app.press("id:settings-editor");
+    await app.press("id:setting-diff-layout-split");
+    await app.press("label:Close settings");
     await app.waitFor("id:changes-diff-split");
     await app.press("id:diff-pin-tab");
     await app.waitUntil(() => !app.shows("id:editor-tab-diff-preview"));
@@ -90,11 +112,14 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
 
     // Single-clicking a changed file selects it while staying on History;
     // double-clicking opens the Commit Diff preview tab sharing the Split diff layout.
+    expect(app.shows("id:history-file-view-toggle")).toBe(false);
     await app.press("id:history-file-src-util-ts");
     expect(app.shows("id:editor-tab-commit-preview")).toBe(false);
     await app.press("id:history-file-src-util-ts");
     await app.waitFor("id:editor-tab-commit-preview");
     await app.waitFor("id:commit-diff-split");
+    expect(app.shows("id:commit-diff-unified")).toBe(false);
+    expect(app.count("id:commit-diff-split")).toBe(1);
     await app.waitFor("id:commit-pin-tab");
     await app.press("id:commit-pin-tab");
     await app.waitUntil(() => !app.shows("id:editor-tab-commit-preview"));

@@ -141,6 +141,7 @@ const listings: Record<string, DirectoryListing> = {
   "": {
     entries: [
       { name: "src", kind: "directory", hidden: false },
+      { name: ".env", kind: "file", hidden: true },
       { name: "README.md", kind: "file", hidden: false },
     ],
     truncated: false,
@@ -182,7 +183,6 @@ mount(() => {
         termlevel: {
           open: false,
           showing: false,
-          showHidden: false,
           treeOpen: true,
           panelMode: "files",
           expanded: [],

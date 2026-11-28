@@ -1,6 +1,6 @@
 import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
 import { Tree, type TreeEntry } from "nsh/base";
-import { Hint, IconButton } from "../../shared/controls";
+import { Hint } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { pathBasename, pathDirname, slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
@@ -36,19 +36,13 @@ export function CommitChangedFiles(props: {
   selectedFile: () => string | null;
   commitStats: () => { additions: number; deletions: number } | null;
   viewMode?: () => ChangedFilesView;
-  onViewModeChange?: (mode: ChangedFilesView) => void;
   onSelectFile: (path: string) => void;
   onOpenDiff?: (path: string) => void;
   onContextMenu?: (file: GitCommitFile, event: { pagePosition: { x: number; y: number } }) => void;
   testPrefix?: string;
 }) {
   const prefix = props.testPrefix ?? "history-file";
-  const localViewMode = signal<ChangedFilesView>("tree");
-  const viewMode = () => props.viewMode ? props.viewMode() : localViewMode();
-  const setViewMode = (mode: ChangedFilesView) => {
-    if (props.onViewModeChange) props.onViewModeChange(mode);
-    else localViewMode.set(mode);
-  };
+  const viewMode = (): ChangedFilesView => props.viewMode ? props.viewMode() : "tree";
   const expanded = signal<string[]>([]);
   const fileTree = computed(() => buildPathTree(props.detail()?.files ?? []));
   const expandedSet = computed(() => new Set(expanded()));
@@ -197,11 +191,6 @@ export function CommitChangedFiles(props: {
           <LineDelta additions={props.commitStats()!.additions} deletions={props.commitStats()!.deletions} />
         </If>
         <Type role="mono">{`${item().files.length}`}</Type>
-        <IconButton
-          icon={viewMode() === "tree" ? "listFlat" : "listTree"}
-          label={viewMode() === "tree" ? "Switch to flat list" : "Switch to tree view"}
-          testID={`${prefix}-view-toggle`}
-          onPress={() => setViewMode(viewMode() === "tree" ? "list" : "tree")} />
       </View>
       <If when={item().files.length > 0 && viewMode() === "tree"}>
         <Tree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Changed files"

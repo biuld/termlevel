@@ -104,12 +104,12 @@ test("Changes switches diff layouts in a native window", async () => {
   });
   try {
     await app.waitFor("id:changes-diff-unified");
-    await app.press("id:diff-layout-split");
+    await app.press("id:fixture-diff-layout-split");
     await app.waitFor("id:changes-diff-split");
     await app.screenshot("artifacts/changes-diff-split-fixture.png");
     await app.setViewport(700, 700);
     await app.screenshot("artifacts/changes-diff-split-fixture-narrow.png");
-    await app.press("id:diff-layout-unified");
+    await app.press("id:fixture-diff-layout-unified");
     await app.waitFor("id:changes-diff-unified");
   } finally {
     app.dispose();

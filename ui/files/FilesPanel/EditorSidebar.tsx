@@ -20,7 +20,6 @@ export function EditorSidebar(props: {
   hasTransport: boolean;
   hasGit: boolean;
   hasGitBridge: boolean;
-  showHidden: boolean;
   rootError: string;
   expanded: string[];
   activeFilePath: string | null;
@@ -30,7 +29,6 @@ export function EditorSidebar(props: {
   hasGitChanges: boolean;
   onHide: () => void;
   onSelectMode: (mode: EditorPanelMode) => void;
-  onShowHidden: (value: boolean) => void;
   onRefreshFiles: () => void;
   onRefreshChanges: () => void;
   onRefreshHistory: () => void;
@@ -107,9 +105,8 @@ export function EditorSidebar(props: {
   return <View testID="files-tree-pane" class="relative h-full min-h-0 shrink-0 flex-col border-r border-border bg-sidebar"
     style={{ width: props.width }}>
     <View class="h-(--height-toolbar) shrink-0 flex-row items-center gap-0.5 border-b border-border bg-editor-tab-bar px-1.5">
-      <IconButton icon="sidebar" label="Hide sidebar" testID="files-toggle-tree" tooltipPlacement="bottom" onPress={props.onHide} />
       <If when={props.hasModeSwitcher}>
-        <View class="mx-0.5 flex-row items-center gap-0.5">
+        <View class="flex-row items-center gap-0.5">
           <IconButton icon="files" label="Files" testID="editor-mode-files" tooltipPlacement="bottom" selected={props.mode === "files"}
             onPress={() => props.onSelectMode("files")} />
           <View class="relative">
@@ -128,8 +125,6 @@ export function EditorSidebar(props: {
       <If when={props.mode === "files"}>
         <IconButton icon="locate" label="Locate active file" testID="files-locate" tooltipPlacement="bottom"
           disabled={!props.activeFilePath} onPress={props.onLocateActiveFile} />
-        <IconButton icon={props.showHidden ? "check" : "file"} label={props.showHidden ? "Hide hidden files" : "Show hidden files"}
-          testID="files-hidden" tooltipPlacement="bottom" selected={props.showHidden} onPress={() => props.onShowHidden(!props.showHidden)} />
         <IconButton icon="refresh" label="Refresh files" testID="files-refresh" tooltipPlacement="bottom" onPress={props.onRefreshFiles} />
       </If>
       <If when={props.mode === "changes"}>
@@ -138,6 +133,7 @@ export function EditorSidebar(props: {
       <If when={props.mode === "history"}>
         <IconButton icon="refresh" label="Refresh history" testID="history-refresh" tooltipPlacement="bottom" onPress={props.onRefreshHistory} />
       </If>
+      <IconButton icon="sidebar" label="Hide sidebar" testID="files-toggle-tree" tooltipPlacement="bottom" onPress={props.onHide} />
     </View>
 
     <If when={props.mode === "files"}>

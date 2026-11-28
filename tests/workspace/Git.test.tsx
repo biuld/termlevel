@@ -42,7 +42,9 @@ test("Changes switches between unified and side-by-side patches without losing f
   await app.press("id:diff-scope-staged");
   await app.waitUntil(() => app.texts().some(text => text.includes("staged-diff")));
   await app.waitFor("id:changes-diff-unified");
-  await app.press("id:diff-layout-split");
+  expect(app.shows("id:diff-layout-unified")).toBe(false);
+  expect(app.shows("id:diff-layout-split")).toBe(false);
+  await app.press("id:fixture-diff-layout-split");
   await app.waitFor("id:changes-diff-split");
   expect(app.texts().some(text => text.includes("old-line"))).toBe(true);
   expect(app.texts().some(text => text.includes("staged-diff"))).toBe(true);
@@ -50,8 +52,7 @@ test("Changes switches between unified and side-by-side patches without losing f
   await app.waitUntil(() => app.texts().some(text => text.includes("unstaged-diff")));
   expect(app.shows("id:changes-diff-split")).toBe(true);
   await app.setViewport(700, 700);
-  expect(app.shows("id:diff-layout-unified")).toBe(true);
-  await app.press("id:diff-layout-unified");
+  await app.press("id:fixture-diff-layout-unified");
   await app.waitFor("id:changes-diff-unified");
   expect(app.texts().some(text => text.includes("unstaged-diff"))).toBe(true);
   app.dispose();

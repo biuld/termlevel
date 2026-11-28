@@ -28,6 +28,7 @@ export {
   SETTINGS_VERSION,
   type Appearance,
   type ChangedFilesView,
+  type DiffLayout,
   type LinkEditor,
   type LinkRule,
   type SettingsSnapshot,

@@ -6,6 +6,7 @@ import {
   SETTINGS_VERSION,
   type Appearance,
   type ChangedFilesView,
+  type DiffLayout,
   type LinkEditor,
   type LinkRule,
   type SettingsSnapshot,
@@ -46,7 +47,9 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   const showInMenuBar = signal(initial?.showInMenuBar ?? true);
   const showSessionCountInMenuBar = signal(initial?.showSessionCountInMenuBar ?? true);
   const keepSessionsOnQuit = signal(initial?.keepSessionsOnQuit ?? true);
+  const showHiddenFiles = signal(initial?.showHiddenFiles === true);
   const autoRevealActiveFile = signal(initial?.autoRevealActiveFile !== false);
+  const diffLayout = signal<DiffLayout>(initial?.diffLayout === "split" ? "split" : "unified");
   const changedFilesView = signal<ChangedFilesView>(initial?.changedFilesView === "list" ? "list" : "tree");
 
   const openLinkEditor = signal<LinkEditor>(initial?.openLinkEditor ?? "system");
@@ -81,7 +84,9 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       showInMenuBar: showInMenuBar(),
       showSessionCountInMenuBar: showSessionCountInMenuBar(),
       keepSessionsOnQuit: keepSessionsOnQuit(),
+      showHiddenFiles: showHiddenFiles(),
       autoRevealActiveFile: autoRevealActiveFile(),
+      diffLayout: diffLayout(),
       changedFilesView: changedFilesView(),
       openLinkEditor: openLinkEditor(),
       openLinkCommand: openLinkCommand() || null,
@@ -106,7 +111,9 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     showInMenuBar,
     showSessionCountInMenuBar,
     keepSessionsOnQuit,
+    showHiddenFiles,
     autoRevealActiveFile,
+    diffLayout,
     changedFilesView,
     openLinkEditor,
     openLinkCommand,

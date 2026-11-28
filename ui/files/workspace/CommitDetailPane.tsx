@@ -13,8 +13,6 @@ import type { HistoryController } from "./HistorySidebar";
 
 /** Right-aligned toolbar buttons rendered in DockArea's tab bar for a Commit Diff tab. */
 export function CommitDetailToolbar(props: {
-  layout: () => DiffLayout;
-  onLayout: (layout: DiffLayout) => void;
   canOpenFile: () => boolean;
   onOpenFile: () => void;
   canExport?: () => boolean;
@@ -26,10 +24,6 @@ export function CommitDetailToolbar(props: {
     <If when={props.canOpenFile()}>
       <IconButton icon="file" label="Open source file" testID="commit-open-file" tooltipPlacement="bottom" onPress={props.onOpenFile} />
     </If>
-    <IconButton icon="diffUnified" label="Unified diff" testID="commit-diff-unified" tooltipPlacement="bottom"
-      selected={props.layout() === "unified"} onPress={() => props.onLayout("unified")} />
-    <IconButton icon="diffSplit" label="Side-by-side diff" testID="commit-diff-split" tooltipPlacement="bottom"
-      selected={props.layout() === "split"} onPress={() => props.onLayout("split")} />
     <If when={!!props.onExport}>
       <IconButton icon="export" label="Export commit patch" testID="commit-tab-export" tooltipPlacement="bottom"
         disabled={props.canExport ? !props.canExport() : false} onPress={props.onExport!} />

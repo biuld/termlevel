@@ -44,7 +44,6 @@ export function addCappedTab(
 export interface FilesState {
   open: boolean;
   showing: boolean;
-  showHidden: boolean;
   treeOpen: boolean;
   panelMode: EditorPanelMode;
   expanded: string[];
@@ -53,7 +52,7 @@ export interface FilesState {
 }
 
 export function emptyFiles(): FilesState {
-  return { open: false, showing: false, showHidden: false, treeOpen: true, panelMode: "files", expanded: [], openTabs: [], selected: null };
+  return { open: false, showing: false, treeOpen: true, panelMode: "files", expanded: [], openTabs: [], selected: null };
 }
 
 /** A one-shot request to reveal a file position in the Files editor. */
@@ -123,7 +122,6 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
       if (parents.length > MAX_EXPANDED) return false;
       const expanded = mergeExpanded(state.expanded, [...state.expanded, ...parents]);
       if (!parents.every((parent) => expanded.includes(parent))) return false;
-      const hidden = relative.split("/").some((part) => part.startsWith("."));
       const openTabs = addCappedTab(state.openTabs, relative, dirtyPaths());
       write(id, {
         ...state,
@@ -132,7 +130,6 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
         openTabs,
         selected: relative,
         expanded,
-        ...(hidden || state.showHidden ? { showHidden: true } : {}),
       });
       prunePreviewModes(id, openTabs);
       reveal.set({ id, path: relative, line, column, nonce: ++revealNonce });

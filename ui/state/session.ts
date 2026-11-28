@@ -1,5 +1,5 @@
 import { effect, signal } from "nsh";
-import type { DiffLayout, DockAreaLayout } from "nsh/base";
+import type { DockAreaLayout } from "nsh/base";
 import { Sessions } from "termlevel/native";
 
 export const STANDALONE_EDITOR_SCOPE = "\0standalone";
@@ -12,7 +12,6 @@ export interface TabOrderState {
 }
 
 export interface DockPreferences {
-  diffLayout: DiffLayout;
   treeWidth: number;
   historyInspectorOpen: boolean;
   historyInspectorWidth: number;
@@ -20,7 +19,6 @@ export interface DockPreferences {
 }
 
 export const DEFAULT_DOCK_PREFERENCES: DockPreferences = {
-  diffLayout: "unified",
   treeWidth: 260,
   historyInspectorOpen: true,
   historyInspectorWidth: 310,
@@ -121,14 +119,6 @@ export function createSessionStore() {
     lastPanelModes.set(scope, mode);
   }
 
-  function diffLayout(scope: string): DiffLayout {
-    return prefsFor(scope).diffLayout;
-  }
-
-  function setDiffLayout(scope: string, layout: DiffLayout) {
-    updatePrefs(scope, (current) => (current.diffLayout === layout ? null : { ...current, diffLayout: layout }));
-  }
-
   function treeWidth(scope: string): number {
     return prefsFor(scope).treeWidth;
   }
@@ -194,8 +184,6 @@ export function createSessionStore() {
     setTabOrder,
     lastPanelMode,
     setLastPanelMode,
-    diffLayout,
-    setDiffLayout,
     treeWidth,
     setTreeWidth,
     historyInspectorOpen,

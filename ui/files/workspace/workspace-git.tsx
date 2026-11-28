@@ -1,5 +1,4 @@
 import { cleanup, computed, effect, signal, token, untracked, View } from "nsh";
-import type { DiffLayout } from "nsh/base";
 import { IconButton } from "../../shared/controls";
 import { gitScopeLabel, gitStatusColor, pathBasename, slugifyId } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
@@ -53,8 +52,7 @@ export function createWorkspaceGitBridge(input: {
   const gitCtx = signal<GroupGitContext | null>(null);
   const changesState = signal<ChangesState | null>(null);
   const historyCtrl = signal<HistoryController | null>(null);
-  const diffLayout = () => session.diffLayout(input.scope());
-  const setDiffLayout = (next: DiffLayout) => session.setDiffLayout(input.scope(), next);
+  const diffLayout = () => input.workspace.settings.diffLayout();
   const inspectorOpen = () => session.historyInspectorOpen(input.scope());
   const setInspectorOpen = (open: boolean) => session.setHistoryInspectorOpen(input.scope(), open);
   const inspectorWidth = () => session.historyInspectorWidth(input.scope());
@@ -294,8 +292,6 @@ export function createWorkspaceGitBridge(input: {
       if (id === DIFF_PREVIEW_TAB) {
         const s = () => changesState();
         return <ChangeDiffToolbar
-          layout={diffLayout}
-          onLayout={setDiffLayout}
           canOpenSource={() => !!s()?.openablePath()}
           onOpenSource={() => s()?.openSelected()}
           preview
@@ -304,16 +300,12 @@ export function createWorkspaceGitBridge(input: {
       const pinnedDiff = parsePinnedDiffTab(id);
       if (pinnedDiff) {
         return <ChangeDiffToolbar
-          layout={diffLayout}
-          onLayout={setDiffLayout}
           canOpenSource={() => true}
           onOpenSource={() => { openRepoFileInFiles(input.workspace, pinnedDiff.path, pinnedDiff.repoRoot); }} />;
       }
       if (id === COMMIT_PREVIEW_TAB) {
         const h = () => historyCtrl();
         return <CommitDetailToolbar
-          layout={diffLayout}
-          onLayout={setDiffLayout}
           canOpenFile={() => !!h()?.state.selectedFileInfo()}
           onOpenFile={() => {
             const path = h()?.state.selectedFileInfo()?.path;
@@ -330,8 +322,6 @@ export function createWorkspaceGitBridge(input: {
       const pinnedCommit = parsePinnedCommitTab(id);
       if (pinnedCommit) {
         return <CommitDetailToolbar
-          layout={diffLayout}
-          onLayout={setDiffLayout}
           canOpenFile={() => !!pinnedCommit.path}
           onOpenFile={() => {
             if (pinnedCommit.path) openRepoFileInFiles(input.workspace, pinnedCommit.path, pinnedCommit.repoRoot);

@@ -8,6 +8,7 @@ export type Appearance = "system" | "light" | "dark";
 export type SidebarPosition = "left" | "right";
 export type LinkEditor = "system" | "files" | "zed" | "custom";
 export type ChangedFilesView = "tree" | "list";
+export type DiffLayout = "unified" | "split";
 
 /** A user regex and its replacement template; `$0`/`$1` follow Rust's regex crate. */
 export interface LinkRule {
@@ -38,8 +39,12 @@ export interface SettingsSnapshot {
   showSessionCountInMenuBar: boolean;
   /** Detach and keep daemon sessions running on window close / Cmd+Q. */
   keepSessionsOnQuit: boolean;
+  /** Show dotfiles and hidden folders in the Files tree. */
+  showHiddenFiles: boolean;
   /** Automatically expand folders and scroll the Files tree to the active editor tab. */
   autoRevealActiveFile: boolean;
+  /** Preferred diff layout for working-tree and commit diffs. */
+  diffLayout: DiffLayout;
   /** Preferred layout for History commit changed files (tree or flat list). */
   changedFilesView: ChangedFilesView;
   /** How local file links open. */
@@ -114,7 +119,9 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     showInMenuBar: document.showInMenuBar !== false,
     showSessionCountInMenuBar: document.showSessionCountInMenuBar !== false,
     keepSessionsOnQuit: document.keepSessionsOnQuit !== false,
+    showHiddenFiles: document.showHiddenFiles === true,
     autoRevealActiveFile: document.autoRevealActiveFile !== false,
+    diffLayout: document.diffLayout === "split" ? "split" : "unified",
     changedFilesView: document.changedFilesView === "list" ? "list" : "tree",
     openLinkEditor: typeof document.openLinkEditor === "string" && (linkEditors as readonly string[]).includes(document.openLinkEditor)
       ? document.openLinkEditor as LinkEditor
@@ -150,7 +157,14 @@ export function migrateLegacySettings(rawWorkspace: string): SettingsSnapshot | 
   }
   const document = object(value);
   if (!document || document.version !== 1) return null;
-  return parseSettingsRecord(document);
+  const parsed = parseSettingsRecord(document);
+  if (document.showHiddenFiles === undefined) {
+    const legacyFiles = object(document.files);
+    if (legacyFiles && Object.values(legacyFiles).some((entry) => object(entry)?.showHidden === true)) {
+      return { ...parsed, showHiddenFiles: true };
+    }
+  }
+  return parsed;
 }
 
 export function serializeSettingsSnapshot(snapshot: SettingsSnapshot): string {

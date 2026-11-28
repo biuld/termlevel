@@ -80,7 +80,7 @@ mount(() => {
         onPress={() => workspace.setFilesMode("termlevel", "changes")}>Mode changes</Button>
       <Type testID="auto-state" role="caption">{workspace.settings.autoRevealActiveFile() ? "auto:on" : "auto:off"}</Type>
       <Type testID="expanded-state" role="caption">{(state()?.expanded ?? []).join(",")}</Type>
-      <Type testID="hidden-state" role="caption">{state()?.showHidden ? "hidden:on" : "hidden:off"}</Type>
+      <Type testID="hidden-state" role="caption">{workspace.settings.showHiddenFiles() ? "hidden:on" : "hidden:off"}</Type>
     </View>
     <View class="min-h-0 flex-1">
       <FilesWorkspace workspace={workspace} files={transport} notify={() => {}} />

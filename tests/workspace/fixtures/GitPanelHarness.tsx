@@ -17,6 +17,12 @@ export function GitPanelHarness(props: { workspace: Workspace; git: GitTransport
         onPress={() => { if (groupId()) props.workspace.openFiles(groupId(), "changes"); }}>Changes</Button>
       <Button class="h-10 px-3" testID="dashboard-view-history"
         onPress={() => { if (groupId()) props.workspace.openFiles(groupId(), "history"); }}>History</Button>
+      <Button class="h-10 px-2" testID="fixture-diff-layout-unified"
+        onPress={() => props.workspace.settings.diffLayout.set("unified")}>Unified</Button>
+      <Button class="h-10 px-2" testID="fixture-diff-layout-split"
+        onPress={() => props.workspace.settings.diffLayout.set("split")}>Split</Button>
+      <Button class="h-10 px-2" testID="fixture-changed-files-toggle"
+        onPress={() => props.workspace.settings.changedFilesView.update((mode) => mode === "tree" ? "list" : "tree")}>View</Button>
       <If when={props.workspace.filesShowing()}>
         <Type testID="changes-files-target" role="caption">{`files:${props.workspace.files()[props.workspace.workspaceKey()]?.selected ?? ""}|${(props.workspace.files()[props.workspace.workspaceKey()]?.expanded ?? []).join(",")}`}</Type>
       </If>

@@ -23,7 +23,7 @@ export function FilesWorkspace(props: {
     groupId={groupId()}
     preview={props.preview}
     root={store.group(groupId())?.cwd ?? ""}
-    showHidden={!!state()?.showHidden}
+    showHidden={store.settings.showHiddenFiles()}
     treeOpen={state()?.treeOpen !== false}
     autoReveal={store.settings.autoRevealActiveFile()}
     panelMode={state()?.panelMode ?? "files"}
@@ -39,7 +39,7 @@ export function FilesWorkspace(props: {
     transport={props.files}
     git={props.git}
     notify={props.notify}
-    onShowHidden={(value) => store.patchFiles(groupId(), { showHidden: value })}
+    onShowHidden={(value) => store.settings.showHiddenFiles.set(value)}
     onTreeOpen={(value) => store.patchFiles(groupId(), { treeOpen: value })}
     onPanelMode={(mode) => store.setFilesMode(groupId(), mode)}
     onExpanded={(paths) => store.patchFiles(groupId(), { expanded: paths })}

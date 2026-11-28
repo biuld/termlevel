@@ -1,5 +1,4 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
-import type { DiffLayout } from "nsh/base";
 import { Runtime } from "termlevel/native";
 import { pollWhileActive } from "../shared/async";
 import { errorMessage, groupFilePath } from "../shared/format";
@@ -56,7 +55,7 @@ export function createChangesState(props: GitPanelProps) {
   const selected = signal<string | null>(saved?.selected ?? null);
   const expanded = signal<string[]>(saved?.expanded ?? []);
   const scope = signal<GitDiffMode>(saved?.scope ?? "unstaged");
-  const diffLayout = signal<DiffLayout>(saved?.layout ?? "unified");
+  const diffLayout = store.settings.diffLayout;
   const patch = signal("");
   const patchError = signal("");
   const patchLoading = signal(false);

@@ -52,6 +52,9 @@ mount(() => {
 
   return <View testID="changed-files-fixture" class="absolute inset-0 flex-col bg-sidebar">
     <View class="h-10 shrink-0 flex-row items-center gap-2 border-b border-border px-2">
+      <Button testID="toggle-view-mode" class="h-8 px-2" onPress={() => {
+        settings.changedFilesView.update((mode) => mode === "tree" ? "list" : "tree");
+      }}>Toggle view</Button>
       <Button testID="remount-browser" class="h-8 px-2" onPress={() => {
         mounted.set(false);
         const restored = parseSettingsSnapshot(serializeSettingsSnapshot(settings.snapshot()));
@@ -70,7 +73,6 @@ mount(() => {
           selectedFile={selectedFile}
           commitStats={() => ({ additions: 59, deletions: 4 })}
           viewMode={settings.changedFilesView}
-          onViewModeChange={(mode) => settings.changedFilesView.set(mode)}
           onSelectFile={(path) => selectedFile.set(path)}
           onOpenDiff={(path) => openedDiff.set(path)} />
       </If>

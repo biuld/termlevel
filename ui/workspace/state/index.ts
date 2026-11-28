@@ -237,6 +237,9 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       batch(() => {
         standalone.hide();
         if (!fileViews.openRelative(id, relative, line, column)) return;
+        if (relative.split("/").some((part) => part.startsWith("."))) {
+          settings.showHiddenFiles.set(true);
+        }
         opened = true;
         workspaceKey.set(id);
         patchGroup(id, { collapsed: false });

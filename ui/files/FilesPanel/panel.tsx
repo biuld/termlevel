@@ -318,7 +318,6 @@ export function FilesPanel(props: {
           hasTransport={!!props.transport}
           hasGit={!!props.git}
           hasGitBridge={!!gitBridge}
-          showHidden={props.showHidden}
           rootError={treeCtrl.rootError()}
           expanded={props.expanded}
           activeFilePath={tabOrder.activeFilePath()}
@@ -328,7 +327,6 @@ export function FilesPanel(props: {
           hasGitChanges={treeCtrl.gitMarks().files.size > 0 || !!gitBridge?.hasGitChanges()}
           onHide={() => props.onTreeOpen(false)}
           onSelectMode={selectMode}
-          onShowHidden={props.onShowHidden}
           onRefreshFiles={treeCtrl.refresh}
           onRefreshChanges={() => gitBridge?.refreshChanges()}
           onRefreshHistory={() => gitBridge?.refreshHistory()}

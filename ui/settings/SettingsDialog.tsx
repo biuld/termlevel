@@ -4,6 +4,7 @@ import { AppDialog, SegmentedControl, SwitchRow } from "../shared/controls";
 import { applyFonts, interfaceFont, interfaceFonts, monoFont, monoFonts } from "../shared/fonts";
 import { Type } from "../shared/type";
 import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import { EditorSettings } from "./EditorSettings";
 import { LinksSettings } from "./LinksSettings";
 import { SystemSettings, type SystemSettingsModel } from "./SystemSettings";
 
@@ -12,6 +13,7 @@ import type { Appearance, SettingsStore, SidebarPosition, TabDropAction, Termina
 const pages = [
   { id: "appearance", label: "Appearance" },
   { id: "terminal", label: "Terminal" },
+  { id: "editor", label: "Editor" },
   { id: "links", label: "Links" },
   { id: "system", label: "System" },
   { id: "shortcuts", label: "Shortcuts" },
@@ -125,12 +127,6 @@ export function SettingsDialog(props: {
               <SegmentedControl options={sidebarPositionOptions} value={s.sidebarPosition()}
                 onChange={(side) => s.sidebarPosition.set(side)} />
             </View>
-            <SwitchRow
-              label="Auto-reveal active file"
-              detail="Automatically expand folders and scroll the Files tree to the active editor tab."
-              testID="setting-auto-reveal-active-file"
-              checked={s.autoRevealActiveFile()}
-              onChange={(checked) => s.autoRevealActiveFile.set(checked)} />
             <View class="gap-3">
               <View class="gap-1">
                 <Type role="body">Working indicator</Type>
@@ -226,6 +222,9 @@ export function SettingsDialog(props: {
                 <Text style={{ fontFamily: monoFont(), fontSize: s.fontSize(), lineHeight: lineHeight(), color: token("terminal-foreground") }}>echo typography · 中文 ①②③</Text>
               </View>
             </View>
+          </If>
+          <If when={page() === "editor"}>
+            <EditorSettings settings={s} />
           </If>
           <If when={page() === "links"}>
             <LinksSettings openLinkEditor={s.openLinkEditor} openLinkCommand={s.openLinkCommand}

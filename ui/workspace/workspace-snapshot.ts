@@ -93,7 +93,6 @@ export type EditorPanelMode = "files" | "changes" | "history";
 export interface FilesView {
   open: boolean;
   showing: boolean;
-  showHidden: boolean;
   treeOpen: boolean;
   panelMode: EditorPanelMode;
   expanded: string[];
@@ -272,7 +271,6 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
     files[id] = {
       open: state.open === true,
       showing: state.showing === true && state.open === true,
-      showHidden: state.showHidden === true,
       treeOpen: state.treeOpen !== false,
       panelMode,
       expanded,
@@ -289,7 +287,6 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
       files[id] = {
         open: true,
         showing: git.selected !== null,
-        showHidden: false,
         treeOpen: true,
         panelMode: mode,
         expanded: [],
