@@ -66,3 +66,21 @@ test("a large repository picker is searchable and only renders viewport rows", a
     await app.waitFor("text:project-1499 commit 0");
   } finally { app.dispose(); }
 });
+
+test("repository picker shares search panel chrome and supports keyboard navigation", async () => {
+  const app = await open("./fixtures/MultiRepositoryFixture.tsx", options);
+  try {
+    await app.waitFor("text:alpha commit 0");
+    await app.press("id:git-repository-selector");
+    await app.waitFor("id:git-repository-panel");
+    expect(app.viewStyle("id:git-repository-/work/alpha >> id:git-repository-icon")?.backgroundColor).toBe("#181d25ff");
+    await app.keyboard.press("down");
+    await app.keyboard.press("enter");
+    await app.waitFor("text:beta commit 0");
+    expect(app.shows("id:git-repository-panel")).toBe(false);
+    await app.press("id:git-repository-selector");
+    await app.waitFor("id:git-repository-panel");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:git-repository-panel"));
+  } finally { app.dispose(); }
+});

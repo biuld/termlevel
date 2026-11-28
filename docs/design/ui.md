@@ -123,6 +123,8 @@ The 46 pt result row fits the shared body and caption text roles. Excerpts start
 
 Search blocks terminal input while the panel is open. If a file jump conflicts with unsaved edits or a terminal output hit was overwritten or lost from the retained buffer, the panel stays open and explains the problem. Output search covers rendered primary-buffer text, including prompts and command echo. Closing the terminal or application ends access to its buffer. Local `⌘F` still moves between matches in the current terminal.
 
+The Git multi-repository picker popover shares the Search Everywhere floating panel styling (`overlaySurfaceClass`, `panel-shadow`, inset `search-field` input with `search-icon`, ruled section heading, 46 pt rows with outlined icon tiles, `search-match` highlights, `control-selected` / `search-selection-border` active highlight with a Return keycap, keyboard navigation, and a `search-surface` footer bar for Follow terminal, Rescan and Add repository).
+
 ## Group editor
 
 Right-clicking a group badge opens `GroupEditor` next to the header.
