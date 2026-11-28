@@ -5,9 +5,10 @@ use std::io::Read;
 use std::path::Path;
 use std::time::SystemTime;
 
-use super::{FileText, path};
+use super::{FileBytes, FileText, path};
 
 pub(crate) const MAX_BYTES: u64 = 2 * 1024 * 1024;
+pub(crate) const MAX_MEDIA_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(crate) fn read_file(root: &str, relative: &str) -> Result<FileText, String> {
     let file = regular_file(root, relative)?;
@@ -17,6 +18,81 @@ pub(crate) fn read_file(root: &str, relative: &str) -> Result<FileText, String> 
 pub(crate) fn read_absolute(absolute: &str) -> Result<FileText, String> {
     let (file, _) = path::resolve_absolute_file(absolute)?;
     read_regular_file(&file)
+}
+
+pub(crate) fn read_bytes(root: &str, relative: &str, max_bytes: u64) -> Result<FileBytes, String> {
+    let file = regular_file(root, relative)?;
+    read_regular_bytes(&file, max_bytes)
+}
+
+pub(crate) fn read_bytes_absolute(absolute: &str, max_bytes: u64) -> Result<FileBytes, String> {
+    let (file, _) = path::resolve_absolute_file(absolute)?;
+    read_regular_bytes(&file, max_bytes)
+}
+
+fn read_regular_bytes(file: &Path, requested_max: u64) -> Result<FileBytes, String> {
+    let cap = if requested_max == 0 {
+        MAX_MEDIA_BYTES
+    } else {
+        requested_max.min(MAX_MEDIA_BYTES)
+    };
+    let opened = File::open(file).map_err(|_| "The file cannot be read.".to_owned())?;
+    let meta = opened
+        .metadata()
+        .map_err(|_| "The file is unavailable.".to_owned())?;
+    let bytes = meta.len();
+    let modified_ms = modified_ms(&meta);
+    if bytes > cap {
+        return Err(format!(
+            "The file is larger than {} MiB and cannot be previewed remotely.",
+            cap / (1024 * 1024)
+        ));
+    }
+    let mut data = Vec::with_capacity(bytes as usize);
+    opened
+        .take(cap + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| "The file cannot be read.".to_owned())?;
+    if data.len() as u64 > cap {
+        return Err(format!(
+            "The file is larger than {} MiB and cannot be previewed remotely.",
+            cap / (1024 * 1024)
+        ));
+    }
+    Ok(FileBytes {
+        bytes: data.len() as u64,
+        data,
+        mime: infer_mime(file).to_owned(),
+        modified_ms,
+    })
+}
+
+fn infer_mime(file: &Path) -> &'static str {
+    let ext = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("bmp") => "image/bmp",
+        Some("ico") => "image/x-icon",
+        Some("tif" | "tiff") => "image/tiff",
+        Some("avif") => "image/avif",
+        Some("heic" | "heif") => "image/heic",
+        Some("svg") => "image/svg+xml",
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("mov") => "video/quicktime",
+        Some("webm") => "video/webm",
+        Some("mp3") => "audio/mpeg",
+        Some("m4a" | "aac") => "audio/mp4",
+        Some("wav") => "audio/wav",
+        Some("ogg" | "oga" | "opus") => "audio/ogg",
+        Some("flac") => "audio/flac",
+        _ => "application/octet-stream",
+    }
 }
 
 fn read_regular_file(file: &Path) -> Result<FileText, String> {
@@ -143,4 +219,36 @@ fn modified_ms(meta: &std::fs::Metadata) -> u64 {
         .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
         .map(|time| time.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_bytes_returns_mime_and_enforces_size_limit() {
+        let dir = std::env::temp_dir().join(format!("termlevel-read-bytes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = dir.join("diagram.svg");
+        std::fs::write(&img, b"<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+        let root = dir.to_string_lossy().into_owned();
+
+        let ok = read_bytes(&root, "diagram.svg", 0).unwrap();
+        assert_eq!(ok.mime, "image/svg+xml");
+        assert!(ok.data.starts_with(b"<svg"));
+        assert_eq!(ok.bytes as usize, ok.data.len());
+
+        let abs = read_bytes_absolute(&img.to_string_lossy(), 0).unwrap();
+        assert_eq!(abs.data, ok.data);
+
+        // Enforce tight custom cap.
+        let err = read_bytes(&root, "diagram.svg", 8).unwrap_err();
+        assert!(err.contains("larger than"), "unexpected error: {err}");
+
+        // Reject root escape.
+        assert!(read_bytes(&root, "../etc/passwd", 0).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

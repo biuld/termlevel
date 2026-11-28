@@ -65,6 +65,24 @@ message AbsolutePathRequest {
   string path = 1;
 }
 
+message FilesBytesRequest {
+  string root = 1;
+  string path = 2;
+  uint64 max_bytes = 3;
+}
+
+message AbsoluteBytesRequest {
+  string path = 1;
+  uint64 max_bytes = 2;
+}
+
+message FileBytes {
+  bytes data = 1;
+  string mime = 2;
+  uint64 bytes = 3;
+  uint64 modified_ms = 4;
+}
+
 message FilesSaveRequest {
   string root = 1;
   string path = 2;
@@ -120,6 +138,8 @@ service FilesService {
   rpc List(FilesListRequest) returns (DirectoryListing);
   rpc Read(FilesPathRequest) returns (FileText);
   rpc ReadAbsolute(AbsolutePathRequest) returns (FileText);
+  rpc ReadBytes(FilesBytesRequest) returns (FileBytes);
+  rpc ReadBytesAbsolute(AbsoluteBytesRequest) returns (FileBytes);
   rpc Save(FilesSaveRequest) returns (FileText);
   rpc SaveAbsolute(FilesSaveAbsoluteRequest) returns (FileText);
   rpc Absolute(FilesPathRequest) returns (StringValue);

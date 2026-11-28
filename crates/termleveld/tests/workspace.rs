@@ -9,7 +9,7 @@ use std::{
 };
 use termlevel_protocol::pb::{
     DirWatchCommand, Empty, FileSearchOptions, FileSearchRequest, FileWatchCommand,
-    FilesListRequest, FilesPathRequest, FilesRelativeRequest, FilesSaveRequest,
+    FilesBytesRequest, FilesListRequest, FilesPathRequest, FilesRelativeRequest, FilesSaveRequest,
     GitCreateBranchRequest, GitDiscoveryPollRequest, GitDiscoveryStartRequest, GitLogRequest,
     GitOpenLeaseRequest, GitRootOwnerRequest, daemon_service_client::DaemonServiceClient,
     dir_watch_event::Payload as DirPayload, file_search_service_client::FileSearchServiceClient,
@@ -166,6 +166,19 @@ async fn daemon_hosts_files_watch_search_git_and_cleans_up_on_disconnect() {
         .unwrap()
         .into_inner();
     assert_eq!(rel.value, "hello.txt");
+
+    std::fs::write(dir.join("badge.svg"), b"<svg/>").unwrap();
+    let raw = files
+        .read_bytes(FilesBytesRequest {
+            root: root.clone(),
+            path: "badge.svg".into(),
+            max_bytes: 0,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(raw.mime, "image/svg+xml");
+    assert_eq!(raw.data, b"<svg/>");
 
     // WatchDirs bidirectional stream.
     let (dir_tx, dir_rx) = tokio::sync::mpsc::unbounded_channel();

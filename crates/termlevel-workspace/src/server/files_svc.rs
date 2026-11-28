@@ -5,10 +5,11 @@ use super::WorkspaceHost;
 use crate::files::{self, Files};
 use std::{pin::Pin, sync::Arc};
 use termlevel_protocol::pb::{
-    AbsolutePathRequest, DirWatchCommand, DirWatchEvent, DirWatchNotes, DirectoryListing,
-    FileEntry, FileText, FileWatchCommand, FileWatchEvent, FilesListRequest, FilesPathRequest,
-    FilesRelativeRequest, FilesSaveAbsoluteRequest, FilesSaveRequest, StringList, StringValue,
-    WatchNote, dir_watch_event::Payload as DirPayload, file_watch_event::Payload as FilePayload,
+    AbsoluteBytesRequest, AbsolutePathRequest, DirWatchCommand, DirWatchEvent, DirWatchNotes,
+    DirectoryListing, FileBytes, FileEntry, FileText, FileWatchCommand, FileWatchEvent,
+    FilesBytesRequest, FilesListRequest, FilesPathRequest, FilesRelativeRequest,
+    FilesSaveAbsoluteRequest, FilesSaveRequest, StringList, StringValue, WatchNote,
+    dir_watch_event::Payload as DirPayload, file_watch_event::Payload as FilePayload,
     files_service_server::FilesService,
 };
 use tokio::sync::mpsc;
@@ -96,6 +97,38 @@ impl FilesService for FilesSvc {
             .await
             .map_err(to_status)?;
         Ok(Response::new(to_pb_file_text(text)))
+    }
+
+    async fn read_bytes(
+        &self,
+        req: Request<FilesBytesRequest>,
+    ) -> Result<Response<FileBytes>, Status> {
+        let req = req.into_inner();
+        let file = Files::read_bytes(req.root, req.path, req.max_bytes)
+            .await
+            .map_err(to_status)?;
+        Ok(Response::new(FileBytes {
+            data: file.data,
+            mime: file.mime,
+            bytes: file.bytes,
+            modified_ms: file.modified_ms,
+        }))
+    }
+
+    async fn read_bytes_absolute(
+        &self,
+        req: Request<AbsoluteBytesRequest>,
+    ) -> Result<Response<FileBytes>, Status> {
+        let req = req.into_inner();
+        let file = Files::read_bytes_absolute(req.path, req.max_bytes)
+            .await
+            .map_err(to_status)?;
+        Ok(Response::new(FileBytes {
+            data: file.data,
+            mime: file.mime,
+            bytes: file.bytes,
+            modified_ms: file.modified_ms,
+        }))
     }
 
     async fn save(&self, req: Request<FilesSaveRequest>) -> Result<Response<FileText>, Status> {

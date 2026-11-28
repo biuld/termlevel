@@ -48,6 +48,14 @@ pub struct FileText {
     pub modified_ms: u64,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileBytes {
+    pub data: Vec<u8>,
+    pub mime: String,
+    pub bytes: u64,
+    pub modified_ms: u64,
+}
+
 async fn run_on<T: Send + 'static>(
     pool: &'static Pool,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -94,6 +102,20 @@ impl Files {
     /// Read a standalone text file by absolute path, without group confinement.
     pub async fn read_absolute(path: String) -> Result<FileText, String> {
         off_thread(move || content::read_absolute(&path)).await
+    }
+
+    /// Read raw bounded bytes of a regular file within `root` (for remote media preview).
+    pub async fn read_bytes(
+        root: String,
+        path: String,
+        max_bytes: u64,
+    ) -> Result<FileBytes, String> {
+        off_thread(move || content::read_bytes(&root, &path, max_bytes)).await
+    }
+
+    /// Read raw bounded bytes of a standalone regular file by absolute path.
+    pub async fn read_bytes_absolute(path: String, max_bytes: u64) -> Result<FileBytes, String> {
+        off_thread(move || content::read_bytes_absolute(&path, max_bytes)).await
     }
 
     /// Replace a text file when its modification time and byte length match.
