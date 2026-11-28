@@ -12,7 +12,7 @@ pub(crate) struct Located {
     pub path: PathBuf,
 }
 
-fn canonical_root(root: &str) -> Result<PathBuf, String> {
+pub(crate) fn canonical_root(root: &str) -> Result<PathBuf, String> {
     crate::paths::canonical_dir(
         root,
         |_, _| "The folder is unavailable.".to_owned(),
@@ -45,11 +45,16 @@ fn parts(relative: &str) -> Result<Vec<String>, String> {
 /// Canonical group directory, then the relative path beneath it.
 pub(crate) fn locate(root: &str, relative: &str) -> Result<Located, String> {
     let root = canonical_root(root)?;
-    let mut current = root.clone();
+    locate_with_root(&root, relative)
+}
+
+/// Resolves a relative path under an already-canonicalized group root.
+pub(crate) fn locate_with_root(root: &Path, relative: &str) -> Result<Located, String> {
+    let mut current = root.to_path_buf();
     let names = parts(relative)?;
     if names.is_empty() {
         return Ok(Located {
-            root,
+            root: root.to_path_buf(),
             path: current,
         });
     }
@@ -60,12 +65,15 @@ pub(crate) fn locate(root: &str, relative: &str) -> Result<Located, String> {
         let last = index + 1 == names.len();
         if meta.file_type().is_symlink() {
             if last {
-                return Ok(Located { root, path: next });
+                return Ok(Located {
+                    root: root.to_path_buf(),
+                    path: next,
+                });
             }
             let target = next
                 .canonicalize()
                 .map_err(|_| "The link is unavailable.".to_owned())?;
-            if !within(&root, &target) {
+            if !within(root, &target) {
                 return Err("The link leaves this folder.".into());
             }
             current = target;
@@ -74,13 +82,16 @@ pub(crate) fn locate(root: &str, relative: &str) -> Result<Located, String> {
             // component, and `symlink_metadata` confirmed `next` is a real directory.
             current = next;
         } else if last {
-            return Ok(Located { path: next, root });
+            return Ok(Located {
+                path: next,
+                root: root.to_path_buf(),
+            });
         } else {
             return Err("The path is not a folder.".into());
         }
     }
     Ok(Located {
-        root,
+        root: root.to_path_buf(),
         path: current,
     })
 }
@@ -92,7 +103,18 @@ pub(crate) fn resolve_within(
     relative: &str,
     unavailable: &str,
 ) -> Result<(PathBuf, std::fs::Metadata), String> {
-    let located = locate(root, relative)?;
+    let root = canonical_root(root)?;
+    resolve_within_root(&root, relative, unavailable)
+}
+
+/// Same as `resolve_within`, reusing an already-canonicalized `root` so bulk
+/// operations (such as arming up to 65 directory watches) canonicalize `root` once.
+pub(crate) fn resolve_within_root(
+    root: &Path,
+    relative: &str,
+    unavailable: &str,
+) -> Result<(PathBuf, std::fs::Metadata), String> {
+    let located = locate_with_root(root, relative)?;
     let meta = std::fs::symlink_metadata(&located.path).map_err(|_| unavailable.to_owned())?;
     if meta.file_type().is_symlink() {
         let target = located

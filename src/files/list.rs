@@ -12,6 +12,8 @@ const COLLECT_CAP: usize = 50_000;
 
 struct RawEntry {
     name: String,
+    lower: String,
+    rank: u8,
     kind: &'static str,
     hidden: bool,
 }
@@ -53,15 +55,19 @@ pub(crate) fn list_dir(root: &str, relative: &str) -> Result<DirectoryListing, S
             raw.push(entry);
         }
     }
-    raw.sort_by_cached_key(|entry| {
-        (
-            rank(entry.kind),
-            entry.name.to_lowercase(),
-            entry.name.clone(),
-        )
-    });
+    let cmp = |left: &RawEntry, right: &RawEntry| {
+        left.rank
+            .cmp(&right.rank)
+            .then_with(|| left.lower.cmp(&right.lower))
+            .then_with(|| left.name.cmp(&right.name))
+    };
     let truncated = overflow || raw.len() > MAX_ENTRIES;
-    raw.truncate(MAX_ENTRIES);
+    if raw.len() > MAX_ENTRIES {
+        // Partition top MAX_ENTRIES in O(N) before sorting only the kept slice.
+        raw.select_nth_unstable_by(MAX_ENTRIES, cmp);
+        raw.truncate(MAX_ENTRIES);
+    }
+    raw.sort_by(cmp);
     // Avoid per-entry `stat` syscalls: DirEntry::file_type() is already sufficient
     // for tree rows and avoids up to 5,000 extra metadata calls per folder.
     let entries = raw
@@ -113,6 +119,8 @@ fn raw_entry_of(item: DirEntry) -> Option<RawEntry> {
     })?;
     Some(RawEntry {
         hidden: name.starts_with('.'),
+        lower: name.to_lowercase(),
+        rank: rank(kind),
         name,
         kind,
     })

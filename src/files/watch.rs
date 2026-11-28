@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -41,7 +41,9 @@ struct State {
 }
 
 struct Subscription {
-    /// Serializes `install` and `close` so concurrent `watch_set` calls cannot interleave.
+    /// Set by `close()` so synchronous close never blocks waiting on background `install()`.
+    closed: AtomicBool,
+    /// Serializes `install` calls so concurrent `watch_set` calls cannot interleave.
     install_lock: Mutex<()>,
     state: Arc<Mutex<State>>,
     #[cfg(target_os = "macos")]
@@ -61,6 +63,7 @@ fn lock<'a, T>(mutex: &'a Mutex<T>) -> std::sync::MutexGuard<'a, T> {
 pub(crate) fn open() -> u32 {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let subscription = Subscription {
+        closed: AtomicBool::new(false),
         install_lock: Mutex::new(()),
         state: Arc::new(Mutex::new(State {
             request: String::new(),
@@ -79,8 +82,13 @@ pub(crate) fn close(id: u32) {
     let Some(subscription) = lock(slots()).remove(&id) else {
         return;
     };
-    let _guard = lock(&subscription.install_lock);
-    drop_watcher(&subscription);
+    subscription.closed.store(true, Ordering::Release);
+    // Drop the watcher immediately when idle; if a background `install()` holds
+    // `install_lock`, return without stalling the JS engine thread and let
+    // `install()` drop the watcher as soon as it checks `closed`.
+    if let Ok(_guard) = subscription.install_lock.try_lock() {
+        drop_watcher(&subscription);
+    }
 }
 
 pub(crate) fn poll(id: u32) -> Vec<String> {
@@ -107,6 +115,10 @@ pub(crate) fn install(id: u32, root: &str, directories: &[String]) -> Vec<WatchN
         return Vec::new();
     };
     let _guard = lock(&subscription.install_lock);
+    if subscription.closed.load(Ordering::Acquire) {
+        drop_watcher(&subscription);
+        return Vec::new();
+    }
     let (kept, mut notes) = select_directories(directories);
     let mut request_key = kept.clone();
     request_key.sort();
@@ -133,6 +145,10 @@ pub(crate) fn install(id: u32, root: &str, directories: &[String]) -> Vec<WatchN
         let mut state = lock(&subscription.state);
         state.watched.clear();
         state.due.clear();
+    }
+    if subscription.closed.load(Ordering::Acquire) {
+        drop_watcher(&subscription);
+        return Vec::new();
     }
     {
         let mut state = lock(&subscription.state);
@@ -176,21 +192,39 @@ fn publish(subscription: &Subscription, watched: HashMap<PathBuf, Vec<String>>) 
 }
 
 #[cfg(target_os = "macos")]
-fn directory_to_watch(root: &str, relative: &str) -> Result<PathBuf, String> {
-    let (resolved, meta) = path::resolve_within(root, relative, "The folder is unavailable.")?;
+fn directory_to_watch(canonical_root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let (resolved, meta) =
+        path::resolve_within_root(canonical_root, relative, "The folder is unavailable.")?;
     if !meta.is_dir() {
         return Err("The path is not a folder.".into());
     }
-    // `resolve_within` already canonicalizes `root` and any symlink components.
+    // `resolve_within_root` already canonicalizes symlink components under `canonical_root`.
     Ok(resolved)
 }
 
 #[cfg(target_os = "macos")]
 fn arm(subscription: &Subscription, root: &str, directories: &[String]) -> Vec<WatchNote> {
+    let canonical_root = match path::canonical_root(root) {
+        Ok(canonical) => canonical,
+        Err(message) => {
+            drop_watcher(subscription);
+            publish(subscription, HashMap::new());
+            return directories
+                .iter()
+                .map(|directory| WatchNote {
+                    directory: directory.clone(),
+                    message: message.clone(),
+                })
+                .collect();
+        }
+    };
     let mut wanted: HashMap<PathBuf, Vec<String>> = HashMap::new();
     let mut notes = Vec::new();
     for directory in directories {
-        match directory_to_watch(root, directory) {
+        if subscription.closed.load(Ordering::Acquire) {
+            return Vec::new();
+        }
+        match directory_to_watch(&canonical_root, directory) {
             Ok(path) => wanted.entry(path).or_default().push(directory.clone()),
             Err(message) => notes.push(WatchNote {
                 directory: directory.clone(),

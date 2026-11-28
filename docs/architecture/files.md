@@ -113,7 +113,7 @@ The expanded set is capped at 64 paths (`MAX_EXPANDED`). `rememberExpanded` keep
 
 ## Reading, editing and saving
 
-`Files.read` accepts only a regular file. The limit is 512 KiB (`MAX_BYTES`). A file whose metadata length exceeds the limit returns `truncated: true` with empty text and the file's byte length. Otherwise Rust reads at most 512 KiB + 1 byte. A NUL in that buffer marks the file binary; a longer buffer marks it truncated. Valid UTF-8 is returned directly. Invalid sequences are decoded with replacement characters and `lossy: true`.
+`Files.read` accepts only a regular file. The limit is 512 KiB (`MAX_BYTES`). A file whose metadata length exceeds the limit returns `truncated: true` with empty text and the file's byte length. Otherwise Rust reads at most 512 KiB + 1 byte. A NUL in that buffer marks the file binary; a longer buffer marks it truncated. Valid UTF-8 is returned directly. Invalid sequences return empty text with `lossy: true`.
 
 `FileText` carries `text`, `binary`, `truncated`, `lossy`, `bytes` and `modifiedMs`. The panel edits only when the file is text within the limit. Binary, oversized and lossy files outside the media preview types show an explanation and an action to open the default application: "This file is binary. Open it with the default app.", "This file is larger than 512 KiB." or "This file is not valid UTF-8."
 

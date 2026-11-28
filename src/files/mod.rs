@@ -104,7 +104,7 @@ impl Files {
         modified_ms: u64,
         bytes: u64,
     ) -> Result<FileText, String> {
-        off_thread(move || content::save_file(&root, &path, &text, modified_ms, bytes)).await
+        off_thread(move || content::save_file(&root, &path, text, modified_ms, bytes)).await
     }
 
     /// Replace a standalone text file by absolute path when unchanged on disk.
@@ -114,7 +114,7 @@ impl Files {
         modified_ms: u64,
         bytes: u64,
     ) -> Result<FileText, String> {
-        off_thread(move || content::save_absolute(&path, &text, modified_ms, bytes)).await
+        off_thread(move || content::save_absolute(&path, text, modified_ms, bytes)).await
     }
 
     /// Absolute path of a listed entry.
@@ -183,8 +183,12 @@ impl Files {
         let mut dialog = nsh_core::file_dialog::OpenDialog::files()
             .title("Open file in Editor")
             .button_label("Open");
-        let start_path = crate::paths::expand_home(&start);
-        if start_path.is_dir() {
+        if let Ok(Some(start_path)) = off_thread(move || {
+            let expanded = crate::paths::expand_home(&start);
+            Ok(expanded.is_dir().then_some(expanded))
+        })
+        .await
+        {
             dialog = dialog.directory(start_path);
         }
         match nsh_core::element::pick_paths(dialog).await {

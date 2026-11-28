@@ -55,15 +55,17 @@ fn read_regular_file(file: &Path) -> Result<FileText, String> {
     }
     match String::from_utf8(buffer) {
         Ok(text) => Ok(FileText {
+            bytes: text.len() as u64,
             text,
             binary: false,
             truncated: false,
             lossy: false,
-            bytes,
             modified_ms,
         }),
-        Err(error) => Ok(FileText {
-            text: String::from_utf8_lossy(error.as_bytes()).into_owned(),
+        Err(_) => Ok(FileText {
+            // Lossy files are read-only and never rendered into the text editor,
+            // so skip allocating and shipping up to 512 KiB of replacement text.
+            text: String::new(),
             binary: false,
             truncated: false,
             lossy: true,
@@ -76,7 +78,7 @@ fn read_regular_file(file: &Path) -> Result<FileText, String> {
 pub(crate) fn save_file(
     root: &str,
     relative: &str,
-    text: &str,
+    text: String,
     modified_ms_seen: u64,
     bytes_seen: u64,
 ) -> Result<FileText, String> {
@@ -86,7 +88,7 @@ pub(crate) fn save_file(
 
 pub(crate) fn save_absolute(
     absolute: &str,
-    text: &str,
+    text: String,
     modified_ms_seen: u64,
     bytes_seen: u64,
 ) -> Result<FileText, String> {
@@ -97,7 +99,7 @@ pub(crate) fn save_absolute(
 fn save_regular_file(
     file: &Path,
     meta: &std::fs::Metadata,
-    text: &str,
+    text: String,
     modified_ms_seen: u64,
     bytes_seen: u64,
 ) -> Result<FileText, String> {
@@ -111,7 +113,7 @@ fn save_regular_file(
     std::fs::write(file, text.as_bytes()).map_err(|_| "The file cannot be saved.".to_owned())?;
     let saved = std::fs::metadata(file).map_err(|_| "The file is unavailable.".to_owned())?;
     Ok(FileText {
-        text: text.to_owned(),
+        text,
         binary: false,
         truncated: false,
         lossy: false,

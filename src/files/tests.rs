@@ -110,6 +110,11 @@ fn truncates_a_directory_past_the_entry_cap() {
     let listing = list_dir(dir.path(), "").unwrap();
     assert!(listing.truncated);
     assert_eq!(listing.entries.len(), super::list::MAX_ENTRIES);
+    assert_eq!(listing.entries[0].name, "f00000");
+    assert_eq!(
+        listing.entries[super::list::MAX_ENTRIES - 1].name,
+        format!("f{:05}", super::list::MAX_ENTRIES - 1)
+    );
 }
 
 #[test]
@@ -122,7 +127,7 @@ fn reads_text_and_rejects_a_stale_save() {
     let saved = save_file(
         dir.path(),
         "note.txt",
-        "edited",
+        "edited".into(),
         read.modified_ms,
         read.bytes,
     )
@@ -132,7 +137,7 @@ fn reads_text_and_rejects_a_stale_save() {
         save_file(
             dir.path(),
             "note.txt",
-            "again",
+            "again".into(),
             read.modified_ms,
             read.bytes
         )
@@ -149,7 +154,7 @@ fn rejects_saving_text_past_the_size_limit() {
     let err = save_file(
         dir.path(),
         "small.txt",
-        &oversized,
+        oversized,
         read.modified_ms,
         read.bytes,
     )
@@ -165,6 +170,17 @@ fn treats_a_nul_as_binary() {
     let read = read_file(dir.path(), "blob").unwrap();
     assert!(read.binary);
     assert!(read.text.is_empty());
+}
+
+#[test]
+fn marks_invalid_utf8_lossy_without_shipping_text() {
+    let dir = TempDir::new();
+    fs::write(dir.0.join("latin1.txt"), [0x61, 0xff, 0x62]).unwrap();
+    let read = read_file(dir.path(), "latin1.txt").unwrap();
+    assert!(read.lossy);
+    assert!(!read.binary);
+    assert!(read.text.is_empty());
+    assert_eq!(read.bytes, 3);
 }
 
 struct WatchGuard(u32);
@@ -347,10 +363,12 @@ fn standalone_read_and_save_handle_any_regular_file() {
     let read = super::content::read_absolute(path).unwrap();
     assert_eq!(read.text, "initial");
     let saved =
-        super::content::save_absolute(path, "updated content", read.modified_ms, read.bytes)
+        super::content::save_absolute(path, "updated content".into(), read.modified_ms, read.bytes)
             .unwrap();
     assert_eq!(saved.text, "updated content");
-    assert!(super::content::save_absolute(path, "stale", read.modified_ms, read.bytes).is_err());
+    assert!(
+        super::content::save_absolute(path, "stale".into(), read.modified_ms, read.bytes).is_err()
+    );
     assert!(super::content::read_absolute("relative/path.txt").is_err());
     assert!(super::content::read_absolute(dir.path()).is_err());
 }
