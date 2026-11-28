@@ -22,7 +22,7 @@ const pages = [
   { id: "about", label: "About" },
 ] as const;
 
-type SettingsPage = typeof pages[number]["id"];
+export type SettingsPage = typeof pages[number]["id"];
 
 const appearanceOptions: readonly { value: Appearance; label: string; testID: string; accessibilityLabel: string }[] = [
   { value: "system", label: "System", testID: "appearance-system", accessibilityLabel: "system appearance" },
@@ -78,6 +78,7 @@ const shortcuts: { label: string; keys?: string; literal?: string }[] = [
 /** Settings uses the window floor, with the section list beside one inset pane. */
 export function SettingsDialog(props: {
   open: boolean;
+  page?: Signal<SettingsPage>;
   dismiss: () => void;
   settings: SettingsStore;
   clipboardRead: Signal<boolean>;
@@ -92,7 +93,7 @@ export function SettingsDialog(props: {
   scrollbackStep: number;
 }) {
   const s = props.settings;
-  const page = signal<SettingsPage>("appearance");
+  const page = props.page ?? signal<SettingsPage>("appearance");
   const content = signal<ScrollRef | null>(null);
   const lineHeight = () => s.fontSize() + token("line-gap-terminal");
   return <AppDialog testID="settings-dialog" open={props.open} label="Settings" title="Settings"

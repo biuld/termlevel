@@ -9,6 +9,7 @@ import type { Tab, Workspace } from "../state";
 import type { SidebarPosition, TabDropAction } from "../workspace-snapshot";
 import { createSidebarDrag } from "./drag";
 import { GroupRow, SplitCard } from "./GroupRow";
+import { HostsFooter } from "./HostsFooter";
 import { TabRow } from "./TabRow";
 
 export interface SidebarActions {
@@ -18,6 +19,7 @@ export interface SidebarActions {
   closeGroup(id: string): void;
   search(): void;
   settings(): void;
+  manageHosts?(): void;
   toggleSidebar(): void;
 }
 
@@ -29,6 +31,8 @@ export function Sidebar(props: {
   expanded: () => boolean;
   indicator: () => WorkingIndicatorKind;
   tabDropAction: Signal<TabDropAction>;
+  preview?: boolean;
+  notify?: (level: "info" | "success" | "error", title: string, body: string) => void;
 }) {
   const store = props.workspace;
   const actions = props.actions;
@@ -178,5 +182,13 @@ export function Sidebar(props: {
         </If>
       </Button>
     </Scroll>
+
+    <HostsFooter
+      store={store}
+      expanded={props.expanded}
+      preview={props.preview ?? false}
+      onManageHosts={actions.manageHosts}
+      notify={props.notify}
+    />
   </View>;
 }

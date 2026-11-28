@@ -8,6 +8,7 @@ import type { GitTransport } from "../git/git-types";
 import { nativeGit } from "../git/native-git";
 import { createNotificationCenter } from "../notifications/notifications";
 import type { SearchTransport } from "../search/types";
+import type { SettingsPage } from "../settings/SettingsDialog";
 import { IconButton, resizeHandleClass } from "../shared/controls";
 import { applyFonts } from "../shared/fonts";
 import { pathBasename } from "../shared/format";
@@ -58,6 +59,7 @@ export function WorkspaceApp(props: {
   const searching = signal(false);
   const query = signal("");
   const settingsOpen = signal(false);
+  const settingsPage = signal<SettingsPage>("appearance");
   const notifying = signal(false);
   const systemNotificationStatus = signal("");
   const windowHeight = signal(420);
@@ -198,6 +200,7 @@ export function WorkspaceApp(props: {
     closeGroup: closingGroup.set,
     search: () => { query.set(""); searching.set(true); },
     settings: () => settingsOpen.set(true),
+    manageHosts: () => { settingsPage.set("hosts"); settingsOpen.set(true); },
     toggleSidebar,
     newTerminal: () => { store.addTab(store.workspaceKey() || null); },
   };
@@ -327,7 +330,8 @@ export function WorkspaceApp(props: {
         boxShadow: sidebarFloating() ? [{ x: sidebarOnRight() ? -6 : 6, y: 0, blur: 28, color: token("panel-shadow") }] : [],
       }}>
       <Sidebar workspace={store} actions={actions} groupEditor={editingGroup} position={settings.sidebarPosition()}
-        expanded={sidebarOpen} indicator={settings.workingIndicator} tabDropAction={settings.tabDropAction} />
+        expanded={sidebarOpen} indicator={settings.workingIndicator} tabDropAction={settings.tabDropAction}
+        preview={preview} notify={notifications.publish} />
     </View>
 
     <WorkspaceDialogs store={store} settings={settings} preview={preview} version={version} search={props.search}
@@ -336,7 +340,7 @@ export function WorkspaceApp(props: {
       editor={editor} draft={draft} saveEditor={saveEditor}
       searching={searching} query={query} closingGroup={closingGroup}
       choosingPath={choosingPath} pathError={pathError} notifying={notifying}
-      searchOpen={searchOpen} settingsOpen={settingsOpen}
+      searchOpen={searchOpen} settingsOpen={settingsOpen} settingsPage={settingsPage}
       systemNotificationStatus={systemNotificationStatus}
       toggleSystemNotifications={toggleSystemNotifications} system={system} />
 

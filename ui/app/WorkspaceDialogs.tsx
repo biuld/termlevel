@@ -4,7 +4,7 @@ import { Runtime } from "termlevel/native";
 import type { NotificationCenter } from "../notifications/notifications";
 import { NotificationPanel } from "../notifications/NotificationPanel";
 import type { SearchTransport } from "../search/types";
-import { SettingsDialog } from "../settings/SettingsDialog";
+import { SettingsDialog, type SettingsPage } from "../settings/SettingsDialog";
 import type { SystemSettingsModel } from "../settings/SystemSettings";
 import { Action, AppDialog, DialogActions, fieldClass } from "../shared/controls";
 import { errorMessage, pathBasename } from "../shared/format";
@@ -37,6 +37,7 @@ export function WorkspaceDialogs(props: {
   notifying: Signal<boolean>;
   searchOpen: Signal<boolean>;
   settingsOpen: Signal<boolean>;
+  settingsPage?: Signal<SettingsPage>;
   systemNotificationStatus: Signal<string>;
   toggleSystemNotifications: (on: boolean) => void;
   system: SystemSettingsModel;
@@ -140,7 +141,7 @@ export function WorkspaceDialogs(props: {
         close={() => props.searchOpen.set(false)} report={notifications.report} />
     </If>
 
-    <SettingsDialog open={props.settingsOpen()} dismiss={() => props.settingsOpen.set(false)}
+    <SettingsDialog open={props.settingsOpen()} page={props.settingsPage} dismiss={() => props.settingsOpen.set(false)}
       settings={props.settings} clipboardRead={store.clipboardRead}
       version={props.version} preview={props.preview}
       systemNotificationStatus={props.systemNotificationStatus}

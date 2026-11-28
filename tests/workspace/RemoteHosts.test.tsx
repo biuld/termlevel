@@ -13,6 +13,10 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
   let savedWorkspace: string;
   let savedSettings: string;
   try {
+    // Persistent HOSTS footer shows This Mac even before any remote host is configured.
+    await app.waitFor("id:sidebar-host-local");
+    expect(app.shows("id:sidebar-hosts-summary")).toBe(false);
+
     await app.press("id:settings");
     await app.press("id:settings-hosts");
     await app.waitFor("id:hosts-settings");
@@ -65,7 +69,15 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
 
     await app.waitFor("id:terminal-mac-studio::session-1");
     expect(app.shows("id:group-host-badge-group-1")).toBe(true);
+    expect(app.shows("id:sidebar-host-mac-studio")).toBe(true);
+    expect(app.shows("id:sidebar-hosts-summary")).toBe(true);
     expect(app.shows("label:Finder unavailable for remote hosts")).toBe(true);
+
+    // Collapsed sidebar switches the footer to the compact summary anchor.
+    await app.press("id:toggle-sidebar");
+    await app.waitFor("id:sidebar-hosts-collapsed");
+    await app.press("id:toggle-sidebar");
+    await app.waitFor("id:sidebar-host-mac-studio");
 
     await app.waitUntil(() => {
       const raw = app.storage().workspace;
@@ -93,4 +105,122 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
     await restored.press("id:host-remove-mac-studio");
     await restored.waitUntil(() => !restored.shows("id:host-row-mac-studio"));
   } finally { restored.dispose(); }
+});
+
+test("Sidebar HOSTS footer reflects live status and toggles manual connect / disconnect", async () => {
+  type HostState = {
+    id: string;
+    label: string;
+    kind: string;
+    target: string;
+    state: string;
+    daemonVersion: string | null;
+    daemonPid: number | null;
+    sessionCount: number;
+    capabilities: string[];
+    error: string | null;
+  };
+  const liveHosts = new Map<string, HostState>([
+    ["local", {
+      id: "local",
+      label: "This Mac",
+      kind: "local",
+      target: "local",
+      state: "connected",
+      daemonVersion: "0.1.0",
+      daemonPid: 101,
+      sessionCount: 2,
+      capabilities: ["sessions"],
+      error: null,
+    }],
+    ["mac-studio", {
+      id: "mac-studio",
+      label: "Mac Studio",
+      kind: "ssh",
+      target: "alice@192.168.1.20",
+      state: "disconnected",
+      daemonVersion: null,
+      daemonPid: null,
+      sessionCount: 0,
+      capabilities: [],
+      error: null,
+    }],
+    ["build-box", {
+      id: "build-box",
+      label: "Build Box",
+      kind: "ssh",
+      target: "ci@10.0.0.8",
+      state: "error",
+      daemonVersion: null,
+      daemonPid: null,
+      sessionCount: 0,
+      capabilities: [],
+      error: "Connection refused",
+    }],
+  ]);
+  const calls: string[] = [];
+
+  const app = await open("./fixtures/RestoreFixture.tsx", {
+    ...options,
+    storage: {
+      workspace: JSON.stringify({ version: 1 }),
+      settings: JSON.stringify({
+        version: 1,
+        hosts: [
+          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", port: null, remoteBin: null, socket: null },
+          { id: "build-box", label: "Build Box", kind: "ssh", target: "ci@10.0.0.8", port: null, remoteBin: null, socket: null },
+        ],
+      }),
+    },
+    modules: {
+      "termlevel/native": {
+        "Runtime.previewMode": false,
+        "Hosts.list": () => Array.from(liveHosts.values()),
+        "Hosts.upsert": () => {},
+        "Hosts.remove": () => {},
+        "Hosts.connect": async (id: string) => {
+          calls.push(`connect:${id}`);
+          const entry = liveHosts.get(id)!;
+          entry.state = "connected";
+          entry.daemonVersion = "0.1.2";
+          entry.daemonPid = 4242;
+          entry.sessionCount = id === "mac-studio" ? 3 : 1;
+          entry.error = null;
+          return { ...entry };
+        },
+        "Hosts.disconnect": (id: string) => {
+          calls.push(`disconnect:${id}`);
+          const entry = liveHosts.get(id)!;
+          entry.state = "disconnected";
+          entry.daemonVersion = null;
+          entry.daemonPid = null;
+          entry.sessionCount = 0;
+          entry.error = null;
+        },
+      },
+    },
+  });
+
+  try {
+    await app.waitFor("id:sidebar-host-mac-studio");
+    await app.waitFor("id:sidebar-host-build-box");
+    expect(app.shows("text:1/3")).toBe(true);
+    expect(app.shows("id:sidebar-host-action-local")).toBe(false);
+
+    // Connect a disconnected remote host directly from the sidebar footer.
+    await app.press("id:sidebar-host-action-mac-studio");
+    await app.waitUntil(() => app.shows("text:2/3"));
+    expect(calls).toEqual(["connect:mac-studio"]);
+    expect(app.shows("id:sidebar-host-count-mac-studio")).toBe(true);
+
+    // Disconnect the connected remote host from the sidebar footer.
+    await app.press("id:sidebar-host-action-mac-studio");
+    await app.waitUntil(() => app.shows("text:1/3"));
+    expect(calls).toEqual(["connect:mac-studio", "disconnect:mac-studio"]);
+
+    // Reconnect a remote host currently in error state.
+    await app.press("id:sidebar-host-action-build-box");
+    await app.waitUntil(() => app.shows("text:2/3"));
+    expect(calls).toEqual(["connect:mac-studio", "disconnect:mac-studio", "connect:build-box"]);
+  } finally { app.dispose(); }
 });
