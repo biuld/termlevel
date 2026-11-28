@@ -55,7 +55,7 @@ test("expanded paths keep the newest ones when the cap is reached", () => {
   expect(next.includes("dir-127")).toBe(false);
 });
 
-test("hasTreeItem checks loaded non-marker rows including nested and git-deleted paths", () => {
+test("hasTreeItem checks loaded non-marker rows including nested and hidden paths", () => {
   const closed = buildFileTree({ "": root }, [], false);
   expect(hasTreeItem(closed.items, "readme.md")).toBe(true);
   expect(hasTreeItem(closed.items, "src/index.ts")).toBe(false);
@@ -76,12 +76,10 @@ test("hasTreeItem checks loaded non-marker rows including nested and git-deleted
       files: new Map(),
       folders: new Set(),
       folderStatus: new Map(),
-      deleted: new Map([["src", ["gone.ts"]]]),
     },
   );
   expect(hasTreeItem(open.items, ".env")).toBe(true);
   expect(hasTreeItem(open.items, "src/index.ts")).toBe(true);
-  expect(hasTreeItem(open.items, "src/gone.ts")).toBe(true);
   expect(hasTreeItem(open.items, "src/missing.ts")).toBe(false);
 });
 

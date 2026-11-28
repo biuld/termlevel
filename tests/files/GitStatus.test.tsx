@@ -32,7 +32,6 @@ test("git paths inside the group become file marks", () => {
   expect(overlay.files.has("other/skip.ts")).toBe(false);
   expect(overlay.prefix).toBe("app");
   expect([...overlay.folders]).toEqual(["src"]);
-  expect(overlay.deleted.get("src")).toEqual(["gone.ts"]);
 });
 
 test("the open file uses the same scope words as Changes", () => {
@@ -65,7 +64,7 @@ test("a canonical tmp path matches the private prefix", () => {
   expect(overlay.files.get("note.txt")?.status).toBe("A");
 });
 
-test("a deleted file stays visible under its folder", () => {
+test("a deleted file is omitted from the file tree while its parent folder keeps modified status", () => {
   const overlay = gitOverlay([change("src/gone.ts", "D"), change("readme.md", "?")], "/repo", "/repo");
   const tree = buildFileTree(
     { "": listing, src: { entries: [], truncated: false, unreadable: null } },
@@ -77,7 +76,7 @@ test("a deleted file stays visible under its folder", () => {
   expect(tree.items.map((item) => rowTitle(item.label))).toEqual(["src", "readme.md"]);
   expect(tree.items[0].label.endsWith("\u200b+m")).toBe(true);
   expect(tree.items[1].label.includes("?")).toBe(true);
-  expect(tree.items[0].children?.map((item) => rowTitle(item.label))).toEqual(["gone.ts"]);
+  expect(tree.items[0].children?.map((item) => rowTitle(item.label))).toEqual(["Empty folder"]);
 });
 
 test("folder Git status propagates by priority (conflicted > modified > added) and maps file tones", () => {

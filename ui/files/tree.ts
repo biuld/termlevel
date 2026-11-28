@@ -105,16 +105,6 @@ export function buildFileTree(
       }
       return { id, label: titled(entry.name, id, false) };
     });
-    const deletedNames = git?.deleted.get(dir);
-    if (deletedNames && deletedNames.length > 0) {
-      const present = new Set(visible.map((entry) => entry.name));
-      for (const name of deletedNames) {
-        if (present.has(name) || name.includes("/") || name.includes("\\") || !name) continue;
-        if (!showHidden && name.startsWith(".")) continue;
-        const id = childId(dir, name);
-        items.push({ id, label: titled(name, id, false) });
-      }
-    }
     if (!items.length) return annotate(dir, [marker(dir, EMPTY, "Empty folder")]);
     if (listing.truncated) items.push(marker(dir, TRUNCATED, "Showing the first 5000 entries"));
     return annotate(dir, items);

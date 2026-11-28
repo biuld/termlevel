@@ -244,8 +244,7 @@ export function FilesPanel(props: {
   function choose(id: string) {
     if (!id || isMarker(id)) return;
     const item = treeCtrl.tree().entries.get(id);
-    if (item?.kind === "directory") return;
-    if (!item && !treeCtrl.gitMarks().files.has(id)) return;
+    if (!item || item.kind === "directory") return;
     treeReveal.noteChosenInTree(id);
     tabOrder.clearActiveVirtual();
     props.onOpenTab(id);

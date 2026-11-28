@@ -25,8 +25,6 @@ export interface GitOverlay {
   folders: ReadonlySet<string>;
   /** Highest-priority Git status propagated to each changed directory. */
   folderStatus: ReadonlyMap<string, FolderGitStatus>;
-  /** Deleted file names whose parent directory is still the place to show them. */
-  deleted: ReadonlyMap<string, readonly string[]>;
   /** Path of the group directory inside the repository. Empty at the repo root. */
   prefix: string | null;
   /** Canonical repository root when the group lives inside a Git repository. */
@@ -34,7 +32,7 @@ export interface GitOverlay {
 }
 
 export function emptyGitOverlay(): GitOverlay {
-  return { files: new Map(), folders: new Set(), folderStatus: new Map(), deleted: new Map(), prefix: null, repoRoot: null };
+  return { files: new Map(), folders: new Set(), folderStatus: new Map(), prefix: null, repoRoot: null };
 }
 
 /** Semantic color category for a changed file entry. */
@@ -85,7 +83,6 @@ export function gitOverlay(changes: readonly GitChange[], repoRoot: string, grou
   const files = new Map<string, PathGit>();
   const folders = new Set<string>();
   const folderStatus = new Map<string, FolderGitStatus>();
-  const deleted = new Map<string, string[]>();
   for (const change of changes) {
     const path = groupPathOf(prefix, change.path);
     if (!path) continue;
@@ -108,18 +105,8 @@ export function gitOverlay(changes: readonly GitChange[], repoRoot: string, grou
         folderStatus.set(folder, propagated);
       }
     }
-    if (!mark.deleted) continue;
-    const slash = path.lastIndexOf("/");
-    const parent = slash === -1 ? "" : path.slice(0, slash);
-    const name = slash === -1 ? path : path.slice(slash + 1);
-    const names = deleted.get(parent);
-    if (names) names.push(name);
-    else deleted.set(parent, [name]);
   }
-  for (const names of deleted.values()) {
-    names.sort((left, right) => left.toLowerCase().localeCompare(right.toLowerCase()) || (left < right ? -1 : left > right ? 1 : 0));
-  }
-  return { files, folders, folderStatus, deleted, prefix, repoRoot: repoRoot || null };
+  return { files, folders, folderStatus, prefix, repoRoot: repoRoot || null };
 }
 
 /** Poll Git status for the file tree. A missing status call leaves the tree unmarked. */
