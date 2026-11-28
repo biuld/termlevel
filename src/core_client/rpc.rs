@@ -36,6 +36,10 @@ impl CoreClient {
                 .map(|r| r.into_inner().into())
                 .map_err(|e| e.message().to_owned())
         })?;
+        let raw_id = info.id.clone();
+        if info.error.is_none() {
+            self.live_sessions.lock().unwrap().insert(raw_id);
+        }
         info.id = qualify_session_id(&host_id, &info.id);
         if info.error.is_some() {
             self.sync_notifications();
@@ -48,26 +52,35 @@ impl CoreClient {
             return Vec::new();
         };
         let host_id = self.host_id().to_owned();
-        self.runtime().block_on(async move {
+        let raw_list = self.runtime().block_on(async move {
             session_client(ch)
                 .list(Empty {})
                 .await
-                .map(|r| {
-                    r.into_inner()
-                        .sessions
-                        .into_iter()
-                        .map(|s| {
-                            let mut info: SessionInfo = s.into();
-                            info.id = qualify_session_id(&host_id, &info.id);
-                            info
-                        })
-                        .collect()
-                })
-                .unwrap_or_default()
-        })
+                .map(|r| r.into_inner().sessions)
+                .ok()
+        });
+        let Some(sessions) = raw_list else {
+            return Vec::new();
+        };
+        {
+            let mut set = self.live_sessions.lock().unwrap();
+            set.clear();
+            for s in &sessions {
+                set.insert(s.id.clone());
+            }
+        }
+        sessions
+            .into_iter()
+            .map(|s| {
+                let mut info: SessionInfo = s.into();
+                info.id = qualify_session_id(&host_id, &info.id);
+                info
+            })
+            .collect()
     }
 
     pub(crate) fn close_session(&self, id: String) {
+        self.live_sessions.lock().unwrap().remove(&id);
         self.remove_handle(&id);
         let Ok(ch) = self.channel() else {
             return;
@@ -92,6 +105,7 @@ impl CoreClient {
     }
 
     pub(crate) fn shutdown_sessions(&self) {
+        self.live_sessions.lock().unwrap().clear();
         self.clear_handles();
         let Ok(ch) = self.channel() else {
             return;

@@ -14,7 +14,7 @@ pub(crate) mod workspace;
 
 use crate::notifications::Notice;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     process::ChildStdin,
     sync::{
         Arc, Mutex,
@@ -42,7 +42,6 @@ pub(crate) use transport::{session_client, viewport_client};
 pub(crate) struct DaemonMeta {
     pub(crate) daemon_version: String,
     pub(crate) daemon_pid: u32,
-    pub(crate) session_count: u64,
     pub(crate) capabilities: Vec<String>,
 }
 
@@ -115,6 +114,7 @@ pub(crate) struct CoreClient {
     meta: Mutex<Option<DaemonMeta>>,
     last_failure: Mutex<Option<(Instant, String)>>,
     handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
+    pub(super) live_sessions: Arc<Mutex<HashSet<String>>>,
     images: Arc<Mutex<HashMap<ImageKey, Arc<Pixels>>>>,
     pub(super) notices: Arc<NotificationCache>,
 }
@@ -128,6 +128,7 @@ impl CoreClient {
             meta: Mutex::new(None),
             last_failure: Mutex::new(None),
             handles: Arc::new(Mutex::new(HashMap::new())),
+            live_sessions: Arc::new(Mutex::new(HashSet::new())),
             images: Arc::new(Mutex::new(HashMap::new())),
             notices: Arc::new(NotificationCache::default()),
         }
@@ -152,6 +153,7 @@ impl CoreClient {
     pub(crate) fn disconnect(&self) {
         self.conn.lock().unwrap().take();
         self.handles.lock().unwrap().clear();
+        self.live_sessions.lock().unwrap().clear();
         self.images.lock().unwrap().clear();
         *self.meta.lock().unwrap() = None;
     }
@@ -180,6 +182,11 @@ impl CoreClient {
         } else {
             "disconnected"
         };
+        let session_count = if connected {
+            self.live_sessions.lock().unwrap().len() as u64
+        } else {
+            0
+        };
         HostStatusSnapshot {
             id: spec.id.clone(),
             label: spec.label.clone(),
@@ -188,7 +195,7 @@ impl CoreClient {
             state: state.into(),
             daemon_version: meta.as_ref().map(|m| m.daemon_version.clone()),
             daemon_pid: meta.as_ref().map(|m| m.daemon_pid),
-            session_count: meta.as_ref().map_or(0, |m| m.session_count),
+            session_count,
             capabilities: meta.map_or_else(Vec::new, |m| m.capabilities),
             error,
         }
@@ -266,6 +273,7 @@ impl CoreClient {
     fn establish_connection(&self) -> Result<Arc<Connection>, String> {
         let target = self.target.clone();
         let handles = self.handles.clone();
+        let live_sessions = self.live_sessions.clone();
         let notices = self.notices.clone();
         let meta_slot = self.meta.lock().unwrap().clone();
         let _ = meta_slot;
@@ -305,9 +313,16 @@ impl CoreClient {
             let daemon_meta = DaemonMeta {
                 daemon_version: status.daemon_version,
                 daemon_pid: status.daemon_pid,
-                session_count: status.session_count,
                 capabilities: status.capabilities,
             };
+
+            if let Ok(resp) = session_client(channel.clone()).list(Empty {}).await {
+                let mut set = live_sessions.lock().unwrap();
+                set.clear();
+                for s in resp.into_inner().sessions {
+                    set.insert(s.id);
+                }
+            }
 
             if let Ok(resp) = transport::notification_client(channel.clone())
                 .list(Empty {})
@@ -324,8 +339,12 @@ impl CoreClient {
                 streams::attach_workspace_lifecycle(channel.clone(), closed.clone()).await;
 
             let t_input = streams::spawn_input_stream(channel.clone(), input_rx, closed.clone());
-            let t_sessions =
-                streams::spawn_session_watcher(channel.clone(), handles, closed.clone());
+            let t_sessions = streams::spawn_session_watcher(
+                channel.clone(),
+                handles,
+                live_sessions,
+                closed.clone(),
+            );
             let t_notices = streams::spawn_notification_watcher(channel.clone(), notices);
             let t_bridge = streams::spawn_host_bridge(channel.clone());
 

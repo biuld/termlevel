@@ -2,7 +2,7 @@
 
 use super::{NotificationCache, SessionHandle, session_client, transport};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -52,6 +52,7 @@ pub(super) fn spawn_input_stream(
 pub(super) fn spawn_session_watcher(
     channel: Channel,
     handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
+    live_sessions: Arc<Mutex<HashSet<String>>>,
     closed: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
@@ -62,9 +63,16 @@ pub(super) fn spawn_session_watcher(
         let mut stream = resp.into_inner();
         while let Some(Ok(event)) = stream.next().await {
             if event.removed {
+                live_sessions.lock().unwrap().remove(&event.session_id);
                 handles.lock().unwrap().remove(&event.session_id);
-            } else if let Some(handle) = handles.lock().unwrap().get(&event.session_id).cloned() {
-                handle.apply_session_event(event);
+            } else {
+                live_sessions
+                    .lock()
+                    .unwrap()
+                    .insert(event.session_id.clone());
+                if let Some(handle) = handles.lock().unwrap().get(&event.session_id).cloned() {
+                    handle.apply_session_event(event);
+                }
             }
         }
         closed.store(true, Ordering::Release);

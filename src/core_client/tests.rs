@@ -89,6 +89,12 @@ fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
     assert!(!parsed_raw.is_empty());
     let listed = cli.list_sessions();
     assert!(listed.iter().any(|s| s.id == opened.id));
+    assert_eq!(
+        registry::host_status(&host_id)
+            .expect("status after open")
+            .session_count,
+        1
+    );
 
     // 3. Remote Files read + ReadBytes preview cache.
     let read_res = shared_runtime()
@@ -142,6 +148,12 @@ fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
 
     // 6. Cleanly close session and disconnect host tunnel.
     cli.close_session(parsed_raw.to_owned());
+    assert_eq!(
+        registry::host_status(&host_id)
+            .expect("status after close")
+            .session_count,
+        0
+    );
     registry::disconnect_host(&host_id).expect("disconnect host");
     let after = registry::host_status(&host_id).expect("host status");
     assert_eq!(after.state, "disconnected");

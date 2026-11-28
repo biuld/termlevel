@@ -48,9 +48,7 @@ function statusSummary(info: HostStatusInfo | undefined, preview: boolean): { te
   if (preview) return { text: "Preview mode (not connected)", tone: "muted-foreground" };
   if (!info) return { text: "Disconnected", tone: "muted-foreground" };
   if (info.state === "connected") {
-    const ver = info.daemonVersion ? `v${info.daemonVersion}` : "connected";
-    const sessions = `${info.sessionCount} ${info.sessionCount === 1 ? "session" : "sessions"}`;
-    return { text: `Connected · ${ver} · ${sessions}`, tone: "git-added" };
+    return { text: info.daemonVersion ? `Connected · v${info.daemonVersion}` : "Connected", tone: "git-added" };
   }
   if (info.state === "error") {
     return { text: info.error || "Connection failed", tone: "destructive" };
