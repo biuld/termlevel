@@ -10,9 +10,10 @@ import type { GitTransport } from "../../git/git-types";
 import { watchGitHunks } from "../git-hunks";
 import { isMarker } from "../tree";
 import type { FilesTransport } from "../types";
+import { startOpenFileWatch } from "../watch";
 import {
   createBufferStore, createEditorFind, createEditorLeaveGuard,
-  EditorDock, EditorFindBar, EditorStatusBar, isVirtualTab, LeaveDialog,
+  EditorDock, EditorStatusBar, isVirtualTab, LeaveDialog,
 } from "../editor";
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
 import { createDirectoryTreeController } from "./directory-tree";
@@ -30,6 +31,8 @@ export function FilesPanel(props: {
   expanded: string[];
   openTabs: string[];
   selected: string | null;
+  previewModes?: Readonly<Record<string, boolean>>;
+  onPreviewModeChange?: (path: string, enabled: boolean) => void;
   reveal?: FilesReveal | null;
   onRevealed?: () => void;
   transport?: FilesTransport;
@@ -75,6 +78,8 @@ export function FilesPanel(props: {
     onRevealed: props.onRevealed,
     notify: props.notify,
     isDeleted: (path) => !!dirTree?.gitMarks().files.get(path)?.deleted,
+    initialPreviewMode: (path) => props.previewModes?.[path],
+    onPreviewModeChange: props.onPreviewModeChange,
     io: () => ({
       read: (path) => props.transport ? props.transport.read(props.root, path) : Promise.reject(new Error("Files are unavailable.")),
       save: (path, value, modifiedMs, bytes) => props.transport
@@ -84,6 +89,18 @@ export function FilesPanel(props: {
         ? (path) => props.transport!.previewUrl!(props.root, path)
         : undefined,
     }),
+  });
+
+  effect(() => {
+    const transport = props.transport;
+    if (!transport) return;
+    const stop = startOpenFileWatch({
+      transport,
+      root: () => props.root,
+      paths: () => props.openTabs.filter((id) => !isVirtualTab(id)),
+      onChanged: buffers.invalidatePaths,
+    });
+    cleanup(stop);
   });
 
   const activeEntry = computed(() => buffers.entry(tabOrder.activeFilePath()));
@@ -294,7 +311,6 @@ export function FilesPanel(props: {
           onOpenWithDefaultApp={props.transport ? openWithDefaultApp : undefined}
           onRevealInFinder={props.transport ? revealInFinder : undefined}
           onCopyPath={props.transport ? copyPath : undefined} />
-        <EditorFindBar state={find} editor={() => activeEntry()?.editor() ?? null} readOnly={() => !!activeEntry()?.readOnly()} />
         <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} git={selectedGit}
           custom={() => gitBridge?.statusFor(tabOrder.activeTabId()) ?? null} />
       </View>

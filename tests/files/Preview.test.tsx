@@ -304,3 +304,37 @@ test("Markdown Mermaid blocks render via merman, open in Lightbox, and standalon
     await app.waitFor("text:125%");
   } finally { app.dispose(); }
 });
+
+test("Markdown preview survives switching away to a terminal and live-reloads on external disk edits", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    await app.press("id:file-readme-md");
+    await app.waitFor("id:files-editor");
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+    expect(app.texts()).toContain("hello");
+
+    // Switching to another file tab and back keeps preview mode.
+    await app.press("id:file-notes-txt");
+    await app.waitFor("id:editor-tab-notes-txt");
+    await app.press("id:editor-tab-readme-md");
+    await app.waitFor("id:file-text-preview");
+
+    // Switching away to a terminal unmounts FilesWorkspace; returning restores preview mode.
+    await app.press("id:show-terminal");
+    await app.waitUntil(() => !app.shows("id:files-panel"));
+    await app.press("id:reopen-files");
+    await app.waitFor("id:file-text-preview");
+
+    // External disk edits live-reload Markdown in-place without exiting preview mode.
+    await app.press("id:external-update-readme");
+    await app.waitFor("text:Live disk update");
+    expect(app.shows("id:file-text-preview")).toBe(true);
+
+    // Closing the tab clears its remembered preview override so reopening starts in source mode.
+    await app.press("id:editor-tab-close-readme-md");
+    await app.waitUntil(() => !app.shows("id:editor-tab-readme-md"));
+    await app.press("id:file-readme-md");
+    await app.waitFor("id:files-editor");
+  } finally { app.dispose(); }
+});

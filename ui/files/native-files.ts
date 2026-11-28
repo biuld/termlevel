@@ -21,6 +21,10 @@ export const nativeFileTransport: FilesTransport = {
     trash: (root, path) => Files.trash(root, path),
     watchOpen: () => Files.watchOpen(),
     watchSet: (id, root, directories) => Files.watchSet(id, root, directories),
-    watchPoll: (id) => Files.watchPoll(id),
+    watchNext: (id) => Files.watchNext(id),
     watchClose: (id) => Files.watchClose(id),
+    fileWatchOpen: () => Files.fileWatchOpen(),
+    fileWatchSet: (id, root, paths) => Files.fileWatchSet(id, root, paths),
+    fileWatchNext: (id) => Files.fileWatchNext(id),
+    fileWatchClose: (id) => Files.fileWatchClose(id),
 };

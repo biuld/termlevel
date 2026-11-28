@@ -1,12 +1,17 @@
+//! Git repository discovery watch strategy built on `crate::fs_watch`.
+
 use super::*;
+use crate::fs_watch::{FileIdentity, PathWatcher};
 use notify::{
-    EventKind, RecommendedWatcher, RecursiveMode, Watcher,
+    EventKind,
     event::{CreateKind, ModifyKind, RemoveKind},
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+const MAX_WATCHED_DIRS: usize = 512;
 
 pub(super) struct Watches {
-    watcher: RecommendedWatcher,
+    watcher: PathWatcher,
     known: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
@@ -40,79 +45,63 @@ impl Watches {
         paths.sort();
         paths.dedup();
         paths.retain(|path| path.is_dir());
-        if paths.len() > 1024 {
+        if paths.len() > MAX_WATCHED_DIRS {
             return Err(
                 "Too many directories to watch. Use Rescan to discover newly created repositories."
                     .into(),
             );
         }
-        let wanted: HashSet<PathBuf> = paths.into_iter().collect();
-        if let Some(existing) = slot.as_mut() {
-            let current = lock_unpoison(&existing.known).clone();
-            if current == wanted {
-                return Ok(());
-            }
-            for removed in current.difference(&wanted) {
-                let _ = existing.watcher.unwatch(removed);
-            }
-            for added in wanted.difference(&current) {
-                if added.is_dir() {
-                    existing
-                        .watcher
-                        .watch(added, RecursiveMode::NonRecursive)
-                        .map_err(|error| {
-                            format!("Cannot watch {}: {error}. Use Rescan.", added.display())
-                        })?;
-                }
-            }
-            *lock_unpoison(&existing.known) = wanted;
+        let wanted_set: HashSet<PathBuf> = paths.iter().cloned().collect();
+        let wanted: HashMap<PathBuf, Option<FileIdentity>> =
+            paths.into_iter().map(|path| (path, None)).collect();
+
+        let watches = slot.get_or_insert_with(|| Self {
+            watcher: PathWatcher::default(),
+            known: Arc::new(Mutex::new(HashSet::new())),
+        });
+        if *lock_unpoison(&watches.known) == wanted_set && !wanted_set.is_empty() {
             return Ok(());
         }
 
-        let known = Arc::new(Mutex::new(wanted.clone()));
-        let callback_known = known.clone();
+        let callback_known = Arc::clone(&watches.known);
         let weak = Arc::downgrade(scope);
-        let mut watcher =
-            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                let structural = event.as_ref().is_ok_and(|event| match event.kind {
-                    EventKind::Create(CreateKind::Folder)
-                    | EventKind::Remove(RemoveKind::Folder) => true,
-                    EventKind::Modify(ModifyKind::Data(_)) => {
-                        let known = lock_unpoison(&callback_known);
-                        event.paths.iter().any(|path| {
-                            known.contains(path) || path.file_name().is_some_and(|n| n == ".git")
-                        })
+        let failed = watches
+            .watcher
+            .sync(&wanted, move || {
+                Box::new(move |event: notify::Result<notify::Event>| {
+                    let structural = event.as_ref().is_ok_and(|event| match event.kind {
+                        EventKind::Create(CreateKind::Folder)
+                        | EventKind::Remove(RemoveKind::Folder) => true,
+                        EventKind::Modify(ModifyKind::Data(_))
+                        | EventKind::Modify(ModifyKind::Name(_)) => {
+                            let known = lock_unpoison(&callback_known);
+                            event.paths.iter().any(|path| {
+                                known.contains(path)
+                                    || path.file_name().is_some_and(|name| name == ".git")
+                            })
+                        }
+                        EventKind::Create(_) | EventKind::Remove(_) => event
+                            .paths
+                            .iter()
+                            .any(|path| path.file_name().is_some_and(|name| name == ".git")),
+                        _ => event.need_rescan(),
+                    });
+                    if (structural || event.is_err())
+                        && let Some(scope) = weak.upgrade()
+                    {
+                        worker::schedule_from_watch(&scope);
                     }
-                    EventKind::Modify(ModifyKind::Name(_)) => {
-                        let known = lock_unpoison(&callback_known);
-                        event.paths.iter().any(|path| {
-                            known.contains(path)
-                                || path.file_name().is_some_and(|name| name == ".git")
-                        })
-                    }
-                    EventKind::Create(_) | EventKind::Remove(_) => event
-                        .paths
-                        .iter()
-                        .any(|path| path.file_name().is_some_and(|name| name == ".git")),
-                    _ => event.need_rescan(),
-                });
-                if (structural || event.is_err())
-                    && let Some(scope) = weak.upgrade()
-                {
-                    worker::schedule_from_watch(&scope);
-                }
+                })
             })
             .map_err(|error| format!("Repository watching is unavailable: {error}. Use Rescan."))?;
-        for path in &wanted {
-            if path.is_dir() {
-                watcher
-                    .watch(path, RecursiveMode::NonRecursive)
-                    .map_err(|error| {
-                        format!("Cannot watch {}: {error}. Use Rescan.", path.display())
-                    })?;
-            }
+
+        if let Some((path, error)) = failed.into_iter().next() {
+            return Err(format!(
+                "Cannot watch {}: {error}. Use Rescan.",
+                path.display()
+            ));
         }
-        *slot = Some(Self { watcher, known });
+        *lock_unpoison(&watches.known) = wanted_set;
         Ok(())
     }
 }

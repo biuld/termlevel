@@ -296,3 +296,80 @@ test("createEditorTabOrder preserves interleaved real and virtual tab order acro
   expect(order.allOpenTabs()).toEqual(["b.ts", "a.ts", "c.ts"]);
   expect(order.activeTabId()).toBe("a.ts");
 });
+
+test("createBufferStore preserves previewMode across silent reloads, skips dirty reloads, and restores session preview overrides", async () => {
+  let diskText = "# Version 1";
+  let modifiedMs = 1;
+  const remembered: Record<string, boolean> = {};
+  const openTabs = signal(["doc.md", "icon.svg"]);
+  const activePath = signal<string | null>("doc.md");
+  const reveal = signal<{ path: string; line?: number; column?: number; nonce: number } | null>(null);
+
+  const makeStore = () => createBufferStore({
+    scopeKey: () => "g",
+    openTabs,
+    activePath,
+    reveal,
+    onRevealed: () => reveal.set(null),
+    notify: () => {},
+    initialPreviewMode: (path) => remembered[path],
+    onPreviewModeChange: (path, enabled) => { remembered[path] = enabled; },
+    io: () => ({
+      read: async (path) => {
+        const text = path === "doc.md" ? diskText : "<svg />";
+        return { text, binary: false, truncated: false, lossy: false, bytes: text.length, modifiedMs };
+      },
+      save: async (_path, value) => ({ text: value, binary: false, truncated: false, lossy: false, bytes: value.length, modifiedMs: ++modifiedMs }),
+      previewUrl: async (path) => `file:///proj/${path}`,
+    }),
+  });
+
+  const store1 = makeStore();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const doc = store1.entry("doc.md")!;
+  expect(doc.previewMode()).toBe(false);
+
+  // Enter preview mode and verify silent reload keeps previewMode without flashing loading.
+  doc.previewMode.set(true);
+  expect(remembered["doc.md"]).toBe(true);
+
+  diskText = "# Version 2 from disk";
+  modifiedMs = 2;
+  store1.invalidatePaths(["doc.md"]);
+  expect(doc.loading()).toBe(false);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(doc.previewMode()).toBe(true);
+  expect(doc.text()).toBe("# Version 2 from disk");
+
+  // Reveal without line/column keeps preview mode intact.
+  reveal.set({ path: "doc.md", nonce: 1 });
+  expect(doc.previewMode()).toBe(true);
+  expect(reveal()).toBeNull();
+
+  // Dirty buffers are never overwritten by external disk reloads.
+  doc.syncFromEditor("# Unsaved edit");
+  diskText = "# Version 3 external";
+  modifiedMs = 3;
+  store1.invalidatePaths(["doc.md"]);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(doc.text()).toBe("# Unsaved edit");
+  expect(doc.dirty()).toBe(true);
+
+  // Switch SVG to source mode and verify a recreated store restores both overrides.
+  activePath.set("icon.svg");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const svg = store1.entry("icon.svg")!;
+  expect(svg.previewMode()).toBe(true);
+  svg.previewMode.set(false);
+  expect(remembered["icon.svg"]).toBe(false);
+
+  activePath.set("doc.md");
+  const store2 = makeStore();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(store2.entry("doc.md")!.previewMode()).toBe(true);
+  expect(store2.entry("doc.md")!.text()).toBe("# Version 3 external");
+
+  activePath.set("icon.svg");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(store2.entry("icon.svg")!.previewMode()).toBe(false);
+});

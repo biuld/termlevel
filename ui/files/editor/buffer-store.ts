@@ -37,10 +37,14 @@ export interface BufferEntry {
   syncFromEditor(value: string): void;
   isLoaded(): boolean;
   ensureLoaded(): void;
-  load(): Promise<void>;
+  load(options?: { silent?: boolean }): Promise<void>;
   save(): Promise<boolean>;
   markClean(): void;
   dispose(): void;
+}
+
+function isToggleablePreview(path: string): boolean {
+  return ["markdown", "html", "mermaid"].includes(previewKind(path)) || path.toLowerCase().endsWith(".svg");
 }
 
 function clampLineColumn(text: string, rawLine?: number, rawColumn?: number): { line: number; column: number } {
@@ -73,6 +77,8 @@ function makeBufferEntry(
   io: () => BufferIO,
   notify: (level: "info" | "error", title: string, body: string) => void,
   isDeleted?: (path: string) => boolean,
+  initialPreviewMode?: (path: string) => boolean | undefined,
+  onPreviewModeChange?: (path: string, enabled: boolean) => void,
 ): BufferEntry {
   const rawText = signal("");
   const saved = signal("");
@@ -85,7 +91,7 @@ function makeBufferEntry(
   const readOnly = signal(true);
   const fileNote = signal("");
   const previewUrl = signal("");
-  const previewMode = signal(false);
+  const rawPreviewMode = signal(false);
   const lineMarks = signal<EditorDecoration[]>([]);
   const cursor = signal<{ line: number; column: number }>({ line: 1, column: 1 });
   const editor = signal<EditorRef | null>(null);
@@ -95,6 +101,21 @@ function makeBufferEntry(
 
   const isDirtyText = (value: string, baseline: string) =>
     value.length !== baseline.length || value !== baseline;
+
+  function setUserPreviewMode(next: boolean) {
+    if (untracked(rawPreviewMode) === next) return;
+    rawPreviewMode.set(next);
+    if (isToggleablePreview(path)) onPreviewModeChange?.(path, next);
+  }
+
+  const previewMode: Signal<boolean> = Object.assign(() => rawPreviewMode(), {
+    set(value: boolean) {
+      setUserPreviewMode(value);
+    },
+    update(fn: (value: boolean) => boolean) {
+      setUserPreviewMode(fn(untracked(rawPreviewMode)));
+    },
+  });
 
   // Keep dirty in a plain signal (not a computed created inside an effect scope)
   // so it survives openTabs effect re-runs and short-circuits on repeated edits.
@@ -129,30 +150,44 @@ function makeBufferEntry(
     untracked(editor)?.setValue(nextText);
   }
 
-  function applyFile(file: FileText) {
+  function applyFile(file: FileText, skipIfUnchanged = false) {
     const blocked = file.binary || file.truncated || file.lossy;
     const content = blocked ? "" : file.text;
+    const note = file.binary
+      ? "This file is binary. Open it with the default app."
+      : file.truncated
+        ? "This file is larger than 2 MiB."
+        : file.lossy
+          ? "This file is not valid UTF-8."
+          : "";
+    if (
+      skipIfUnchanged
+      && !untracked(dirtySignal)
+      && content === untracked(saved)
+      && file.modifiedMs === untracked(modifiedMs)
+      && file.bytes === untracked(savedBytes)
+      && blocked === untracked(readOnly)
+      && note === untracked(fileNote)
+    ) {
+      return;
+    }
     setSavedAndText(content, content);
     modifiedMs.set(file.modifiedMs);
     savedBytes.set(file.bytes);
     diskVersion.update((v) => v + 1);
     readOnly.set(blocked);
-    fileNote.set(file.binary
-      ? "This file is binary. Open it with the default app."
-      : file.truncated
-        ? "This file is larger than 512 KiB."
-        : file.lossy
-          ? "This file is not valid UTF-8."
-          : "");
+    fileNote.set(note);
   }
 
-  async function load() {
+  async function load(options?: { silent?: boolean }) {
+    const silent = options?.silent === true && untracked(loaded) && !untracked(loading);
+    if (silent && untracked(dirtySignal)) return;
     loaded.set(true);
     if (isDeleted?.(path)) {
       generation++;
       loading.set(false);
       previewUrl.set("");
-      previewMode.set(false);
+      rawPreviewMode.set(false);
       setSavedAndText("", "");
       readOnly.set(true);
       fileNote.set("This file was deleted.");
@@ -160,10 +195,13 @@ function makeBufferEntry(
     }
     const tokenId = ++generation;
     const isCurrent = () => !disposed && tokenId === generation;
-    loading.set(true);
-    fileNote.set("");
-    previewUrl.set("");
-    previewMode.set(false);
+    const wasBlocked = untracked(readOnly);
+    if (!silent) {
+      loading.set(true);
+      fileNote.set("");
+      previewUrl.set("");
+      rawPreviewMode.set(false);
+    }
     const kind = previewKind(path);
     const adapter = io();
     try {
@@ -172,23 +210,40 @@ function makeBufferEntry(
         const [url, svg] = isSvg
           ? await Promise.all([adapter.previewUrl(path), adapter.read(path)])
           : [await adapter.previewUrl(path), null];
-        if (!isCurrent()) return;
-        if (svg) { applyFile(svg); fileNote.set(""); }
-        else { setSavedAndText("", ""); readOnly.set(true); }
-        previewUrl.set(url);
-        previewMode.set(true);
+        if (!isCurrent() || (silent && untracked(dirtySignal))) return;
+        if (svg) {
+          applyFile(svg, silent);
+          fileNote.set("");
+          previewUrl.set(url);
+          if (!silent || wasBlocked) {
+            rawPreviewMode.set(untracked(readOnly) ? true : (initialPreviewMode?.(path) ?? true));
+          } else if (untracked(readOnly)) {
+            rawPreviewMode.set(true);
+          }
+        } else {
+          if (!silent) { setSavedAndText("", ""); readOnly.set(true); }
+          fileNote.set("");
+          previewUrl.set(url);
+          rawPreviewMode.set(true);
+        }
         return;
       }
       const file = await adapter.read(path);
-      if (!isCurrent()) return;
-      applyFile(file);
+      if (!isCurrent() || (silent && untracked(dirtySignal))) return;
+      applyFile(file, silent);
+      if (untracked(readOnly)) {
+        rawPreviewMode.set(false);
+      } else if (!silent || wasBlocked) {
+        rawPreviewMode.set(isToggleablePreview(path) && initialPreviewMode?.(path) === true);
+      }
     } catch (error) {
-      if (!isCurrent()) return;
+      if (!isCurrent() || (silent && untracked(dirtySignal))) return;
       setSavedAndText("", "");
       readOnly.set(true);
+      rawPreviewMode.set(false);
       fileNote.set(errorMessage(error, "The file cannot be read."));
     } finally {
-      if (isCurrent()) loading.set(false);
+      if (isCurrent() && !silent) loading.set(false);
     }
   }
 
@@ -256,6 +311,8 @@ export function createBufferStore(input: {
   io: () => BufferIO;
   notify: (level: "info" | "error", title: string, body: string) => void;
   isDeleted?: (path: string) => boolean;
+  initialPreviewMode?: (path: string) => boolean | undefined;
+  onPreviewModeChange?: (path: string, enabled: boolean) => void;
 }) {
   const entries = signal<Map<string, BufferEntry>>(new Map());
   let seenScope = "";
@@ -285,7 +342,14 @@ export function createBufferStore(input: {
       const created: BufferEntry[] = [];
       for (const path of tabs) {
         if (!next.has(path)) {
-          const item = makeBufferEntry(path, input.io, input.notify, input.isDeleted);
+          const item = makeBufferEntry(
+            path,
+            input.io,
+            input.notify,
+            input.isDeleted,
+            input.initialPreviewMode,
+            input.onPreviewModeChange,
+          );
           next.set(path, item);
           created.push(item);
         }
@@ -334,6 +398,11 @@ export function createBufferStore(input: {
       return;
     }
     if (item.previewMode()) {
+      if (request.line == null && request.column == null) {
+        consumedReveal = request.nonce;
+        input.onRevealed?.();
+        return;
+      }
       item.previewMode.set(false);
       return;
     }
@@ -384,19 +453,27 @@ export function createBufferStore(input: {
 
   function reload(path: string) {
     const item = untracked(entries).get(path);
-    if (item && !item.dirty()) void item.load();
+    if (item && !item.dirty()) void item.load({ silent: true });
+  }
+
+  function invalidatePaths(paths: readonly string[]) {
+    const map = untracked(entries);
+    for (const path of paths) {
+      const item = map.get(path);
+      if (item && item.isLoaded() && !item.dirty()) void item.load({ silent: true });
+    }
   }
 
   function invalidateDirectories(directories: readonly string[]) {
     const changed = new Set(directories);
     for (const [path, item] of untracked(entries)) {
-      if (item.isLoaded() && changed.has(pathDirname(path)) && !item.dirty()) void item.load();
+      if (item.isLoaded() && changed.has(pathDirname(path)) && !item.dirty()) void item.load({ silent: true });
     }
   }
 
   function invalidateAll() {
     for (const item of untracked(entries).values()) {
-      if (item.isLoaded() && !item.dirty()) void item.load();
+      if (item.isLoaded() && !item.dirty()) void item.load({ silent: true });
     }
   }
 
@@ -411,6 +488,7 @@ export function createBufferStore(input: {
     discard,
     discardAll,
     reload,
+    invalidatePaths,
     invalidateDirectories,
     invalidateAll,
     resolvePreviewUrl: (path: string) => input.io().previewUrl?.(path),

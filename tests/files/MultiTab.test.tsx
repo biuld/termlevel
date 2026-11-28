@@ -31,11 +31,18 @@ test("multi-tab Files keeps edits across tabs, guards individual and multi-dirty
     await app.press("id:files-toggle-tree");
     await app.waitFor("id:files-tree-pane");
 
-    // Inline find bar opens and closes cleanly.
+    // Floating find bar opens in the top-right corner of the active editor pane and supports Replace.
     await app.press("id:files-find");
     await app.waitFor("id:editor-find-bar");
+    const editorBounds = app.layout("id:files-editor")!;
+    const findBounds = app.layout("id:editor-find-bar")!;
+    expect(findBounds.width).toBeLessThanOrEqual(420);
+    expect(Math.abs((findBounds.y - editorBounds.y) - 8)).toBeLessThanOrEqual(1);
+    expect(Math.abs(((editorBounds.x + editorBounds.width) - (findBounds.x + findBounds.width)) - 8)).toBeLessThanOrEqual(1);
     await app.type("id:editor-find-input", "notes");
     await app.waitFor("id:editor-find-count");
+    await app.press("id:editor-find-toggle-replace");
+    await app.waitFor("id:editor-replace-input");
     await app.press("id:editor-find-close");
     await app.waitUntil(() => !app.shows("id:editor-find-bar"));
 

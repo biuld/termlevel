@@ -2,7 +2,7 @@ import type { TreeItem } from "nsh/base";
 import { isPathIgnored, type GitOverlay } from "./git-status";
 import type { DirectoryListing, FileEntry } from "./types";
 
-export const MAX_EXPANDED = 64;
+export const MAX_EXPANDED = 128;
 
 const PENDING = "\0pending";
 const EMPTY = "\0empty";

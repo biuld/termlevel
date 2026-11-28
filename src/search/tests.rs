@@ -130,7 +130,7 @@ fn skips_binary_oversized_and_hidden_files() {
     fs::write(dir.path().join("normal.txt"), "needle\n").unwrap();
     fs::write(dir.path().join(".hidden.txt"), "needle\n").unwrap();
     fs::write(dir.path().join("binary.bin"), b"needle\0needle\n").unwrap();
-    fs::write(dir.path().join("large.txt"), "needle\n".repeat(90_000)).unwrap();
+    fs::write(dir.path().join("large.txt"), "needle\n".repeat(310_000)).unwrap();
 
     let result = run(&dir, "needle", options()).unwrap();
     assert_eq!(paths(&result), ["normal.txt"]);

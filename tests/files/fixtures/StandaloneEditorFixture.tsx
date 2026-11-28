@@ -1,4 +1,5 @@
-import { mount, signal } from "nsh";
+import { mount, signal, View } from "nsh";
+import { Button } from "nsh/base";
 import { WorkspaceApp } from "../../../ui/app/WorkspaceApp";
 import type { FilesTransport, FileText } from "../../../ui/files/types";
 import { createWorkspace } from "../../../ui/workspace/state";
@@ -9,6 +10,17 @@ mount(() => {
     "/tmp/notes.md": "# Hello\nLine two\n",
     "/etc/hosts": "127.0.0.1 localhost\n",
   });
+  const pendingChanges: string[] = [];
+  let waitNext: ((paths: string[]) => void) | null = null;
+  const emitChange = (path: string) => {
+    if (waitNext) {
+      const resolve = waitNext;
+      waitNext = null;
+      resolve([path]);
+    } else {
+      pendingChanges.push(path);
+    }
+  };
   let stamp = 10;
   const files: FilesTransport = {
     list: async () => ({ entries: [], truncated: false }),
@@ -31,7 +43,21 @@ mount(() => {
     openWithDefaultAppAbsolute: async () => {},
     pickFile: async () => "/etc/hosts",
     trash: async () => {},
+    fileWatchOpen: () => 1,
+    fileWatchSet: async () => {},
+    fileWatchNext: () => pendingChanges.length > 0
+      ? Promise.resolve(pendingChanges.splice(0, pendingChanges.length))
+      : new Promise<string[]>((resolve) => { waitNext = resolve; }),
+    fileWatchClose: () => { waitNext?.([]); waitNext = null; },
   };
   store.openEditorFile("/tmp/notes.md", 2, 1);
-  return <WorkspaceApp workspace={store} files={files} />;
+  return <View class="absolute inset-0">
+    <WorkspaceApp workspace={store} files={files} />
+    <Button testID="standalone-external-update" class="absolute bottom-1 right-1 h-5 px-1 opacity-0"
+      onPress={() => {
+        stamp++;
+        content.update((all) => ({ ...all, "/tmp/notes.md": "# Standalone live reload\n" }));
+        emitChange("/tmp/notes.md");
+      }}>Update</Button>
+  </View>;
 });

@@ -108,7 +108,7 @@ pub(crate) fn resolve_within(
 }
 
 /// Same as `resolve_within`, reusing an already-canonicalized `root` so bulk
-/// operations (such as arming up to 65 directory watches) canonicalize `root` once.
+/// operations (such as arming up to 129 directory watches) canonicalize `root` once.
 pub(crate) fn resolve_within_root(
     root: &Path,
     relative: &str,

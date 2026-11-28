@@ -28,6 +28,8 @@ export function FilesWorkspace(props: {
     expanded={state()?.expanded ?? []}
     openTabs={state()?.openTabs ?? []}
     selected={state()?.selected ?? null}
+    previewModes={store.filesPreviewModes()[groupId()]}
+    onPreviewModeChange={(path, enabled) => store.setFilesPreviewMode(groupId(), path, enabled)}
     reveal={reveal()}
     onRevealed={store.clearFilesReveal}
     transport={props.files}

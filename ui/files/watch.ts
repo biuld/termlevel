@@ -1,7 +1,7 @@
-import { effect, lifecycle } from "nsh";
+import { startAsyncWatch } from "../shared/watch";
 import type { FilesTransport, WatchNote } from "./types";
 
-/** Poll expanded-directory watches while active. Missing transport methods leave refresh manual. */
+/** Event-driven expanded-directory watch. Missing transport methods leave refresh manual. */
 export function startDirectoryWatch(input: {
   transport: FilesTransport;
   root: () => string;
@@ -10,90 +10,38 @@ export function startDirectoryWatch(input: {
   onChanged: (directories: string[]) => void;
   onFailures: (notes: WatchNote[]) => void;
 }): () => void {
-  const { watchOpen, watchSet, watchPoll, watchClose } = input.transport;
-  if (!watchOpen || !watchSet || !watchPoll || !watchClose) return () => {};
-  const id = watchOpen();
-  let stopped = false;
-  let setting = false;
-  let applied = "";
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const watchKey = (root: string, directories: readonly string[]) =>
-    `${root}\0${[...directories].sort().join("\0")}`;
-
-  const sync = () => {
-    if (stopped || setting) return;
-    const root = input.root();
-    const directories = ["", ...input.expanded()];
-    const key = watchKey(root, directories);
-    if (key === applied) return;
-    setting = true;
-    void watchSet(id, root, directories).then((notes) => {
-      if (stopped || input.root() !== root) return;
-      applied = key;
-      input.onFailures(notes);
-    }).catch(() => {
-      applied = "";
-    }).finally(() => {
-      setting = false;
-      if (stopped) return;
-      const now = watchKey(input.root(), ["", ...input.expanded()]);
-      if (now !== key) sync();
-    });
-  };
-
-  const pollNow = () => {
-    if (stopped) return;
-    try {
-      const changed = watchPoll(id);
-      if (changed.length) input.onChanged(changed);
-    } catch {
-      // The refresh button still reloads listings.
-    }
-  };
-
-  const clearTimer = () => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-  };
-
-  const schedulePoll = () => {
-    if (stopped || timer !== undefined) return;
-    timer = setTimeout(() => {
-      timer = undefined;
-      if (stopped) return;
-      if (lifecycle() === "active" && (input.active?.() ?? true)) {
-        pollNow();
-        schedulePoll();
-      }
-    }, 200);
-  };
-
-  // Re-arm watches reactively when root or expanded directories change instead of
-  // rebuilding the key string on every 200 ms poll tick.
-  effect(() => {
-    input.root();
-    input.expanded();
-    sync();
+  const { watchOpen, watchSet, watchNext, watchClose } = input.transport;
+  if (!watchOpen || !watchSet || !watchNext || !watchClose) return () => {};
+  return startAsyncWatch({
+    open: watchOpen,
+    set: (id) => watchSet(id, input.root(), ["", ...input.expanded()]),
+    next: watchNext,
+    close: watchClose,
+    key: () => `${input.root()}\0${["", ...input.expanded()].sort().join("\0")}`,
+    active: input.active,
+    onSet: input.onFailures,
+    onChanged: input.onChanged,
   });
+}
 
-  // Pause polling while the app is inactive or the watch surface is hidden,
-  // polling once immediately on becoming active again.
-  effect(() => {
-    const enabled = lifecycle() === "active" && (input.active?.() ?? true);
-    if (enabled) {
-      pollNow();
-      schedulePoll();
-    } else {
-      clearTimer();
-    }
+/** Event-driven open-file watch for live disk reload. Missing transport methods leave refresh manual. */
+export function startOpenFileWatch(input: {
+  transport: FilesTransport;
+  root: () => string;
+  paths: () => readonly string[];
+  active?: () => boolean;
+  onChanged: (paths: string[]) => void;
+}): () => void {
+  const { fileWatchOpen, fileWatchSet, fileWatchNext, fileWatchClose } = input.transport;
+  if (!fileWatchOpen || !fileWatchSet || !fileWatchNext || !fileWatchClose) return () => {};
+  return startAsyncWatch({
+    open: fileWatchOpen,
+    set: (id) => fileWatchSet(id, input.root(), [...input.paths()]),
+    next: fileWatchNext,
+    close: fileWatchClose,
+    key: () => `${input.root()}\0${[...input.paths()].sort().join("\0")}`,
+    active: () => (input.active?.() ?? true) && input.paths().length > 0,
+    rearmOnChange: true,
+    onChanged: input.onChanged,
   });
-
-  return () => {
-    stopped = true;
-    clearTimer();
-    watchClose(id);
-  };
 }

@@ -1,14 +1,14 @@
-import { cleanup, Clipboard, computed, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, View } from "nsh";
 import { IconButton } from "../shared/controls";
 import { errorMessage } from "../shared/format";
 import type { Workspace } from "../workspace/state";
 import type { FilesTransport } from "./types";
+import { startOpenFileWatch } from "./watch";
 import {
   createBufferStore,
   createEditorFind,
   createEditorLeaveGuard,
   EditorDock,
-  EditorFindBar,
   EditorStatusBar,
   LeaveDialog,
 } from "./editor";
@@ -30,6 +30,8 @@ export function StandaloneEditor(props: {
     reveal: () => store.standaloneRevealState(),
     onRevealed: store.clearStandaloneReveal,
     notify: props.notify,
+    initialPreviewMode: (path) => store.standalonePreviewModes()[path],
+    onPreviewModeChange: store.setStandalonePreviewMode,
     io: () => ({
       read: (path) => {
         if (!props.files.readAbsolute) return Promise.reject(new Error("Standalone editing is unavailable."));
@@ -43,6 +45,16 @@ export function StandaloneEditor(props: {
         ? (path) => props.files.previewUrlAbsolute!(path)
         : undefined,
     }),
+  });
+
+  effect(() => {
+    const stop = startOpenFileWatch({
+      transport: props.files,
+      root: () => "",
+      paths: openTabs,
+      onChanged: buffers.invalidatePaths,
+    });
+    cleanup(stop);
   });
 
   const activeEntry = computed(() => buffers.entry(activePath()));
@@ -122,7 +134,6 @@ export function StandaloneEditor(props: {
         ? (path) => { void run("Could not reveal file", () => props.files.revealAbsolute!(path)); }
         : undefined}
       onCopyPath={(path) => { void run("Could not copy path", async () => { await Clipboard.writeText(path); }); }} />
-    <EditorFindBar state={find} editor={() => activeEntry()?.editor() ?? null} readOnly={() => !!activeEntry()?.readOnly()} />
     <EditorStatusBar path={activePath} entry={activeEntry} testID="standalone-statusbar" />
     <LeaveDialog open={guard.confirmDiscard} pending={guard.pending}
       dirtyCount={() => buffers.dirtyPaths().length} testPrefix="standalone"

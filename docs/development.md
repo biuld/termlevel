@@ -20,7 +20,8 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `ui/shared/` | Stateless controls, icons, fonts, text roles and theme mapping. |
 | `src/` | Rust application crate (`termlevel-native`): native NSH exports, `CoreClient` daemon transport, terminal presentation and platform integration. |
 | `src/core_client/` | Async `tokio` + `tonic` gRPC client (Unix domain socket + daemon auto-spawn, `WatchViewport` delta stream, `StreamInput`, `WatchSessions`, `WatchNotifications`, reverse `HostBridgeService` clipboard bridge, image cache, `SessionHandle`). |
-| `src/files/` | Single-level listings, bounded text reads and saves, expanded-directory watches and file actions. |
+| `src/files/` | Single-level listings, bounded text reads and saves, file actions and Files/Editor watch strategies. |
+| `src/fs_watch.rs` | Shared Tokio-backed filesystem watch engine (`notify` `macos_kqueue` path watcher, inode tracking, coalescing queue and async delivery). |
 | `src/mermaid.rs` | Pure-Rust headless Mermaid-to-SVG rendering (`merman`) with `resvg`-safe output and render caching. |
 | `src/search/` | Bounded searches over group files and daemon-backed terminal output search forwarding. |
 | `src/gestures/` | Platform-independent modifier double-tap detection. |

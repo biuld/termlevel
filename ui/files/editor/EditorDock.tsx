@@ -1,7 +1,7 @@
 import { cleanup, computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type ViewRef } from "nsh";
 import { DockArea, Editor, type DockAreaLayout, type DockTab, type EditorRef } from "nsh/base";
 import { Menu } from "nsh/desktop";
-import { Action, Hint, IconButton, resizeHandleClass } from "../../shared/controls";
+import { Action, Hint, IconButton, splitHandleClass } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { slugifyId } from "../../shared/format";
 import { Icon, type IconName } from "../../shared/icons";
@@ -10,7 +10,7 @@ import { Type } from "../../shared/type";
 import { FilePreview, previewKind } from "../FilePreview";
 import type { BufferEntry, BufferStore } from "./buffer-store";
 import { closeGroup, groupsOf, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topRightGroup } from "./dock-layout";
-import type { EditorFindState } from "./EditorFindBar";
+import { EditorFindBar, type EditorFindState } from "./EditorFindBar";
 import { isVirtualTab } from "./tabs";
 
 export interface CustomTabInfo {
@@ -297,9 +297,13 @@ export function EditorDock(props: EditorDockProps) {
     const entry = computed(() => props.buffers.entry(id));
     const isActive = () => props.activePath() === id;
     const openExternal = () => props.onOpenWithDefaultApp?.(id);
+    const paneWidth = signal(0);
     effect(() => { entry()?.ensureLoaded(); });
 
-    return <View class="h-full min-h-0 flex-col bg-terminal-background"
+    return <View class="relative h-full min-h-0 flex-col bg-terminal-background"
+      onLayout={({ bounds }) => {
+        if (paneWidth() !== bounds.size.width) paneWidth.set(bounds.size.width);
+      }}
       onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
       <If when={!entry() || !entry()!.isLoaded() || entry()!.loading()}>
         <View class="flex-1 items-center justify-center">
@@ -319,7 +323,7 @@ export function EditorDock(props: EditorDockProps) {
         <FilePreview kind={previewKind(id)}
           filePath={id}
           active={isActive()}
-          url={id.toLowerCase().endsWith(".svg") && !entry()!.readOnly() && (entry()!.dirty() || !entry()!.previewUrl())
+          url={id.toLowerCase().endsWith(".svg") && !entry()!.readOnly() && (entry()!.dirty() || !entry()!.previewUrl() || entry()!.diskVersion() > 1)
             ? `data:image/svg+xml,${encodeURIComponent(entry()!.text())}`
             : entry()!.previewUrl()}
           text={entry()!.text()}
@@ -332,6 +336,10 @@ export function EditorDock(props: EditorDockProps) {
           testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
           isActive={isActive} find={props.find}
           onSelect={() => props.onSelectTab(id)} />
+      </If>
+      <If when={isActive() && !!entry() && !entry()!.readOnly() && !entry()!.previewMode()}>
+        <EditorFindBar state={props.find} editor={() => entry()?.editor() ?? null}
+          readOnly={() => !!entry()?.readOnly()} paneWidth={paneWidth} />
       </If>
     </View>;
   }
@@ -394,7 +402,7 @@ export function EditorDock(props: EditorDockProps) {
         tabClass="h-[35px] cursor-pointer border-r border-border/60 selected:bg-editor-tab-active hover:bg-tab-hover"
         contentClass="bg-terminal-background"
         dropIndicatorClass="bg-primary/15 border border-ring"
-        handleClass={resizeHandleClass}
+        handleClass={splitHandleClass}
         handleAccessibilityLabel="Resize editor panes" />
       <If when={!!leading()}>
         <View class="absolute left-0 top-0 h-(--height-toolbar) w-9 items-center justify-center border-b border-r border-border bg-editor-tab-bar">

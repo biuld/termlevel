@@ -275,22 +275,22 @@ fn a_symlink_directory_is_watched_without_leaving_the_root() {
 fn directories_past_the_watch_cap_are_explained() {
     let dir = TempDir::new();
     let mut directories = vec![String::new()];
-    for index in 0..70 {
-        let name = format!("d{index:02}");
+    for index in 0..135 {
+        let name = format!("d{index:03}");
         fs::create_dir(dir.0.join(&name)).unwrap();
         directories.push(name);
     }
     let guard = WatchGuard(watch::open());
     let notes = watch::install(guard.0, dir.path(), &directories);
-    assert_eq!(notes.len(), directories.len() - 65);
+    assert_eq!(notes.len(), directories.len() - 129);
     assert!(
         notes
             .iter()
             .all(|note| note.message == "This folder is not watched.")
     );
-    fs::write(dir.0.join("d00/file.txt"), "x").unwrap();
+    fs::write(dir.0.join("d000/file.txt"), "x").unwrap();
     assert!(
-        wait_for(guard.0, "d00"),
+        wait_for(guard.0, "d000"),
         "a directory inside the cap still refreshes"
     );
 }
@@ -371,4 +371,113 @@ fn standalone_read_and_save_handle_any_regular_file() {
     );
     assert!(super::content::read_absolute("relative/path.txt").is_err());
     assert!(super::content::read_absolute(dir.path()).is_err());
+}
+
+#[cfg(target_os = "macos")]
+struct FileWatchGuard(u32);
+#[cfg(target_os = "macos")]
+impl Drop for FileWatchGuard {
+    fn drop(&mut self) {
+        super::file_watch::close(self.0);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn wait_for_file(id: u32, path: &str) -> bool {
+    let until = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < until {
+        if super::file_watch::poll(id)
+            .iter()
+            .any(|ready| ready == path)
+        {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    false
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn file_watch_reports_in_place_write_and_atomic_rename_then_rearms() {
+    use std::io::Write;
+    let dir = TempDir::new();
+    let docs = dir.0.join("docs");
+    fs::create_dir(&docs).unwrap();
+    let target = docs.join("readme.md");
+    fs::write(&target, "# v1\n").unwrap();
+
+    let guard = FileWatchGuard(super::file_watch::open());
+    let paths = vec!["docs/readme.md".to_owned()];
+    super::file_watch::install(guard.0, dir.path(), &paths);
+
+    // In-place overwrite (no directory entry change) fires via the file vnode watch.
+    let mut handle = fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(&target)
+        .unwrap();
+    handle.write_all(b"# v2 in-place\n").unwrap();
+    handle.sync_all().unwrap();
+    drop(handle);
+    assert!(wait_for_file(guard.0, "docs/readme.md"), "in-place write");
+
+    // Atomic save (write temp + rename over target) fires and marks rearm needed.
+    let temp = docs.join(".readme.tmp");
+    fs::write(&temp, "# v3 atomic\n").unwrap();
+    fs::rename(&temp, &target).unwrap();
+    assert!(wait_for_file(guard.0, "docs/readme.md"), "atomic rename");
+
+    // Re-installing re-attaches kqueue to the new inode so subsequent in-place writes fire.
+    super::file_watch::install(guard.0, dir.path(), &paths);
+    let mut handle = fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(&target)
+        .unwrap();
+    handle.write_all(b"# v4 after rearm\n").unwrap();
+    handle.sync_all().unwrap();
+    drop(handle);
+    assert!(
+        wait_for_file(guard.0, "docs/readme.md"),
+        "in-place write after atomic rename"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn file_watch_supports_standalone_paths_and_ignores_escaping_symlinks() {
+    use std::io::Write;
+    let root = TempDir::new();
+    let outside = TempDir::new();
+    let outside_file = outside.0.join("secret.md");
+    fs::write(&outside_file, "v1").unwrap();
+    symlink(&outside_file, root.0.join("escape.md")).unwrap();
+
+    // Group-scoped watch refuses symlinks leaving root; standalone watch (root = "") watches them.
+    let group_guard = FileWatchGuard(super::file_watch::open());
+    super::file_watch::install(group_guard.0, root.path(), &["escape.md".into()]);
+
+    let standalone_guard = FileWatchGuard(super::file_watch::open());
+    let abs = outside_file.to_str().unwrap().to_owned();
+    super::file_watch::install(standalone_guard.0, "", std::slice::from_ref(&abs));
+
+    let mut handle = fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(&outside_file)
+        .unwrap();
+    handle.write_all(b"v2").unwrap();
+    handle.sync_all().unwrap();
+    drop(handle);
+
+    assert!(
+        wait_for_file(standalone_guard.0, &abs),
+        "standalone absolute file write"
+    );
+    std::thread::sleep(Duration::from_millis(250));
+    assert!(
+        super::file_watch::poll(group_guard.0).is_empty(),
+        "escaping symlink must not be watched"
+    );
 }

@@ -5,6 +5,7 @@ mod clipboard;
 mod core_client;
 mod dialog_keys;
 mod files;
+mod fs_watch;
 mod gestures;
 mod git;
 mod git_discovery;

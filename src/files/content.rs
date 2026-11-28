@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use super::{FileText, path};
 
-pub(crate) const MAX_BYTES: u64 = 512 * 1024;
+pub(crate) const MAX_BYTES: u64 = 2 * 1024 * 1024;
 
 pub(crate) fn read_file(root: &str, relative: &str) -> Result<FileText, String> {
     let file = regular_file(root, relative)?;
@@ -64,7 +64,7 @@ fn read_regular_file(file: &Path) -> Result<FileText, String> {
         }),
         Err(_) => Ok(FileText {
             // Lossy files are read-only and never rendered into the text editor,
-            // so skip allocating and shipping up to 512 KiB of replacement text.
+            // so skip allocating and shipping up to 2 MiB of replacement text.
             text: String::new(),
             binary: false,
             truncated: false,

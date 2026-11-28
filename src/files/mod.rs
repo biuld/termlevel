@@ -2,6 +2,7 @@
 //! Expanded directories are watched separately from Git discovery.
 
 mod content;
+mod file_watch;
 mod list;
 mod path;
 mod watch;
@@ -86,7 +87,7 @@ impl Files {
         background(move || list::list_dir(&root, &directory)).await
     }
 
-    /// Read a text file, or report that it is binary or larger than 512 KiB.
+    /// Read a text file, or report that it is binary or larger than 2 MiB.
     pub async fn read(root: String, path: String) -> Result<FileText, String> {
         off_thread(move || content::read_file(&root, &path)).await
     }
@@ -219,14 +220,38 @@ impl Files {
         background(move || Ok(watch::install(id, &root, &directories))).await
     }
 
-    /// Relative directories whose coalesced events are ready to list again.
-    pub fn watch_poll(id: u32) -> Vec<String> {
-        watch::poll(id)
+    /// Await the next coalesced batch of changed relative directories (empty when closed).
+    pub async fn watch_next(id: u32) -> Result<Vec<String>, String> {
+        Ok(watch::next(id).await)
     }
 
     /// Drop the subscription and its watches.
     pub fn watch_close(id: u32) {
         watch::close(id)
+    }
+
+    /// Open one open-file watch subscription for live disk reload.
+    pub fn file_watch_open() -> u32 {
+        file_watch::open()
+    }
+
+    /// Watch open editor files (relative to `root`, or absolute paths when `root` is empty).
+    pub async fn file_watch_set(id: u32, root: String, paths: Vec<String>) -> Result<(), String> {
+        background(move || {
+            file_watch::install(id, &root, &paths);
+            Ok(())
+        })
+        .await
+    }
+
+    /// Await the next coalesced batch of changed open file paths (empty when closed).
+    pub async fn file_watch_next(id: u32) -> Result<Vec<String>, String> {
+        Ok(file_watch::next(id).await)
+    }
+
+    /// Drop the open-file watch subscription and its watches.
+    pub fn file_watch_close(id: u32) {
+        file_watch::close(id)
     }
 }
 

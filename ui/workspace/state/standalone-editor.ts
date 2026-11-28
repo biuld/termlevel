@@ -24,11 +24,29 @@ export type StandaloneLeave = { action: "hide" | "close" | "quit"; then?: () => 
 
 export function createStandaloneEditor() {
   const state = signal<StandaloneEditorState>({ open: false, showing: false, openTabs: [], activePath: null });
+  const previewModes = signal<Record<string, boolean>>({});
   const unsaved = signal(false);
   const dirtyPaths = signal<ReadonlySet<string>>(new Set());
   const leave = signal<StandaloneLeave | null>(null);
   const reveal = signal<StandaloneReveal | null>(null);
   let revealNonce = 0;
+
+  const prunePreviewModes = (openTabs: readonly string[]) => {
+    const existing = previewModes();
+    const keep = new Set(openTabs);
+    let changed = false;
+    const next: Record<string, boolean> = {};
+    for (const [path, enabled] of Object.entries(existing)) {
+      if (keep.has(path)) next[path] = enabled;
+      else changed = true;
+    }
+    if (changed) previewModes.set(next);
+  };
+
+  const setPreviewMode = (path: string, enabled: boolean) => {
+    if (previewModes()[path] === enabled) return;
+    previewModes.update((all) => ({ ...all, [path]: enabled }));
+  };
 
   const applyHide = () => {
     const old = state();
@@ -40,11 +58,14 @@ export function createStandaloneEditor() {
     const old = state();
     if (!old.open && !old.showing) return;
     state.set({ open: false, showing: false, openTabs: [], activePath: null });
+    previewModes.set({});
     reveal.set(null);
   };
 
   return {
     state: state as Signal<StandaloneEditorState>,
+    previewModes,
+    setPreviewMode,
     unsaved,
     dirtyPaths,
     leave,
@@ -52,12 +73,14 @@ export function createStandaloneEditor() {
     openFile(path: string, line?: number, column?: number): boolean {
       if (!path) return false;
       const current = state();
+      const openTabs = addCappedTab(current.openTabs, path, dirtyPaths(), MAX_STANDALONE_TABS);
       state.set({
         open: true,
         showing: true,
-        openTabs: addCappedTab(current.openTabs, path, dirtyPaths(), MAX_STANDALONE_TABS),
+        openTabs,
         activePath: path,
       });
+      prunePreviewModes(openTabs);
       reveal.set({ path, line, column, nonce: ++revealNonce });
       return true;
     },
@@ -74,6 +97,7 @@ export function createStandaloneEditor() {
       }
       const active = activePath && openTabs.includes(activePath) ? activePath : openTabs[0];
       state.set({ ...current, openTabs, activePath: active });
+      prunePreviewModes(openTabs);
     },
     closeTab(path: string) {
       const current = state();
@@ -88,6 +112,7 @@ export function createStandaloneEditor() {
         ? openTabs[Math.min(index, openTabs.length - 1)]
         : current.activePath;
       state.set({ ...current, openTabs, activePath });
+      prunePreviewModes(openTabs);
     },
     show() {
       const current = state();

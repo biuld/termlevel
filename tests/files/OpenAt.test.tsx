@@ -86,7 +86,7 @@ test("opening a link while another tab is dirty opens a new tab without discardi
 
 test("a path whose ancestors exceed the expansion cap is rejected", async () => {
   const store = createWorkspace();
-  const deep = Array.from({ length: 66 }, (_, index) => `d${index}`).join("/");
+  const deep = Array.from({ length: 130 }, (_, index) => `d${index}`).join("/");
   expect(await openFileAt(store, transport(async () => deep), "prototype", fileLink("/proj/deep"))).toBe(false);
 });
 

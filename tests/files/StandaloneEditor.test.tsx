@@ -53,3 +53,24 @@ test("the standalone editor supports multiple tabs with independent dirty state"
     expect(app.texts()).toContain("Ln 2, Col 8");
   } finally { app.dispose(); }
 });
+
+test("the standalone editor preserves Markdown preview across terminal switches and reloads on external edits", async () => {
+  const app = await open("./fixtures/StandaloneEditorFixture.tsx", options);
+  try {
+    await app.waitFor("id:standalone-editor");
+    await app.press("id:standalone-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+    expect(app.texts()).toContain("Hello");
+
+    // Switching to a terminal tab hides StandaloneEditor; returning restores preview mode.
+    await app.press("id:tab-prototype");
+    await app.waitUntil(() => !app.shows("id:editor-view"));
+    await app.press("id:standalone-editor-tab");
+    await app.waitFor("id:file-text-preview");
+
+    // External disk edits live-reload the rendered Markdown in-place.
+    await app.press("id:standalone-external-update");
+    await app.waitFor("text:Standalone live reload");
+    expect(app.shows("id:file-text-preview")).toBe(true);
+  } finally { app.dispose(); }
+});

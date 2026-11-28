@@ -302,7 +302,7 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
     const expanded: string[] = [];
     if (Array.isArray(state.expanded)) for (const path of state.expanded) {
       const relative = filePath(path);
-      if (expanded.length === 64) break;
+      if (expanded.length === 128) break;
       if (relative && !expanded.includes(relative)) expanded.push(relative);
     }
     const openTabs: string[] = [];

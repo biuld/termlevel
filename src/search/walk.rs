@@ -14,7 +14,7 @@ use super::matcher;
 use super::types::{SearchMatch, SearchOptions, SearchResults};
 
 /// The Files view cannot open a larger file, so a result in one could not open.
-const MAX_FILE_BYTES: u64 = 512 * 1024;
+const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 /// Matching lines this result keeps.
 const MAX_MATCHES: usize = 200;
 /// Files with matches this result keeps.

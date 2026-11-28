@@ -1,7 +1,8 @@
 import { effect, signal, Text, token, untracked, View, type InputRef, type Signal } from "nsh";
 import { Input, Toggle, type EditorRef, type EditorSearch, type EditorSearchResult } from "nsh/base";
-import { Action, DialogKeys, IconButton } from "../../shared/controls";
-import { monoFont } from "../../shared/fonts";
+import { Action, IconButton } from "../../shared/controls";
+import { FloatingFindBar } from "../../shared/FindBar";
+import { interfaceFont, monoFont } from "../../shared/fonts";
 
 export interface EditorFindState {
   open: Signal<boolean>;
@@ -15,6 +16,7 @@ export interface EditorFindState {
   result: Signal<EditorSearchResult>;
   search: () => EditorSearch | null;
   openWith(initial?: string): void;
+  consumeFocus(): boolean;
   close(): void;
 }
 
@@ -28,6 +30,7 @@ export function createEditorFind(): EditorFindState {
   const wholeWord = signal(false);
   const regex = signal(false);
   const result = signal<EditorSearchResult>({ count: 0, current: null });
+  let focusedNonce = -1;
 
   const search = (): EditorSearch | null => {
     if (!open() || !query()) return null;
@@ -46,8 +49,15 @@ export function createEditorFind(): EditorFindState {
       open.set(true);
       focusNonce.update((n) => n + 1);
     },
+    consumeFocus() {
+      const nonce = untracked(focusNonce);
+      if (nonce === focusedNonce) return false;
+      focusedNonce = nonce;
+      return true;
+    },
     close() {
       open.set(false);
+      focusedNonce = -1;
     },
   };
 }
@@ -70,11 +80,21 @@ function OptionToggle(props: {
   </Toggle>;
 }
 
-/** Inline Find & Replace bar docked above the editor status bar. */
+const editorFindTestIDs = {
+  root: "editor-find-bar",
+  input: "editor-find-input",
+  count: "editor-find-count",
+  previous: "editor-find-prev",
+  next: "editor-find-next",
+  close: "editor-find-close",
+};
+
+/** Floating Find & Replace overlay scoped to the active editable pane. */
 export function EditorFindBar(props: {
   state: EditorFindState;
   editor: () => EditorRef | null;
   readOnly: () => boolean;
+  paneWidth: () => number;
 }) {
   const find = props.state;
   const inputRef = signal<InputRef | null>(null);
@@ -90,17 +110,12 @@ export function EditorFindBar(props: {
 
   // Focus the find input only when opening or explicitly invoking `openWith()`,
   // never when switching tabs or clicking another split pane while Find is open.
-  let focusedNonce = -1;
   effect(() => {
     const isOpen = find.open();
-    const nonce = find.focusNonce();
+    find.focusNonce();
     const input = inputRef();
-    if (!isOpen) {
-      focusedNonce = -1;
-      return;
-    }
-    if (input && nonce !== focusedNonce && untracked(props.editor)) {
-      focusedNonce = nonce;
+    if (!isOpen) return;
+    if (input && untracked(props.editor) && find.consumeFocus()) {
       input.focus();
     }
   });
@@ -117,52 +132,47 @@ export function EditorFindBar(props: {
   };
 
   return <If when={find.open() && !!props.editor()}>
-    <View testID="editor-find-bar" role="search" class="shrink-0 gap-1.5 border-t border-border bg-editor-statusbar px-2 py-1.5">
-      <DialogKeys dismiss={find.close} />
-      <View class="flex-row items-center gap-1">
-        <IconButton icon={find.showReplace() ? "down" : "chevron"}
-          label={find.showReplace() ? "Hide replace" : "Show replace"}
-          testID="editor-find-toggle-replace"
-          onPress={() => find.showReplace.update((v) => !v)} />
-        <Input ref={(ref) => inputRef.set(ref)} testID="editor-find-input"
-          accessibilityLabel="Find in file" placeholder="Find"
-          value={find.query()} onChange={({ value }) => find.query.set(value)}
-          onSubmit={() => step("findNext")}
-          class="h-(--height-control) min-w-0 flex-1 rounded-(--radius-control) border border-border bg-terminal-background px-2 text-(length:--text-body) text-foreground" />
+    <FloatingFindBar
+      paneWidth={props.paneWidth()}
+      maxWidth={token("width-editor-find")}
+      query={find.query()}
+      placeholder="Find in file"
+      accessibilityLabel="Find in file"
+      countText={countText()}
+      noMatches={!!find.query() && find.result().count === 0}
+      canNavigate={find.result().count > 0}
+      inputRef={(ref) => inputRef.set(ref)}
+      testIDs={editorFindTestIDs}
+      leading={<IconButton icon={find.showReplace() ? "down" : "chevron"}
+        label={find.showReplace() ? "Hide replace" : "Show replace"}
+        testID="editor-find-toggle-replace"
+        onPress={() => find.showReplace.update((v) => !v)} />}
+      options={<>
         <OptionToggle label="Match case" caption="Aa" testID="editor-find-case"
           pressed={find.caseSensitive()} onChange={(v) => find.caseSensitive.set(v)} />
         <OptionToggle label="Whole word" caption="W" testID="editor-find-word"
           pressed={find.wholeWord()} onChange={(v) => find.wholeWord.set(v)} />
         <OptionToggle label="Regular expression" caption=".*" testID="editor-find-regex"
           pressed={find.regex()} onChange={(v) => find.regex.set(v)} />
-        <If when={!!countText()}>
-          <Text testID="editor-find-count" class="shrink-0 px-1.5 tabular-nums"
-            style={{
-              fontFamily: monoFont(),
-              fontSize: token("text-caption"),
-              color: token(find.result().count === 0 ? "destructive" : "muted-foreground"),
-            }}>{countText()}</Text>
-        </If>
-        <IconButton icon="up" label="Previous match" testID="editor-find-prev"
-          disabled={find.result().count === 0} onPress={() => step("findPrevious")} />
-        <IconButton icon="down" label="Next match" testID="editor-find-next"
-          disabled={find.result().count === 0} onPress={() => step("findNext")} />
-        <IconButton icon="close" label="Close find" testID="editor-find-close" onPress={find.close} />
-      </View>
-      <If when={find.showReplace()}>
-        <View class="flex-row items-center gap-1">
+      </>}
+      extraRow={find.showReplace()
+        ? <View class="flex-row items-center gap-1">
           <View class="w-(--height-control) shrink-0" />
           <Input testID="editor-replace-input"
             accessibilityLabel="Replace with" placeholder="Replace"
             value={find.replacement()} onChange={({ value }) => find.replacement.set(value)}
             onSubmit={() => { if (!props.readOnly()) props.editor()?.replace(find.replacement()); }}
-            class="h-(--height-control) min-w-0 flex-1 rounded-(--radius-control) border border-border bg-terminal-background px-2 text-(length:--text-body) text-foreground" />
+            class="h-(--height-control) min-w-0 flex-1 rounded-(--radius-control) border border-border bg-search-field px-2 text-(length:--text-body) text-foreground"
+            style={{ fontFamily: interfaceFont() }} />
           <Action testID="editor-replace-one" disabled={props.readOnly() || find.result().count === 0}
             onPress={() => props.editor()?.replace(find.replacement())}>Replace</Action>
           <Action testID="editor-replace-all" disabled={props.readOnly() || find.result().count === 0}
             onPress={() => { void props.editor()?.replaceAll(find.replacement()); }}>All</Action>
         </View>
-      </If>
-    </View>
+        : null}
+      onQuery={(value) => find.query.set(value)}
+      onPrevious={() => step("findPrevious")}
+      onNext={() => step("findNext")}
+      onClose={find.close} />
   </If>;
 }

@@ -47,6 +47,11 @@ export interface FilesTransport {
   /** Absent in preview. The subscription watches nothing until `watchSet`. */
   watchOpen?: () => number;
   watchSet?: (id: number, root: string, directories: string[]) => Promise<WatchNote[]>;
-  watchPoll?: (id: number) => string[];
+  watchNext?: (id: number) => Promise<string[]>;
   watchClose?: (id: number) => void;
+  /** Open-file watch for live disk reload (relative to `root`, or absolute when `root` is empty). */
+  fileWatchOpen?: () => number;
+  fileWatchSet?: (id: number, root: string, paths: string[]) => Promise<void>;
+  fileWatchNext?: (id: number) => Promise<string[]>;
+  fileWatchClose?: (id: number) => void;
 }

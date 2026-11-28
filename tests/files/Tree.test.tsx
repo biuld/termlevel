@@ -46,9 +46,9 @@ test("a watch failure is a marker row on that folder and never collides with a f
 });
 
 test("expanded paths keep the newest ones when the cap is reached", () => {
-  const current = Array.from({ length: 64 }, (_, index) => `dir-${index}`);
+  const current = Array.from({ length: 128 }, (_, index) => `dir-${index}`);
   const next = rememberExpanded(current, [...current, "fresh"]);
-  expect(next).toHaveLength(64);
+  expect(next).toHaveLength(128);
   expect(next[0]).toBe("fresh");
-  expect(next.includes("dir-63")).toBe(false);
+  expect(next.includes("dir-127")).toBe(false);
 });

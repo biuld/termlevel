@@ -68,7 +68,7 @@ struct SearchResults {
 
 - The root is expanded from `~` and canonicalized. It must be an existing directory.
 - `ignore` supplies the walk, `.gitignore` / `.ignore` rules and hidden-file filtering. `.gitignore` applies inside a Git repository, matching `rg`; hidden entries are skipped unless requested, and `.git` is always skipped.
-- Files larger than 512 KiB are not scanned; that is the Files read limit, so a result could not open there anyway. Binary files (NUL) and lines that are not valid UTF-8 are skipped. Symbolic links are not followed.
+- Files larger than 2 MiB are not scanned; that is the Files read limit, so a result could not open there anyway. Binary files (NUL) and lines that are not valid UTF-8 are skipped. Symbolic links are not followed.
 - The matcher is ripgrep's `grep-regex` with fixed-string mode by default, line-oriented multi-line anchors, a 1 MiB program limit and a NUL ban. The searcher is `grep-searcher` with binary detection, line numbers and no BOM transcoding.
 - Columns and ranges are converted from match byte offsets to UTF-16 units. The Files editor's reveal path uses JS string units, so CJK and emoji before a match stay aligned.
 - Long lines keep a 240-unit window around the first match and mark the cut with `…`; ranges are relative to the returned text.
@@ -85,7 +85,7 @@ An output result carries an opaque ID and its session ID. Rust maps the ID to a 
 
 | Bound | Value |
 |---|---|
-| Scanned file size | 512 KiB |
+| Scanned file size | 2 MiB |
 | Matching lines | 200 |
 | Files with matches | 100 |
 | Filesystem entries visited | 50,000 |

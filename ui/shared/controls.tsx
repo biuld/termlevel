@@ -68,6 +68,9 @@ export const fieldClass = "h-(--height-input) rounded-(--radius-control) border 
 /** Shared resize handle styling across sidebar, files, and Git panels. */
 export const resizeHandleClass = "bg-transparent group-hover:bg-sidebar-border group-active:bg-ring";
 
+/** Resize handle with a persistent 1 px divider between same-surface split panes. */
+export const splitHandleClass = "bg-border group-hover:bg-sidebar-border group-active:bg-ring";
+
 /** Shared floating overlay surface styling. */
 export const overlaySurfaceClass = "overflow-hidden rounded-(--radius-overlay) border border-border bg-popover";
 
