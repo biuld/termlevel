@@ -4,11 +4,12 @@
 use super::WorkspaceHost;
 use crate::{
     git_discovery::{self, GitDiscovery},
-    search::{Search, SearchOptions},
+    search::{PathSearchOptions, Search, SearchOptions},
 };
 use std::{pin::Pin, sync::Arc};
 use termlevel_protocol::pb::{
-    ContextRoot, Empty, FileSearchMatch, FileSearchRange, FileSearchRequest, FileSearchResults,
+    ContextRoot, Empty, FilePathMatch, FilePathSearchRequest, FilePathSearchResults,
+    FileSearchChunk, FileSearchMatch, FileSearchRange, FileSearchRequest, FileSearchResults,
     GitDiscoveryPollRequest, GitDiscoveryStartRequest, GitDiscoveryUpdateRequest,
     GitDiscoveryWatchRequest, Repositories, Repository, U32Value, WorkspaceClientAttached,
     file_search_service_server::FileSearchService,
@@ -185,6 +186,38 @@ impl GitDiscoveryService for GitDiscoverySvc {
     }
 }
 
+fn to_pb_search_match(m: crate::search::SearchMatch) -> FileSearchMatch {
+    FileSearchMatch {
+        path: m.path,
+        line: m.line,
+        column: m.column,
+        text: m.text,
+        ranges: m
+            .ranges
+            .into_iter()
+            .map(|r| FileSearchRange {
+                start: r.start,
+                end: r.end,
+            })
+            .collect(),
+    }
+}
+
+fn from_pb_search_options(
+    opts: Option<termlevel_protocol::pb::FileSearchOptions>,
+) -> SearchOptions {
+    let opts = opts.unwrap_or_default();
+    SearchOptions {
+        regex: opts.regex,
+        case_sensitive: opts.case_sensitive,
+        whole_word: opts.whole_word,
+        include_hidden: opts.include_hidden,
+        include_ignored: opts.include_ignored,
+        include_globs: opts.include_globs,
+        exclude_globs: opts.exclude_globs,
+    }
+}
+
 #[tonic::async_trait]
 impl FileSearchService for FileSearchSvc {
     async fn query(
@@ -192,29 +225,76 @@ impl FileSearchService for FileSearchSvc {
         req: Request<FileSearchRequest>,
     ) -> Result<Response<FileSearchResults>, Status> {
         let req = req.into_inner();
-        let opts = req.options.unwrap_or_default();
-        let results = Search::query(
-            req.root,
-            req.query,
-            SearchOptions {
-                regex: opts.regex,
-                case_sensitive: opts.case_sensitive,
-                whole_word: opts.whole_word,
-                include_hidden: opts.include_hidden,
-                include_ignored: opts.include_ignored,
-            },
-        )
-        .await
-        .map_err(Status::failed_precondition)?;
+        let results = Search::query(req.root, req.query, from_pb_search_options(req.options))
+            .await
+            .map_err(Status::failed_precondition)?;
         Ok(Response::new(FileSearchResults {
             matches: results
                 .matches
                 .into_iter()
-                .map(|m| FileSearchMatch {
+                .map(to_pb_search_match)
+                .collect(),
+            files: results.files,
+            truncated: results.truncated,
+            timed_out: results.timed_out,
+        }))
+    }
+
+    type QueryStreamStream = Pin<Box<dyn Stream<Item = Result<FileSearchChunk, Status>> + Send>>;
+
+    async fn query_stream(
+        &self,
+        req: Request<FileSearchRequest>,
+    ) -> Result<Response<Self::QueryStreamStream>, Status> {
+        let req = req.into_inner();
+        let mut rx = Search::query_stream(req.root, req.query, from_pb_search_options(req.options));
+        let (tx, out_rx) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(item) = rx.recv().await {
+                let mapped = match item {
+                    Ok(chunk) => Ok(FileSearchChunk {
+                        matches: chunk.matches.into_iter().map(to_pb_search_match).collect(),
+                        done: chunk.done,
+                        files: chunk.files,
+                        truncated: chunk.truncated,
+                        timed_out: chunk.timed_out,
+                    }),
+                    Err(error) => Err(Status::failed_precondition(error)),
+                };
+                if tx.send(mapped).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Response::new(Box::pin(UnboundedReceiverStream::new(
+            out_rx,
+        ))))
+    }
+
+    async fn query_paths(
+        &self,
+        req: Request<FilePathSearchRequest>,
+    ) -> Result<Response<FilePathSearchResults>, Status> {
+        let req = req.into_inner();
+        let opts = req.options.unwrap_or_default();
+        let results = Search::query_paths(
+            req.root,
+            req.query,
+            PathSearchOptions {
+                include_hidden: opts.include_hidden,
+                include_ignored: opts.include_ignored,
+                limit: opts.limit,
+            },
+        )
+        .await
+        .map_err(Status::failed_precondition)?;
+        Ok(Response::new(FilePathSearchResults {
+            matches: results
+                .matches
+                .into_iter()
+                .map(|m| FilePathMatch {
                     path: m.path,
-                    line: m.line,
-                    column: m.column,
-                    text: m.text,
+                    score: m.score,
                     ranges: m
                         .ranges
                         .into_iter()
@@ -225,7 +305,7 @@ impl FileSearchService for FileSearchSvc {
                         .collect(),
                 })
                 .collect(),
-            files: results.files,
+            scanned: results.scanned,
             truncated: results.truncated,
             timed_out: results.timed_out,
         }))

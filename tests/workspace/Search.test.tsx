@@ -132,3 +132,20 @@ test("terminal search tooltips only show single-line runtime details without dup
     app.dispose();
   }
 });
+
+test("file name search finds files by path and opens the editor", async () => {
+  const app = await open("./fixtures/SearchApp.tsx", options);
+  try {
+    await openSearch(app);
+    await app.type("id:search-files-query", "main");
+    await app.waitFor("id:search-path-0");
+    await app.waitFor("text:1 file name · termlevel");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:files-view");
+    await app.waitFor("id:files-editor");
+    expect(app.texts()).toContain("src/main.ts");
+    expect(app.shows("id:search-panel")).toBe(false);
+  } finally {
+    app.dispose();
+  }
+});

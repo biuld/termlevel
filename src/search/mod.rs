@@ -7,9 +7,9 @@ pub(crate) mod types;
 use crate::core_client::workspace::search as rpc;
 use nsh_core::prelude::*;
 
-pub use types::{SearchOptions, SearchResults};
+pub use types::{PathSearchOptions, PathSearchResults, SearchOptions, SearchResults};
 
-/// Workspace text search backed by `termleveld`.
+/// Workspace text and path search backed by `termleveld`.
 #[module]
 pub struct Search;
 
@@ -24,5 +24,15 @@ impl Search {
         host_id: Option<String>,
     ) -> Result<SearchResults, String> {
         rpc::query(root, query, options, host_id).await
+    }
+
+    /// Fuzzy-search file paths under `root` respecting `.gitignore` rules.
+    pub async fn query_paths(
+        root: String,
+        query: String,
+        options: PathSearchOptions,
+        host_id: Option<String>,
+    ) -> Result<PathSearchResults, String> {
+        rpc::query_paths(root, query, options, host_id).await
     }
 }

@@ -273,6 +273,8 @@ async fn daemon_hosts_files_watch_search_git_and_cleans_up_on_disconnect() {
                 whole_word: false,
                 include_hidden: false,
                 include_ignored: false,
+                include_globs: vec![],
+                exclude_globs: vec![],
             }),
         })
         .await
@@ -280,6 +282,21 @@ async fn daemon_hosts_files_watch_search_git_and_cleans_up_on_disconnect() {
         .into_inner();
     assert_eq!(results.matches.len(), 1);
     assert_eq!(results.matches[0].path, "added.txt");
+
+    let path_results = search
+        .query_paths(termlevel_protocol::pb::FilePathSearchRequest {
+            root: root.clone(),
+            query: "add".into(),
+            options: Some(termlevel_protocol::pb::FilePathSearchOptions {
+                include_hidden: false,
+                include_ignored: false,
+                limit: 10,
+            }),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(path_results.matches.iter().any(|m| m.path == "added.txt"));
 
     // 4. Initialize a real Git repo and test GitService, GitOpsService, GitDiscoveryService,
     //    and automatic cleanup when WorkspaceLifecycleService.Attach disconnects.

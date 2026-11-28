@@ -6,6 +6,7 @@ export function createNativeSearch(hostId?: string | null): SearchTransport {
   const host = hostId && hostId !== "local" ? hostId : null;
   return {
     query: (root, query, options) => Search.query(root, query, options, host),
+    queryPaths: (root, query, options) => Search.queryPaths(root, query, options, host),
   };
 }
 

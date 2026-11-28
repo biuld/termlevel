@@ -11,10 +11,10 @@ use std::{
 };
 
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch};
-use ignore::WalkBuilder;
+use ignore::{WalkBuilder, overrides::OverrideBuilder};
 
 use super::matcher;
-use super::types::{SearchMatch, SearchOptions, SearchResults};
+use super::types::{SearchMatch, SearchOptions, SearchResults, SearchStreamChunk};
 
 /// The Files view cannot open a larger file, so a result in one could not open.
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
@@ -42,14 +42,40 @@ pub(crate) fn search_with_cancel(
     options: SearchOptions,
     cancel: Arc<AtomicBool>,
 ) -> Result<SearchResults, String> {
+    let mut all_matches = Vec::new();
+    let final_chunk = search_streaming(root, query, options, cancel, |mut batch| {
+        all_matches.append(&mut batch);
+        true
+    })?;
+    all_matches.sort_by(|a, b| {
+        a.path
+            .cmp(&b.path)
+            .then(a.line.cmp(&b.line))
+            .then(a.column.cmp(&b.column))
+    });
+    Ok(SearchResults {
+        matches: all_matches,
+        files: final_chunk.files,
+        truncated: final_chunk.truncated,
+        timed_out: final_chunk.timed_out,
+    })
+}
+
+pub(crate) fn search_streaming(
+    root: &str,
+    query: &str,
+    options: SearchOptions,
+    cancel: Arc<AtomicBool>,
+    mut emit: impl FnMut(Vec<SearchMatch>) -> bool,
+) -> Result<SearchStreamChunk, String> {
     if query.trim().is_empty() {
-        return Ok(empty());
+        return Ok(done_chunk(0, false, false));
     }
     if query.chars().count() > MAX_QUERY_CHARS {
         return Err("The search text is too long.".into());
     }
     if cancel.load(Ordering::Acquire) {
-        return Ok(empty());
+        return Ok(done_chunk(0, false, false));
     }
     let root = root_path(root)?;
     let matcher = matcher::build(query, &options)?;
@@ -65,7 +91,7 @@ pub(crate) fn search_with_cancel(
         cancel,
         deadline: Instant::now() + TIMEOUT,
         path: String::new(),
-        matches: Vec::new(),
+        emitted_matches: 0,
         file: Vec::new(),
         files: 0,
         binary: false,
@@ -86,6 +112,34 @@ pub(crate) fn search_with_cancel(
     }
     if options.include_hidden {
         walker.filter_entry(|entry| entry.file_name() != OsStr::new(".git"));
+    }
+    if !options.include_globs.is_empty() || !options.exclude_globs.is_empty() {
+        let mut overrides = OverrideBuilder::new(&root);
+        for glob in &options.include_globs {
+            let trimmed = glob.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if trimmed.starts_with('!') {
+                return Err("Include globs must not start with '!'.".into());
+            }
+            overrides
+                .add(trimmed)
+                .map_err(|e| format!("Invalid include glob `{trimmed}`: {e}"))?;
+        }
+        for glob in &options.exclude_globs {
+            let trimmed = glob.trim().trim_start_matches('!');
+            if trimmed.is_empty() {
+                continue;
+            }
+            overrides
+                .add(&format!("!{trimmed}"))
+                .map_err(|e| format!("Invalid exclude glob `{trimmed}`: {e}"))?;
+        }
+        let built = overrides
+            .build()
+            .map_err(|e| format!("Invalid search glob overrides: {e}"))?;
+        walker.overrides(built);
     }
     let mut scanned = 0usize;
     for entry in walker.build() {
@@ -119,32 +173,30 @@ pub(crate) fn search_with_cancel(
             continue;
         }
         collector.files += 1;
-        collector.matches.append(&mut collector.file);
-        if collector.matches.len() >= MAX_MATCHES || collector.files >= MAX_FILES {
+        let batch = std::mem::take(&mut collector.file);
+        collector.emitted_matches += batch.len();
+        if !emit(batch) {
+            break;
+        }
+        if collector.emitted_matches >= MAX_MATCHES || collector.files >= MAX_FILES {
             collector.truncated = true;
             break;
         }
     }
-    collector.matches.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then(a.line.cmp(&b.line))
-            .then(a.column.cmp(&b.column))
-    });
-    Ok(SearchResults {
-        matches: collector.matches,
-        files: collector.files,
-        truncated: collector.truncated,
-        timed_out: collector.timed_out,
-    })
+    Ok(done_chunk(
+        collector.files,
+        collector.truncated,
+        collector.timed_out,
+    ))
 }
 
-fn empty() -> SearchResults {
-    SearchResults {
+fn done_chunk(files: u32, truncated: bool, timed_out: bool) -> SearchStreamChunk {
+    SearchStreamChunk {
         matches: Vec::new(),
-        files: 0,
-        truncated: false,
-        timed_out: false,
+        done: true,
+        files,
+        truncated,
+        timed_out,
     }
 }
 
@@ -161,7 +213,7 @@ struct Collector<'m> {
     cancel: Arc<AtomicBool>,
     deadline: Instant,
     path: String,
-    matches: Vec<SearchMatch>,
+    emitted_matches: usize,
     file: Vec<SearchMatch>,
     files: u32,
     binary: bool,
@@ -211,7 +263,7 @@ impl Sink for Collector<'_> {
             text: line.text,
             ranges: line.ranges,
         });
-        if self.matches.len() + self.file.len() >= MAX_MATCHES {
+        if self.emitted_matches + self.file.len() >= MAX_MATCHES {
             self.truncated = true;
             return Ok(false);
         }

@@ -13,6 +13,10 @@ pub struct SearchOptions {
     pub include_hidden: bool,
     /// Include files and directories `.gitignore` and `.ignore` exclude.
     pub include_ignored: bool,
+    /// Optional gitignore-style include glob patterns.
+    pub include_globs: Option<Vec<String>>,
+    /// Optional gitignore-style exclude glob patterns.
+    pub exclude_globs: Option<Vec<String>>,
 }
 
 /// One match inside a result line, in UTF-16 units of `text`.
@@ -46,5 +50,33 @@ pub struct SearchResults {
     /// More matches, files or scanned files existed than this result keeps.
     pub truncated: bool,
     /// The scan stopped at its time limit.
+    pub timed_out: bool,
+}
+
+/// Options for fuzzy file path search.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct PathSearchOptions {
+    pub include_hidden: bool,
+    pub include_ignored: bool,
+    pub limit: Option<u32>,
+}
+
+/// One fuzzy-matched file path.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct PathMatch {
+    /// Path relative to the group directory.
+    pub path: String,
+    /// Higher score ranks earlier.
+    pub score: u32,
+    /// Highlight ranges in UTF-16 units of `path`.
+    pub ranges: Vec<SearchRange>,
+}
+
+/// Bounded fuzzy path search result.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct PathSearchResults {
+    pub matches: Vec<PathMatch>,
+    pub scanned: u32,
+    pub truncated: bool,
     pub timed_out: bool,
 }

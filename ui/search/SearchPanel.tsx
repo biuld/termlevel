@@ -8,7 +8,7 @@ import type { OutputTransport, SearchOptions, SearchTransport, TerminalHit } fro
 import { createQueryLane } from "./query-lane";
 import { groupBy, previewRows, type Row, type Scope } from "./rows";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
-import { FileResultRow, OutputResultRow, ResultSection, TerminalResultRow } from "./result-rows";
+import { FileResultRow, OutputResultRow, PathResultRow, ResultSection, TerminalResultRow } from "./result-rows";
 
 const ALL_LIMIT = 4;
 
@@ -46,6 +46,7 @@ export function SearchPanel(props: {
   cleanup(() => { disposed = true; });
 
   const fileSearch = () => !!props.groupId && !!props.transport && !!props.root;
+  const pathSearch = () => fileSearch() && !!props.transport?.queryPaths;
   const fileScope = computed(() => scope() === "all" || scope() === "files");
   const outputScope = computed(() => scope() === "all" || scope() === "output");
   const fileNote = () => props.groupId ? "File contents are unavailable in preview." : "Select a group to search file contents.";
@@ -56,6 +57,18 @@ export function SearchPanel(props: {
     const flags = options();
     if (!text.trim() || !fileScope() || !fileSearch() || !transport) return;
     return () => transport.query(root, text, flags);
+  });
+  const pathHits = createQueryLane(() => {
+    const text = query();
+    const queryPaths = props.transport?.queryPaths;
+    const root = props.root;
+    const flags = options();
+    if (!text.trim() || !fileScope() || !pathSearch() || !queryPaths) return;
+    return () => queryPaths(root, text, {
+      includeHidden: flags.includeHidden,
+      includeIgnored: flags.includeIgnored,
+      limit: 50,
+    });
   });
   const output = createQueryLane(() => {
     const text = query().trim();
@@ -93,6 +106,20 @@ export function SearchPanel(props: {
       }
       for (const { hit, terminal } of shown) all.push({ kind: "output", id: `output:${hit.id}`, hit, terminal });
       if (shown.length < hits.length) more("output", "Show more output matches");
+    }
+
+    if (typed && fileScope() && pathSearch()) {
+      const hits = pathHits.result()?.matches ?? [];
+      const shown = mixed ? hits.slice(0, ALL_LIMIT) : hits;
+      if (shown.length || pathHits.error()) {
+        const note = pathHits.error() || String(shown.length);
+        header("paths", `File names · ${props.groupTitle}`, note);
+      }
+      for (let index = 0; index < shown.length; index++) {
+        const match = shown[index];
+        all.push({ kind: "path", id: `pathhit:${match.path}`, match, index });
+      }
+      if (shown.length < hits.length) more("files", "Show more file names");
     }
 
     if (typed && fileScope() && fileSearch()) {
@@ -139,6 +166,7 @@ export function SearchPanel(props: {
     if (!row || row.kind === "header" || opening()) return;
     openError.set("");
     if (row.kind === "terminal") props.openTerminal(row.hit.id);
+    else if (row.kind === "path") props.openResult(row.match.path, 1, 1);
     else if (row.kind === "file") props.openResult(row.match.path, row.match.line, row.match.column);
     else if (row.kind === "more") chooseScope(row.scope);
     else if (props.output) {
@@ -183,19 +211,22 @@ export function SearchPanel(props: {
       return fileSearch() ? `Search ${sources}.${groupSuffix()}` : `Search terminals${props.output ? " and output" : ""}. ${fileNote()}`;
     }
     const fileResults = file.result();
+    const pathResults = pathHits.result();
     const outputResults = output.result();
     const tabs = terminals().length;
+    const pathCount = pathResults?.matches.length ?? 0;
     const files = fileResults?.matches.length ?? 0;
     const hits = outputHits().length;
     const parts: string[] = [];
     if (tabs) parts.push(`${tabs} ${tabs === 1 ? "terminal" : "terminals"}`);
+    if (pathCount) parts.push(`${pathCount} ${pathCount === 1 ? "file name" : "file names"}`);
     if (files && fileResults) parts.push(`${files} ${files === 1 ? "match" : "matches"} in ${fileResults.files} ${fileResults.files === 1 ? "file" : "files"}`);
     if (hits) parts.push(`${hits} output ${hits === 1 ? "match" : "matches"}`);
     if (fileResults?.timedOut) parts.push("File scan stopped after 3 s");
     else if (fileResults?.truncated) parts.push("File results limited");
     if (outputResults?.partial) parts.push("Output scan limited");
     if (parts.length) return parts.join(" · ") + groupSuffix();
-    if (file.pending() || output.pending() || file.error() || output.error()) return "";
+    if (file.pending() || pathHits.pending() || output.pending() || file.error() || pathHits.error() || output.error()) return "";
     if (scope() === "terminals") return "No terminals.";
     if (scope() === "output") return "No matches in terminal buffers.";
     if (scope() === "files" && !fileSearch()) return fileNote();
@@ -232,6 +263,7 @@ export function SearchPanel(props: {
   const renderRow = (item: () => Row) => {
     const header = () => { const current = item(); return current.kind === "header" ? current : undefined; };
     const terminal = () => { const current = item(); return current.kind === "terminal" ? current : undefined; };
+    const pathItem = () => { const current = item(); return current.kind === "path" ? current : undefined; };
     const fileItem = () => { const current = item(); return current.kind === "file" ? current : undefined; };
     const outputItem = () => { const current = item(); return current.kind === "output" ? current : undefined; };
     const more = () => { const current = item(); return current.kind === "more" ? current : undefined; };
@@ -245,6 +277,9 @@ export function SearchPanel(props: {
       <If when={terminal()}>{(value) =>
         <TerminalResultRow hit={value().hit} active={active()} query={query()}
           indicator={props.indicator} open={activate} />
+      }</If>
+      <If when={pathItem()}>{(value) =>
+        <PathResultRow match={value().match} index={value().index} active={active()} open={activate} />
       }</If>
       <If when={fileItem()}>{(value) =>
         <FileResultRow match={value().match} index={value().index}

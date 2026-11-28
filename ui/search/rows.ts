@@ -1,9 +1,10 @@
-import type { OutputMatch, SearchMatch, TerminalHit } from "./types";
+import type { OutputMatch, PathMatch, SearchMatch, TerminalHit } from "./types";
 
 export type Scope = "all" | "terminals" | "files" | "output";
 export type Row =
   | { kind: "header"; id: string; label: string; note: string }
   | { kind: "terminal"; id: string; hit: TerminalHit }
+  | { kind: "path"; id: string; match: PathMatch; index: number }
   | { kind: "file"; id: string; match: SearchMatch; index: number; grouped: boolean }
   | { kind: "output"; id: string; hit: OutputMatch; terminal: TerminalHit }
   | { kind: "more"; id: string; scope: Exclude<Scope, "all">; label: string };

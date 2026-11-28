@@ -53,4 +53,15 @@ export const searchFixture: SearchTransport = {
       ? { matches: [hits[0]], files: 1, truncated: false, timedOut: false }
       : { matches: hits, files: 2, truncated: false, timedOut: false };
   },
+  queryPaths: async (_root, query) => {
+    const q = query.trim().toLowerCase();
+    const candidates = ["src/main.ts", "src/other.ts", "README.md"];
+    const matches = candidates
+      .filter((path) => path.toLowerCase().includes(q))
+      .map((path, idx) => {
+        const start = path.toLowerCase().indexOf(q);
+        return { path, score: 200 - idx, ranges: [{ start, end: start + q.length }] };
+      });
+    return { matches, scanned: candidates.length, truncated: false, timedOut: false };
+  },
 };

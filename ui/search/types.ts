@@ -1,11 +1,18 @@
-import type { SearchOptions, SearchResults, TerminalStatusInfo } from "termlevel/native";
+import type {
+  PathMatch, PathSearchOptions, PathSearchResults,
+  SearchOptions, SearchResults, TerminalStatusInfo,
+} from "termlevel/native";
 import type { GroupColor } from "../shared/theme";
 
-export type { SearchMatch, SearchOptions, SearchRange, SearchResults } from "termlevel/native";
+export type {
+  PathMatch, PathSearchOptions, PathSearchResults,
+  SearchMatch, SearchOptions, SearchRange, SearchResults,
+} from "termlevel/native";
 
-/** Text search for the search panel. Preview and tests supply a fixture. */
+/** Text and path search for the search panel. Preview and tests supply a fixture. */
 export interface SearchTransport {
   query(root: string, query: string, options: SearchOptions): Promise<SearchResults>;
+  queryPaths?(root: string, query: string, options: PathSearchOptions): Promise<PathSearchResults>;
 }
 
 /** One open terminal in the Search Everywhere result list. */

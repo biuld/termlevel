@@ -468,7 +468,7 @@ service GitDiscoveryService {
   rpc Cancel(U32Value) returns (Empty);
 }
 
-// ---------- File Text Search ----------
+// ---------- File Text & Path Search ----------
 
 message FileSearchOptions {
   bool regex = 1;
@@ -476,6 +476,8 @@ message FileSearchOptions {
   bool whole_word = 3;
   bool include_hidden = 4;
   bool include_ignored = 5;
+  repeated string include_globs = 6;
+  repeated string exclude_globs = 7;
 }
 
 message FileSearchRequest {
@@ -504,6 +506,41 @@ message FileSearchResults {
   bool timed_out = 4;
 }
 
+message FileSearchChunk {
+  repeated FileSearchMatch matches = 1;
+  bool done = 2;
+  uint32 files = 3;
+  bool truncated = 4;
+  bool timed_out = 5;
+}
+
+message FilePathSearchOptions {
+  bool include_hidden = 1;
+  bool include_ignored = 2;
+  uint32 limit = 3;
+}
+
+message FilePathSearchRequest {
+  string root = 1;
+  string query = 2;
+  FilePathSearchOptions options = 3;
+}
+
+message FilePathMatch {
+  string path = 1;
+  uint32 score = 2;
+  repeated FileSearchRange ranges = 3;
+}
+
+message FilePathSearchResults {
+  repeated FilePathMatch matches = 1;
+  uint32 scanned = 2;
+  bool truncated = 3;
+  bool timed_out = 4;
+}
+
 service FileSearchService {
   rpc Query(FileSearchRequest) returns (FileSearchResults);
+  rpc QueryStream(FileSearchRequest) returns (stream FileSearchChunk);
+  rpc QueryPaths(FilePathSearchRequest) returns (FilePathSearchResults);
 }

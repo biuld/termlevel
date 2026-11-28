@@ -7,7 +7,7 @@ import { MaterialFileIcon } from "../shared/material-icons";
 import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../shared/TerminalStatusIcon";
 import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
-import type { OutputMatch, SearchMatch, SearchRange, TerminalHit } from "./types";
+import type { OutputMatch, PathMatch, SearchMatch, SearchRange, TerminalHit } from "./types";
 
 export function ResultSection(props: { label: string; note: string; filePath?: string }) {
   return <View class="h-(--height-control) flex-row items-center gap-2 px-3">
@@ -165,6 +165,31 @@ export function FileResultRow(props: { match: SearchMatch; index: number; groupe
     ranges={props.match.ranges.map(({ start, end }) => ({
       start: Math.max(0, start - lead()), end: Math.max(0, end - lead()),
     })).filter(({ start, end }) => end > 0 && start < props.match.text.trim().length)} />;
+}
+
+export function PathResultRow(props: { match: PathMatch; index: number; active: boolean; open: () => void }) {
+  const cut = () => props.match.path.lastIndexOf("/");
+  const nameStart = () => cut() + 1;
+  const name = () => props.match.path.slice(nameStart());
+  const directory = () => props.match.path.slice(0, Math.max(0, cut()));
+  const nameRanges = () => props.match.ranges
+    .map(({ start, end }) => ({ start: Math.max(0, start - nameStart()), end: Math.max(0, end - nameStart()) }))
+    .filter(({ start, end }) => end > start && start < name().length);
+  const dirRanges = () => props.match.ranges
+    .map(({ start, end }) => ({ start, end: Math.min(end, Math.max(0, cut())) }))
+    .filter(({ start, end }) => end > start);
+  return <ResultButton testID={`search-path-${props.index}`} open={props.open} active={props.active}
+    label={props.match.path}>
+    <ResultIconTile>
+      <MaterialFileIcon path={props.match.path} size={16} />
+    </ResultIconTile>
+    <View class="min-w-0 flex-1 flex-col gap-0.5">
+      <Type role="body" class="font-semibold" lines={1}>{highlight(name(), nameRanges())}</Type>
+      <If when={!!directory()}>
+        <Type role="caption" lines={1} overflow="ellipsis-middle">{highlight(directory(), dirRanges())}</Type>
+      </If>
+    </View>
+  </ResultButton>;
 }
 
 export function OutputResultRow(props: { hit: OutputMatch; terminal: TerminalHit; active: boolean; open: () => void }) {

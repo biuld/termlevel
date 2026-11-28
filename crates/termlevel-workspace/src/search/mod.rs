@@ -5,6 +5,7 @@
 //! containment when it reads them.
 
 mod matcher;
+pub(crate) mod paths;
 pub mod types;
 mod walk;
 
@@ -16,12 +17,18 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use tokio::sync::mpsc;
+
 use crate::admission::Pool;
 
-pub use types::{SearchMatch, SearchOptions, SearchRange, SearchResults};
+pub use types::{
+    PathMatch, PathSearchOptions, PathSearchResults, SearchMatch, SearchOptions, SearchRange,
+    SearchResults, SearchStreamChunk,
+};
 
 const SLOTS: usize = 2;
 static POOL: Pool = Pool::new(SLOTS);
+static PATH_POOL: Pool = Pool::new(SLOTS);
 
 struct CancelOnDrop(Arc<AtomicBool>);
 
@@ -31,10 +38,11 @@ impl Drop for CancelOnDrop {
     }
 }
 
-async fn off_thread<T: Send + 'static>(
+async fn run_on<T: Send + 'static>(
+    pool: &'static Pool,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    let permit = POOL.acquire().await;
+    let permit = pool.acquire().await;
     match crate::runtime::spawn_blocking(move || {
         let _permit = permit;
         work()
@@ -46,7 +54,7 @@ async fn off_thread<T: Send + 'static>(
     }
 }
 
-/// Workspace text search.
+/// Workspace text and path search.
 pub struct Search;
 
 impl Search {
@@ -62,6 +70,69 @@ impl Search {
     ) -> Result<SearchResults, String> {
         let cancel = Arc::new(AtomicBool::new(false));
         let _guard = CancelOnDrop(Arc::clone(&cancel));
-        off_thread(move || walk::search_with_cancel(&root, &query, options, cancel)).await
+        run_on(&POOL, move || {
+            walk::search_with_cancel(&root, &query, options, cancel)
+        })
+        .await
+    }
+
+    /// Streams file content matches incrementally as files are scanned.
+    /// Dropping the returned receiver cancels the underlying walk promptly.
+    pub fn query_stream(
+        root: String,
+        query: String,
+        options: SearchOptions,
+    ) -> mpsc::UnboundedReceiver<Result<SearchStreamChunk, String>> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let task_cancel = Arc::clone(&cancel);
+        crate::runtime::runtime().spawn(async move {
+            let permit = POOL.acquire().await;
+            if tx.is_closed() {
+                task_cancel.store(true, Ordering::Release);
+                return;
+            }
+            let _ = crate::runtime::spawn_blocking(move || {
+                let _permit = permit;
+                let tx_chunk = tx.clone();
+                let res = walk::search_streaming(
+                    &root,
+                    &query,
+                    options,
+                    Arc::clone(&task_cancel),
+                    move |batch| {
+                        let chunk = SearchStreamChunk {
+                            matches: batch,
+                            done: false,
+                            files: 0,
+                            truncated: false,
+                            timed_out: false,
+                        };
+                        if tx_chunk.send(Ok(chunk)).is_err() {
+                            task_cancel.store(true, Ordering::Release);
+                            return false;
+                        }
+                        true
+                    },
+                );
+                let _ = tx.send(res);
+            })
+            .await;
+        });
+        rx
+    }
+
+    /// Fuzzy-search file paths under `root` respecting `.gitignore` rules.
+    pub async fn query_paths(
+        root: String,
+        query: String,
+        options: PathSearchOptions,
+    ) -> Result<PathSearchResults, String> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let _guard = CancelOnDrop(Arc::clone(&cancel));
+        run_on(&PATH_POOL, move || {
+            paths::query_paths_with_cancel(&root, &query, options, cancel)
+        })
+        .await
     }
 }

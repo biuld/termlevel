@@ -32,13 +32,7 @@ impl Drop for TempDir {
 }
 
 fn options() -> SearchOptions {
-    SearchOptions {
-        regex: false,
-        case_sensitive: false,
-        whole_word: false,
-        include_hidden: false,
-        include_ignored: false,
-    }
+    SearchOptions::default()
 }
 
 fn run(dir: &TempDir, query: &str, options: SearchOptions) -> Result<SearchResults, String> {
@@ -263,4 +257,107 @@ fn per_request_cancel_flag_stops_search() {
         .unwrap();
     assert!(res.matches.is_empty());
     assert_eq!(res.files, 0);
+}
+
+#[test]
+fn include_and_exclude_globs_filter_content_search() {
+    let dir = TempDir::new();
+    fs::create_dir_all(dir.path().join("src")).unwrap();
+    fs::create_dir_all(dir.path().join("dist")).unwrap();
+    fs::write(dir.path().join("src/app.rs"), "target_token\n").unwrap();
+    fs::write(dir.path().join("src/app.ts"), "target_token\n").unwrap();
+    fs::write(dir.path().join("dist/app.rs"), "target_token\n").unwrap();
+
+    let only_rs = run(
+        &dir,
+        "target_token",
+        SearchOptions {
+            include_globs: vec!["*.rs".into()],
+            exclude_globs: vec!["dist/**".into()],
+            ..options()
+        },
+    )
+    .unwrap();
+    assert_eq!(paths(&only_rs), ["src/app.rs"]);
+
+    let invalid = run(
+        &dir,
+        "target_token",
+        SearchOptions {
+            include_globs: vec!["!nope".into()],
+            ..options()
+        },
+    );
+    assert!(invalid.is_err());
+}
+
+#[test]
+fn query_stream_delivers_batches_and_done_summary() {
+    let dir = TempDir::new();
+    fs::write(dir.path().join("a.txt"), "stream_hit\n").unwrap();
+    fs::write(dir.path().join("b.txt"), "stream_hit\nstream_hit\n").unwrap();
+
+    let (batches, summary) = crate::runtime::runtime().block_on(async {
+        let mut rx = super::Search::query_stream(
+            dir.path().to_string_lossy().into_owned(),
+            "stream_hit".into(),
+            options(),
+        );
+        let mut matches = Vec::new();
+        let mut done = None;
+        while let Some(item) = rx.recv().await {
+            let chunk = item.unwrap();
+            if chunk.done {
+                done = Some(chunk);
+            } else {
+                matches.extend(chunk.matches);
+            }
+        }
+        (matches, done.expect("final summary chunk"))
+    });
+    assert_eq!(batches.len(), 3);
+    assert_eq!(summary.files, 2);
+    assert!(!summary.truncated);
+    assert!(!summary.timed_out);
+}
+
+#[test]
+fn fuzzy_path_search_ranks_basename_and_respects_gitignore_and_utf16() {
+    let dir = TempDir::new();
+    fs::create_dir_all(dir.path().join("src/ui")).unwrap();
+    fs::create_dir_all(dir.path().join("ignored")).unwrap();
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    fs::write(dir.path().join(".gitignore"), "ignored/\n").unwrap();
+    fs::write(dir.path().join("ignored/SearchPanel.tsx"), "").unwrap();
+    fs::write(dir.path().join("src/ui/SearchPanel.tsx"), "").unwrap();
+    fs::write(dir.path().join("src/search_panel_helper.ts"), "").unwrap();
+    fs::write(dir.path().join("src/名字_panel.ts"), "").unwrap();
+
+    let root = dir.path().to_string_lossy().into_owned();
+    let res = crate::runtime::runtime()
+        .block_on(super::Search::query_paths(
+            root.clone(),
+            "sp".into(),
+            super::PathSearchOptions::default(),
+        ))
+        .unwrap();
+    let hit_paths: Vec<&str> = res.matches.iter().map(|m| m.path.as_str()).collect();
+    assert!(!hit_paths.contains(&"ignored/SearchPanel.tsx"));
+    assert_eq!(hit_paths[0], "src/ui/SearchPanel.tsx");
+    assert!(hit_paths.contains(&"src/search_panel_helper.ts"));
+
+    let unicode = crate::runtime::runtime()
+        .block_on(super::Search::query_paths(
+            root,
+            "panel".into(),
+            super::PathSearchOptions::default(),
+        ))
+        .unwrap();
+    let cjk = unicode
+        .matches
+        .iter()
+        .find(|m| m.path == "src/名字_panel.ts")
+        .expect("unicode path matched");
+    // "src/" (4) + "名字" (2 UTF-16 units) + "_" (1) = 7
+    assert_eq!(cjk.ranges, vec![SearchRange { start: 7, end: 12 }]);
 }
