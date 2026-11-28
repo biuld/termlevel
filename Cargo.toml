@@ -11,6 +11,7 @@ members = [
     "crates/ghostty-vt",
     "crates/termlevel-protocol",
     "crates/termlevel-core",
+    "crates/termlevel-workspace",
     "crates/termleveld",
 ]
 default-members = [
@@ -19,6 +20,7 @@ default-members = [
     "crates/ghostty-vt",
     "crates/termlevel-protocol",
     "crates/termlevel-core",
+    "crates/termlevel-workspace",
     "crates/termleveld",
 ]
 resolver = "3"

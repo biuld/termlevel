@@ -1,0 +1,239 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use super::types::{SearchOptions, SearchRange, SearchResults};
+use super::walk;
+
+static TEMP: AtomicU64 = AtomicU64::new(0);
+static LOCK: Mutex<()> = Mutex::new(());
+
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new() -> Self {
+        let n = TEMP.fetch_add(1, Ordering::Relaxed);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("termlevel-search-{nanos}-{n}"));
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn options() -> SearchOptions {
+    SearchOptions {
+        regex: false,
+        case_sensitive: false,
+        whole_word: false,
+        include_hidden: false,
+        include_ignored: false,
+    }
+}
+
+/// Searches run one at a time: a newer query cancels an older one. Tests must
+/// not cancel each other.
+fn run(dir: &TempDir, query: &str, options: SearchOptions) -> Result<SearchResults, String> {
+    let _guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    walk::search(dir.path().to_str().unwrap(), query, options)
+}
+
+fn paths(result: &SearchResults) -> Vec<&str> {
+    result.matches.iter().map(|hit| hit.path.as_str()).collect()
+}
+
+#[test]
+fn finds_literal_lines_with_utf16_columns() {
+    let dir = TempDir::new();
+    fs::create_dir_all(dir.path().join("src")).unwrap();
+    fs::write(
+        dir.path().join("src/main.ts"),
+        "    let 名字 = \"字hello\";\n    // 😀 hello\n",
+    )
+    .unwrap();
+
+    let result = run(&dir, "hello", options()).unwrap();
+    assert_eq!(result.files, 1);
+    assert_eq!(result.matches.len(), 2);
+    assert_eq!(result.matches[0].path, "src/main.ts");
+    assert_eq!(result.matches[0].line, 1);
+    assert_eq!(result.matches[0].column, 16);
+    assert_eq!(result.matches[1].line, 2);
+    assert_eq!(result.matches[1].column, 11);
+    assert_eq!(
+        result.matches[0].ranges,
+        vec![SearchRange { start: 15, end: 20 }]
+    );
+}
+
+#[test]
+fn applies_case_and_regex_options() {
+    let dir = TempDir::new();
+    fs::write(dir.path().join("case.txt"), "Hello hello HELLO\n").unwrap();
+
+    let insensitive = run(&dir, "hello", options()).unwrap();
+    assert_eq!(insensitive.matches[0].ranges.len(), 3);
+
+    let sensitive = run(
+        &dir,
+        "hello",
+        SearchOptions {
+            case_sensitive: true,
+            ..options()
+        },
+    )
+    .unwrap();
+    assert_eq!(sensitive.matches[0].ranges.len(), 1);
+
+    let regex = run(
+        &dir,
+        "h.llo",
+        SearchOptions {
+            regex: true,
+            ..options()
+        },
+    )
+    .unwrap();
+    assert_eq!(regex.matches[0].ranges.len(), 3);
+}
+
+#[test]
+fn reports_every_match_on_a_line() {
+    let dir = TempDir::new();
+    fs::write(dir.path().join("a.txt"), "foo foo\n").unwrap();
+
+    let result = run(&dir, "foo", options()).unwrap();
+    assert_eq!(result.matches[0].column, 1);
+    assert_eq!(
+        result.matches[0].ranges,
+        vec![
+            SearchRange { start: 0, end: 3 },
+            SearchRange { start: 4, end: 7 }
+        ]
+    );
+}
+
+#[test]
+fn skips_binary_oversized_and_hidden_files() {
+    let dir = TempDir::new();
+    fs::write(dir.path().join("normal.txt"), "needle\n").unwrap();
+    fs::write(dir.path().join(".hidden.txt"), "needle\n").unwrap();
+    fs::write(dir.path().join("binary.bin"), b"needle\0needle\n").unwrap();
+    fs::write(dir.path().join("large.txt"), "needle\n".repeat(310_000)).unwrap();
+
+    let result = run(&dir, "needle", options()).unwrap();
+    assert_eq!(paths(&result), ["normal.txt"]);
+}
+
+#[test]
+fn hidden_and_ignored_files_are_opt_in() {
+    let dir = TempDir::new();
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
+    fs::create_dir_all(dir.path().join("ignored")).unwrap();
+    fs::write(dir.path().join(".gitignore"), "ignored/\n").unwrap();
+    fs::write(dir.path().join("ignored/secret.txt"), "needle\n").unwrap();
+    fs::write(dir.path().join(".hidden.txt"), "needle\n").unwrap();
+    fs::write(dir.path().join("visible.txt"), "needle\n").unwrap();
+
+    let default = run(&dir, "needle", options()).unwrap();
+    assert_eq!(paths(&default), ["visible.txt"]);
+
+    let hidden = run(
+        &dir,
+        "needle",
+        SearchOptions {
+            include_hidden: true,
+            ..options()
+        },
+    )
+    .unwrap();
+    assert_eq!(paths(&hidden), [".hidden.txt", "visible.txt"]);
+
+    let ignored = run(
+        &dir,
+        "needle",
+        SearchOptions {
+            include_ignored: true,
+            ..options()
+        },
+    )
+    .unwrap();
+    assert_eq!(paths(&ignored), ["ignored/secret.txt", "visible.txt"]);
+
+    let all = run(
+        &dir,
+        "needle",
+        SearchOptions {
+            include_hidden: true,
+            include_ignored: true,
+            ..options()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        paths(&all),
+        [".hidden.txt", "ignored/secret.txt", "visible.txt"]
+    );
+}
+
+#[test]
+fn caps_matches_and_marks_the_result_truncated() {
+    let dir = TempDir::new();
+    fs::write(dir.path().join("many.txt"), "needle\n".repeat(250)).unwrap();
+
+    let result = run(&dir, "needle", options()).unwrap();
+    assert_eq!(result.matches.len(), 200);
+    assert_eq!(result.files, 1);
+    assert!(result.truncated);
+    assert!(!result.timed_out);
+}
+
+#[test]
+fn rejects_an_invalid_pattern() {
+    let dir = TempDir::new();
+    let error = run(
+        &dir,
+        "(",
+        SearchOptions {
+            regex: true,
+            ..options()
+        },
+    )
+    .unwrap_err();
+    assert!(error.contains("Invalid search pattern"), "{error}");
+}
+
+#[test]
+fn an_empty_query_returns_nothing() {
+    let dir = TempDir::new();
+    fs::write(dir.path().join("a.txt"), "needle\n").unwrap();
+    let result = run(&dir, "   ", options()).unwrap();
+    assert!(result.matches.is_empty());
+    assert_eq!(result.files, 0);
+}
+
+#[test]
+fn windows_a_long_line_around_its_match() {
+    let dir = TempDir::new();
+    let line = format!("{}needle{}\n", "a".repeat(400), "b".repeat(400));
+    fs::write(dir.path().join("long.txt"), line).unwrap();
+
+    let result = run(&dir, "needle", options()).unwrap();
+    let hit = &result.matches[0];
+    assert_eq!(hit.column, 401);
+    assert!(hit.text.starts_with('…'));
+    assert!(hit.text.ends_with('…'));
+    assert!(hit.text.contains("needle"));
+    assert_eq!(hit.ranges, vec![SearchRange { start: 61, end: 67 }]);
+}

@@ -3512,6 +3512,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "termlevel-workspace"
+version = "0.1.0"
+dependencies = [
+ "grep-matcher",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
+ "libc",
+ "notify",
+ "regex",
+ "termlevel-protocol",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "termleveld"
 version = "0.1.0"
 dependencies = [
