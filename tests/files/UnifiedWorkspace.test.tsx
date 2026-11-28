@@ -30,9 +30,18 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.type("id:files-editor", "draft ");
     expect(app.value("id:files-editor")).toContain("draft ");
 
-    // Switch to Changes mode; single-clicking changed files reuses the diff preview tab.
+    // Switch to Changes mode; folders collapse and expand on click, and single-clicking changed files reuses the diff preview tab.
     await app.press("id:editor-mode-changes");
     await app.waitFor("id:changes-sidebar");
+    await app.waitFor("id:change-dir-src");
+    await app.waitFor("id:change-file-src-app-ts");
+    expect(app.shows("label:material-icon:folder-src-open")).toBe(true);
+    await app.press("id:change-dir-src");
+    await app.waitUntil(() => !app.shows("id:change-file-src-app-ts"));
+    await app.waitFor("label:material-icon:folder-src");
+    await app.press("id:change-dir-src");
+    await app.waitFor("id:change-file-src-app-ts");
+    await app.waitFor("label:material-icon:folder-src-open");
     await app.waitFor("id:change-file-README-md");
     await app.press("id:change-file-README-md");
     await app.waitFor("id:editor-tab-diff-preview");

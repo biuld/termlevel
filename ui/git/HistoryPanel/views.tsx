@@ -29,11 +29,11 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
 
   const renderBranchItem = (entry: TreeEntry) => {
     if (entry.folder) {
-      const open = expanded().includes(entry.id);
+      const open = () => expanded().includes(entry.id);
       const icon = entry.id === "group:tags" ? "gitTag" : "gitBranch";
       return <View class="h-(--height-tab) flex-row items-center gap-1.5"
         style={{ paddingLeft: 4 + entry.depth * 10, paddingRight: 8 }}>
-        <Icon name={open ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
+        <Icon name={open() ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
         <Icon name={icon} size={12} color={token("icon")} />
         <Type role="label" class="min-w-0 flex-1" lines={1}>{entry.label}</Type>
       </View>;

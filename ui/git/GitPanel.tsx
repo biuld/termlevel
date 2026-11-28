@@ -18,29 +18,29 @@ export function GitPanel(props: GitPanelProps) {
   } = state;
 
   const renderItem = (entry: TreeEntry) => {
-    const item = tree().changes.get(entry.id);
-    const open = expanded().includes(entry.id);
+    const item = () => tree().changes.get(entry.id);
+    const open = () => expanded().includes(entry.id);
     const testID = `change-${slugifyId(entry.id)}`;
     return <View testID={testID} class="h-(--height-tab) flex-row items-center gap-1.5"
       style={{ paddingLeft: 6 + entry.depth * 14, paddingRight: 8 }}>
       <If when={entry.folder}>
-        <Icon name={open ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
-        <MaterialFileIcon path={entry.label} folder expanded={open} size={15} />
+        <Icon name={open() ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
+        <MaterialFileIcon path={entry.label} folder expanded={open()} size={15} />
       </If>
       <If when={!entry.folder}>
         <View style={{ width: 10 }} />
-        <MaterialFileIcon path={item?.path ?? entry.label} size={15} />
+        <MaterialFileIcon path={item()?.path ?? entry.label} size={15} />
       </If>
       <Type role="body" class="min-w-0 flex-1" lines={1}>{entry.label}</Type>
-      <If when={!!item}>
+      <If when={!!item()}>
         <View style={{
           width: 5, height: 5, borderRadius: 2.5,
-          backgroundColor: item?.staged ? token("primary") : "transparent",
+          backgroundColor: item()?.staged ? token("primary") : "transparent",
         }} />
         <Text style={{
           width: 12, textAlign: "center", fontFamily: monoFont(),
-          fontSize: token("text-caption"), color: gitStatusColor(item!.status),
-        }}>{item!.status}</Text>
+          fontSize: token("text-caption"), color: gitStatusColor(item()!.status),
+        }}>{item()!.status}</Text>
       </If>
     </View>;
   };

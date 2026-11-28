@@ -83,7 +83,7 @@ export function CommitChangedFiles(props: {
 
   function renderTreeItem(entry: TreeEntry) {
     const file = fileTree().byId.get(entry.id);
-    const open = expandedSet().has(entry.id);
+    const open = () => expandedSet().has(entry.id);
     const guides = Array.from({ length: entry.depth }, (_, idx) => idx);
     if (!file) {
       return <View class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
@@ -92,8 +92,8 @@ export function CommitChangedFiles(props: {
           <View class="absolute bottom-0 top-0 w-px bg-sidebar-border/60"
             style={{ left: 12 + level() * 14, pointerEvents: "none" }} />
         }</Each>
-        <Icon name={open ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
-        <MaterialFileIcon path={entry.label} folder expanded={open} size={15} />
+        <Icon name={open() ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
+        <MaterialFileIcon path={entry.label} folder expanded={open()} size={15} />
         <Type role="body" class="min-w-0 flex-1" lines={1}>{entry.label}</Type>
       </View>;
     }

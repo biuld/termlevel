@@ -27,35 +27,38 @@ export function ChangesSidebar(props: {
     ctx.catalog.repositories().length > 1 || ctx.preference().manual || !!ctx.addError() || !!ctx.catalog.error();
 
   const renderItem = (state: ChangesState) => (entry: TreeEntry) => {
-    const item = state.tree().changes.get(entry.id);
-    const open = state.expanded().includes(entry.id);
     const testID = `change-${slugifyId(entry.id)}`;
+    if (entry.folder) {
+      const open = () => state.expanded().includes(entry.id);
+      return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
+        style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}>
+        <Icon name={open() ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
+        <MaterialFileIcon path={entry.label} folder expanded={open()} size={15} />
+        <Type role="body" class="min-w-0 flex-1" lines={1}>{entry.label}</Type>
+      </View>;
+    }
+    const item = () => state.tree().changes.get(entry.id);
     return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
       style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}
       onPress={(event) => {
-        if (!item) return;
+        const current = item();
+        if (!current) return;
         state.select(entry.id);
-        props.onSelectChange(item.path);
-        if (event.clickCount >= 2) props.onOpenSource(item.path);
+        props.onSelectChange(current.path);
+        if (event.clickCount >= 2) props.onOpenSource(current.path);
       }}>
-      <If when={entry.folder}>
-        <Icon name={open ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
-        <MaterialFileIcon path={entry.label} folder expanded={open} size={15} />
-      </If>
-      <If when={!entry.folder}>
-        <View style={{ width: 10 }} />
-        <MaterialFileIcon path={item?.path ?? entry.label} size={15} />
-      </If>
+      <View style={{ width: 10 }} />
+      <MaterialFileIcon path={item()?.path ?? entry.label} size={15} />
       <Type role="body" class="min-w-0 flex-1" lines={1}>{entry.label}</Type>
-      <If when={!!item}>
+      <If when={!!item()}>
         <View style={{
           width: 5, height: 5, borderRadius: 2.5,
-          backgroundColor: item?.staged ? token("primary") : "transparent",
+          backgroundColor: item()?.staged ? token("primary") : "transparent",
         }} />
         <Text style={{
           width: 12, textAlign: "center", fontFamily: monoFont(),
-          fontSize: token("text-caption"), color: gitStatusColor(item!.status),
-        }}>{item!.status}</Text>
+          fontSize: token("text-caption"), color: gitStatusColor(item()!.status),
+        }}>{item()!.status}</Text>
       </If>
     </View>;
   };
