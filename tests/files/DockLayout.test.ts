@@ -135,3 +135,79 @@ test("createBufferStore lazily loads inactive tabs and avoids dirty fan-out on r
   entry.text.set("content:a.ts!!!");
   expect(dirtyUpdates).toBe(afterFirstEdit);
 });
+
+test("save preserves concurrent keystrokes typed while save I/O is in flight", async () => {
+  let resolveSave!: (file: { text: string; binary: boolean; truncated: boolean; lossy: boolean; bytes: number; modifiedMs: number }) => void;
+  const openTabs = signal(["a.ts"]);
+  const activePath = signal<string | null>("a.ts");
+  const store = createBufferStore({
+    scopeKey: () => "g",
+    openTabs,
+    activePath,
+    reveal: () => null,
+    notify: () => {},
+    io: () => ({
+      read: async () => ({ text: "v0", binary: false, truncated: false, lossy: false, bytes: 2, modifiedMs: 1 }),
+      save: () => new Promise((resolve) => { resolveSave = resolve; }),
+    }),
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const entry = store.entry("a.ts")!;
+  entry.text.set("v1");
+  expect(entry.dirty()).toBe(true);
+
+  const savePromise = entry.save();
+  // User keeps typing while the first save is still writing to disk.
+  entry.text.set("v1-extra");
+  resolveSave({ text: "v1", binary: false, truncated: false, lossy: false, bytes: 2, modifiedMs: 2 });
+  const cleanAfterSave = await savePromise;
+
+  expect(cleanAfterSave).toBe(false);
+  expect(entry.text()).toBe("v1-extra");
+  expect(entry.saved()).toBe("v1");
+  expect(entry.dirty()).toBe(true);
+  expect(entry.modifiedMs()).toBe(2);
+});
+
+test("reveal clamps line and column without losing targets across preview-to-edit transitions", async () => {
+  const openTabs = signal(["doc.md"]);
+  const activePath = signal<string | null>("doc.md");
+  const reveal = signal<{ path: string; line?: number; column?: number; nonce: number } | null>(null);
+  const store = createBufferStore({
+    scopeKey: () => "g",
+    openTabs,
+    activePath,
+    reveal,
+    onRevealed: () => reveal.set(null),
+    notify: () => {},
+    io: () => ({
+      read: async () => ({ text: "first\nsecond line\nthird", binary: false, truncated: false, lossy: false, bytes: 23, modifiedMs: 1 }),
+      save: async (_path, value) => ({ text: value, binary: false, truncated: false, lossy: false, bytes: value.length, modifiedMs: 2 }),
+    }),
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const entry = store.entry("doc.md")!;
+  entry.previewMode.set(true);
+  // EditorRef is null while unmounted in Preview mode.
+  entry.editor.set(null);
+
+  reveal.set({ path: "doc.md", line: 2, column: 99, nonce: 1 });
+  // Switching out of preview waits until the new Editor mounts and attaches its ref.
+  expect(entry.previewMode()).toBe(false);
+  expect(reveal()).not.toBeNull();
+
+  const revealedPositions: Array<{ line: number; column: number }> = [];
+  let focused = 0;
+  entry.editor.set({
+    setSelections: () => {},
+    revealPosition: (pos: { line: number; column: number }) => { revealedPositions.push(pos); },
+    focus: () => { focused++; },
+  } as unknown as import("nsh/base").EditorRef);
+
+  expect(revealedPositions).toEqual([{ line: 1, column: 11 }]);
+  expect(focused).toBe(1);
+  expect(entry.cursor()).toEqual({ line: 2, column: 12 });
+  expect(reveal()).toBeNull();
+});

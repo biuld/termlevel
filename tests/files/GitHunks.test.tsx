@@ -96,4 +96,10 @@ test("watchGitHunks caches marks per buffer across tab switches and clears marks
   await new Promise((resolve) => setTimeout(resolve, 15));
   expect(buffers.entry("a.ts")!.lineMarks()).toEqual([]);
   expect(buffers.entry("b.ts")!.lineMarks().length).toBeGreaterThan(0);
+
+  // Saving a.ts bumps diskVersion and re-fetches line marks cleanly.
+  await buffers.entry("a.ts")!.save();
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  expect(diffCalls).toEqual(["a.ts", "b.ts", "a.ts"]);
+  expect(buffers.entry("a.ts")!.lineMarks().length).toBeGreaterThan(0);
 });

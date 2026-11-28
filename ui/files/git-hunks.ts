@@ -126,7 +126,7 @@ export function watchGitHunks(input: {
       clearEntry(target);
       return;
     }
-    const disk = target.saved();
+    const version = target.diskVersion();
     const gitPath = repoPath(input.prefix(), target.path);
     if (!gitPath) {
       clearEntry(target);
@@ -134,12 +134,12 @@ export function watchGitHunks(input: {
     }
     const mode: GitDiffMode = mark.untracked ? "untracked" : "head";
     const root = input.root();
-    const key = `${root}\0${gitPath}\0${mode}\0${mark.status}:${mark.staged ? 1 : 0}:${mark.unstaged ? 1 : 0}\0${disk}`;
+    const key = `${root}\0${gitPath}\0${mode}\0${mark.status}:${mark.staged ? 1 : 0}:${mark.unstaged ? 1 : 0}\0${version}`;
     if (cachedKey.get(target) === key) return;
     const tokenId = ++generation;
     const diff = input.diff;
     void diff(root, gitPath, mode).then((patch) => {
-      if (disposed || tokenId !== generation || target.dirty() || untracked(target.saved) !== disk) return;
+      if (disposed || tokenId !== generation || target.dirty() || untracked(target.diskVersion) !== version) return;
       cachedKey.set(target, key);
       target.lineMarks.set(diffDecorations(patch));
     }).catch(() => {

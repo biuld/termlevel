@@ -1,10 +1,11 @@
-import { effect, signal, Text, token, View, type InputRef, type Signal } from "nsh";
+import { effect, signal, Text, token, untracked, View, type InputRef, type Signal } from "nsh";
 import { Input, Toggle, type EditorRef, type EditorSearch, type EditorSearchResult } from "nsh/base";
 import { Action, DialogKeys, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 
 export interface EditorFindState {
   open: Signal<boolean>;
+  focusNonce: Signal<number>;
   query: Signal<string>;
   replacement: Signal<string>;
   showReplace: Signal<boolean>;
@@ -19,6 +20,7 @@ export interface EditorFindState {
 
 export function createEditorFind(): EditorFindState {
   const open = signal(false);
+  const focusNonce = signal(0);
   const query = signal("");
   const replacement = signal("");
   const showReplace = signal(false);
@@ -38,10 +40,11 @@ export function createEditorFind(): EditorFindState {
   };
 
   return {
-    open, query, replacement, showReplace, caseSensitive, wholeWord, regex, result, search,
+    open, focusNonce, query, replacement, showReplace, caseSensitive, wholeWord, regex, result, search,
     openWith(initial?: string) {
       if (initial !== undefined && initial !== "") query.set(initial);
       open.set(true);
+      focusNonce.update((n) => n + 1);
     },
     close() {
       open.set(false);
@@ -85,8 +88,21 @@ export function EditorFindBar(props: {
     }
   });
 
+  // Focus the find input only when opening or explicitly invoking `openWith()`,
+  // never when switching tabs or clicking another split pane while Find is open.
+  let focusedNonce = -1;
   effect(() => {
-    if (find.open() && props.editor()) inputRef()?.focus();
+    const isOpen = find.open();
+    const nonce = find.focusNonce();
+    const input = inputRef();
+    if (!isOpen) {
+      focusedNonce = -1;
+      return;
+    }
+    if (input && nonce !== focusedNonce && untracked(props.editor)) {
+      focusedNonce = nonce;
+      input.focus();
+    }
   });
 
   const countText = () => {

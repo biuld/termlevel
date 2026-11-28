@@ -8,11 +8,17 @@ test("Markdown switches between the editor and the rendered unsaved text", async
     await app.press("id:file-readme-md");
     await app.waitFor("id:files-editor");
     await app.type("id:files-editor", "updated ");
+    // Open Find bar in edit mode, then switch to Preview: unmounting Editor clears its ref and hides FindBar.
+    await app.press("id:files-find");
+    await app.waitFor("id:editor-find-bar");
     await app.press("id:files-preview-toggle");
     await app.waitFor("id:file-text-preview");
+    await app.waitUntil(() => !app.shows("id:editor-find-bar"));
     expect(app.texts()).toContain("updated hello");
     await app.press("id:files-preview-toggle");
     await app.waitFor("id:files-editor");
+    await app.press("id:editor-find-close");
+    await app.waitUntil(() => !app.shows("id:editor-find-bar"));
     await app.press("id:file-notes-txt");
     await app.waitFor("id:editor-tab-notes-txt");
     expect(app.shows("id:editor-tab-dirty-readme-md")).toBe(true);

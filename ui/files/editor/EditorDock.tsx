@@ -1,5 +1,5 @@
-import { computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type ViewRef } from "nsh";
-import { DockArea, Editor, type DockAreaLayout, type DockTab } from "nsh/base";
+import { cleanup, computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type ViewRef } from "nsh";
+import { DockArea, Editor, type DockAreaLayout, type DockTab, type EditorRef } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { Action, Hint, IconButton, resizeHandleClass } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
@@ -61,6 +61,50 @@ function TabCloseMark(props: { dirty: boolean; slug: string }) {
   return <If when={props.dirty} else={<Icon name="close" size={11} color={token("muted-foreground")} />}>
     <View testID={`editor-tab-dirty-${props.slug}`} class="h-2 w-2 rounded-full bg-notification-warning" />
   </If>;
+}
+
+/**
+ * Wraps the native `Editor` so its `EditorRef` is cleared immediately on
+ * unmount (e.g. toggling Preview mode or loading), preventing stale refs in
+ * `EditorFindBar` and jump-to-line reveal effects.
+ */
+function MountedEditor(props: {
+  id: string;
+  entry: BufferEntry;
+  testID: string;
+  isActive: () => boolean;
+  find: EditorFindState;
+  onSelect: () => void;
+}) {
+  const target = props.entry;
+  let mounted: EditorRef | null = null;
+  cleanup(() => {
+    if (mounted && untracked(target.editor) === mounted) {
+      target.editor.set(null);
+    }
+    mounted = null;
+  });
+
+  return <Editor testID={props.testID}
+    class="min-h-0 flex-1" value={target.text()} language={props.id}
+    ref={(ref) => {
+      mounted = ref;
+      target.editor.set(ref);
+    }}
+    readOnly={false} autoFocus={false} fontFamily={monoFont()} fontSize={token("text-body")}
+    lineHeight={token("leading-body") + 4} decorations={target.lineMarks()} gutterDecorationsWidth={4}
+    search={props.isActive() ? props.find.search() : null}
+    onFocus={() => { if (!props.isActive()) props.onSelect(); }}
+    onChange={({ value }) => target.text.set(value)}
+    onSelectionChange={({ selections }) => {
+      const primary = selections[selections.length - 1];
+      if (primary) target.cursor.set({ line: primary.head.line + 1, column: primary.head.column + 1 });
+    }}
+    onSearchChange={({ result }) => { if (props.isActive()) props.find.result.set(result); }}
+    onFindWithSelection={({ query }) => {
+      props.onSelect();
+      props.find.openWith(query);
+    }} />;
 }
 
 /** Shared multi-tab + split-pane editor workspace built on NSH `DockArea`. */
@@ -140,7 +184,8 @@ export function EditorDock(props: EditorDockProps) {
       return { title: label.title, detail: label.detail, tooltip: id, filePath: id };
     });
     const isActive = computed(() => props.activePath() === id);
-    const isDirty = computed(() => !virtual && props.buffers.isDirty(id));
+    const entry = computed(() => virtual ? undefined : props.buffers.entry(id));
+    const isDirty = computed(() => !!entry()?.dirty());
 
     return <View ref={(ref) => { node = ref; }}
       testID={info().testID ?? `editor-tab-${slug}`}
@@ -200,7 +245,7 @@ export function EditorDock(props: EditorDockProps) {
       </View>;
     }
 
-    const entry = () => props.buffers.entry(id);
+    const entry = computed(() => props.buffers.entry(id));
     const showPreview = () => canTogglePreview(id, entry());
     const showSave = () => !!entry() && !entry()!.readOnly() && entry()!.dirty();
     const canFind = () => !!entry() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly();
@@ -249,7 +294,7 @@ export function EditorDock(props: EditorDockProps) {
       </View>;
     }
     const slug = slugifyId(id);
-    const entry = () => props.buffers.entry(id);
+    const entry = computed(() => props.buffers.entry(id));
     const isActive = () => props.activePath() === id;
     const openExternal = () => props.onOpenWithDefaultApp?.(id);
     effect(() => { entry()?.ensureLoaded(); });
@@ -283,23 +328,10 @@ export function EditorDock(props: EditorDockProps) {
           openWith={openExternal} />
       </If>
       <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
-        <Editor testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
-          class="min-h-0 flex-1" value={entry()!.text()} language={id}
-          ref={(ref) => entry()?.editor.set(ref)}
-          readOnly={false} autoFocus={false} fontFamily={monoFont()} fontSize={token("text-body")}
-          lineHeight={token("leading-body") + 4} decorations={entry()!.lineMarks()} gutterDecorationsWidth={4}
-          search={isActive() ? props.find.search() : null}
-          onFocus={() => { if (props.activePath() !== id) props.onSelectTab(id); }}
-          onChange={({ value }) => entry()?.text.set(value)}
-          onSelectionChange={({ selections }) => {
-            const primary = selections[selections.length - 1];
-            if (primary) entry()?.cursor.set({ line: primary.head.line + 1, column: primary.head.column + 1 });
-          }}
-          onSearchChange={({ result }) => { if (isActive()) props.find.result.set(result); }}
-          onFindWithSelection={({ query }) => {
-            props.onSelectTab(id);
-            props.find.openWith(query);
-          }} />
+        <MountedEditor id={id} entry={entry()!}
+          testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
+          isActive={isActive} find={props.find}
+          onSelect={() => props.onSelectTab(id)} />
       </If>
     </View>;
   }

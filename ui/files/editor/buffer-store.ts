@@ -22,6 +22,7 @@ export interface BufferEntry {
   text: Signal<string>;
   saved: Signal<string>;
   dirty: () => boolean;
+  diskVersion: Signal<number>;
   modifiedMs: Signal<number>;
   savedBytes: Signal<number>;
   loading: Signal<boolean>;
@@ -41,6 +42,24 @@ export interface BufferEntry {
   dispose(): void;
 }
 
+function clampLineColumn(text: string, rawLine?: number, rawColumn?: number): { line: number; column: number } {
+  const targetLine = Math.max((rawLine ?? 1) - 1, 0);
+  let line = 0;
+  let lineStart = 0;
+  let idx = 0;
+  while (line < targetLine) {
+    const nl = text.indexOf("\n", idx);
+    if (nl < 0) break;
+    line++;
+    lineStart = nl + 1;
+    idx = lineStart;
+  }
+  const nl = text.indexOf("\n", lineStart);
+  const lineLen = (nl < 0 ? text.length : nl) - lineStart;
+  const column = Math.min(Math.max((rawColumn ?? 1) - 1, 0), lineLen);
+  return { line, column };
+}
+
 function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
@@ -57,6 +76,7 @@ function makeBufferEntry(
   const rawText = signal("");
   const saved = signal("");
   const dirtySignal = signal(false);
+  const diskVersion = signal(0);
   const modifiedMs = signal(0);
   const savedBytes = signal(0);
   const loading = signal(false);
@@ -99,6 +119,7 @@ function makeBufferEntry(
     setSavedAndText(content, content);
     modifiedMs.set(file.modifiedMs);
     savedBytes.set(file.bytes);
+    diskVersion.update((v) => v + 1);
     readOnly.set(blocked);
     fileNote.set(file.binary
       ? "This file is binary. Open it with the default app."
@@ -161,11 +182,20 @@ function makeBufferEntry(
 
   async function save(): Promise<boolean> {
     if (readOnly() || saving() || !dirty()) return !dirty();
+    const sent = untracked(rawText);
+    const seenModified = untracked(modifiedMs);
+    const seenBytes = untracked(savedBytes);
     saving.set(true);
     try {
-      const file = await io().save(path, text(), modifiedMs(), savedBytes());
+      const file = await io().save(path, sent, seenModified, seenBytes);
       if (disposed) return false;
-      applyFile(file);
+      // Preserve any edits typed while the save I/O was in flight instead of
+      // overwriting `rawText` with the older saved snapshot.
+      saved.set(sent);
+      modifiedMs.set(file.modifiedMs);
+      savedBytes.set(file.bytes);
+      diskVersion.update((v) => v + 1);
+      dirtySignal.set(untracked(rawText) !== sent);
       return !dirty();
     } catch (error) {
       if (!disposed) {
@@ -178,7 +208,7 @@ function makeBufferEntry(
   }
 
   return {
-    path, text, saved, dirty, modifiedMs, savedBytes, loading, saving,
+    path, text, saved, dirty, diskVersion, modifiedMs, savedBytes, loading, saving,
     readOnly, fileNote, previewUrl, previewMode, lineMarks, cursor, editor,
     isLoaded: loaded,
     ensureLoaded,
@@ -287,14 +317,11 @@ export function createBufferStore(input: {
     }
     const ed = item.editor();
     if (!ed) return;
-    const lines = item.text().split("\n");
-    const line = Math.min(Math.max((request.line ?? 1) - 1, 0), Math.max(lines.length - 1, 0));
-    const column = Math.min(Math.max((request.column ?? 1) - 1, 0), lines[line]?.length ?? 0);
-    const position = { line, column };
+    const position = clampLineColumn(untracked(() => item.text()), request.line, request.column);
     ed.setSelections([{ anchor: position, head: position }]);
     ed.revealPosition(position, true);
     ed.focus();
-    item.cursor.set({ line: line + 1, column: column + 1 });
+    item.cursor.set({ line: position.line + 1, column: position.column + 1 });
     consumedReveal = request.nonce;
     input.onRevealed?.();
   });
