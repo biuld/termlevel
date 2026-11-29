@@ -217,6 +217,16 @@ test("Sidebar HOSTS footer reflects live status and toggles manual connect / dis
     expect(calls).toEqual(["connect:mac-studio"]);
     expect(app.shows("id:sidebar-host-count-mac-studio")).toBe(true);
 
+    // Local and remote session counts align on the right edge and row vertical centerline.
+    const localRow = app.layout("id:sidebar-host-local")!;
+    const remoteRow = app.layout("id:sidebar-host-mac-studio")!;
+    const localCount = app.layout("id:sidebar-host-count-local")!;
+    const remoteCount = app.layout("id:sidebar-host-count-mac-studio")!;
+    expect(Math.abs((localCount.x + localCount.width) - (remoteCount.x + remoteCount.width))).toBeLessThanOrEqual(0.5);
+    const localOffsetY = (localCount.y + localCount.height / 2) - (localRow.y + localRow.height / 2);
+    const remoteOffsetY = (remoteCount.y + remoteCount.height / 2) - (remoteRow.y + remoteRow.height / 2);
+    expect(Math.abs(localOffsetY - remoteOffsetY)).toBeLessThanOrEqual(0.5);
+
     // Disconnect the connected remote host from the sidebar footer.
     await app.press("id:sidebar-host-action-mac-studio");
     await app.waitUntil(() => app.shows("text:1/3"));

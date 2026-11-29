@@ -17,7 +17,6 @@ interface HostRowItem {
   target: string;
   state: HostVisualState;
   sessionCount: number;
-  groupCount: number;
   daemonVersion: string | null;
   daemonPid: number | null;
   error: string | null;
@@ -52,10 +51,6 @@ function hostDetail(item: HostRowItem, preview: boolean): string | undefined {
   if (preview && item.kind === "local") parts.push("Preview mode");
   else if (item.daemonVersion) parts.push(`termleveld v${item.daemonVersion}`);
   if (item.daemonPid != null) parts.push(`PID ${item.daemonPid}`);
-  if (item.state === "connected" || item.sessionCount > 0) {
-    parts.push(`${item.sessionCount} ${item.sessionCount === 1 ? "session" : "sessions"}`);
-  }
-  if (item.groupCount > 0) parts.push(`${item.groupCount} ${item.groupCount === 1 ? "group" : "groups"}`);
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
@@ -136,11 +131,9 @@ export function HostsFooter(props: {
 
   const rows = computed<HostRowItem[]>(() => {
     const groupHostById = new Map<string, string>();
-    const groupCounts = new Map<string, number>();
     for (const group of store.groups()) {
       const hid = group.hostId && group.hostId !== "local" ? group.hostId : "local";
       groupHostById.set(group.id, hid);
-      groupCounts.set(hid, (groupCounts.get(hid) ?? 0) + 1);
     }
     const tabCounts = new Map<string, number>();
     for (const tab of store.tabs()) {
@@ -171,7 +164,6 @@ export function HostsFooter(props: {
       sessionCount: !props.preview && localInfo && localState === "connected"
         ? Math.max(localInfo.sessionCount, localTabs)
         : localTabs,
-      groupCount: groupCounts.get("local") ?? 0,
       daemonVersion: localInfo?.daemonVersion ?? null,
       daemonPid: localInfo?.daemonPid ?? null,
       error: localInfo?.error ?? null,
@@ -201,7 +193,6 @@ export function HostsFooter(props: {
         sessionCount: state === "connected"
           ? (!props.preview && info ? Math.max(info.sessionCount, remoteTabs) : remoteTabs)
           : 0,
-        groupCount: groupCounts.get(host.id) ?? 0,
         daemonVersion: info?.daemonVersion ?? null,
         daemonPid: info?.daemonPid ?? null,
         error: info?.error ?? null,
@@ -357,7 +348,7 @@ export function HostsFooter(props: {
         </Type>
       </If>
       <If when={isRemote()}>
-        <View class="relative h-5 w-6 shrink-0 items-center justify-end">
+        <View class="relative h-5 min-w-6 shrink-0 flex-row items-center justify-end">
           <If when={item().state === "connecting"}>
             <Type role="caption" tone="git-modified">…</Type>
           </If>
@@ -375,7 +366,7 @@ export function HostsFooter(props: {
                 accessibilityLabel={actionLabel()}
                 tooltip={<Hint>{actionTooltip()}</Hint>}
                 onPress={() => disconnectHost(item())}
-                class="absolute right-0 h-5 w-5 items-center justify-center rounded-(--radius-control) opacity-0 hover:bg-control-hover active:bg-control-pressed group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:ring-2 ring-sidebar-ring"
+                class="absolute right-0 top-0 h-5 w-5 items-center justify-center rounded-(--radius-control) opacity-0 hover:bg-control-hover active:bg-control-pressed group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:ring-2 ring-sidebar-ring"
               >
                 <Icon name="power" size={12} color={token("icon")} />
               </Button>
