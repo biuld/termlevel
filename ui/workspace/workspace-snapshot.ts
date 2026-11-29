@@ -49,6 +49,8 @@ export interface PersistedGroup {
   collapsed: boolean;
   /** Configured remote SSH host ID. Absent or `"local"` means this Mac. */
   hostId?: string;
+  /** Authoritative daemon group ID on the target host when different from `id`. */
+  remoteGroupId?: string;
 }
 
 export interface WorkspaceSnapshot {
@@ -186,6 +188,7 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
       groupIds.add(id);
       const rawHostId = nonEmpty(group.hostId)?.trim();
       const hostId = rawHostId && isValidHostId(rawHostId) ? rawHostId : undefined;
+      const remoteGroupId = nonEmpty(group.remoteGroupId)?.trim() || undefined;
       groups.push({
         id,
         title: typeof group.title === "string" && group.title.trim() ? group.title : id,
@@ -193,6 +196,7 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
         color: color(group.color),
         collapsed: group.collapsed === true,
         ...(hostId ? { hostId } : {}),
+        ...(remoteGroupId ? { remoteGroupId } : {}),
       });
     }
   }

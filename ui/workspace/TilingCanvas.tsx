@@ -81,6 +81,7 @@ export function TilingCanvas(props: {
           onSelect: () => store.moveTab(id, g.id),
         })),
       ] },
+      { label: "Detach terminal", onSelect: () => store.detachTab(id) },
       { label: "Close terminal", onSelect: () => store.closeTab(id) },
     ]);
   }

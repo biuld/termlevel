@@ -289,6 +289,7 @@ pub(super) fn new_session_info(
         last_exit_code: None,
         status_revision: 0,
         status: Some(TerminalStatusInfo::default()),
+        group_id: None,
     }
 }
 

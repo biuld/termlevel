@@ -1,14 +1,19 @@
 //! Unary gRPC operations for sessions, notifications, output search, and debug probes.
 
-use super::{CoreClient, qualify_session_id, session_client, transport};
-use crate::{notifications::Notice, search::output::OutputResults, sessions::SessionInfo};
+use super::{CoreClient, qualify_session_id, registry::LOCAL_HOST_ID, session_client, transport};
+use crate::{
+    notifications::Notice,
+    search::output::OutputResults,
+    sessions::{DaemonGroupInfo, SessionInfo},
+};
 use std::sync::atomic::Ordering;
 use termlevel_protocol::{
     SCROLLBACK_LIMIT,
     pb::{
-        AcknowledgeRequest, ClipboardPolicy, DismissNoticeRequest, Empty, OutputSearchQueryRequest,
-        OutputSearchRevealRequest, ReportGitNoticeRequest, ReportNoticeRequest, ScrollbackValue,
-        SessionId, SessionOpenRequest,
+        AcknowledgeRequest, ClipboardPolicy, DismissNoticeRequest, Empty, GroupId, GroupInfo,
+        OutputSearchQueryRequest, OutputSearchRevealRequest, ReportGitNoticeRequest,
+        ReportNoticeRequest, ScrollbackValue, SessionId, SessionOpenRequest,
+        SetSessionGroupRequest,
     },
 };
 
@@ -20,6 +25,7 @@ impl CoreClient {
         background: Option<String>,
         shell: Option<String>,
         identity: Option<String>,
+        group_id: Option<String>,
     ) -> Result<SessionInfo, String> {
         let ch = self.channel()?;
         let host_id = self.host_id().to_owned();
@@ -31,6 +37,7 @@ impl CoreClient {
                     background,
                     shell,
                     identity,
+                    group_id,
                 })
                 .await
                 .map(|r| r.into_inner().into())
@@ -77,6 +84,76 @@ impl CoreClient {
                 info
             })
             .collect()
+    }
+
+    pub(crate) fn detach_session(&self, id: String) {
+        self.remove_handle(&id);
+    }
+
+    pub(crate) fn list_groups(&self) -> Vec<DaemonGroupInfo> {
+        if self.host_id() != LOCAL_HOST_ID && !self.is_connected() {
+            return Vec::new();
+        }
+        let Ok(ch) = self.channel() else {
+            return Vec::new();
+        };
+        self.runtime()
+            .block_on(async move {
+                session_client(ch)
+                    .list_groups(Empty {})
+                    .await
+                    .map(|r| r.into_inner().groups.into_iter().map(Into::into).collect())
+                    .ok()
+            })
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn upsert_group(&self, id: String, title: String, cwd: String, color: String) {
+        if self.host_id() != LOCAL_HOST_ID && !self.is_connected() {
+            return;
+        }
+        let Ok(ch) = self.channel() else {
+            return;
+        };
+        let _ = self.runtime().block_on(async move {
+            session_client(ch)
+                .upsert_group(GroupInfo {
+                    id,
+                    title,
+                    cwd,
+                    color,
+                })
+                .await
+        });
+    }
+
+    pub(crate) fn remove_group(&self, group_id: String) {
+        if self.host_id() != LOCAL_HOST_ID && !self.is_connected() {
+            return;
+        }
+        let Ok(ch) = self.channel() else {
+            return;
+        };
+        let _ = self
+            .runtime()
+            .block_on(async move { session_client(ch).remove_group(GroupId { group_id }).await });
+    }
+
+    pub(crate) fn set_session_group(&self, session_id: String, group_id: Option<String>) {
+        if self.host_id() != LOCAL_HOST_ID && !self.is_connected() {
+            return;
+        }
+        let Ok(ch) = self.channel() else {
+            return;
+        };
+        let _ = self.runtime().block_on(async move {
+            session_client(ch)
+                .set_session_group(SetSessionGroupRequest {
+                    session_id,
+                    group_id,
+                })
+                .await
+        });
     }
 
     pub(crate) fn close_session(&self, id: String) {

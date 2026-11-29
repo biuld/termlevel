@@ -12,6 +12,7 @@ import { Icon } from "../shared/icons";
 import type { SettingsStore } from "../state";
 import { GroupPathDialog } from "../workspace/GroupPathDialog";
 import type { Workspace } from "../workspace/state";
+import { daemonGroupId, groupHostId } from "../workspace/state/daemon-sync";
 import { SshAuthDialog } from "./SshAuthDialog";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
@@ -95,21 +96,30 @@ export function WorkspaceDialogs(props: {
     <AppDialog open={props.closingGroup() !== null} role="alertdialog" label="Delete group"
       title={props.closingGroup() ? `Delete ${store.groupTitle(props.closingGroup())}?` : undefined}
       description={store.filesUnsaved() && store.filesShowing() && props.closingGroup() === store.workspaceKey()
-        ? "Unsaved edits in Files will be discarded. Terminals in this group will close and their processes will end."
-        : props.preview ? "All terminals in this group will close. Their preview output will be discarded." : "All terminals in this group will close and their running processes will end."}
-      frame="w-[340px]" dismiss={() => props.closingGroup.set(null)}>
+        ? "Unsaved edits in Files will be discarded. Detach keeps the group and running processes alive in the daemon; Delete closes all terminals and ends their processes."
+        : props.preview ? "All terminals in this group will close. Their preview output will be discarded." : "Detach keeps this group and its running processes alive in the daemon. Delete closes all terminals and ends their processes."}
+      frame="w-[380px]" dismiss={() => props.closingGroup.set(null)}>
       <DialogActions>
         <Action onPress={() => props.closingGroup.set(null)}>Cancel</Action>
+        <If when={!props.preview}>
+          <Action testID="confirm-detach-group" onPress={() => {
+            const id = props.closingGroup(); if (id) store.detachGroup(id); props.closingGroup.set(null);
+          }}>Detach group</Action>
+        </If>
         <Action destructive testID="confirm-close-group" onPress={() => {
           const id = props.closingGroup(); if (id) store.closeGroup(id); props.closingGroup.set(null);
         }}>Delete group</Action>
       </DialogActions>
     </AppDialog>
 
-    <GroupPathDialog open={props.choosingPath()} error={props.pathError()} dismiss={() => props.choosingPath.set(false)}
+    <GroupPathDialog open={props.choosingPath()} preview={props.preview} error={props.pathError()} dismiss={() => props.choosingPath.set(false)}
       paths={suggestedPaths()}
       hosts={props.settings.hosts()}
+      openTabIds={props.choosingPath() ? store.tabs().map((tab) => tab.id) : []}
+      openGroups={props.choosingPath() ? store.groups().map((g) => ({ hostId: groupHostId(g), daemonGroupId: daemonGroupId(g) })) : []}
       onChoose={(cwd, hostId) => { props.choosingPath.set(false); store.addGroup(cwd, hostId); }}
+      onAttachGroup={(hostId, group, sessions) => { props.choosingPath.set(false); store.attachRemoteGroup(hostId, group, sessions); }}
+      onAttachSession={(session) => { props.choosingPath.set(false); store.attachSession(session, null, true); }}
       onBrowse={() => {
         const start = store.activeTab()?.liveCwd ?? store.activeTab()?.cwd ?? "";
         void Runtime.pickFolder(start).then((picked) => {

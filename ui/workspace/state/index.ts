@@ -12,9 +12,10 @@ import { groupOperations } from "./groups";
 import { createRuntimeRegistry, extractRuntime, splitTabPatch, type TabRuntime } from "./runtime";
 import { createTilingOps } from "./tiling-ops";
 import { buildWorkspaceSnapshot } from "./snapshot";
-import type { SessionTransport, Tab, TabGroup, WorkspaceOptions } from "./types";
+import { daemonGroupId, syncGroupToDaemon, syncInitialWorkspaceToDaemon, tabFromSession } from "./daemon-sync";
+import type { DaemonGroupMeta, SessionListItem, SessionTransport, Tab, TabGroup, WorkspaceOptions } from "./types";
 
-export type { SessionTransport, Tab, TabActivity, TabGroup, TabProgress, TabStatus, WorkspaceOptions } from "./types";
+export type { DaemonGroupMeta, SessionListItem, SessionTransport, Tab, TabActivity, TabGroup, TabProgress, TabStatus, WorkspaceOptions } from "./types";
 export type { TabRuntime } from "./runtime";
 
 export interface EditorCommandTarget {
@@ -144,8 +145,17 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       if (changed) tabs.update((all) => all.map((t) => t.id === id ? { ...t, ...structural } : t));
     }
   }
-  const patchGroup = (id: string, patch: Partial<Omit<TabGroup, "id">>) =>
-    groups.update((all) => all.map((g) => g.id === id ? { ...g, ...patch } : g));
+  function patchGroup(id: string, patch: Partial<Omit<TabGroup, "id">>) {
+    let updated: TabGroup | undefined;
+    groups.update((all) => all.map((g) => {
+      if (g.id !== id) return g;
+      updated = { ...g, ...patch };
+      return updated;
+    }));
+    if (updated && (patch.title !== undefined || patch.cwd !== undefined || patch.color !== undefined)) {
+      syncGroupToDaemon(transport, updated);
+    }
+  }
   const layoutOf = (key: string) => layouts()[key] ?? NO_LAYOUT;
   function setLayout(key: string, state: TilingState) {
     layouts.update((all) => ({ ...all, [key]: state }));
@@ -155,35 +165,20 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     target: { kind: "files"; id: string } | { kind: "standalone" } | { kind: "terminal"; groupKey: string } | { kind: "switch-workspace"; id: string },
     proceed: () => void,
   ): boolean {
-    if (editorShowing() && target.kind !== "standalone" && standalone.unsaved()) {
-      return standalone.hide(proceed);
-    }
+    if (editorShowing() && target.kind !== "standalone" && standalone.unsaved()) return standalone.hide(proceed);
     const currentKey = workspaceKey();
-    if (
-      filesShowing()
-      && currentKey
-      && !((target.kind === "files" || target.kind === "switch-workspace") && target.id === currentKey)
-      && fileViews.unsaved()
-    ) {
-      const leavingSameGroup = target.kind === "terminal" && target.groupKey === currentKey;
-      return leavingSameGroup
-        ? fileViews.hide(currentKey, proceed)
-        : fileViews.guardSwitch(currentKey, proceed);
+    if (filesShowing() && currentKey && !((target.kind === "files" || target.kind === "switch-workspace") && target.id === currentKey) && fileViews.unsaved()) {
+      return target.kind === "terminal" && target.groupKey === currentKey
+        ? fileViews.hide(currentKey, proceed) : fileViews.guardSwitch(currentKey, proceed);
     }
     proceed();
     return true;
   }
 
   function requestAppQuit(onProceed?: () => void): boolean {
-    if (editorShowing() && standalone.unsaved()) {
-      standalone.leave.set({ action: "quit", then: onProceed });
-      return false;
-    }
+    if (editorShowing() && standalone.unsaved()) { standalone.leave.set({ action: "quit", then: onProceed }); return false; }
     const currentKey = workspaceKey();
-    if (filesShowing() && currentKey && fileViews.unsaved()) {
-      fileViews.leave.set({ id: currentKey, action: "quit", then: onProceed });
-      return false;
-    }
+    if (filesShowing() && currentKey && fileViews.unsaved()) { fileViews.leave.set({ id: currentKey, action: "quit", then: onProceed }); return false; }
     return true;
   }
 
@@ -338,36 +333,37 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     // With no active terminal, a new one starts in the home folder.
     const active = activeId() ? tabStructural(activeId()!) : undefined;
     const cwd = directory || destination?.cwd || active?.liveCwd || active?.cwd || "~";
-    const session = transport?.open(cwd, destination?.hostId);
-    const id = session?.id ?? `tab-${sequence}`;
-    const validGroup = destination ? groupId : null;
-    const fullTab: Tab = {
-      ...session,
-      id,
-      title: session?.title || `Terminal ${sequence}`,
-      groupId: validGroup,
-      pinned: false,
-      cwd: session?.cwd ?? cwd,
-      liveCwd: session?.currentCwd ?? undefined,
-      iconName: session?.iconName,
-      context: session?.context ?? undefined,
-      comment: session?.comment,
-      userVars: session?.userVars,
-      mouseShape: session?.mouseShape,
-      atPrompt: session?.atPrompt,
-      status: session?.status,
-      statusRevision: session?.statusRevision,
-      shellPhase: session?.shellPhase,
-      lastCommand: session?.lastCommand ?? undefined,
-      lastExitCode: session?.lastExitCode ?? undefined,
-    };
+    const session = transport?.open(cwd, destination?.hostId, destination ? daemonGroupId(destination) : undefined);
+    const fullTab = tabFromSession(session, {
+      id: `tab-${sequence}`, title: `Terminal ${sequence}`, groupId: destination ? groupId : null, cwd,
+    });
     const { structural, runtime: rt } = extractRuntime(fullTab);
     batch(() => {
-      runtime.seed(id, rt);
+      runtime.seed(structural.id, rt);
       tabs.update((all) => [...all, structural]);
-      if (focus) select(id);
+      if (focus) select(structural.id);
     });
-    return id;
+    return structural.id;
+  }
+
+  function attachSession(session: SessionListItem, groupId: string | null = null, focus = true) {
+    const existing = tabStructural(session.id);
+    if (existing) {
+      if (focus) select(existing.id);
+      return existing.id;
+    }
+    sequence++;
+    const validGroup = groupId && group(groupId) ? groupId : null;
+    const fullTab = tabFromSession(session, {
+      id: session.id, title: `Terminal ${sequence}`, groupId: validGroup, cwd: session.cwd || "~",
+    });
+    const { structural, runtime: rt } = extractRuntime(fullTab);
+    batch(() => {
+      runtime.seed(structural.id, rt);
+      tabs.update((all) => [...all, structural]);
+      if (focus) select(structural.id);
+    });
+    return structural.id;
   }
 
   const tilingOps = createTilingOps({
@@ -377,11 +373,12 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     nextLayoutId: () => ++layoutSequence,
   });
 
-  function closeTabs(ids: string[]) {
+  function removeTabs(ids: string[], mode: "close" | "detach") {
     const valid = ids.filter((id) => !!tabStructural(id));
     if (!valid.length) return;
     for (const id of valid) {
-      transport?.close(id);
+      if (mode === "close") transport?.close(id);
+      else transport?.detach?.(id);
       runtime.remove(id);
     }
     batch(() => {
@@ -407,7 +404,10 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       else { foreground.set(null); workspaceKey.set(""); }
     });
   }
-  function closeTab(id: string) { closeTabs([id]); }
+  function closeTabs(ids: string[]) { removeTabs(ids, "close"); }
+  function closeTab(id: string) { removeTabs([id], "close"); }
+  function detachTabs(ids: string[]) { removeTabs(ids, "detach"); }
+  function detachTab(id: string) { removeTabs([id], "detach"); }
   /** Explicitly terminate every open terminal session in the workspace and daemon. */
   function closeAllTabs() {
     const ids = tabs().map((item) => item.id);
@@ -417,9 +417,9 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   /** A shell that exits 0, including Ctrl+D on an empty line, leaves no pane behind. */
   function closeCleanExit(id: string) { closeTab(id); }
 
-  const { addGroup, ungroup: rawUngroup, closeGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder } = groupOperations({
-    groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence: () => ++sequence,
-    tab: tabStructural, group, addTab, closeTabs, layoutOf, layoutKey, layoutSessions: tilingOps.layoutSessions,
+  const { addGroup, attachRemoteGroup, ungroup: rawUngroup, closeGroup, detachGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder } = groupOperations({
+    transport, groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence: () => ++sequence,
+    tab: tabStructural, group, addTab, attachSession, closeTabs, detachTabs, layoutOf, layoutKey, layoutSessions: tilingOps.layoutSessions,
     placeSplit: tilingOps.placeSplit, select, forgetSession: tilingOps.forgetSession, patchGroup,
     nextPane: tilingOps.nextPane, setLayout, forgetFiles: fileViews.forget,
   });
@@ -458,6 +458,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       if (saved.collapsed !== group(saved.id)?.collapsed) patchGroup(saved.id, { collapsed: saved.collapsed });
     }
   }
+  syncInitialWorkspaceToDaemon(transport, groups(), tabs());
 
   return {
     settings, session,
@@ -481,9 +482,9 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     paneDrag: tilingOps.paneDrag, dropLayout: tilingOps.dropLayout, layoutMessage: tilingOps.layoutMessage, resizing: tilingOps.resizing,
     canvasOrigin: tilingOps.canvasOrigin, dropPreview: tilingOps.dropPreview, beginPaneDrag: tilingOps.beginPaneDrag,
     trackPaneDrag: tilingOps.trackPaneDrag, finishPaneDrag: tilingOps.finishPaneDrag, cancelPaneDrag: tilingOps.cancelPaneDrag,
-    tab, tabStructural, tabRuntime: runtime.get, group, groupTitle, patchTab, patchGroup, select, addTab, closeTab, closeAllTabs, closeCleanExit, addGroup,
+    tab, tabStructural, tabRuntime: runtime.get, group, groupTitle, patchTab, patchGroup, select, addTab, attachSession, closeTab, detachTab, closeAllTabs, closeCleanExit, addGroup, attachRemoteGroup,
     recentTerminals: () => recent.filter((id) => !!tabStructural(id)),
-    ungroup, closeGroup, moveTab, placeTab, combineTabs, togglePin, step, reorder,
+    ungroup, closeGroup, detachGroup, moveTab, placeTab, combineTabs, togglePin, step, reorder,
   };
 }
 export type Workspace = ReturnType<typeof createWorkspace>;

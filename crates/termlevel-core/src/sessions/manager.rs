@@ -7,6 +7,8 @@ pub enum Entry {
 
 pub struct SessionManager {
     entries: BTreeMap<String, Entry>,
+    groups: BTreeMap<String, GroupInfo>,
+    group_order: Vec<String>,
     closing: Vec<Weak<Session>>,
     scrollback: usize,
     notifications: Arc<NotificationStore>,
@@ -22,11 +24,84 @@ impl SessionManager {
     ) -> Self {
         Self {
             entries: BTreeMap::new(),
+            groups: BTreeMap::new(),
+            group_order: Vec::new(),
             closing: Vec::new(),
             scrollback: termlevel_protocol::SCROLLBACK_LIMIT,
             notifications,
             clipboard,
             events_tx,
+        }
+    }
+
+    pub fn list_groups(&self) -> Vec<GroupInfo> {
+        self.group_order
+            .iter()
+            .filter_map(|id| self.groups.get(id).cloned())
+            .collect()
+    }
+
+    pub fn upsert_group(&mut self, mut group: GroupInfo) -> Result<GroupInfo, String> {
+        group.id = group.id.trim().to_owned();
+        if group.id.is_empty() {
+            return Err("Group id must not be empty.".into());
+        }
+        group.title = group.title.trim().to_owned();
+        if group.title.is_empty() {
+            group.title = group.id.clone();
+        }
+        group.cwd = group.cwd.trim().to_owned();
+        if group.cwd.is_empty() {
+            group.cwd = "~".into();
+        }
+        group.color = group.color.trim().to_owned();
+        if group.color.is_empty() {
+            group.color = "purple".into();
+        }
+        if !self.groups.contains_key(&group.id) {
+            self.group_order.push(group.id.clone());
+        }
+        self.groups.insert(group.id.clone(), group.clone());
+        Ok(group)
+    }
+
+    pub fn remove_group(&mut self, id: &str) -> Vec<Arc<Session>> {
+        let key = id.trim();
+        self.groups.remove(key);
+        self.group_order.retain(|item| item != key);
+        let mut affected = Vec::new();
+        for entry in self.entries.values_mut() {
+            match entry {
+                Entry::Session(session) => {
+                    if session.info.lock().unwrap().group_id.as_deref() == Some(key) {
+                        affected.push(session.clone());
+                    }
+                }
+                Entry::Failed(info) => {
+                    if info.group_id.as_deref() == Some(key) {
+                        info.group_id = None;
+                    }
+                }
+            }
+        }
+        affected
+    }
+
+    pub fn set_entry_group(
+        &mut self,
+        session_id: &str,
+        group_id: Option<String>,
+    ) -> Option<Arc<Session>> {
+        let normalized = group_id
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty());
+        match self.entries.get_mut(session_id) {
+            Some(Entry::Session(session)) => Some(session.clone()),
+            Some(Entry::Failed(info)) => {
+                info.group_id = normalized;
+                None
+            }
+            None => None,
         }
     }
 
@@ -138,6 +213,8 @@ impl SessionManager {
     }
 
     pub fn take_all_for_shutdown(&mut self) -> Vec<Arc<Session>> {
+        self.groups.clear();
+        self.group_order.clear();
         let mut sessions = Vec::new();
         for (_, entry) in std::mem::take(&mut self.entries) {
             if let Entry::Session(session) = entry {

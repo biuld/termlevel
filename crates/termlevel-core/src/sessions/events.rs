@@ -252,6 +252,24 @@ impl Session {
         status::resolved(info)
     }
 
+    pub fn set_group_id(&self, group_id: Option<String>) {
+        let normalized = group_id
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty());
+        let changed = {
+            let mut info = self.info.lock().unwrap();
+            if info.group_id == normalized {
+                false
+            } else {
+                info.group_id = normalized;
+                true
+            }
+        };
+        if changed {
+            self.bump_revision();
+        }
+    }
+
     pub fn working_directory(&self) -> PathBuf {
         let info = self.info.lock().unwrap();
         let current = info.current_cwd.as_deref().filter(|cwd| !cwd.is_empty());

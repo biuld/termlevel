@@ -1,16 +1,20 @@
 import { batch, type Signal } from "nsh";
 import { groupPalette, type GroupColor } from "../../shared/theme";
 import { panes, type Pane, type TilingState } from "../tiling";
+import { daemonGroupId, normalizeGroupColor, removeGroupFromDaemon, syncGroupToDaemon, syncSessionGroupToDaemon } from "./daemon-sync";
 import { groupName } from "./initial";
-import type { Tab, TabGroup } from "./types";
+import type { DaemonGroupMeta, SessionListItem, SessionTransport, Tab, TabGroup } from "./types";
 
 type State<T> = Signal<T>;
 type Context = {
+  transport?: SessionTransport;
   groups: State<TabGroup[]>; tabs: State<Tab[]>; expanded: State<boolean>;
   workspaceKey: State<string>; layouts: State<Record<string, TilingState>>;
   activeId: () => string | null; nextSequence: () => number;
   tab: (id: string) => Tab | undefined; group: (id: string) => TabGroup | undefined;
-  addTab: (id?: string | null, focus?: boolean) => unknown; closeTabs: (ids: string[]) => void;
+  addTab: (id?: string | null, focus?: boolean) => unknown;
+  attachSession: (session: SessionListItem, groupId: string | null, focus?: boolean) => string;
+  closeTabs: (ids: string[]) => void; detachTabs: (ids: string[]) => void;
   layoutOf: (key: string) => TilingState; layoutKey: (id: string | null | undefined) => string;
   layoutSessions: (id: string | null) => string[]; placeSplit: (from: string | null, to: string | null) => void;
   select: (id: string, acknowledge?: boolean) => void; forgetSession: (id: string) => void;
@@ -20,7 +24,7 @@ type Context = {
 };
 
 export function groupOperations(context: Context) {
-  const { groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence, tab, group, addTab, closeTabs, layoutOf, layoutKey, layoutSessions, placeSplit, select, forgetSession, patchGroup, nextPane, setLayout, forgetFiles } = context;
+  const { transport, groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence, tab, group, addTab, attachSession, closeTabs, detachTabs, layoutOf, layoutKey, layoutSessions, placeSplit, select, forgetSession, patchGroup, nextPane, setLayout, forgetFiles } = context;
   /** A palette color not already on a group, or any color once all nine are used. */
   function nextGroupColor(): GroupColor {
     const used = new Set(groups().map((item) => item.color));
@@ -31,26 +35,71 @@ export function groupOperations(context: Context) {
 
   function addGroup(cwd: string, hostId?: string) {
     const directory = cwd.trim() || "~";
-    const id = `group-${nextSequence()}`;
+    const seq = nextSequence();
+    const id = `group-${seq}`;
     const color = nextGroupColor();
     const remoteHost = hostId && hostId !== "local" ? hostId : undefined;
+    const remoteGroupId = remoteHost ? `group-${Date.now().toString(36)}-${seq}` : undefined;
+    const created: TabGroup = {
+      id, title: groupName(directory), cwd: directory, color, collapsed: false,
+      ...(remoteHost ? { hostId: remoteHost, remoteGroupId } : {}),
+    };
     batch(() => {
-      groups.update((all) => [...all, {
-        id, title: groupName(directory), cwd: directory, color, collapsed: false,
-        ...(remoteHost ? { hostId: remoteHost } : {}),
-      }]);
+      groups.update((all) => [...all, created]);
       expanded.set(true);
     });
+    syncGroupToDaemon(transport, created);
     addTab(id);
     return id;
   }
 
+  function attachRemoteGroup(hostId: string, remoteGroup: DaemonGroupMeta, remoteSessions: SessionListItem[]) {
+    const isLocal = !hostId || hostId === "local";
+    const normalizedColor = normalizeGroupColor(remoteGroup.color);
+    const existing = groups().find((g) =>
+      (isLocal ? (!g.hostId || g.hostId === "local") : g.hostId === hostId)
+      && daemonGroupId(g) === remoteGroup.id,
+    );
+    let targetId: string;
+    batch(() => {
+      if (existing) {
+        targetId = existing.id;
+        groups.update((all) => all.map((g) => g.id === existing.id
+          ? { ...g, title: remoteGroup.title, cwd: remoteGroup.cwd, color: normalizedColor, collapsed: false }
+          : g));
+      } else {
+        targetId = isLocal && !group(remoteGroup.id) ? remoteGroup.id : `group-${nextSequence()}`;
+        groups.update((all) => [...all, {
+          id: targetId,
+          title: remoteGroup.title,
+          cwd: remoteGroup.cwd,
+          color: normalizedColor,
+          collapsed: false,
+          ...(isLocal ? {} : { hostId, remoteGroupId: remoteGroup.id }),
+        }]);
+      }
+      expanded.set(true);
+      let firstAttached: string | null = null;
+      for (const session of remoteSessions) {
+        const attachedId = attachSession(session, targetId, false);
+        if (!firstAttached) firstAttached = attachedId;
+      }
+      const focusId = firstAttached ?? tabs().find((t) => t.groupId === targetId)?.id ?? null;
+      if (focusId) select(focusId);
+      else workspaceKey.set(targetId);
+    });
+    return targetId!;
+  }
+
   function ungroup(id: string) {
+    const target = group(id);
     const members = tabs().filter(t => t.groupId === id);
     const viewing = workspaceKey() === id;
     const groupLayout = layoutOf(id);
     const loose = layoutOf("");
     const kept = panes(groupLayout.root).find(p => p.id === groupLayout.focusedPaneId)?.sessionId ?? members[0]?.id;
+    for (const member of members) syncSessionGroupToDaemon(transport, member.id, undefined);
+    removeGroupFromDaemon(transport, target);
     batch(() => {
       forgetFiles(id);
       tabs.update((all) => all.map((t) => t.groupId === id ? { ...t, groupId: null } : t));
@@ -72,10 +121,17 @@ export function groupOperations(context: Context) {
     });
   }
 
-  function closeGroup(id: string) {
+  function removeGroupLocal(id: string, mode: "close" | "detach") {
+    const target = group(id);
+    const memberIds = tabs().filter(t => t.groupId === id).map(t => t.id);
     batch(() => {
       forgetFiles(id);
-      closeTabs(tabs().filter(t => t.groupId === id).map(t => t.id));
+      if (mode === "close") {
+        closeTabs(memberIds);
+        removeGroupFromDaemon(transport, target);
+      } else {
+        detachTabs(memberIds);
+      }
       groups.update((all) => all.filter((g) => g.id !== id));
       if (workspaceKey() === id) {
         const fallback = tabs()[0];
@@ -90,6 +146,9 @@ export function groupOperations(context: Context) {
       });
     });
   }
+
+  function closeGroup(id: string) { removeGroupLocal(id, "close"); }
+  function detachGroup(id: string) { removeGroupLocal(id, "detach"); }
 
   /** Moves `id` into a section without changing its session id.
    * `beforeId` is the tab it should precede; null appends to that section.
@@ -128,6 +187,9 @@ export function groupOperations(context: Context) {
         if (follow) select(id);
       }
     });
+    if (current.groupId !== groupId) {
+      syncSessionGroupToDaemon(transport, id, groupId ? group(groupId) : undefined);
+    }
   }
 
   function inSplit(id: string) {
@@ -162,8 +224,9 @@ export function groupOperations(context: Context) {
     const color = nextGroupColor();
     const follow = activeId() === sourceId || activeId() === targetId;
     const shown = follow ? activeId()! : targetId;
+    const created: TabGroup = { id: groupId, title: groupName(cwd), cwd, color, collapsed: false };
     batch(() => {
-      groups.update((all) => [...all, { id: groupId, title: groupName(cwd), cwd, color, collapsed: false }]);
+      groups.update((all) => [...all, created]);
       tabs.set(next);
       expanded.set(true);
       forgetSession(sourceId);
@@ -172,6 +235,9 @@ export function groupOperations(context: Context) {
       setLayout(groupId, { root: pane, focusedPaneId: pane.id, zoomed: false });
       if (follow) select(shown);
     });
+    syncGroupToDaemon(transport, created);
+    syncSessionGroupToDaemon(transport, sourceId, created);
+    syncSessionGroupToDaemon(transport, targetId, created);
     return groupId;
   }
 
@@ -201,5 +267,5 @@ export function groupOperations(context: Context) {
     tabs.set(all);
   }
 
-  return { addGroup, ungroup, closeGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder };
+  return { addGroup, attachRemoteGroup, ungroup, closeGroup, detachGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder };
 }

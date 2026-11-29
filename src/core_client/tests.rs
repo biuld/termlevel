@@ -78,22 +78,68 @@ fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
     assert!(status.daemon_version.is_some());
     assert!(status.capabilities.iter().any(|c| c == "workspace"));
 
-    // 2. Open a remote session and verify host-qualified session IDs.
+    // 2. Upsert daemon group metadata, open a remote session in it, and verify detach vs close.
     let cli = registry::host_client(Some(&host_id)).expect("host client");
     let root_str = root.to_string_lossy().into_owned();
+    cli.upsert_group(
+        "remote-g1".into(),
+        "Remote API".into(),
+        root_str.clone(),
+        "blue".into(),
+    );
+    let groups = cli.list_groups();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].id, "remote-g1");
+    assert_eq!(groups[0].title, "Remote API");
+    assert_eq!(groups[0].color, "blue");
+
     let opened = cli
-        .open_session(root_str.clone(), None, None, Some("/bin/sh".into()), None)
+        .open_session(
+            root_str.clone(),
+            None,
+            None,
+            Some("/bin/sh".into()),
+            None,
+            Some("remote-g1".into()),
+        )
         .expect("open remote session");
+    assert_eq!(opened.group_id.as_deref(), Some("remote-g1"));
     let (parsed_host, parsed_raw) = split_session_id(&opened.id);
     assert_eq!(parsed_host, host_id);
     assert!(!parsed_raw.is_empty());
     let listed = cli.list_sessions();
-    assert!(listed.iter().any(|s| s.id == opened.id));
+    assert!(
+        listed
+            .iter()
+            .any(|s| s.id == opened.id && s.group_id.as_deref() == Some("remote-g1"))
+    );
     assert_eq!(
         registry::host_status(&host_id)
             .expect("status after open")
             .session_count,
         1
+    );
+
+    // Detaching drops the client handle while keeping the daemon session and group intact.
+    let _ = cli.get_handle(parsed_raw).expect("attach handle");
+    cli.detach_session(parsed_raw.to_owned());
+    assert!(cli.list_sessions().iter().any(|s| s.id == opened.id));
+    assert_eq!(cli.list_groups().len(), 1);
+
+    // Reassigning and removing group metadata updates live session group_id cleanly.
+    cli.set_session_group(parsed_raw.to_owned(), None);
+    assert!(
+        cli.list_sessions()
+            .iter()
+            .any(|s| s.id == opened.id && s.group_id.is_none())
+    );
+    cli.set_session_group(parsed_raw.to_owned(), Some("remote-g1".into()));
+    cli.remove_group("remote-g1".into());
+    assert!(cli.list_groups().is_empty());
+    assert!(
+        cli.list_sessions()
+            .iter()
+            .any(|s| s.id == opened.id && s.group_id.is_none())
     );
 
     // 3. Remote Files read + ReadBytes preview cache.

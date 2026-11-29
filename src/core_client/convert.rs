@@ -4,7 +4,7 @@ use crate::{
     notifications::{GitNotice, Notice, ProgramNotice},
     search::{output::OutputMatch, output::OutputResults, types::SearchRange},
     sessions::{
-        ActivityInfo, ProgressInfo, ResolvedProgress, SessionContext, SessionInfo,
+        ActivityInfo, DaemonGroupInfo, ProgressInfo, ResolvedProgress, SessionContext, SessionInfo,
         TerminalStatusInfo, UserVar,
     },
 };
@@ -121,6 +121,18 @@ impl From<pb::SessionInfo> for SessionInfo {
             last_exit_code: v.last_exit_code,
             status_revision: v.status_revision,
             status: v.status.map(Into::into).unwrap_or_default(),
+            group_id: v.group_id,
+        }
+    }
+}
+
+impl From<pb::GroupInfo> for DaemonGroupInfo {
+    fn from(v: pb::GroupInfo) -> Self {
+        Self {
+            id: v.id,
+            title: v.title,
+            cwd: v.cwd,
+            color: v.color,
         }
     }
 }

@@ -50,8 +50,13 @@ export function WorkspaceApp(props: {
     );
   const store = props.workspace ?? createWorkspace(preview ? undefined : {
     cwd: Runtime.cwd(), list: Sessions.list,
-    open: (cwd, hostId) => Sessions.open(cwd, token("terminal-foreground"), token("terminal-background"), props.shell, settings.terminalIdentity(), hostId ?? null),
+    open: (cwd, hostId, groupId) => Sessions.open(cwd, token("terminal-foreground"), token("terminal-background"), props.shell, settings.terminalIdentity(), hostId ?? null, groupId ?? null),
     close: Sessions.close,
+    detach: (id) => (Sessions as { detach?: (sessionId: string) => void }).detach?.(id),
+    listGroups: (hostId) => (Sessions as { listGroups?: (hid?: string | null) => Array<{ id: string; title: string; cwd: string; color: string }> }).listGroups?.(hostId ?? null) ?? [],
+    upsertGroup: (hostId, g) => (Sessions as { upsertGroup?: (hid: string | null, id: string, title: string, cwd: string, color: string) => void }).upsertGroup?.(hostId ?? null, g.id, g.title, g.cwd, g.color),
+    removeGroup: (hostId, groupId) => (Sessions as { removeGroup?: (hid: string | null, gid: string) => void }).removeGroup?.(hostId ?? null, groupId),
+    setSessionGroup: (sessionId, groupId) => (Sessions as { setGroup?: (sid: string, gid: string | null) => void }).setGroup?.(sessionId, groupId),
   }, { snapshot: props.snapshot ?? null, settings });
   const win = currentWindow();
   const editor = signal<NameEditor | null>(null);

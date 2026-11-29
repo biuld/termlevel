@@ -17,6 +17,7 @@ export function openSidebarTabMenu(store: Workspace, id: string, rename: () => v
     { label: "Move up", onSelect: () => store.reorder(id, -1) },
     { label: "Move down", onSelect: () => store.reorder(id, 1) },
     { type: "separator" },
+    { label: "Detach terminal", onSelect: () => store.detachTab(id) },
     { label: "Close terminal", onSelect: () => store.closeTab(id) },
   ], at);
 }

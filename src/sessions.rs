@@ -1,6 +1,9 @@
 //! NSH native session service backed by `termlevel daemon` via `CoreClient`.
 
-use crate::core_client::{client, client_for_session, connected_clients, host_client, registry};
+use crate::core_client::{
+    client, client_for_session, connected_clients, host_client, is_local_host, normalize_host_id,
+    registry, shared_runtime,
+};
 use nsh_core::prelude::*;
 
 pub(crate) use crate::core_client::SessionHandle;
@@ -108,6 +111,25 @@ pub struct SessionInfo {
     pub last_exit_code: Option<i32>,
     pub status_revision: u64,
     pub status: TerminalStatusInfo,
+    pub group_id: Option<String>,
+}
+
+/// Authoritative group metadata stored in `termleveld`.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct DaemonGroupInfo {
+    pub id: String,
+    pub title: String,
+    pub cwd: String,
+    pub color: String,
+}
+
+/// Live groups and sessions reported by one host's `termleveld`.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct HostWorkspaceSnapshot {
+    pub host_id: String,
+    pub connected: bool,
+    pub groups: Vec<DaemonGroupInfo>,
+    pub sessions: Vec<SessionInfo>,
 }
 
 fn error_session_info(cwd: String, error: String) -> SessionInfo {
@@ -139,6 +161,7 @@ fn error_session_info(cwd: String, error: String) -> SessionInfo {
             detail: Some(error),
             ..Default::default()
         },
+        group_id: None,
     }
 }
 
@@ -160,12 +183,20 @@ impl Sessions {
         shell: Option<String>,
         identity: Option<String>,
         host_id: Option<String>,
+        group_id: Option<String>,
     ) -> SessionInfo {
         let cli = match host_client(host_id.as_deref()) {
             Ok(cli) => cli,
             Err(error) => return error_session_info(cwd, error),
         };
-        match cli.open_session(cwd.clone(), foreground, background, shell, identity) {
+        match cli.open_session(
+            cwd.clone(),
+            foreground,
+            background,
+            shell,
+            identity,
+            group_id,
+        ) {
             Ok(info) => info,
             Err(error) => error_session_info(cwd, error),
         }
@@ -178,6 +209,76 @@ impl Sessions {
             sessions.extend(cli.list_sessions());
         }
         sessions
+    }
+
+    /// Authoritative groups stored in a host's daemon (`"local"` when omitted).
+    pub fn list_groups(host_id: Option<String>) -> Vec<DaemonGroupInfo> {
+        match host_client(host_id.as_deref()) {
+            Ok(cli) => cli.list_groups(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// Upserts authoritative group metadata in the target host's daemon.
+    pub fn upsert_group(
+        host_id: Option<String>,
+        id: String,
+        title: String,
+        cwd: String,
+        color: String,
+    ) {
+        if let Ok(cli) = host_client(host_id.as_deref()) {
+            cli.upsert_group(id, title, cwd, color);
+        }
+    }
+
+    /// Removes a group from the target host's daemon and unassigns its sessions.
+    pub fn remove_group(host_id: Option<String>, group_id: String) {
+        if let Ok(cli) = host_client(host_id.as_deref()) {
+            cli.remove_group(group_id);
+        }
+    }
+
+    /// Assigns or clears the daemon group ID for a live session.
+    pub fn set_group(session_id: String, group_id: Option<String>) {
+        if let Ok((cli, raw_id)) = client_for_session(&session_id) {
+            cli.set_session_group(raw_id, group_id);
+        }
+    }
+
+    /// Queries one host's live groups and sessions off the UI thread without auto-connecting remotes.
+    pub async fn list_host_workspace(host_id: String) -> Result<HostWorkspaceSnapshot, String> {
+        let key = normalize_host_id(Some(&host_id)).to_owned();
+        let cli = host_client(Some(&key))?;
+        let local = is_local_host(Some(&key));
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        shared_runtime().spawn_blocking(move || {
+            let connected = if local {
+                cli.connect_now().is_ok()
+            } else {
+                cli.is_connected()
+            };
+            let (groups, sessions) = if connected {
+                (cli.list_groups(), cli.list_sessions())
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            let _ = tx.send(HostWorkspaceSnapshot {
+                host_id: key,
+                connected,
+                groups,
+                sessions,
+            });
+        });
+        rx.await
+            .map_err(|_| "Host workspace query cancelled.".to_owned())
+    }
+
+    /// Detaches the local client handle from a session while keeping the daemon PTY running.
+    pub fn detach(id: String) {
+        if let Ok((cli, raw_id)) = client_for_session(&id) {
+            cli.detach_session(raw_id);
+        }
     }
 
     /// Terminates a session and removes its identity. Safe to call twice.

@@ -160,10 +160,31 @@ message SessionInfo {
   optional int32 last_exit_code = 20;
   uint64 status_revision = 21;
   TerminalStatusInfo status = 22;
+  optional string group_id = 23;
 }
 
 message SessionList {
   repeated SessionInfo sessions = 1;
+}
+
+message GroupInfo {
+  string id = 1;
+  string title = 2;
+  string cwd = 3;
+  string color = 4;
+}
+
+message GroupList {
+  repeated GroupInfo groups = 1;
+}
+
+message GroupId {
+  string group_id = 1;
+}
+
+message SetSessionGroupRequest {
+  string session_id = 1;
+  optional string group_id = 2;
 }
 
 message SessionOpenRequest {
@@ -172,6 +193,7 @@ message SessionOpenRequest {
   optional string background = 3;
   optional string shell = 4;
   optional string identity = 5;
+  optional string group_id = 6;
 }
 
 message AcknowledgeRequest {
@@ -366,6 +388,10 @@ service SessionService {
   rpc List(Empty) returns (SessionList);
   rpc GetInfo(SessionId) returns (SessionInfo);
   rpc Close(SessionId) returns (Empty);
+  rpc ListGroups(Empty) returns (GroupList);
+  rpc UpsertGroup(GroupInfo) returns (GroupInfo);
+  rpc RemoveGroup(GroupId) returns (Empty);
+  rpc SetSessionGroup(SetSessionGroupRequest) returns (Empty);
   rpc Acknowledge(AcknowledgeRequest) returns (Empty);
   rpc Shutdown(Empty) returns (Empty);
   rpc Settled(Empty) returns (BoolValue);

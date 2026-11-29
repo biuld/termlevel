@@ -242,6 +242,7 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
                 background: None,
                 shell,
                 identity,
+                group_id: None,
             })
             .await
             .map(|r| r.into_inner())

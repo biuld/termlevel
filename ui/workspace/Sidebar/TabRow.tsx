@@ -161,7 +161,8 @@ export function TabRow(props: {
       <View accessibilityLabel="Terminal bell" class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary" style={{ pointerEvents: "none" }} />
     </If>
     <If when={props.expanded()}>
-      <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" style={{ opacity: active() ? 1 : undefined }}>
+      <View class="flex-row items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" style={{ opacity: active() ? 1 : undefined }}>
+        <IconButton icon="detach" label={`Detach ${tab()?.title}`} testID={`detach-${id}`} onPress={() => store.detachTab(id)} />
         <IconButton icon="close" label={`Close ${tab()?.title}`} testID={`close-${id}`} onPress={() => store.closeTab(id)} />
       </View>
     </If>

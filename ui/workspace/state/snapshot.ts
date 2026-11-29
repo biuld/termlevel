@@ -27,8 +27,10 @@ export function buildWorkspaceSnapshot(input: {
   }
   return {
     version: SNAPSHOT_VERSION,
-    groups: input.groups.map(({ id, title, cwd, color, collapsed, hostId }) => ({
-      id, title, cwd, color, collapsed, ...(hostId && hostId !== "local" ? { hostId } : {}),
+    groups: input.groups.map(({ id, title, cwd, color, collapsed, hostId, remoteGroupId }) => ({
+      id, title, cwd, color, collapsed,
+      ...(hostId && hostId !== "local" ? { hostId } : {}),
+      ...(remoteGroupId ? { remoteGroupId } : {}),
     })),
     tabs: input.tabs.map(({ id, title, cwd, liveCwd, groupId, pinned, customTitle }) => ({
       id, title, cwd: liveCwd ?? cwd, groupId, pinned, customTitle: !!customTitle,

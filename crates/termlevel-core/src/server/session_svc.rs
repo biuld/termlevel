@@ -1,20 +1,19 @@
-use super::CoreHost;
-use crate::{
-    output_search::OutputSearcher,
-    sessions::{default_shell, manager},
+use super::{
+    CoreHost,
+    session_helpers::{open_session_blocking, to_ghostty_key, to_ghostty_mouse},
 };
-use portable_pty::CommandBuilder;
-use std::{path::PathBuf, pin::Pin, sync::Arc};
+use crate::output_search::OutputSearcher;
+use std::{pin::Pin, sync::Arc};
 use termlevel_protocol::{
     TerminalSize,
     pb::{
         AcknowledgeRequest, BoolValue, DebugInputProbeReply, DebugModesReply, DragDropRequest,
-        Empty, FailSessionRequest, InputCommand, KeyInput, MouseInput, MouseReportReply,
+        Empty, FailSessionRequest, GroupId, GroupInfo, GroupList, InputCommand, MouseReportReply,
         MouseReportsRequest, OptionalString, OutputResults, OutputSearchQueryRequest,
         OutputSearchRevealRequest, PasteKind, SearchQueryRequest, SearchStepReply,
         SearchUnicodeBatchReply, SearchUnicodeBatchRequest, SessionEvent, SessionId, SessionInfo,
-        SessionList, SessionOpenRequest, StringValue, U32Value, input_command::Payload,
-        session_service_server::SessionService,
+        SessionList, SessionOpenRequest, SetSessionGroupRequest, StringValue, U32Value,
+        input_command::Payload, session_service_server::SessionService,
     },
 };
 use tokio::sync::mpsc;
@@ -44,57 +43,9 @@ impl SessionService for SessionSvc {
     ) -> Result<Response<SessionInfo>, Status> {
         let params = req.into_inner();
         let host = self.0.clone();
-        let info = tokio::task::spawn_blocking(move || {
-            let mut command = CommandBuilder::new(
-                params
-                    .shell
-                    .map(PathBuf::from)
-                    .unwrap_or_else(default_shell),
-            );
-            #[cfg(unix)]
-            {
-                command.arg("-l");
-                command.arg("-i");
-            }
-            let (scrollback, notifications, clipboard, events_tx) = {
-                let mgr = host.sessions.lock().unwrap();
-                (
-                    mgr.scrollback(),
-                    mgr.notifications(),
-                    mgr.clipboard(),
-                    mgr.events_tx(),
-                )
-            };
-            let id = manager::next_session_id();
-            let (entry, info) = manager::start_entry(
-                id.clone(),
-                params.cwd,
-                command,
-                (params.foreground.as_deref(), params.background.as_deref()),
-                scrollback,
-                params.identity.as_deref(),
-                notifications.clone(),
-                clipboard,
-                events_tx,
-            );
-            host.sessions
-                .lock()
-                .unwrap()
-                .insert_entry(id.clone(), entry);
-            if let Some(error) = &info.error {
-                notifications.record(
-                    "app",
-                    "error",
-                    Some(&id),
-                    "Terminal could not start",
-                    error,
-                    &info.title,
-                );
-            }
-            info
-        })
-        .await
-        .map_err(|e| Status::internal(e.to_string()))?;
+        let info = tokio::task::spawn_blocking(move || open_session_blocking(host, params))
+            .await
+            .map_err(|e| Status::internal(e.to_string()))?;
         Ok(Response::new(info))
     }
 
@@ -120,6 +71,55 @@ impl SessionService for SessionSvc {
         let session = self.0.sessions.lock().unwrap().take_for_close(&id);
         if let Some(session) = session {
             session.close();
+        }
+        Ok(Response::new(Empty {}))
+    }
+
+    async fn list_groups(&self, _req: Request<Empty>) -> Result<Response<GroupList>, Status> {
+        let groups = self.0.sessions.lock().unwrap().list_groups();
+        Ok(Response::new(GroupList { groups }))
+    }
+
+    async fn upsert_group(&self, req: Request<GroupInfo>) -> Result<Response<GroupInfo>, Status> {
+        let group = self
+            .0
+            .sessions
+            .lock()
+            .unwrap()
+            .upsert_group(req.into_inner())
+            .map_err(Status::invalid_argument)?;
+        Ok(Response::new(group))
+    }
+
+    async fn remove_group(&self, req: Request<GroupId>) -> Result<Response<Empty>, Status> {
+        let affected = self
+            .0
+            .sessions
+            .lock()
+            .unwrap()
+            .remove_group(&req.into_inner().group_id);
+        for session in affected {
+            session.set_group_id(None);
+        }
+        Ok(Response::new(Empty {}))
+    }
+
+    async fn set_session_group(
+        &self,
+        req: Request<SetSessionGroupRequest>,
+    ) -> Result<Response<Empty>, Status> {
+        let SetSessionGroupRequest {
+            session_id,
+            group_id,
+        } = req.into_inner();
+        let session = self
+            .0
+            .sessions
+            .lock()
+            .unwrap()
+            .set_entry_group(&session_id, group_id.clone());
+        if let Some(session) = session {
+            session.set_group_id(group_id);
         }
         Ok(Response::new(Empty {}))
     }
@@ -435,28 +435,5 @@ impl SessionService for SessionSvc {
             wait_ns,
             total_ns,
         }))
-    }
-}
-
-fn to_ghostty_key(input: &KeyInput) -> termlevel_ghostty_vt::KeyEvent<'_> {
-    termlevel_ghostty_vt::KeyEvent {
-        key: input.key,
-        action: input.action,
-        modifiers: input.modifiers as u16,
-        consumed_modifiers: input.consumed_modifiers as u16,
-        text: &input.text,
-        unshifted_codepoint: input.unshifted_codepoint.and_then(char::from_u32),
-        composing: input.composing,
-    }
-}
-
-fn to_ghostty_mouse(input: MouseInput) -> termlevel_ghostty_vt::MouseEvent {
-    termlevel_ghostty_vt::MouseEvent {
-        action: input.action,
-        button: input.button,
-        modifiers: input.modifiers as u16,
-        x: input.x,
-        y: input.y,
-        any_button_pressed: input.any_button_pressed,
     }
 }

@@ -46,16 +46,31 @@ export interface Tab {
   atPrompt?: boolean;
 }
 
+export interface DaemonGroupMeta {
+  id: string;
+  title: string;
+  cwd: string;
+  color: string;
+}
+
+export interface SessionListItem {
+  id: string; cwd: string; title: string; state: string; exitCode?: number | null;
+  error?: string | null; progress?: TabProgress | null; activity?: TabActivity | null;
+  currentCwd?: string | null; iconName?: string; context?: TabContext | null; comment?: string; userVars?: TabUserVar[]; mouseShape?: string; atPrompt?: boolean;
+  status?: TabStatus; statusRevision?: number; shellPhase?: string; lastCommand?: string | null; lastExitCode?: number | null;
+  groupId?: string | null;
+}
+
 export interface SessionTransport {
   cwd: string;
-  list(): Array<{
-    id: string; cwd: string; title: string; state: string; exitCode?: number | null;
-    error?: string | null; progress?: TabProgress | null; activity?: TabActivity | null;
-    currentCwd?: string | null; iconName?: string; context?: TabContext | null; comment?: string; userVars?: TabUserVar[]; mouseShape?: string; atPrompt?: boolean;
-    status?: TabStatus; statusRevision?: number; shellPhase?: string; lastCommand?: string | null; lastExitCode?: number | null;
-  }>;
-  open(cwd: string, hostId?: string): ReturnType<SessionTransport["list"]>[number];
+  list(): SessionListItem[];
+  open(cwd: string, hostId?: string, groupId?: string): SessionListItem;
   close(id: string): void;
+  detach?(id: string): void;
+  listGroups?(hostId?: string): DaemonGroupMeta[];
+  upsertGroup?(hostId: string | undefined, group: DaemonGroupMeta): void;
+  removeGroup?(hostId: string | undefined, groupId: string): void;
+  setSessionGroup?(sessionId: string, groupId: string | null): void;
 }
 
 export interface TabGroup {
@@ -66,6 +81,8 @@ export interface TabGroup {
   collapsed: boolean;
   /** Remote SSH host ID when this group targets a remote `termleveld`. */
   hostId?: string;
+  /** Authoritative group ID in the target host's `termleveld` (defaults to `id` locally). */
+  remoteGroupId?: string;
 }
 
 export interface WorkspaceOptions {

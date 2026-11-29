@@ -3,6 +3,7 @@
 
 mod daemon_svc;
 mod notice_bridge_svc;
+mod session_helpers;
 mod session_svc;
 mod viewport_svc;
 

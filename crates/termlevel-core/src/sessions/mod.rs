@@ -24,7 +24,7 @@ use termlevel_ghostty_vt::{
 use termlevel_protocol::{
     TerminalSize,
     pb::{
-        ActivityInfo, MouseReportReply, ProgramNotice, ProgressInfo, ResolvedProgress,
+        ActivityInfo, GroupInfo, MouseReportReply, ProgramNotice, ProgressInfo, ResolvedProgress,
         SessionEvent, SessionInfo, TerminalStatusInfo, UserVar,
     },
 };

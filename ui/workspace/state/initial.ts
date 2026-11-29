@@ -2,6 +2,7 @@ import { signal } from "nsh";
 import { Runtime } from "termlevel/native";
 import { pathBasename } from "../../shared/format";
 import { nodeIds, panes, type LayoutNode, type TilingState } from "../tiling";
+import { daemonGroupId, normalizeGroupColor, sessionHostId } from "./daemon-sync";
 import type { SessionTransport, Tab, TabGroup, WorkspaceOptions } from "./types";
 
 /** The home folder reads better as "Home" than as the user's short name. */
@@ -28,20 +29,21 @@ function idSuffix(id: string) {
 }
 
 /** Reopens a saved tab in its directory; one that disappeared falls back to home. */
-function openRestored(transport: SessionTransport, cwd: string, hostId?: string): ReturnType<SessionTransport["open"]> {
+function openRestored(transport: SessionTransport, cwd: string, hostId?: string, groupId?: string): ReturnType<SessionTransport["open"]> {
   const requested = cwd || "~";
-  const opened = transport.open(requested, hostId);
+  const opened = transport.open(requested, hostId, groupId);
   if (opened.state !== "error" || requested === "~") return opened;
   // The failed entry owns no process; close it so the fallback is the only tab.
   transport.close(opened.id);
-  return transport.open("~", hostId);
+  return transport.open("~", hostId, groupId);
 }
 
 export function initialWorkspace(transport?: SessionTransport, options: WorkspaceOptions = {}) {
   const snapshot = options.snapshot ?? null;
   // The preview workspace is a deterministic demo; the real app starts empty.
   const demo = !transport && !snapshot;
-  const live = transport?.list() ?? [];
+  const rawLive = transport?.list();
+  const live = Array.isArray(rawLive) ? rawLive : [];
   const groups = signal<TabGroup[]>(demo ? DEMO_GROUPS.map((item) => ({ ...item })) : (snapshot?.groups ?? []).map((item) => ({ ...item })));
   const groupById = new Map(groups().map((item) => [item.id, item]));
   const groupIds = new Set(groupById.keys());
@@ -53,8 +55,10 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
     for (const saved of snapshot.tabs) {
       const existing = live.find((session) => session.id === saved.id);
       const groupId = saved.groupId && groupIds.has(saved.groupId) ? saved.groupId : null;
-      const hostId = groupId ? groupById.get(groupId)?.hostId : undefined;
-      const session = existing ?? (transport ? openRestored(transport, saved.cwd, hostId) : undefined);
+      const targetGroup = groupId ? groupById.get(groupId) : undefined;
+      const hostId = targetGroup?.hostId;
+      const dGroupId = targetGroup ? daemonGroupId(targetGroup) : undefined;
+      const session = existing ?? (transport ? openRestored(transport, saved.cwd, hostId, dGroupId) : undefined);
       const id = session?.id ?? saved.id;
       remap.set(saved.id, id);
       initialTabs.push({
@@ -83,12 +87,38 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
   } else if (demo) {
     initialTabs.push(...DEMO_TABS.map((item) => ({ ...item })));
   }
-  // A live session the document does not know about (UI hot reload) keeps its tab.
+  // A live local session the document does not know about (UI hot reload or CLI) keeps its tab.
+  // Remote sessions are attached on demand rather than auto-adopted on startup.
+  const rawGroups = transport?.listGroups?.("local");
+  const localDaemonGroups = new Map(
+    (Array.isArray(rawGroups) ? rawGroups : []).map((item) => [item.id, item]),
+  );
   const known = new Set(initialTabs.map((tab) => tab.id));
   for (const session of live) {
-    if (known.has(session.id)) continue;
+    if (known.has(session.id) || sessionHostId(session.id) !== "local") continue;
     known.add(session.id);
-    initialTabs.push({ ...session, liveCwd: session.currentCwd ?? undefined, lastCommand: session.lastCommand ?? undefined, lastExitCode: session.lastExitCode ?? undefined, title: session.title || `Terminal ${initialTabs.length + 1}`, groupId: null, pinned: false });
+    let adoptedGroupId: string | null = null;
+    if (session.groupId) {
+      if (groupIds.has(session.groupId)) {
+        adoptedGroupId = session.groupId;
+      } else {
+        const meta = localDaemonGroups.get(session.groupId);
+        if (meta) {
+          const restored: TabGroup = {
+            id: meta.id,
+            title: meta.title,
+            cwd: meta.cwd,
+            color: normalizeGroupColor(meta.color),
+            collapsed: false,
+          };
+          groups.update((all) => [...all, restored]);
+          groupById.set(restored.id, restored);
+          groupIds.add(restored.id);
+          adoptedGroupId = restored.id;
+        }
+      }
+    }
+    initialTabs.push({ ...session, liveCwd: session.currentCwd ?? undefined, lastCommand: session.lastCommand ?? undefined, lastExitCode: session.lastExitCode ?? undefined, title: session.title || `Terminal ${initialTabs.length + 1}`, groupId: adoptedGroupId, pinned: false });
   }
   // IDs, not tab objects or their positions, own the terminal surfaces.
   const tabs = signal<Tab[]>(initialTabs);

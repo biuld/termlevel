@@ -56,6 +56,7 @@ const paths = {
   hosts: "M12 3.5A2.5 2.5 0 1 0 12 8.5A2.5 2.5 0 1 0 12 3.5 M6 15.5A2.5 2.5 0 1 0 6 20.5A2.5 2.5 0 1 0 6 15.5 M18 15.5A2.5 2.5 0 1 0 18 20.5A2.5 2.5 0 1 0 18 15.5 M12 8.5V12.5 M12 12.5L7.8 16 M12 12.5L16.2 16",
   plug: "M12 21V16 M9 3V8 M15 3V8 M7 8H17V11A5 5 0 0 1 12 16A5 5 0 0 1 7 11Z",
   power: "M12 3V11 M6.5 6.8A7.5 7.5 0 1 0 17.5 6.8",
+  detach: "M9 4H5V20H9 M16 16L20 12L16 8 M20 12H9",
 } as const;
 
 export type IconName = keyof typeof paths;
