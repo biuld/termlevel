@@ -4,7 +4,9 @@ mod viewport;
 
 pub(crate) use viewport::ViewportSubscription;
 
-use super::{CoreClient, qualify_session_id, session_client};
+use super::{
+    CoreClient, debug_session_client, qualify_session_id, session_client, terminal_search_client,
+};
 use crate::{
     sessions::{MouseReport, SessionInfo},
     terminal::SearchHit,
@@ -299,7 +301,7 @@ impl SessionHandle {
         let _ = self
             .client
             .runtime()
-            .block_on(async move { session_client(ch).fail_session(req).await });
+            .block_on(async move { debug_session_client(ch).fail_session(req).await });
     }
 
     pub(crate) fn clear_search(&self) {
@@ -308,8 +310,8 @@ impl SessionHandle {
         };
         let session_id = self.id.clone();
         let _ = self.client.runtime().block_on(async move {
-            session_client(ch)
-                .search_clear(SessionId { session_id })
+            terminal_search_client(ch)
+                .clear(SessionId { session_id })
                 .await
         });
     }
@@ -320,7 +322,7 @@ impl SessionHandle {
         };
         let session_id = self.id.clone();
         let _ = self.client.runtime().block_on(async move {
-            session_client(ch)
+            terminal_search_client(ch)
                 .clear_output_focus(SessionId { session_id })
                 .await
         });
@@ -333,8 +335,8 @@ impl SessionHandle {
             query: query.to_owned(),
         };
         let reply = self.client.runtime().block_on(async move {
-            session_client(ch)
-                .search_ascii_step(req)
+            terminal_search_client(ch)
+                .ascii_step(req)
                 .await
                 .map(|r| r.into_inner())
                 .map_err(|e| e.message().to_owned())
@@ -356,8 +358,8 @@ impl SessionHandle {
             limit_rows: limit_rows as u64,
         };
         let reply = self.client.runtime().block_on(async move {
-            session_client(ch)
-                .search_unicode_batch(req)
+            terminal_search_client(ch)
+                .unicode_batch(req)
                 .await
                 .map(|r| r.into_inner())
                 .map_err(|e| e.message().to_owned())
@@ -374,8 +376,8 @@ impl SessionHandle {
         let ch = self.client.channel().ok()?;
         let session_id = self.id.clone();
         self.client.runtime().block_on(async move {
-            session_client(ch)
-                .debug_modes(SessionId { session_id })
+            debug_session_client(ch)
+                .modes(SessionId { session_id })
                 .await
                 .ok()
                 .map(|r| {
@@ -392,8 +394,8 @@ impl SessionHandle {
         };
         let session_id = self.id.clone();
         self.client.runtime().block_on(async move {
-            session_client(ch)
-                .debug_input_probe(SessionId { session_id })
+            debug_session_client(ch)
+                .input_probe(SessionId { session_id })
                 .await
                 .ok()
                 .map(|r| {

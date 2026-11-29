@@ -8,7 +8,7 @@ import { TerminalSurface } from "../../../ui/terminal/TerminalSurface";
 mount(() => {
   const workspace = createWorkspace({
     cwd: Runtime.cwd(), list: Sessions.list,
-    open: cwd => Sessions.open(cwd, null, null, "/bin/sh"), close: Sessions.close,
+    open: cwd => Sessions.open({ cwd, shell: "/bin/sh" }), close: Sessions.close,
   });
   const id = workspace.addTab();
   cleanup(() => Sessions.close(id));

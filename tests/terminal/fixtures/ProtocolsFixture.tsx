@@ -2,7 +2,7 @@ import { Clipboard, cleanup, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { NativeInputProbe, Runtime, Sessions, SessionTerminal } from "termlevel/native";
 function Fixture() {
-  const session=Sessions.open(Runtime.cwd(),"#eeeeee","#202020","/bin/sh");
+  const session=Sessions.open({cwd:Runtime.cwd(),foreground:"#eeeeee",background:"#202020",shell:"/bin/sh"});
   const error=signal("");
   const clipboard=signal("");
   cleanup(()=>{Sessions.setClipboardRead(false);Sessions.close(session.id);});

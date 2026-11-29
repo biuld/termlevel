@@ -23,13 +23,16 @@ use termlevel_protocol::{
     MAX_GRPC_MESSAGE_BYTES, home_directory,
     pb::{
         daemon_service_client::DaemonServiceClient,
+        debug_session_service_client::DebugSessionServiceClient,
         file_search_service_client::FileSearchServiceClient,
         files_service_client::FilesServiceClient,
         git_discovery_service_client::GitDiscoveryServiceClient,
         git_ops_service_client::GitOpsServiceClient, git_service_client::GitServiceClient,
+        group_service_client::GroupServiceClient,
         host_bridge_service_client::HostBridgeServiceClient,
         notification_service_client::NotificationServiceClient,
         session_service_client::SessionServiceClient,
+        terminal_search_service_client::TerminalSearchServiceClient,
         viewport_service_client::ViewportServiceClient,
         workspace_lifecycle_service_client::WorkspaceLifecycleServiceClient,
     },
@@ -51,6 +54,28 @@ pub(super) fn daemon_client(channel: Channel) -> DaemonServiceClient<Channel> {
 
 pub(crate) fn session_client(channel: Channel) -> SessionServiceClient<Channel> {
     SessionServiceClient::new(channel)
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd)
+}
+
+pub(crate) fn group_client(channel: Channel) -> GroupServiceClient<Channel> {
+    GroupServiceClient::new(channel)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd)
+}
+
+pub(crate) fn terminal_search_client(channel: Channel) -> TerminalSearchServiceClient<Channel> {
+    TerminalSearchServiceClient::new(channel)
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd)
+}
+
+pub(crate) fn debug_session_client(channel: Channel) -> DebugSessionServiceClient<Channel> {
+    DebugSessionServiceClient::new(channel)
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
         .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
         .accept_compressed(CompressionEncoding::Zstd)

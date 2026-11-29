@@ -1,6 +1,10 @@
 //! Long-lived gRPC stream tasks owned by each `CoreClient` connection.
 
-use super::{NotificationCache, SessionHandle, session_client, transport};
+use super::{
+    SessionHandle,
+    control::{GroupCache, NotificationCache},
+    session_client, transport,
+};
 use std::{
     collections::{HashMap, HashSet},
     sync::{
@@ -76,6 +80,21 @@ pub(super) fn spawn_session_watcher(
             }
         }
         closed.store(true, Ordering::Release);
+    })
+}
+
+pub(super) fn spawn_group_watcher(channel: Channel, groups: Arc<GroupCache>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let Ok(resp) = transport::group_client(channel)
+            .watch_groups(Empty {})
+            .await
+        else {
+            return;
+        };
+        let mut stream = resp.into_inner();
+        while let Some(Ok(list)) = stream.next().await {
+            groups.update(list.revision, list.groups);
+        }
     })
 }
 

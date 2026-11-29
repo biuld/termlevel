@@ -267,5 +267,23 @@ export function groupOperations(context: Context) {
     tabs.set(all);
   }
 
-  return { addGroup, attachRemoteGroup, ungroup, closeGroup, detachGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder };
+  function applyDaemonGroups(hostId: string, daemonGroups: DaemonGroupMeta[]) {
+    if (!daemonGroups.length) return;
+    const isLocal = !hostId || hostId === "local";
+    const byId = new Map(daemonGroups.map((g) => [g.id, g]));
+    let changed = false;
+    const next = groups().map((g) => {
+      const matchesHost = isLocal ? (!g.hostId || g.hostId === "local") : g.hostId === hostId;
+      if (!matchesHost) return g;
+      const meta = byId.get(daemonGroupId(g));
+      if (!meta) return g;
+      const nextColor = normalizeGroupColor(meta.color);
+      if (g.title === meta.title && g.cwd === meta.cwd && g.color === nextColor) return g;
+      changed = true;
+      return { ...g, title: meta.title, cwd: meta.cwd, color: nextColor };
+    });
+    if (changed) groups.set(next);
+  }
+
+  return { addGroup, attachRemoteGroup, applyDaemonGroups, ungroup, closeGroup, detachGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder };
 }

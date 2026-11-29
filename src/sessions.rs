@@ -114,6 +114,18 @@ pub struct SessionInfo {
     pub group_id: Option<String>,
 }
 
+/// Structured options for opening a new PTY session in a target host's daemon.
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct SessionOpenOptions {
+    pub cwd: String,
+    pub foreground: Option<String>,
+    pub background: Option<String>,
+    pub shell: Option<String>,
+    pub identity: Option<String>,
+    pub host_id: Option<String>,
+    pub group_id: Option<String>,
+}
+
 /// Authoritative group metadata stored in `termleveld`.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct DaemonGroupInfo {
@@ -176,29 +188,21 @@ pub struct Sessions;
 #[module]
 impl Sessions {
     /// Opens a real PTY in the target host's daemon using the user's login shell.
-    pub fn open(
-        cwd: String,
-        foreground: Option<String>,
-        background: Option<String>,
-        shell: Option<String>,
-        identity: Option<String>,
-        host_id: Option<String>,
-        group_id: Option<String>,
-    ) -> SessionInfo {
-        let cli = match host_client(host_id.as_deref()) {
+    pub fn open(options: SessionOpenOptions) -> SessionInfo {
+        let cli = match host_client(options.host_id.as_deref()) {
             Ok(cli) => cli,
-            Err(error) => return error_session_info(cwd, error),
+            Err(error) => return error_session_info(options.cwd, error),
         };
         match cli.open_session(
-            cwd.clone(),
-            foreground,
-            background,
-            shell,
-            identity,
-            group_id,
+            options.cwd.clone(),
+            options.foreground,
+            options.background,
+            options.shell,
+            options.identity,
+            options.group_id,
         ) {
             Ok(info) => info,
-            Err(error) => error_session_info(cwd, error),
+            Err(error) => error_session_info(options.cwd, error),
         }
     }
 
@@ -219,27 +223,37 @@ impl Sessions {
         }
     }
 
-    /// Upserts authoritative group metadata in the target host's daemon.
-    pub fn upsert_group(
-        host_id: Option<String>,
-        id: String,
-        title: String,
-        cwd: String,
-        color: String,
-    ) {
-        if let Ok(cli) = host_client(host_id.as_deref()) {
-            cli.upsert_group(id, title, cwd, color);
+    /// Non-blocking monotonic revision of a host's `WatchGroups` cache.
+    pub fn groups_revision(host_id: Option<String>) -> u64 {
+        match host_client(host_id.as_deref()) {
+            Ok(cli) => cli.groups_revision(),
+            Err(_) => 0,
         }
     }
 
-    /// Removes a group from the target host's daemon and unassigns its sessions.
+    /// Non-blocking snapshot of a host's `WatchGroups` cache (never stalls the UI thread).
+    pub fn cached_groups(host_id: Option<String>) -> Vec<DaemonGroupInfo> {
+        match host_client(host_id.as_deref()) {
+            Ok(cli) => cli.cached_groups(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// Enqueues an authoritative group upsert in the target host's FIFO control queue.
+    pub fn upsert_group(host_id: Option<String>, group: DaemonGroupInfo) {
+        if let Ok(cli) = host_client(host_id.as_deref()) {
+            cli.upsert_group(group.id, group.title, group.cwd, group.color);
+        }
+    }
+
+    /// Enqueues removal of a group from the target host's daemon (unassigns its sessions).
     pub fn remove_group(host_id: Option<String>, group_id: String) {
         if let Ok(cli) = host_client(host_id.as_deref()) {
             cli.remove_group(group_id);
         }
     }
 
-    /// Assigns or clears the daemon group ID for a live session.
+    /// Enqueues updating the daemon group ID for a live session.
     pub fn set_group(session_id: String, group_id: Option<String>) {
         if let Ok((cli, raw_id)) = client_for_session(&session_id) {
             cli.set_session_group(raw_id, group_id);

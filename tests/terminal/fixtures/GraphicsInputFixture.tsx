@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { NativeInputProbe, Runtime, Sessions, SessionTerminal } from "termlevel/native";
 
 mount(() => {
-  const session = Sessions.open(Runtime.cwd(), "#eeeeee", "#202020", "/bin/sh");
+  const session = Sessions.open({ cwd: Runtime.cwd(), foreground: "#eeeeee", background: "#202020", shell: "/bin/sh" });
   const result = signal("");
   cleanup(() => Sessions.close(session.id));
   const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));

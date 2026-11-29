@@ -175,7 +175,8 @@ message GroupInfo {
 }
 
 message GroupList {
-  repeated GroupInfo groups = 1;
+  uint64 revision = 1;
+  repeated GroupInfo groups = 2;
 }
 
 message GroupId {
@@ -388,10 +389,6 @@ service SessionService {
   rpc List(Empty) returns (SessionList);
   rpc GetInfo(SessionId) returns (SessionInfo);
   rpc Close(SessionId) returns (Empty);
-  rpc ListGroups(Empty) returns (GroupList);
-  rpc UpsertGroup(GroupInfo) returns (GroupInfo);
-  rpc RemoveGroup(GroupId) returns (Empty);
-  rpc SetSessionGroup(SetSessionGroupRequest) returns (Empty);
   rpc Acknowledge(AcknowledgeRequest) returns (Empty);
   rpc Shutdown(Empty) returns (Empty);
   rpc Settled(Empty) returns (BoolValue);
@@ -402,20 +399,32 @@ service SessionService {
   rpc ReportMouse(MouseReportsRequest) returns (MouseReportReply);
   rpc DragDrop(DragDropRequest) returns (BoolValue);
   rpc GetSelectionText(SessionId) returns (OptionalString);
-  rpc FailSession(FailSessionRequest) returns (Empty);
+}
 
-  rpc SearchClear(SessionId) returns (Empty);
-  rpc SearchAsciiStep(SearchQueryRequest) returns (SearchStepReply);
-  rpc SearchUnicodeBatch(SearchUnicodeBatchRequest) returns (SearchUnicodeBatchReply);
-  rpc OutputSearchQuery(OutputSearchQueryRequest) returns (OutputResults);
-  rpc OutputSearchCancel(Empty) returns (Empty);
-  rpc OutputSearchReveal(OutputSearchRevealRequest) returns (Empty);
+service GroupService {
+  rpc List(Empty) returns (GroupList);
+  rpc WatchGroups(Empty) returns (stream GroupList);
+  rpc Upsert(GroupInfo) returns (GroupInfo);
+  rpc Remove(GroupId) returns (Empty);
+  rpc SetSessionGroup(SetSessionGroupRequest) returns (Empty);
+}
+
+service TerminalSearchService {
+  rpc Clear(SessionId) returns (Empty);
+  rpc AsciiStep(SearchQueryRequest) returns (SearchStepReply);
+  rpc UnicodeBatch(SearchUnicodeBatchRequest) returns (SearchUnicodeBatchReply);
+  rpc QueryOutput(OutputSearchQueryRequest) returns (OutputResults);
+  rpc CancelOutput(Empty) returns (Empty);
+  rpc RevealOutput(OutputSearchRevealRequest) returns (Empty);
   rpc ClearOutputFocus(SessionId) returns (Empty);
+}
 
-  rpc DebugColumns(SessionId) returns (U32Value);
-  rpc DebugOutput(SessionId) returns (StringValue);
-  rpc DebugModes(SessionId) returns (DebugModesReply);
-  rpc DebugInputProbe(SessionId) returns (DebugInputProbeReply);
+service DebugSessionService {
+  rpc FailSession(FailSessionRequest) returns (Empty);
+  rpc Columns(SessionId) returns (U32Value);
+  rpc Output(SessionId) returns (StringValue);
+  rpc Modes(SessionId) returns (DebugModesReply);
+  rpc InputProbe(SessionId) returns (DebugInputProbeReply);
 }
 
 // ---------- Viewport Streaming (Delta + Style Palette + ACK Backpressure) ----------

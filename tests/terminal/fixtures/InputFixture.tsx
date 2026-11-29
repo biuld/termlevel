@@ -3,8 +3,8 @@ import { Button } from "nsh/base";
 import { NativeInputProbe, Runtime, Sessions, SessionTerminal, type SessionTerminalRef } from "termlevel/native";
 
 function InputFixture() {
-  const session = Sessions.open(Runtime.cwd(), "#eeeeee", "#202020", "/bin/sh");
-  const other = Sessions.open(Runtime.cwd(), "#eeeeee", "#202020", "/bin/sh");
+  const session = Sessions.open({ cwd: Runtime.cwd(), foreground: "#eeeeee", background: "#202020", shell: "/bin/sh" });
+  const other = Sessions.open({ cwd: Runtime.cwd(), foreground: "#eeeeee", background: "#202020", shell: "/bin/sh" });
   const selected = signal(true);
   const fontSize = signal(14);
   const snapshot = signal("");

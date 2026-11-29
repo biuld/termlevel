@@ -1,6 +1,13 @@
-//! Unary gRPC operations for sessions, notifications, output search, and debug probes.
+//! gRPC operations for sessions, groups, notifications, output search, and debug probes.
+//!
+//! Void mutations enqueue onto the per-connection FIFO `ControlCommand` worker so
+//! remote SSH round-trips never stall the UI thread, while linearizable reads flush
+//! the queue first so read-after-write semantics remain deterministic.
 
-use super::{CoreClient, qualify_session_id, registry::LOCAL_HOST_ID, session_client, transport};
+use super::{
+    CoreClient, control::ControlCommand, debug_session_client, group_client, qualify_session_id,
+    registry::LOCAL_HOST_ID, session_client, terminal_search_client, transport,
+};
 use crate::{
     notifications::Notice,
     search::output::OutputResults,
@@ -10,14 +17,48 @@ use std::sync::atomic::Ordering;
 use termlevel_protocol::{
     SCROLLBACK_LIMIT,
     pb::{
-        AcknowledgeRequest, ClipboardPolicy, DismissNoticeRequest, Empty, GroupId, GroupInfo,
-        OutputSearchQueryRequest, OutputSearchRevealRequest, ReportGitNoticeRequest,
-        ReportNoticeRequest, ScrollbackValue, SessionId, SessionOpenRequest,
-        SetSessionGroupRequest,
+        DismissNoticeRequest, Empty, GroupInfo, OutputSearchQueryRequest,
+        OutputSearchRevealRequest, ReportGitNoticeRequest, ReportNoticeRequest, SessionId,
+        SessionOpenRequest,
     },
 };
+use tokio::sync::oneshot;
 
 impl CoreClient {
+    fn enqueue_control(&self, cmd: ControlCommand) {
+        let tx = {
+            let slot = self.conn.lock().unwrap();
+            slot.as_ref()
+                .filter(|c| !c.is_closed())
+                .map(|c| c.control_tx.clone())
+        };
+        if let Some(tx) = tx {
+            let _ = tx.send(cmd);
+            return;
+        }
+        if self.host_id() == LOCAL_HOST_ID
+            && let Ok(conn) = self.connection()
+        {
+            let _ = conn.control_tx.send(cmd);
+        }
+    }
+
+    pub(crate) fn flush_control(&self) {
+        let tx = {
+            let slot = self.conn.lock().unwrap();
+            slot.as_ref()
+                .filter(|c| !c.is_closed())
+                .map(|c| c.control_tx.clone())
+        };
+        let Some(tx) = tx else {
+            return;
+        };
+        let (done_tx, done_rx) = oneshot::channel();
+        if tx.send(ControlCommand::Flush(done_tx)).is_ok() {
+            let _ = self.runtime().block_on(done_rx);
+        }
+    }
+
     pub(crate) fn open_session(
         &self,
         cwd: String,
@@ -28,6 +69,7 @@ impl CoreClient {
         group_id: Option<String>,
     ) -> Result<SessionInfo, String> {
         let ch = self.channel()?;
+        self.flush_control();
         let host_id = self.host_id().to_owned();
         let mut info: SessionInfo = self.runtime().block_on(async move {
             session_client(ch)
@@ -58,6 +100,7 @@ impl CoreClient {
         let Ok(ch) = self.channel() else {
             return Vec::new();
         };
+        self.flush_control();
         let host_id = self.host_id().to_owned();
         let raw_list = self.runtime().block_on(async move {
             session_client(ch)
@@ -90,6 +133,14 @@ impl CoreClient {
         self.remove_handle(&id);
     }
 
+    pub(crate) fn groups_revision(&self) -> u64 {
+        self.groups.revision()
+    }
+
+    pub(crate) fn cached_groups(&self) -> Vec<DaemonGroupInfo> {
+        self.groups.snapshot().1
+    }
+
     pub(crate) fn list_groups(&self) -> Vec<DaemonGroupInfo> {
         if self.host_id() != LOCAL_HOST_ID && !self.is_connected() {
             return Vec::new();
@@ -97,96 +148,58 @@ impl CoreClient {
         let Ok(ch) = self.channel() else {
             return Vec::new();
         };
+        self.flush_control();
+        let groups = self.groups.clone();
         self.runtime()
             .block_on(async move {
-                session_client(ch)
-                    .list_groups(Empty {})
-                    .await
-                    .map(|r| r.into_inner().groups.into_iter().map(Into::into).collect())
-                    .ok()
+                let payload = group_client(ch).list(Empty {}).await.ok()?.into_inner();
+                groups.update(payload.revision, payload.groups.clone());
+                Some(payload.groups.into_iter().map(Into::into).collect())
             })
             .unwrap_or_default()
     }
 
     pub(crate) fn upsert_group(&self, id: String, title: String, cwd: String, color: String) {
-        if self.host_id() != LOCAL_HOST_ID && !self.is_connected() {
-            return;
-        }
-        let Ok(ch) = self.channel() else {
-            return;
-        };
-        let _ = self.runtime().block_on(async move {
-            session_client(ch)
-                .upsert_group(GroupInfo {
-                    id,
-                    title,
-                    cwd,
-                    color,
-                })
-                .await
-        });
+        self.enqueue_control(ControlCommand::UpsertGroup(GroupInfo {
+            id,
+            title,
+            cwd,
+            color,
+        }));
     }
 
     pub(crate) fn remove_group(&self, group_id: String) {
-        if self.host_id() != LOCAL_HOST_ID && !self.is_connected() {
-            return;
-        }
-        let Ok(ch) = self.channel() else {
-            return;
-        };
-        let _ = self
-            .runtime()
-            .block_on(async move { session_client(ch).remove_group(GroupId { group_id }).await });
+        self.enqueue_control(ControlCommand::RemoveGroup(group_id));
     }
 
     pub(crate) fn set_session_group(&self, session_id: String, group_id: Option<String>) {
-        if self.host_id() != LOCAL_HOST_ID && !self.is_connected() {
-            return;
-        }
-        let Ok(ch) = self.channel() else {
-            return;
-        };
-        let _ = self.runtime().block_on(async move {
-            session_client(ch)
-                .set_session_group(SetSessionGroupRequest {
-                    session_id,
-                    group_id,
-                })
-                .await
+        self.enqueue_control(ControlCommand::SetSessionGroup {
+            session_id,
+            group_id,
         });
     }
 
     pub(crate) fn close_session(&self, id: String) {
         self.live_sessions.lock().unwrap().remove(&id);
         self.remove_handle(&id);
-        let Ok(ch) = self.channel() else {
-            return;
-        };
-        let _ = self
-            .runtime()
-            .block_on(async move { session_client(ch).close(SessionId { session_id: id }).await });
+        self.enqueue_control(ControlCommand::CloseSession(id));
     }
 
-    pub(crate) fn acknowledge_session(&self, id: String, observed_revision: u64) {
-        let Ok(ch) = self.channel() else {
-            return;
-        };
-        let _ = self.runtime().block_on(async move {
-            session_client(ch)
-                .acknowledge(AcknowledgeRequest {
-                    session_id: id,
-                    observed_revision,
-                })
-                .await
+    pub(crate) fn acknowledge_session(&self, session_id: String, observed_revision: u64) {
+        self.enqueue_control(ControlCommand::AcknowledgeSession {
+            session_id,
+            observed_revision,
         });
     }
 
     pub(crate) fn shutdown_sessions(&self) {
         self.live_sessions.lock().unwrap().clear();
         self.clear_handles();
+        self.groups.clear();
         let Ok(ch) = self.channel() else {
             return;
         };
+        self.flush_control();
         let _ = self
             .runtime()
             .block_on(async move { session_client(ch).shutdown(Empty {}).await });
@@ -196,6 +209,7 @@ impl CoreClient {
         let Ok(ch) = self.channel() else {
             return false;
         };
+        self.flush_control();
         self.runtime().block_on(async move {
             session_client(ch)
                 .settled(Empty {})
@@ -205,20 +219,14 @@ impl CoreClient {
     }
 
     pub(crate) fn set_clipboard_read(&self, allow_read: bool) {
-        let Ok(ch) = self.channel() else {
-            return;
-        };
-        let _ = self.runtime().block_on(async move {
-            transport::daemon_client(ch)
-                .set_clipboard_read(ClipboardPolicy { allow_read })
-                .await
-        });
+        self.enqueue_control(ControlCommand::SetClipboardRead(allow_read));
     }
 
     pub(crate) fn get_scrollback(&self) -> usize {
         let Ok(ch) = self.channel() else {
             return SCROLLBACK_LIMIT;
         };
+        self.flush_control();
         self.runtime().block_on(async move {
             transport::daemon_client(ch)
                 .get_scrollback(Empty {})
@@ -229,14 +237,7 @@ impl CoreClient {
     }
 
     pub(crate) fn set_scrollback(&self, lines: u64) {
-        let Ok(ch) = self.channel() else {
-            return;
-        };
-        let _ = self.runtime().block_on(async move {
-            transport::daemon_client(ch)
-                .set_scrollback(ScrollbackValue { lines })
-                .await
-        });
+        self.enqueue_control(ControlCommand::SetScrollback(lines));
     }
 
     fn sync_notifications(&self) {
@@ -344,8 +345,8 @@ impl CoreClient {
     ) -> Result<OutputResults, String> {
         let ch = self.channel()?;
         self.runtime().block_on(async move {
-            session_client(ch)
-                .output_search_query(OutputSearchQueryRequest { ids, query })
+            terminal_search_client(ch)
+                .query_output(OutputSearchQueryRequest { ids, query })
                 .await
                 .map(|r| r.into_inner().into())
                 .map_err(|e| e.message().to_owned())
@@ -358,7 +359,7 @@ impl CoreClient {
         };
         let _ = self
             .runtime()
-            .block_on(async move { session_client(ch).output_search_cancel(Empty {}).await });
+            .block_on(async move { terminal_search_client(ch).cancel_output(Empty {}).await });
     }
 
     pub(crate) fn output_search_reveal(
@@ -368,8 +369,8 @@ impl CoreClient {
     ) -> Result<(), String> {
         let ch = self.channel()?;
         self.runtime().block_on(async move {
-            session_client(ch)
-                .output_search_reveal(OutputSearchRevealRequest { session_id, hit })
+            terminal_search_client(ch)
+                .reveal_output(OutputSearchRevealRequest { session_id, hit })
                 .await
                 .map(|_| ())
                 .map_err(|e| e.message().to_owned())
@@ -380,8 +381,8 @@ impl CoreClient {
     pub(crate) fn debug_columns(&self, session_id: String) -> Result<u32, String> {
         let ch = self.channel()?;
         self.runtime().block_on(async move {
-            session_client(ch)
-                .debug_columns(SessionId { session_id })
+            debug_session_client(ch)
+                .columns(SessionId { session_id })
                 .await
                 .map(|r| r.into_inner().value)
                 .map_err(|e| e.message().to_owned())
@@ -392,8 +393,8 @@ impl CoreClient {
     pub(crate) fn debug_output(&self, session_id: String) -> Result<String, String> {
         let ch = self.channel()?;
         self.runtime().block_on(async move {
-            session_client(ch)
-                .debug_output(SessionId { session_id })
+            debug_session_client(ch)
+                .output(SessionId { session_id })
                 .await
                 .map(|r| r.into_inner().value)
                 .map_err(|e| e.message().to_owned())

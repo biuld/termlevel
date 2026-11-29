@@ -19,7 +19,7 @@ mount(() => {
   Sessions.shutdown();
   const workspace = createWorkspace({
     cwd: Runtime.cwd(), list: Sessions.list,
-    open: (cwd) => Sessions.open(cwd, token("terminal-foreground"), token("terminal-background"), "/bin/sh"),
+    open: (cwd) => Sessions.open({ cwd, foreground: token("terminal-foreground"), background: token("terminal-background"), shell: "/bin/sh" }),
     close: Sessions.close,
   });
   if (!workspace.tabs().length) workspace.addTab();

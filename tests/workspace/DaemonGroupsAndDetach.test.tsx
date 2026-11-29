@@ -52,9 +52,9 @@ test("New group lists authoritative remote daemon groups/sessions and supports A
         "Sessions.setScrollback": () => {},
         "Sessions.shutdown": () => {},
         "Sessions.settled": () => true,
-        "Sessions.open": (cwd: string, _fg: string | null, _bg: string | null, _sh: string | null, _id: string | null, hostId: string | null, groupId: string | null) => {
-          calls.push(`open:${hostId ?? "local"}:${cwd}:${groupId ?? ""}`);
-          return { id: `${hostId ?? "local"}::opened-1`, cwd, title: "zsh", state: "running", groupId };
+        "Sessions.open": (options: { cwd: string; hostId?: string | null; groupId?: string | null }) => {
+          calls.push(`open:${options.hostId ?? "local"}:${options.cwd}:${options.groupId ?? ""}`);
+          return { id: `${options.hostId ?? "local"}::opened-1`, cwd: options.cwd, title: "zsh", state: "running", groupId: options.groupId ?? null };
         },
         "Sessions.listHostWorkspace": async (hostId: string) => {
           if (hostId !== "mac-studio") {
@@ -67,10 +67,10 @@ test("New group lists authoritative remote daemon groups/sessions and supports A
             sessions: Array.from(remoteSessions.values()),
           };
         },
-        "Sessions.upsertGroup": (hostId: string | null, id: string, title: string, cwd: string, color: string) => {
-          calls.push(`upsertGroup:${hostId ?? "local"}:${id}:${title}:${color}`);
+        "Sessions.upsertGroup": (hostId: string | null, group: { id: string; title: string; cwd: string; color: string }) => {
+          calls.push(`upsertGroup:${hostId ?? "local"}:${group.id}:${group.title}:${group.color}`);
           if (hostId === "mac-studio") {
-            remoteGroups.set(id, { id, title, cwd, color });
+            remoteGroups.set(group.id, group);
           }
         },
         "Sessions.removeGroup": (hostId: string | null, groupId: string) => {

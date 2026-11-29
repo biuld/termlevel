@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { Runtime, Sessions, SessionTerminal, type SessionInfo } from "termlevel/native";
 
 function SessionFixture() {
-  const record = Sessions.open(Runtime.cwd(), null, null, "/bin/sh");
+  const record = Sessions.open({ cwd: Runtime.cwd(), shell: "/bin/sh" });
   const info = signal<SessionInfo>(record);
   const attached = signal(true);
   const closed = signal(false);

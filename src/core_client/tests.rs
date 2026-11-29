@@ -92,6 +92,8 @@ fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
     assert_eq!(groups[0].id, "remote-g1");
     assert_eq!(groups[0].title, "Remote API");
     assert_eq!(groups[0].color, "blue");
+    assert!(cli.groups_revision() >= 1);
+    assert_eq!(cli.cached_groups(), groups);
 
     let opened = cli
         .open_session(

@@ -11,7 +11,7 @@ mount(() => {
   const workspace = createWorkspace({
     cwd: "/tmp/termlevel-screenshot-demo",
     list: Sessions.list,
-    open: (cwd) => Sessions.open(cwd, token("terminal-foreground"), token("terminal-background"), "/tmp/termlevel-screenshot-shell"),
+    open: (cwd) => Sessions.open({ cwd, foreground: token("terminal-foreground"), background: token("terminal-background"), shell: "/tmp/termlevel-screenshot-shell" }),
     close: Sessions.close,
   });
   const ungrouped = workspace.addTab(null, true, "/tmp/termlevel-screenshot-demo");

@@ -9,6 +9,8 @@ pub struct SessionManager {
     entries: BTreeMap<String, Entry>,
     groups: BTreeMap<String, GroupInfo>,
     group_order: Vec<String>,
+    group_revision: u64,
+    group_notify: Arc<Notify>,
     closing: Vec<Weak<Session>>,
     scrollback: usize,
     notifications: Arc<NotificationStore>,
@@ -26,6 +28,8 @@ impl SessionManager {
             entries: BTreeMap::new(),
             groups: BTreeMap::new(),
             group_order: Vec::new(),
+            group_revision: 0,
+            group_notify: Arc::new(Notify::new()),
             closing: Vec::new(),
             scrollback: termlevel_protocol::SCROLLBACK_LIMIT,
             notifications,
@@ -34,11 +38,18 @@ impl SessionManager {
         }
     }
 
-    pub fn list_groups(&self) -> Vec<GroupInfo> {
-        self.group_order
-            .iter()
-            .filter_map(|id| self.groups.get(id).cloned())
-            .collect()
+    pub fn group_notifier(&self) -> Arc<Notify> {
+        self.group_notify.clone()
+    }
+
+    pub fn groups_snapshot(&self) -> (u64, Vec<GroupInfo>) {
+        (
+            self.group_revision,
+            self.group_order
+                .iter()
+                .filter_map(|id| self.groups.get(id).cloned())
+                .collect(),
+        )
     }
 
     pub fn upsert_group(&mut self, mut group: GroupInfo) -> Result<GroupInfo, String> {
@@ -58,17 +69,26 @@ impl SessionManager {
         if group.color.is_empty() {
             group.color = "purple".into();
         }
+        let unchanged = self.groups.get(&group.id) == Some(&group);
         if !self.groups.contains_key(&group.id) {
             self.group_order.push(group.id.clone());
         }
         self.groups.insert(group.id.clone(), group.clone());
+        if !unchanged {
+            self.group_revision += 1;
+            self.group_notify.notify_waiters();
+        }
         Ok(group)
     }
 
     pub fn remove_group(&mut self, id: &str) -> Vec<Arc<Session>> {
         let key = id.trim();
-        self.groups.remove(key);
+        let removed = self.groups.remove(key).is_some();
         self.group_order.retain(|item| item != key);
+        if removed {
+            self.group_revision += 1;
+            self.group_notify.notify_waiters();
+        }
         let mut affected = Vec::new();
         for entry in self.entries.values_mut() {
             match entry {
@@ -213,8 +233,12 @@ impl SessionManager {
     }
 
     pub fn take_all_for_shutdown(&mut self) -> Vec<Arc<Session>> {
-        self.groups.clear();
-        self.group_order.clear();
+        if !self.groups.is_empty() {
+            self.groups.clear();
+            self.group_order.clear();
+            self.group_revision += 1;
+            self.group_notify.notify_waiters();
+        }
         let mut sessions = Vec::new();
         for (_, entry) in std::mem::take(&mut self.entries) {
             if let Entry::Session(session) = entry {

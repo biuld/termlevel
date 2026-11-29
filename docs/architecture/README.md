@@ -28,8 +28,8 @@ Termlevel is a macOS terminal workspace built as an NSH mixed project: TSX provi
 └───────────────────────────────┬─────────────────────────────────────────────────┘
                                 │ Single gRPC channel per host (HTTP/2 + Protobuf + zstd)
                                 │ Local Unix socket or `ssh <dest> termleveld proxy` stdio tunnel
-                                │ WatchViewport · StreamInput · WatchSessions/Notifications · FetchImage
-                                │ HostBridgeService (reverse clipboard) · WorkspaceLifecycleService
+                                │ SessionService · GroupService · TerminalSearchService · ViewportService
+                                │ NotificationService · HostBridgeService · WorkspaceLifecycleService
                                 │ FilesService (incl. ReadBytes, WatchDirs/WatchFiles) · Git/GitOps/GitDiscovery · FileSearch
 ┌───────────────────────────────▼─────────────────────────────────────────────────┐
 │ `termleveld` CLI / daemon (`crates/termleveld`, local or remote SSH host)        │

@@ -2,7 +2,7 @@ import { cleanup, mount, signal, Text, View } from "nsh";
 import { NativeInputProbe, Runtime, Sessions, SessionTerminal } from "termlevel/native";
 
 mount(() => {
-  const session = Sessions.open(Runtime.cwd(), null, null, "/bin/sh");
+  const session = Sessions.open({ cwd: Runtime.cwd(), shell: "/bin/sh" });
   const summary = signal("{}");
   const read = () => {
     const text = NativeInputProbe.selection(session.id) ?? "";

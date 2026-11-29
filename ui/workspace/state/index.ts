@@ -417,7 +417,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   /** A shell that exits 0, including Ctrl+D on an empty line, leaves no pane behind. */
   function closeCleanExit(id: string) { closeTab(id); }
 
-  const { addGroup, attachRemoteGroup, ungroup: rawUngroup, closeGroup, detachGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder } = groupOperations({
+  const { addGroup, attachRemoteGroup, applyDaemonGroups, ungroup: rawUngroup, closeGroup, detachGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder } = groupOperations({
     transport, groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence: () => ++sequence,
     tab: tabStructural, group, addTab, attachSession, closeTabs, detachTabs, layoutOf, layoutKey, layoutSessions: tilingOps.layoutSessions,
     placeSplit: tilingOps.placeSplit, select, forgetSession: tilingOps.forgetSession, patchGroup,
@@ -482,7 +482,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     paneDrag: tilingOps.paneDrag, dropLayout: tilingOps.dropLayout, layoutMessage: tilingOps.layoutMessage, resizing: tilingOps.resizing,
     canvasOrigin: tilingOps.canvasOrigin, dropPreview: tilingOps.dropPreview, beginPaneDrag: tilingOps.beginPaneDrag,
     trackPaneDrag: tilingOps.trackPaneDrag, finishPaneDrag: tilingOps.finishPaneDrag, cancelPaneDrag: tilingOps.cancelPaneDrag,
-    tab, tabStructural, tabRuntime: runtime.get, group, groupTitle, patchTab, patchGroup, select, addTab, attachSession, closeTab, detachTab, closeAllTabs, closeCleanExit, addGroup, attachRemoteGroup,
+    tab, tabStructural, tabRuntime: runtime.get, group, groupTitle, patchTab, patchGroup, select, addTab, attachSession, closeTab, detachTab, closeAllTabs, closeCleanExit, addGroup, attachRemoteGroup, applyDaemonGroups,
     recentTerminals: () => recent.filter((id) => !!tabStructural(id)),
     ungroup, closeGroup, detachGroup, moveTab, placeTab, combineTabs, togglePin, step, reorder,
   };

@@ -2,7 +2,10 @@
 #![allow(clippy::result_large_err)]
 
 mod daemon_svc;
+mod debug_svc;
+mod group_svc;
 mod notice_bridge_svc;
+mod search_svc;
 mod session_helpers;
 mod session_svc;
 mod viewport_svc;
@@ -22,9 +25,12 @@ use termlevel_protocol::{
     MAX_GRPC_MESSAGE_BYTES,
     pb::{
         SessionEvent, daemon_service_server::DaemonServiceServer,
+        debug_session_service_server::DebugSessionServiceServer,
+        group_service_server::GroupServiceServer,
         host_bridge_service_server::HostBridgeServiceServer,
         notification_service_server::NotificationServiceServer,
         session_service_server::SessionServiceServer,
+        terminal_search_service_server::TerminalSearchServiceServer,
         viewport_service_server::ViewportServiceServer,
     },
 };
@@ -116,6 +122,19 @@ pub fn build_router(host: Arc<CoreHost>) -> tonic::transport::server::Router {
         .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
         .accept_compressed(CompressionEncoding::Zstd)
         .send_compressed(CompressionEncoding::Zstd);
+    let group = GroupServiceServer::new(group_svc::GroupSvc(host.clone()))
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd);
+    let search = TerminalSearchServiceServer::new(search_svc::SearchSvc(host.clone()))
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd);
+    let debug = DebugSessionServiceServer::new(debug_svc::DebugSvc(host.clone()))
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd);
     let viewport = ViewportServiceServer::new(viewport_svc::ViewportSvc(host.clone()))
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
         .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
@@ -131,6 +150,9 @@ pub fn build_router(host: Arc<CoreHost>) -> tonic::transport::server::Router {
     Server::builder()
         .add_service(daemon)
         .add_service(session)
+        .add_service(group)
+        .add_service(search)
+        .add_service(debug)
         .add_service(viewport)
         .add_service(notification)
         .add_service(bridge)

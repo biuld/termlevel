@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { Runtime, Sessions, SessionTerminal } from "termlevel/native";
 
 function Fixture() {
-  const sessions = [0, 1].map(() => Sessions.open(Runtime.cwd(), null, null, "/bin/sh"));
+  const sessions = [0, 1].map(() => Sessions.open({ cwd: Runtime.cwd(), shell: "/bin/sh" }));
   const active = signal(0);
   const blocked = signal(false);
   cleanup(() => sessions.forEach(session => Sessions.close(session.id)));

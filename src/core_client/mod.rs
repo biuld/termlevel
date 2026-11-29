@@ -2,6 +2,7 @@
 //! or remote SSH `termleveld proxy` stdio tunnel).
 
 pub(crate) mod askpass;
+mod control;
 pub(crate) mod convert;
 pub(crate) mod handle;
 pub(crate) mod registry;
@@ -15,8 +16,8 @@ mod tests;
 mod transport;
 pub(crate) mod workspace;
 
-use crate::notifications::Notice;
 use askpass::AskpassSession;
+use control::{ControlCommand, GroupCache, NotificationCache};
 use ssh_error::SshFailure;
 use std::{
     collections::{HashMap, HashSet},
@@ -31,7 +32,7 @@ use stdio::{HostTarget, ProxyGuard};
 use termlevel_protocol::{
     ImageKey, PROTOCOL_VERSION,
     input::Pixels,
-    pb::{self, Empty, FetchImageRequest, InputCommand, SessionId},
+    pb::{Empty, FetchImageRequest, InputCommand, SessionId},
 };
 use tokio::{runtime::Runtime, sync::mpsc, task::JoinHandle};
 use tonic::transport::Channel;
@@ -42,7 +43,9 @@ pub(crate) use registry::{
     local_client as client, normalize_host_id, qualify_session_id, shared_runtime,
     split_session_id,
 };
-pub(crate) use transport::{session_client, viewport_client};
+pub(crate) use transport::{
+    debug_session_client, group_client, session_client, terminal_search_client, viewport_client,
+};
 
 #[derive(Clone, Debug)]
 pub(crate) struct DaemonMeta {
@@ -51,32 +54,11 @@ pub(crate) struct DaemonMeta {
     pub(crate) capabilities: Vec<String>,
 }
 
-pub(super) struct NotificationCache {
-    pub(super) revision: AtomicU64,
-    pub(super) list: Mutex<Vec<Notice>>,
-}
-
-impl Default for NotificationCache {
-    fn default() -> Self {
-        Self {
-            revision: AtomicU64::new(0),
-            list: Mutex::new(Vec::new()),
-        }
-    }
-}
-
-impl NotificationCache {
-    pub(super) fn update(&self, revision: u64, notices: Vec<pb::Notice>) {
-        let converted: Vec<Notice> = notices.into_iter().map(Into::into).collect();
-        *self.list.lock().unwrap() = converted;
-        self.revision.store(revision, Ordering::Release);
-    }
-}
-
-struct Connection {
+pub(super) struct Connection {
     channel: Channel,
     workspace_client_id: Option<String>,
     input_tx: mpsc::UnboundedSender<InputCommand>,
+    pub(super) control_tx: mpsc::UnboundedSender<ControlCommand>,
     closed: Arc<AtomicBool>,
     _isolated_stdin: Option<ChildStdin>,
     _proxy_guard: Option<ProxyGuard>,
@@ -106,7 +88,7 @@ pub(crate) struct CoreClient {
     /// Short-lived lock protecting only the live connection pointer; never held
     /// across `establish_connection()` so UI polls (`is_connected`, `Hosts.list`)
     /// never block or deadlock against interactive `SSH_ASKPASS` prompts.
-    conn: Mutex<Option<Arc<Connection>>>,
+    pub(super) conn: Mutex<Option<Arc<Connection>>>,
     /// Serializes concurrent connection attempts without blocking status readers.
     connect_lock: Mutex<()>,
     disconnect_epoch: AtomicU64,
@@ -117,6 +99,7 @@ pub(crate) struct CoreClient {
     pub(super) live_sessions: Arc<Mutex<HashSet<String>>>,
     images: Arc<Mutex<HashMap<ImageKey, Arc<Pixels>>>>,
     pub(super) notices: Arc<NotificationCache>,
+    pub(super) groups: Arc<GroupCache>,
 }
 
 struct StageGuard(Arc<Mutex<Option<String>>>);
@@ -143,6 +126,7 @@ impl CoreClient {
             live_sessions: Arc::new(Mutex::new(HashSet::new())),
             images: Arc::new(Mutex::new(HashMap::new())),
             notices: Arc::new(NotificationCache::default()),
+            groups: Arc::new(GroupCache::default()),
         }
     }
 
@@ -173,6 +157,7 @@ impl CoreClient {
         self.handles.lock().unwrap().clear();
         self.live_sessions.lock().unwrap().clear();
         self.images.lock().unwrap().clear();
+        self.groups.clear();
         *self.meta.lock().unwrap() = None;
     }
 
@@ -233,7 +218,7 @@ impl CoreClient {
         let _ = self.connection();
     }
 
-    fn connection(&self) -> Result<Arc<Connection>, String> {
+    pub(super) fn connection(&self) -> Result<Arc<Connection>, String> {
         if let Some(existing) = self.conn.lock().unwrap().as_ref()
             && !existing.is_closed()
         {
@@ -324,6 +309,7 @@ impl CoreClient {
         let handles = self.handles.clone();
         let live_sessions = self.live_sessions.clone();
         let notices = self.notices.clone();
+        let groups = self.groups.clone();
         let (conn, daemon_meta) = self.runtime().block_on(async move {
             let (channel, isolated_stdin, proxy_guard, askpass) = match &target {
                 HostTarget::Local => {
@@ -394,24 +380,31 @@ impl CoreClient {
                 let payload = resp.into_inner();
                 notices.update(payload.revision, payload.notices);
             }
+            if let Ok(resp) = group_client(channel.clone()).list(Empty {}).await {
+                let payload = resp.into_inner();
+                groups.update(payload.revision, payload.groups);
+            }
 
             let closed = Arc::new(AtomicBool::new(false));
             let (input_tx, input_rx) = mpsc::unbounded_channel::<InputCommand>();
+            let (control_tx, control_rx) = mpsc::unbounded_channel::<ControlCommand>();
 
             let (workspace_client_id, t_ws_lifecycle) =
                 streams::attach_workspace_lifecycle(channel.clone(), closed.clone()).await;
 
             let t_input = streams::spawn_input_stream(channel.clone(), input_rx, closed.clone());
+            let t_control = control::spawn_control_worker(channel.clone(), control_rx);
             let t_sessions = streams::spawn_session_watcher(
                 channel.clone(),
                 handles,
                 live_sessions,
                 closed.clone(),
             );
+            let t_groups = streams::spawn_group_watcher(channel.clone(), groups);
             let t_notices = streams::spawn_notification_watcher(channel.clone(), notices);
             let t_bridge = streams::spawn_host_bridge(channel.clone());
 
-            let mut tasks = vec![t_input, t_sessions, t_notices, t_bridge];
+            let mut tasks = vec![t_input, t_control, t_sessions, t_groups, t_notices, t_bridge];
             if let Some(task) = t_ws_lifecycle {
                 tasks.push(task);
             }
@@ -421,6 +414,7 @@ impl CoreClient {
                     channel,
                     workspace_client_id,
                     input_tx,
+                    control_tx,
                     closed,
                     _isolated_stdin: isolated_stdin,
                     _proxy_guard: proxy_guard,

@@ -2,18 +2,14 @@ use super::{
     CoreHost,
     session_helpers::{open_session_blocking, to_ghostty_key, to_ghostty_mouse},
 };
-use crate::output_search::OutputSearcher;
 use std::{pin::Pin, sync::Arc};
 use termlevel_protocol::{
     TerminalSize,
     pb::{
-        AcknowledgeRequest, BoolValue, DebugInputProbeReply, DebugModesReply, DragDropRequest,
-        Empty, FailSessionRequest, GroupId, GroupInfo, GroupList, InputCommand, MouseReportReply,
-        MouseReportsRequest, OptionalString, OutputResults, OutputSearchQueryRequest,
-        OutputSearchRevealRequest, PasteKind, SearchQueryRequest, SearchStepReply,
-        SearchUnicodeBatchReply, SearchUnicodeBatchRequest, SessionEvent, SessionId, SessionInfo,
-        SessionList, SessionOpenRequest, SetSessionGroupRequest, StringValue, U32Value,
-        input_command::Payload, session_service_server::SessionService,
+        AcknowledgeRequest, BoolValue, DragDropRequest, Empty, InputCommand, MouseReportReply,
+        MouseReportsRequest, OptionalString, PasteKind, SessionEvent, SessionId, SessionInfo,
+        SessionList, SessionOpenRequest, input_command::Payload,
+        session_service_server::SessionService,
     },
 };
 use tokio::sync::mpsc;
@@ -71,55 +67,6 @@ impl SessionService for SessionSvc {
         let session = self.0.sessions.lock().unwrap().take_for_close(&id);
         if let Some(session) = session {
             session.close();
-        }
-        Ok(Response::new(Empty {}))
-    }
-
-    async fn list_groups(&self, _req: Request<Empty>) -> Result<Response<GroupList>, Status> {
-        let groups = self.0.sessions.lock().unwrap().list_groups();
-        Ok(Response::new(GroupList { groups }))
-    }
-
-    async fn upsert_group(&self, req: Request<GroupInfo>) -> Result<Response<GroupInfo>, Status> {
-        let group = self
-            .0
-            .sessions
-            .lock()
-            .unwrap()
-            .upsert_group(req.into_inner())
-            .map_err(Status::invalid_argument)?;
-        Ok(Response::new(group))
-    }
-
-    async fn remove_group(&self, req: Request<GroupId>) -> Result<Response<Empty>, Status> {
-        let affected = self
-            .0
-            .sessions
-            .lock()
-            .unwrap()
-            .remove_group(&req.into_inner().group_id);
-        for session in affected {
-            session.set_group_id(None);
-        }
-        Ok(Response::new(Empty {}))
-    }
-
-    async fn set_session_group(
-        &self,
-        req: Request<SetSessionGroupRequest>,
-    ) -> Result<Response<Empty>, Status> {
-        let SetSessionGroupRequest {
-            session_id,
-            group_id,
-        } = req.into_inner();
-        let session = self
-            .0
-            .sessions
-            .lock()
-            .unwrap()
-            .set_entry_group(&session_id, group_id.clone());
-        if let Some(session) = session {
-            session.set_group_id(group_id);
         }
         Ok(Response::new(Empty {}))
     }
@@ -300,140 +247,5 @@ impl SessionService for SessionSvc {
         let mut emu = session.emulator.lock().unwrap();
         let value = (!emu.render_held()).then(|| emu.selection_text()).flatten();
         Ok(Response::new(OptionalString { value }))
-    }
-
-    async fn fail_session(
-        &self,
-        req: Request<FailSessionRequest>,
-    ) -> Result<Response<Empty>, Status> {
-        let req = req.into_inner();
-        if let Ok(session) = self.session(&req.session_id) {
-            session.fail(req.error);
-        }
-        Ok(Response::new(Empty {}))
-    }
-
-    async fn search_clear(&self, req: Request<SessionId>) -> Result<Response<Empty>, Status> {
-        let session = self.session(&req.into_inner().session_id)?;
-        session.emulator.lock().unwrap().clear_search();
-        Ok(Response::new(Empty {}))
-    }
-
-    async fn search_ascii_step(
-        &self,
-        req: Request<SearchQueryRequest>,
-    ) -> Result<Response<SearchStepReply>, Status> {
-        let req = req.into_inner();
-        let session = self.session(&req.session_id)?;
-        let emu = session.emulator.lock().unwrap();
-        if emu.render_held() {
-            return Ok(Response::new(SearchStepReply {
-                ready: false,
-                hits: Vec::new(),
-            }));
-        }
-        match emu
-            .search_ascii_step(&req.query)
-            .map_err(Status::internal)?
-        {
-            Some(hits) => Ok(Response::new(SearchStepReply { ready: true, hits })),
-            None => Ok(Response::new(SearchStepReply {
-                ready: false,
-                hits: Vec::new(),
-            })),
-        }
-    }
-
-    async fn search_unicode_batch(
-        &self,
-        req: Request<SearchUnicodeBatchRequest>,
-    ) -> Result<Response<SearchUnicodeBatchReply>, Status> {
-        let req = req.into_inner();
-        let session = self.session(&req.session_id)?;
-        let emu = session.emulator.lock().unwrap();
-        let (hits, next_row, total_rows) =
-            emu.search_unicode_batch(&req.query, req.start_row as usize, req.limit_rows as usize);
-        Ok(Response::new(SearchUnicodeBatchReply {
-            hits,
-            next_row: next_row as u64,
-            total_rows: total_rows as u64,
-        }))
-    }
-
-    async fn output_search_query(
-        &self,
-        req: Request<OutputSearchQueryRequest>,
-    ) -> Result<Response<OutputResults>, Status> {
-        let req = req.into_inner();
-        let host = self.0.clone();
-        let results = tokio::task::spawn_blocking(move || {
-            host.output_search
-                .query(&host.sessions, req.ids, &req.query)
-        })
-        .await
-        .map_err(|e| Status::internal(e.to_string()))?
-        .map_err(Status::invalid_argument)?;
-        Ok(Response::new(results))
-    }
-
-    async fn output_search_cancel(&self, _req: Request<Empty>) -> Result<Response<Empty>, Status> {
-        self.0.output_search.cancel();
-        Ok(Response::new(Empty {}))
-    }
-
-    async fn output_search_reveal(
-        &self,
-        req: Request<OutputSearchRevealRequest>,
-    ) -> Result<Response<Empty>, Status> {
-        let req = req.into_inner();
-        OutputSearcher::reveal(&self.0.sessions, &req.session_id, &req.hit)
-            .map_err(Status::invalid_argument)?;
-        Ok(Response::new(Empty {}))
-    }
-
-    async fn clear_output_focus(&self, req: Request<SessionId>) -> Result<Response<Empty>, Status> {
-        if let Ok(session) = self.session(&req.into_inner().session_id) {
-            session.emulator.lock().unwrap().clear_output_focus();
-        }
-        Ok(Response::new(Empty {}))
-    }
-
-    async fn debug_columns(&self, req: Request<SessionId>) -> Result<Response<U32Value>, Status> {
-        let session = self.session(&req.into_inner().session_id)?;
-        Ok(Response::new(U32Value {
-            value: session.emulator.lock().unwrap().columns() as u32,
-        }))
-    }
-
-    async fn debug_output(&self, req: Request<SessionId>) -> Result<Response<StringValue>, Status> {
-        let session = self.session(&req.into_inner().session_id)?;
-        Ok(Response::new(StringValue {
-            value: session.emulator.lock().unwrap().full_text(),
-        }))
-    }
-
-    async fn debug_modes(
-        &self,
-        req: Request<SessionId>,
-    ) -> Result<Response<DebugModesReply>, Status> {
-        let session = self.session(&req.into_inner().session_id)?;
-        let (bits, alternate) = session.emulator.lock().unwrap().mode_snapshot();
-        Ok(Response::new(DebugModesReply {
-            bits: u32::from(bits),
-            alternate,
-        }))
-    }
-
-    async fn debug_input_probe(
-        &self,
-        req: Request<SessionId>,
-    ) -> Result<Response<DebugInputProbeReply>, Status> {
-        let session = self.session(&req.into_inner().session_id)?;
-        let (count, wait_ns, total_ns) = session.input_probe();
-        Ok(Response::new(DebugInputProbeReply {
-            count,
-            wait_ns,
-            total_ns,
-        }))
     }
 }
