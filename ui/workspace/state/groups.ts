@@ -91,15 +91,17 @@ export function groupOperations(context: Context) {
     return targetId!;
   }
 
-  function ungroup(id: string) {
+  function ungroupLocal(id: string, syncDaemon: boolean) {
     const target = group(id);
     const members = tabs().filter(t => t.groupId === id);
     const viewing = workspaceKey() === id;
     const groupLayout = layoutOf(id);
     const loose = layoutOf("");
     const kept = panes(groupLayout.root).find(p => p.id === groupLayout.focusedPaneId)?.sessionId ?? members[0]?.id;
-    for (const member of members) syncSessionGroupToDaemon(transport, member.id, undefined);
-    removeGroupFromDaemon(transport, target);
+    if (syncDaemon) {
+      for (const member of members) syncSessionGroupToDaemon(transport, member.id, undefined);
+      removeGroupFromDaemon(transport, target);
+    }
     batch(() => {
       forgetFiles(id);
       tabs.update((all) => all.map((t) => t.groupId === id ? { ...t, groupId: null } : t));
@@ -116,10 +118,14 @@ export function groupOperations(context: Context) {
         workspaceKey.set("");
         select(kept);
       } else if (viewing) {
-        workspaceKey.set("");
+        const fallback = tabs()[0];
+        if (fallback) select(fallback.id);
+        else workspaceKey.set("");
       }
     });
   }
+
+  function ungroup(id: string) { ungroupLocal(id, true); }
 
   function removeGroupLocal(id: string, mode: "close" | "detach") {
     const target = group(id);
@@ -153,7 +159,11 @@ export function groupOperations(context: Context) {
   /** Moves `id` into a section without changing its session id.
    * `beforeId` is the tab it should precede; null appends to that section.
    * A group destination expands the group. */
-  function placeTab(id: string, destination: { groupId: string | null; pinned: boolean; beforeId: string | null }) {
+  function placeTabInternal(
+    id: string,
+    destination: { groupId: string | null; pinned: boolean; beforeId: string | null },
+    syncDaemon: boolean,
+  ) {
     const current = tab(id);
     if (!current) return;
     if (destination.beforeId === id && destination.groupId === current.groupId && destination.pinned === current.pinned) return;
@@ -181,15 +191,26 @@ export function groupOperations(context: Context) {
     const follow = activeId() === id;
     batch(() => {
       tabs.set(next);
-      if (groupId) patchGroup(groupId, { collapsed: false });
+      if (groupId && syncDaemon) patchGroup(groupId, { collapsed: false });
       if (previousKey !== nextKey) {
         forgetSession(id);
         if (follow) select(id);
       }
     });
-    if (current.groupId !== groupId) {
+    if (syncDaemon && current.groupId !== groupId) {
       syncSessionGroupToDaemon(transport, id, groupId ? group(groupId) : undefined);
     }
+  }
+
+  function placeTab(id: string, destination: { groupId: string | null; pinned: boolean; beforeId: string | null }) {
+    placeTabInternal(id, destination, true);
+  }
+
+  /** Projects a daemon-side session group change locally without echoing back to `termleveld`. */
+  function applySessionGroup(id: string, destinationGroupId: string | null) {
+    const current = tab(id);
+    if (!current || current.groupId === destinationGroupId) return;
+    placeTabInternal(id, { groupId: destinationGroupId, pinned: current.pinned, beforeId: null }, false);
   }
 
   function inSplit(id: string) {
@@ -267,23 +288,34 @@ export function groupOperations(context: Context) {
     tabs.set(all);
   }
 
-  function applyDaemonGroups(hostId: string, daemonGroups: DaemonGroupMeta[]) {
-    if (!daemonGroups.length) return;
+  function applyDaemonGroups(
+    hostId: string,
+    daemonGroups: DaemonGroupMeta[],
+    removedDaemonGroupIds?: ReadonlySet<string>,
+  ) {
     const isLocal = !hostId || hostId === "local";
     const byId = new Map(daemonGroups.map((g) => [g.id, g]));
+    const removedLocalIds: string[] = [];
     let changed = false;
     const next = groups().map((g) => {
       const matchesHost = isLocal ? (!g.hostId || g.hostId === "local") : g.hostId === hostId;
       if (!matchesHost) return g;
-      const meta = byId.get(daemonGroupId(g));
-      if (!meta) return g;
+      const dgid = daemonGroupId(g);
+      const meta = byId.get(dgid);
+      if (!meta) {
+        if (removedDaemonGroupIds?.has(dgid)) removedLocalIds.push(g.id);
+        return g;
+      }
       const nextColor = normalizeGroupColor(meta.color);
       if (g.title === meta.title && g.cwd === meta.cwd && g.color === nextColor) return g;
       changed = true;
       return { ...g, title: meta.title, cwd: meta.cwd, color: nextColor };
     });
     if (changed) groups.set(next);
+    for (const localId of removedLocalIds) {
+      ungroupLocal(localId, false);
+    }
   }
 
-  return { addGroup, attachRemoteGroup, applyDaemonGroups, ungroup, closeGroup, detachGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder };
+  return { addGroup, attachRemoteGroup, applyDaemonGroups, applySessionGroup, ungroup, closeGroup, detachGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder };
 }

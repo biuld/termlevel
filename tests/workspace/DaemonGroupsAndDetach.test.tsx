@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { createWorkspace } from "../../ui/workspace/state";
 
 const baseOptions = {
   platform: "macos" as const,
@@ -229,4 +230,47 @@ test("Local sessions and groups hide per-item Detach controls", async () => {
   } finally {
     app.dispose();
   }
+});
+
+test("closeRemoved removes an externally closed tab locally without re-sending close or detach", () => {
+  const calls: string[] = [];
+  const store = createWorkspace({
+    cwd: "~",
+    list: () => [
+      { id: "mac-studio::rs-1", cwd: "~/api", title: "api", state: "running", groupId: "rg-api" },
+      { id: "mac-studio::rs-2", cwd: "~/api", title: "worker", state: "running", groupId: "rg-api" },
+    ],
+    open: (cwd) => ({ id: "unexpected", cwd, title: "zsh", state: "running" }),
+    close: (id) => { calls.push(`close:${id}`); },
+    detach: (id) => { calls.push(`detach:${id}`); },
+    listGroups: () => [],
+    upsertGroup: () => {},
+    removeGroup: () => {},
+    setSessionGroup: () => {},
+  }, {
+    snapshot: {
+      version: 1,
+      groups: [
+        { id: "group-1", title: "Remote API", cwd: "~/api", color: "blue", collapsed: false, hostId: "mac-studio", remoteGroupId: "rg-api" },
+      ],
+      tabs: [
+        { id: "mac-studio::rs-1", title: "api", cwd: "~/api", groupId: "group-1", pinned: false, customTitle: false },
+        { id: "mac-studio::rs-2", title: "worker", cwd: "~/api", groupId: "group-1", pinned: false, customTitle: false },
+      ],
+      activeTabId: "mac-studio::rs-1",
+      workspaceKey: "group-1",
+      dashboards: [],
+      layouts: {},
+      expanded: true,
+      sidebarWidth: 220,
+      gitRepositories: {},
+      files: {},
+    },
+  });
+
+  expect(store.tabs().map((t) => t.id)).toEqual(["mac-studio::rs-1", "mac-studio::rs-2"]);
+  store.closeRemoved("mac-studio::rs-1");
+  expect(store.tabs().map((t) => t.id)).toEqual(["mac-studio::rs-2"]);
+  expect(store.activeId()).toBe("mac-studio::rs-2");
+  expect(calls).toEqual([]);
 });

@@ -14,61 +14,95 @@ use crate::search::types::SearchOptions;
 use std::{
     fs,
     os::unix::net::UnixStream,
-    process::{Command, Stdio},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
+pub(super) struct IsolatedDaemon {
+    bin: PathBuf,
+    tmp: PathBuf,
+    sock: PathBuf,
+    stdin: Option<ChildStdin>,
+    child: Child,
+}
+
+impl IsolatedDaemon {
+    pub(super) fn spawn(prefix: &str) -> Self {
+        let Some(bin) = transport::find_cli_binary() else {
+            panic!("termleveld binary not found; build it with `cargo build -p termleveld` first");
+        };
+        let tmp = std::env::temp_dir().join(format!("{prefix}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).expect("create temp dir");
+        let sock = tmp.join("r.sock");
+        let mut child = Command::new(&bin)
+            .args(["daemon", "--foreground", "--exit-on-stdin-eof", "--socket"])
+            .arg(&sock)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn isolated termleveld");
+        let stdin = child.stdin.take();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if UnixStream::connect(&sock).is_ok() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert!(
+            UnixStream::connect(&sock).is_ok(),
+            "isolated termleveld failed to listen at {}",
+            sock.display()
+        );
+        Self {
+            bin,
+            tmp,
+            sock,
+            stdin,
+            child,
+        }
+    }
+
+    pub(super) fn register_proxy(&self, host_id: &str) {
+        registry::register_test_command_host(
+            host_id,
+            self.bin.to_string_lossy().into_owned(),
+            vec![
+                "proxy".into(),
+                "--socket".into(),
+                self.sock.to_string_lossy().into_owned(),
+            ],
+        );
+    }
+
+    pub(super) fn tmp(&self) -> &Path {
+        &self.tmp
+    }
+}
+
+impl Drop for IsolatedDaemon {
+    fn drop(&mut self) {
+        self.stdin.take();
+        let _ = self.child.wait();
+        let _ = fs::remove_dir_all(&self.tmp);
+    }
+}
+
 #[test]
 fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
-    let Some(daemon_bin) = transport::find_cli_binary() else {
-        panic!("termleveld binary not found; build it with `cargo build -p termleveld` first");
-    };
-
-    let tmp = std::env::temp_dir().join(format!("tl-mh-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&tmp);
-    fs::create_dir_all(&tmp).expect("create temp dir");
-    let sock = tmp.join("r.sock");
-    let root = tmp.join("ws");
+    let daemon = IsolatedDaemon::spawn("tl-mh");
+    let root = daemon.tmp().join("ws");
     fs::create_dir_all(&root).expect("create workspace dir");
     fs::write(root.join("hello.txt"), "hello remote termlevel\n").expect("write text");
     let png_bytes = b"\x89PNG\r\n\x1a\nfake-png-payload";
     fs::write(root.join("sample.png"), png_bytes).expect("write png");
 
-    // Spawn an isolated remote-simulated termleveld daemon.
-    let mut daemon = Command::new(&daemon_bin)
-        .args(["daemon", "--foreground", "--exit-on-stdin-eof", "--socket"])
-        .arg(&sock)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn remote termleveld");
-    let _daemon_stdin = daemon.stdin.take();
-
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline {
-        if UnixStream::connect(&sock).is_ok() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(15));
-    }
-    assert!(
-        UnixStream::connect(&sock).is_ok(),
-        "isolated termleveld failed to listen at {}",
-        sock.display()
-    );
-
     let host_id = format!("test-proxy-{}", std::process::id());
-    registry::register_test_command_host(
-        &host_id,
-        daemon_bin.to_string_lossy().into_owned(),
-        vec![
-            "proxy".into(),
-            "--socket".into(),
-            sock.to_string_lossy().into_owned(),
-        ],
-    );
+    daemon.register_proxy(&host_id);
 
     // 1. Connect over stdio proxy and inspect daemon metadata.
     let status = shared_runtime()
@@ -212,9 +246,6 @@ fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
     assert_eq!(after.state, "disconnected");
 
     let _ = registry::remove_host(&host_id);
-    drop(_daemon_stdin);
-    let _ = daemon.wait();
-    let _ = fs::remove_dir_all(&tmp);
 }
 
 #[test]
@@ -259,44 +290,9 @@ fn status_and_list_never_block_while_remote_connect_is_in_flight() {
 
 #[test]
 fn remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect() {
-    let Some(daemon_bin) = transport::find_cli_binary() else {
-        panic!("termleveld binary not found; build it with `cargo build -p termleveld` first");
-    };
-
-    let tmp = std::env::temp_dir().join(format!("tl-reattach-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&tmp);
-    fs::create_dir_all(&tmp).expect("create temp dir");
-    let sock = tmp.join("r.sock");
-
-    let mut daemon = Command::new(&daemon_bin)
-        .args(["daemon", "--foreground", "--exit-on-stdin-eof", "--socket"])
-        .arg(&sock)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn remote termleveld");
-    let _daemon_stdin = daemon.stdin.take();
-
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline {
-        if UnixStream::connect(&sock).is_ok() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(15));
-    }
-    assert!(UnixStream::connect(&sock).is_ok());
-
+    let daemon = IsolatedDaemon::spawn("tl-reattach");
     let host_id = format!("test-reattach-{}", std::process::id());
-    registry::register_test_command_host(
-        &host_id,
-        daemon_bin.to_string_lossy().into_owned(),
-        vec![
-            "proxy".into(),
-            "--socket".into(),
-            sock.to_string_lossy().into_owned(),
-        ],
-    );
+    daemon.register_proxy(&host_id);
 
     let status = shared_runtime()
         .block_on(registry::connect_host(host_id.clone()))
@@ -307,7 +303,7 @@ fn remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect()
     let epoch_before = cli.connect_epoch();
     let opened = cli
         .open_session(
-            tmp.to_string_lossy().into_owned(),
+            daemon.tmp().to_string_lossy().into_owned(),
             None,
             None,
             Some("/bin/sh".into()),
@@ -375,7 +371,83 @@ fn remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect()
     cli.close_session(raw_id.to_owned());
     registry::disconnect_host(&host_id).expect("final disconnect");
     let _ = registry::remove_host(&host_id);
-    drop(_daemon_stdin);
-    let _ = daemon.wait();
-    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn closing_session_from_one_client_marks_other_clients_mounted_handle_closed() {
+    use std::sync::atomic::Ordering;
+
+    let daemon = IsolatedDaemon::spawn("tl-ext-close");
+    let host_a = format!("test-close-a-{}", std::process::id());
+    let host_b = format!("test-close-b-{}", std::process::id());
+    daemon.register_proxy(&host_a);
+    daemon.register_proxy(&host_b);
+
+    shared_runtime()
+        .block_on(registry::connect_host(host_a.clone()))
+        .expect("connect client A");
+    shared_runtime()
+        .block_on(registry::connect_host(host_b.clone()))
+        .expect("connect client B");
+
+    let cli_a = registry::host_client(Some(&host_a)).expect("client A");
+    let cli_b = registry::host_client(Some(&host_b)).expect("client B");
+
+    let opened = cli_a
+        .open_session(
+            daemon.tmp().to_string_lossy().into_owned(),
+            None,
+            None,
+            Some("/bin/sh".into()),
+            None,
+            None,
+        )
+        .expect("open session on client A");
+    let (_, raw_id) = split_session_id(&opened.id);
+
+    // Client B attaches a mounted SessionHandle + viewport stream to the same daemon session.
+    let handle_b = cli_b.get_handle(raw_id).expect("attach handle on client B");
+    let (viewport_b, _) = handle_b
+        .subscribe_viewport()
+        .expect("subscribe viewport on client B");
+    assert_eq!(handle_b.info().state, "running");
+    let rev_before = handle_b.revision.load(Ordering::Acquire);
+
+    // Client A explicitly closes the session; Client B's mounted handle must transition to "closed".
+    cli_a.close_session(raw_id.to_owned());
+
+    let until = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < until {
+        if handle_b.revision.load(Ordering::Acquire) > rev_before
+            && handle_b.info().state == "closed"
+        {
+            break;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    assert!(
+        handle_b.revision.load(Ordering::Acquire) > rev_before,
+        "client B handle revision did not advance after daemon close"
+    );
+    let closed_info = handle_b.info();
+    assert_eq!(closed_info.state, "closed");
+    assert_eq!(closed_info.status.state, "closed");
+    assert!(!handle_b.is_session_live());
+    assert!(!viewport_b.ensure_subscribed(0, true));
+
+    // Wait past the daemon's 50ms reap loop to ensure late wait-thread events never re-add live_sessions.
+    thread::sleep(Duration::from_millis(120));
+    assert!(!handle_b.is_session_live());
+    assert_eq!(
+        registry::host_status(&host_b)
+            .expect("status on client B")
+            .session_count,
+        0
+    );
+
+    drop(viewport_b);
+    registry::disconnect_host(&host_a).expect("disconnect A");
+    registry::disconnect_host(&host_b).expect("disconnect B");
+    let _ = registry::remove_host(&host_a);
+    let _ = registry::remove_host(&host_b);
 }

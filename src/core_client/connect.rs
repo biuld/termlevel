@@ -3,13 +3,14 @@
 //! reconnect, and supporting non-interactive background connects.
 
 use super::{
-    Connection, CoreClient, DaemonMeta, RECONNECT_BACKOFF, StageGuard,
+    Connection, CoreClient, DaemonMeta, LiveSessionState, RECONNECT_BACKOFF, StageGuard,
     askpass::AskpassSession,
     control::{self, ControlCommand},
     group_client, session_client,
     ssh_error::{self, SshFailure},
     stdio::{self, HostTarget, ProxyGuard},
     streams, transport,
+    watch::daemon as sync_watch,
 };
 use std::{
     sync::{
@@ -72,12 +73,14 @@ impl CoreClient {
                 *self.last_failure.lock().unwrap() = None;
                 *self.conn.lock().unwrap() = Some(fresh.clone());
                 self.connect_epoch.fetch_add(1, Ordering::AcqRel);
+                sync_watch::emit_host_changed(&self.host_id);
                 Ok(fresh)
             }
             Err(err) => {
                 let msg = err.summary.clone();
                 if record_failure {
                     *self.last_failure.lock().unwrap() = Some((Instant::now(), err));
+                    sync_watch::emit_host_changed(&self.host_id);
                 }
                 Err(msg)
             }
@@ -93,9 +96,13 @@ impl CoreClient {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         let stage_slot = self.connect_stage.clone();
-        let _stage_guard = StageGuard(stage_slot.clone());
+        let _stage_guard = StageGuard {
+            host_id: host_id.clone(),
+            slot: stage_slot.clone(),
+        };
         if matches!(target, HostTarget::Ssh { .. }) {
             *stage_slot.lock().unwrap() = Some("ssh".into());
+            sync_watch::emit_host_changed(&host_id);
         }
         let handles = self.handles.clone();
         let live_sessions = self.live_sessions.clone();
@@ -111,8 +118,10 @@ impl CoreClient {
                 }
                 _ => {
                     let stage_for_prompt = stage_slot.clone();
+                    let host_for_prompt = host_id.clone();
                     let on_prompt: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
                         *stage_for_prompt.lock().unwrap() = Some("auth".into());
+                        sync_watch::emit_host_changed(&host_for_prompt);
                     });
                     let (ch, guard, askpass) = stdio::connect_target(
                         &target,
@@ -147,6 +156,7 @@ impl CoreClient {
             drop(askpass);
             if matches!(target, HostTarget::Ssh { .. }) {
                 *stage_slot.lock().unwrap() = Some("daemon".into());
+                sync_watch::emit_host_changed(&host_id);
             }
             if status.protocol_version != PROTOCOL_VERSION {
                 let msg = format!(
@@ -164,10 +174,16 @@ impl CoreClient {
             if let Ok(resp) = session_client(channel.clone()).list(Empty {}).await {
                 let sessions = resp.into_inner().sessions;
                 {
-                    let mut set = live_sessions.lock().unwrap();
-                    set.clear();
+                    let mut map = live_sessions.lock().unwrap();
+                    map.clear();
                     for s in &sessions {
-                        set.insert(s.id.clone());
+                        map.insert(
+                            s.id.clone(),
+                            LiveSessionState {
+                                group_id: s.group_id.clone(),
+                                state: s.state.clone(),
+                            },
+                        );
                     }
                 }
                 // Refresh mounted handles for surviving sessions and prune handles
@@ -192,11 +208,11 @@ impl CoreClient {
                 .await
             {
                 let payload = resp.into_inner();
-                notices.update(payload.revision, payload.notices);
+                notices.update(&host_id, payload.revision, payload.notices);
             }
             if let Ok(resp) = group_client(channel.clone()).list(Empty {}).await {
                 let payload = resp.into_inner();
-                groups.update(payload.revision, payload.groups);
+                groups.update(&host_id, payload.revision, payload.groups);
             }
 
             let closed = Arc::new(AtomicBool::new(false));
@@ -204,18 +220,22 @@ impl CoreClient {
             let (control_tx, control_rx) = mpsc::unbounded_channel::<ControlCommand>();
 
             let (workspace_client_id, t_ws_lifecycle) =
-                streams::attach_workspace_lifecycle(channel.clone(), closed.clone()).await;
+                streams::attach_workspace_lifecycle(host_id.clone(), channel.clone(), closed.clone())
+                    .await;
 
-            let t_input = streams::spawn_input_stream(channel.clone(), input_rx, closed.clone());
+            let t_input =
+                streams::spawn_input_stream(host_id.clone(), channel.clone(), input_rx, closed.clone());
             let t_control = control::spawn_control_worker(channel.clone(), control_rx);
             let t_sessions = streams::spawn_session_watcher(
+                host_id.clone(),
                 channel.clone(),
                 handles,
                 live_sessions,
                 closed.clone(),
             );
-            let t_groups = streams::spawn_group_watcher(channel.clone(), groups);
-            let t_notices = streams::spawn_notification_watcher(channel.clone(), notices);
+            let t_groups = streams::spawn_group_watcher(host_id.clone(), channel.clone(), groups);
+            let t_notices =
+                streams::spawn_notification_watcher(host_id.clone(), channel.clone(), notices);
             let t_bridge = streams::spawn_host_bridge(channel.clone());
 
             let mut tasks = vec![t_input, t_control, t_sessions, t_groups, t_notices, t_bridge];

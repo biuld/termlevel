@@ -2,8 +2,7 @@
 //! `termleveld` via gRPC, while keeping local macOS desktop actions in the GUI.
 
 use crate::core_client::{
-    is_local_host, normalize_host_id,
-    workspace::{files as rpc, watch as rpc_watch},
+    is_local_host, normalize_host_id, watch::fs as rpc_watch, workspace::files as rpc,
 };
 use nsh_core::prelude::*;
 

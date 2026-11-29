@@ -20,6 +20,7 @@ export function createNotificationCenter(
   isOpen: () => boolean,
   systemEnabled: () => boolean = () => false,
   onSystemPress?: (notice: Notice) => void,
+  pushDriven = false,
 ) {
   const entries = signal<Notice[]>([]);
   const toast = signal<ToastNotice | null>(null);
@@ -73,8 +74,10 @@ export function createNotificationCenter(
   }
   if (!isPreview) {
     refresh();
-    const timer = setInterval(refresh, 250);
-    cleanup(() => clearInterval(timer));
+    if (!pushDriven) {
+      const timer = setInterval(refresh, 250);
+      cleanup(() => clearInterval(timer));
+    }
   }
   const unread = computed(() => entries().filter((entry) => entry.unread).length);
   return {

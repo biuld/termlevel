@@ -133,3 +133,44 @@ export function startAsyncWatch<TResult = void>(input: {
     ensureAlive,
   };
 }
+
+/**
+ * Shared push-only watch loop for always-on Tokio-backed watch hubs (such as
+ * the multi-host daemon sync watch). Suspends with zero polling while idle and
+ * exits cleanly when `stop()` closes the native subscription.
+ */
+export function startPushWatch<TBatch>(input: {
+  open: () => number;
+  next: (id: number) => Promise<TBatch>;
+  close: (id: number) => void;
+  isEmpty: (batch: TBatch) => boolean;
+  onBatch: (batch: TBatch) => void;
+}): { stop: () => void } {
+  const id = input.open();
+  let stopped = false;
+
+  void (async () => {
+    while (!stopped) {
+      let next: TBatch;
+      try {
+        next = await input.next(id);
+      } catch {
+        break;
+      }
+      if (stopped || !next || input.isEmpty(next)) break;
+      input.onBatch(next);
+    }
+  })();
+
+  return {
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      try {
+        input.close(id);
+      } catch {
+        // Ignore teardown errors when native bindings are mocked or already shut down.
+      }
+    },
+  };
+}

@@ -1,6 +1,6 @@
 //! Push-updated client caches and per-connection ordered async control queue.
 
-use super::transport;
+use super::{qualify_session_id, transport, watch::daemon as sync_watch};
 use crate::{notifications::Notice, sessions::DaemonGroupInfo};
 use std::sync::{
     Mutex,
@@ -31,10 +31,41 @@ impl Default for NotificationCache {
 }
 
 impl NotificationCache {
-    pub(super) fn update(&self, revision: u64, notices: Vec<pb::Notice>) {
-        let converted: Vec<Notice> = notices.into_iter().map(Into::into).collect();
-        *self.list.lock().unwrap() = converted;
+    pub(super) fn update(&self, host_id: &str, revision: u64, notices: Vec<pb::Notice>) {
+        let converted: Vec<Notice> = notices
+            .into_iter()
+            .map(|n| {
+                let mut notice: Notice = n.into();
+                notice.id = qualify_session_id(host_id, &notice.id);
+                notice.session_id = notice
+                    .session_id
+                    .map(|sid| qualify_session_id(host_id, &sid));
+                notice
+            })
+            .collect();
+        let changed = {
+            let mut slot = self.list.lock().unwrap();
+            let diff = *slot != converted || self.revision.load(Ordering::Acquire) != revision;
+            *slot = converted;
+            diff
+        };
         self.revision.store(revision, Ordering::Release);
+        if changed {
+            sync_watch::emit_notifications_changed();
+        }
+    }
+
+    pub(super) fn clear(&self) {
+        let had_items = {
+            let mut slot = self.list.lock().unwrap();
+            let non_empty = !slot.is_empty();
+            slot.clear();
+            non_empty
+        };
+        let prev = self.revision.swap(0, Ordering::AcqRel);
+        if had_items || prev > 0 {
+            sync_watch::emit_notifications_changed();
+        }
     }
 }
 
@@ -53,10 +84,18 @@ impl Default for GroupCache {
 }
 
 impl GroupCache {
-    pub(super) fn update(&self, revision: u64, groups: Vec<pb::GroupInfo>) {
+    pub(super) fn update(&self, host_id: &str, revision: u64, groups: Vec<pb::GroupInfo>) {
         let converted: Vec<DaemonGroupInfo> = groups.into_iter().map(Into::into).collect();
-        *self.list.lock().unwrap() = converted;
+        let changed = {
+            let mut slot = self.list.lock().unwrap();
+            let diff = *slot != converted || self.revision.load(Ordering::Acquire) != revision;
+            *slot = converted;
+            diff
+        };
         self.revision.store(revision, Ordering::Release);
+        if changed {
+            sync_watch::emit_groups_changed(host_id);
+        }
     }
 
     pub(super) fn revision(&self) -> u64 {

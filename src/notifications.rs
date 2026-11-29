@@ -1,6 +1,8 @@
 //! NSH notification history service backed by `termlevel daemon` via `CoreClient`.
 
-use crate::core_client::client;
+use crate::core_client::{
+    client, connected_clients, host_client, split_session_id, watch::daemon as sync_watch,
+};
 use nsh_core::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
@@ -43,29 +45,48 @@ pub struct Notifications;
 
 #[module]
 impl Notifications {
-    /// Changes whenever history or read state changes. Served from local push cache.
+    /// Changes whenever history or read state changes across local or connected remote hosts.
     pub fn revision() -> u64 {
-        client().notifications_revision()
+        client().ensure_connected();
+        sync_watch::notifications_revision()
     }
 
-    /// Newest first, at most 100 entries. Served from local push cache.
+    /// Newest first, at most 100 entries aggregated across local and connected remote hosts.
     pub fn list() -> Vec<Notice> {
-        client().notifications_list()
+        client().ensure_connected();
+        let mut combined = Vec::new();
+        for cli in connected_clients() {
+            combined.extend(cli.notifications_list());
+        }
+        combined.sort_by(|a, b| {
+            b.created_at
+                .cmp(&a.created_at)
+                .then_with(|| b.id.cmp(&a.id))
+        });
+        combined.truncate(100);
+        combined
     }
 
-    /// Mark all current entries read.
+    /// Mark all current entries read across local and connected remote hosts.
     pub fn read_all() {
-        client().notifications_read_all();
+        for cli in connected_clients() {
+            cli.notifications_read_all();
+        }
     }
 
-    /// Remove history without altering session error state.
+    /// Remove history across local and connected remote hosts without altering session error state.
     pub fn clear() {
-        client().notifications_clear();
+        for cli in connected_clients() {
+            cli.notifications_clear();
+        }
     }
 
-    /// Remove one entry; its source session is unaffected.
+    /// Remove one entry from its owning host; its source session is unaffected.
     pub fn dismiss(id: String) {
-        client().notifications_dismiss(id);
+        let (host_id, raw_id) = split_session_id(&id);
+        if let Ok(cli) = host_client(Some(host_id)) {
+            cli.notifications_dismiss(raw_id.to_owned());
+        }
     }
 
     /// App UI errors share the same history as Rust session diagnostics.

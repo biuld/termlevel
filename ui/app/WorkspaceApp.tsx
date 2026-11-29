@@ -19,9 +19,9 @@ import type { PreviewSurface } from "../terminal/TerminalSurface";
 import { Sidebar, type SidebarActions } from "../workspace/Sidebar";
 import { createHostStatusMonitor } from "../workspace/Sidebar/host-status";
 import { createWorkspace, type Workspace } from "../workspace/state";
-import { groupHostId } from "../workspace/state/daemon-sync";
 import { TilingCanvas } from "../workspace/TilingCanvas";
 import type { WorkspaceSnapshot } from "../workspace/workspace-snapshot";
+import { installDaemonSyncCoordinator, supportsNativeDaemonWatch } from "./daemon-sync";
 import { createGlobalRefresh } from "./global-refresh";
 import { installMenusAndKeys } from "./menus-and-keys";
 import { installPersistenceSync } from "./persistence-sync";
@@ -97,10 +97,11 @@ export function WorkspaceApp(props: {
   const windowHeight = signal(420);
   const windowWidth = signal(640);
   let notificationAnchor: ViewRef | undefined;
+  const pushDrivenSync = !preview && supportsNativeDaemonWatch();
   const notifications = createNotificationCenter(preview, notifying, settings.systemNotifications, (notice) => {
     if (notice.sessionId && store.tabStructural(notice.sessionId)) store.select(notice.sessionId);
     else if (notice.git?.groupId && store.group(notice.git.groupId)) store.openGitView("history", notice.git.groupId);
-  });
+  }, pushDrivenSync);
 
   async function toggleSystemNotifications(on: boolean) {
     systemNotificationStatus.set("");
@@ -191,31 +192,6 @@ export function WorkspaceApp(props: {
     pollSshAuthPrompt();
     const authTimer = setInterval(pollSshAuthPrompt, 120);
     cleanup(() => clearInterval(authTimer));
-
-    // Apply WatchGroups push updates from local/remote caches without blocking RPCs.
-    const seenGroupRevisions = new Map<string, number>();
-    const syncCachedGroups = () => {
-      const revFn = (Sessions as unknown as { groupsRevision?: (hid: string | null) => number }).groupsRevision;
-      const cacheFn = (Sessions as unknown as {
-        cachedGroups?: (hid: string | null) => Array<{ id: string; title: string; cwd: string; color: string }>;
-      }).cachedGroups;
-      if (typeof revFn !== "function" || typeof cacheFn !== "function") return;
-      const hostIds = new Set(store.groups().map((g) => groupHostId(g)));
-      for (const hid of hostIds) {
-        try {
-          const rev = revFn(hid);
-          if (typeof rev !== "number" || rev <= 0 || seenGroupRevisions.get(hid) === rev) continue;
-          const cached = cacheFn(hid);
-          if (!Array.isArray(cached)) continue;
-          seenGroupRevisions.set(hid, rev);
-          store.applyDaemonGroups(hid, cached);
-        } catch {
-          // Ignore in mocked headless tests.
-        }
-      }
-    };
-    const groupSyncTimer = setInterval(syncCachedGroups, 1000);
-    cleanup(() => clearInterval(groupSyncTimer));
   }
   function respondSshAuthPrompt(id: string, accepted: boolean, response: string | null) {
     try {
@@ -338,7 +314,14 @@ export function WorkspaceApp(props: {
     store,
     preview,
     refreshTick: hostRefreshTick,
+    pushDriven: pushDrivenSync,
     notify: notifications.publish,
+  });
+  installDaemonSyncCoordinator({
+    store,
+    hostMonitor,
+    notifications,
+    preview,
   });
   const globalRefresh = createGlobalRefresh({
     store,

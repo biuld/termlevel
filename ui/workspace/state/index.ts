@@ -295,12 +295,12 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     nextLayoutId: () => ++layoutSequence,
   });
 
-  function removeTabs(ids: string[], mode: "close" | "detach") {
+  function removeTabs(ids: string[], mode: "close" | "detach" | "removed") {
     const valid = ids.filter((id) => !!tabStructural(id));
     if (!valid.length) return;
     for (const id of valid) {
       if (mode === "close") transport?.close(id);
-      else transport?.detach?.(id);
+      else if (mode === "detach") transport?.detach?.(id);
       runtime.remove(id);
     }
     batch(() => {
@@ -332,8 +332,10 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   function detachTab(id: string) { removeTabs([id], "detach"); }
   /** A shell that exits 0, including Ctrl+D on an empty line, leaves no pane behind. */
   function closeCleanExit(id: string) { closeTab(id); }
+  /** A session closed by the daemon (e.g. from another client or CLI) drops from UI without re-sending close. */
+  function closeRemoved(id: string) { removeTabs([id], "removed"); }
 
-  const { addGroup, attachRemoteGroup, applyDaemonGroups, ungroup: rawUngroup, closeGroup, detachGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder } = groupOperations({
+  const { addGroup, attachRemoteGroup, applyDaemonGroups, applySessionGroup, ungroup: rawUngroup, closeGroup, detachGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder } = groupOperations({
     transport, groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence: () => ++sequence,
     tab: tabStructural, group, addTab, attachSession, closeTabs, detachTabs, layoutOf, layoutKey, layoutSessions: tilingOps.layoutSessions,
     placeSplit: tilingOps.placeSplit, select, forgetSession: tilingOps.forgetSession, patchGroup,
@@ -403,7 +405,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     paneDrag: tilingOps.paneDrag, dropLayout: tilingOps.dropLayout, layoutMessage: tilingOps.layoutMessage, resizing: tilingOps.resizing,
     canvasOrigin: tilingOps.canvasOrigin, dropPreview: tilingOps.dropPreview, beginPaneDrag: tilingOps.beginPaneDrag,
     trackPaneDrag: tilingOps.trackPaneDrag, finishPaneDrag: tilingOps.finishPaneDrag, cancelPaneDrag: tilingOps.cancelPaneDrag,
-    tab, tabStructural, tabRuntime: runtime.get, group, groupTitle, patchTab, patchGroup, select, addTab, attachSession, closeTab, detachTab, closeCleanExit, addGroup, attachRemoteGroup, applyDaemonGroups,
+    tab, tabStructural, tabRuntime: runtime.get, group, groupTitle, patchTab, patchGroup, select, addTab, attachSession, closeTab, detachTab, closeCleanExit, closeRemoved, addGroup, attachRemoteGroup, applyDaemonGroups, applySessionGroup,
     reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession,
     recentTerminals: () => recent.filter((id) => !!tabStructural(id)),
     ungroup, closeGroup, detachGroup, moveTab, placeTab, combineTabs, togglePin, step, reorder,

@@ -95,6 +95,7 @@ export function createHostStatusMonitor(options: {
   store: Workspace;
   preview: boolean;
   refreshTick?: () => number;
+  pushDriven?: boolean;
   notify?: (level: "info" | "success" | "error", title: string, body: string) => void;
 }): HostStatusMonitor {
   const { store, preview } = options;
@@ -245,7 +246,7 @@ export function createHostStatusMonitor(options: {
     }
   });
 
-  if (!preview) {
+  if (!preview && !options.pushDriven) {
     const timer = setInterval(refreshStatuses, HOST_POLL_MS);
     cleanup(() => clearInterval(timer));
   }

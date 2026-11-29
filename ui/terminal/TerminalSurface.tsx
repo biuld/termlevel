@@ -170,6 +170,10 @@ export function TerminalSurface(props: {
         }}
         onBell={() => { if (store.activeId() !== id) store.patchTab(id, { bell: true }); }}
         onStatusChange={({ info }) => {
+          if (info.state === "closed") {
+            store.closeRemoved(id);
+            return;
+          }
           if (info.state === "exited" && info.exitCode === 0 && !info.error) {
             store.closeCleanExit(id);
             return;

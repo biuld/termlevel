@@ -1,6 +1,6 @@
 # Notifications architecture
 
-The title-bar bell opens the in-app notification history and remains available when the sidebar is collapsed. `src/notifications.rs` is the sole owner of the host process's in-memory history, independent of session-view mounting and session closure. The history is not written to the workspace document and is cleared when the application restarts.
+The title-bar bell opens the in-app notification history and remains available when the sidebar is collapsed. `src/notifications.rs` aggregates the in-memory histories from the local `termleveld` and every connected remote SSH `termleveld` (qualifying remote notice IDs and session IDs with `<host_id>::` so actions and jump-to-tab route to the owning host), independently of session-view mounting and session closure. The history is not written to the workspace document and is cleared when the daemon restarts.
 
 ## Limits
 
@@ -27,9 +27,9 @@ The persisted `systemNotifications` setting (Settings → Terminal, off by defau
 
 The development host (`./scripts/nsh dev` and `./scripts/nsh run`) has no bundle identifier, so macOS reports notifications as `unavailable` and shows nothing. System banners are verified with a packaged `.app` (`./scripts/nsh package --target macos`). Preview and headless hosts never call the system API. Pressing a banner brings Termlevel forward and selects the record's source tab when it is still open; a banner from an earlier launch has no live record and only brings the app forward.
 
-## Polling
+## Push updates
 
-`ui/notifications/notifications.ts` lives at the application root and checks the history revision every 250 ms. It reads bounded low-frequency data only when the revision changes and does not depend on any pane's refresh or event re-delivery, so hidden sessions can still notify. The same refresh forwards records with a new ID or a higher repeat count to the system notifier; the history present at startup is seeded and is not replayed as banners.
+`ui/notifications/notifications.ts` lives at the application root and is woken by `ui/app/daemon-sync.ts` whenever `Hosts.watchNext` signals `notificationsChanged` across local or connected remote hosts (falling back to a 250 ms revision poll only in headless environments without the native Watch binding). It reads bounded low-frequency data only when the revision changes and does not depend on any pane's refresh or event re-delivery, so hidden and remote sessions can still notify. The same refresh forwards records with a new ID or a higher repeat count to the system notifier; the history present at startup is seeded and is not replayed as banners.
 
 ## Panel behavior
 

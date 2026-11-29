@@ -56,15 +56,18 @@ export function remoteSyncOperations(context: Context) {
     liveSessions: SessionListItem[],
   ) {
     if (!hostId || hostId === "local") return;
+    const liveById = new Map(liveSessions.map((item) => [item.id, item]));
     const liveGroupIds = new Set(liveGroups.map((g) => g.id));
     applyDaemonGroups(hostId, liveGroups);
     for (const g of groups()) {
-      if (groupHostId(g) === hostId && !liveGroupIds.has(daemonGroupId(g))) {
+      if (
+        groupHostId(g) === hostId
+        && !liveGroupIds.has(daemonGroupId(g))
+        && tabs().some((t) => t.groupId === g.id && liveById.has(t.id))
+      ) {
         syncGroupToDaemon(transport, g);
       }
     }
-
-    const liveById = new Map(liveSessions.map((item) => [item.id, item]));
     const cleanExits: string[] = [];
 
     batch(() => {

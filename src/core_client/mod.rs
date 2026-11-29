@@ -15,12 +15,13 @@ mod streams;
 #[cfg(test)]
 mod tests;
 mod transport;
+pub(crate) mod watch;
 pub(crate) mod workspace;
 
 use control::{ControlCommand, GroupCache, NotificationCache};
 use ssh_error::SshFailure;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     process::ChildStdin,
     sync::{
         Arc, Mutex,
@@ -46,6 +47,12 @@ pub(crate) use registry::{
 pub(crate) use transport::{
     debug_session_client, group_client, session_client, terminal_search_client, viewport_client,
 };
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct LiveSessionState {
+    pub(super) group_id: Option<String>,
+    pub(super) state: String,
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct DaemonMeta {
@@ -97,17 +104,21 @@ pub(crate) struct CoreClient {
     pub(super) connect_stage: Arc<Mutex<Option<String>>>,
     pub(super) last_failure: Mutex<Option<(Instant, SshFailure)>>,
     pub(super) handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
-    pub(super) live_sessions: Arc<Mutex<HashSet<String>>>,
+    pub(super) live_sessions: Arc<Mutex<HashMap<String, LiveSessionState>>>,
     images: Arc<Mutex<HashMap<ImageKey, Arc<Pixels>>>>,
     pub(super) notices: Arc<NotificationCache>,
     pub(super) groups: Arc<GroupCache>,
 }
 
-pub(super) struct StageGuard(pub(super) Arc<Mutex<Option<String>>>);
+pub(super) struct StageGuard {
+    pub(super) host_id: String,
+    pub(super) slot: Arc<Mutex<Option<String>>>,
+}
 
 impl Drop for StageGuard {
     fn drop(&mut self) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        watch::daemon::emit_host_changed(&self.host_id);
     }
 }
 
@@ -125,7 +136,7 @@ impl CoreClient {
             connect_stage: Arc::new(Mutex::new(None)),
             last_failure: Mutex::new(None),
             handles: Arc::new(Mutex::new(HashMap::new())),
-            live_sessions: Arc::new(Mutex::new(HashSet::new())),
+            live_sessions: Arc::new(Mutex::new(HashMap::new())),
             images: Arc::new(Mutex::new(HashMap::new())),
             notices: Arc::new(NotificationCache::default()),
             groups: Arc::new(GroupCache::default()),
@@ -161,7 +172,7 @@ impl CoreClient {
     }
 
     pub(crate) fn is_session_live(&self, raw_id: &str) -> bool {
-        self.is_connected() && self.live_sessions.lock().unwrap().contains(raw_id)
+        self.is_connected() && self.live_sessions.lock().unwrap().contains_key(raw_id)
     }
 
     pub(crate) fn disconnect(&self) {
@@ -170,8 +181,10 @@ impl CoreClient {
         self.conn.lock().unwrap().take();
         self.live_sessions.lock().unwrap().clear();
         self.images.lock().unwrap().clear();
+        self.notices.clear();
         self.groups.clear();
         *self.meta.lock().unwrap() = None;
+        watch::daemon::emit_host_changed(&self.host_id);
     }
 
     pub(crate) fn status_snapshot(&self, spec: &registry::HostSpecRecord) -> HostStatusSnapshot {

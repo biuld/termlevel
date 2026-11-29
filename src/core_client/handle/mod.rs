@@ -77,6 +77,26 @@ impl SessionHandle {
             .store(event.revision.max(prev + 1), Ordering::Release);
     }
 
+    /// Marks a mounted handle as closed after the daemon broadcasts session removal.
+    pub(crate) fn mark_removed(&self, revision: u64) {
+        {
+            let mut info = self.info.lock().unwrap();
+            info.state = "closed".into();
+            info.progress = None;
+            info.activity = None;
+            info.input_warning = None;
+            info.status.state = "closed".into();
+            info.status.label = "Closed".into();
+            info.status.detail = None;
+            info.status.pending_count = 0;
+            info.status.progress = None;
+        }
+        // Store revision last with Release so SessionTerminal observes the closed state.
+        let prev = self.revision.load(Ordering::Acquire);
+        self.revision
+            .store(revision.max(prev + 1), Ordering::Release);
+    }
+
     pub(crate) fn apply_info(&self, info: PbSessionInfo) {
         let mut converted: SessionInfo = info.into();
         converted.id = qualify_session_id(self.client.host_id(), &self.id);

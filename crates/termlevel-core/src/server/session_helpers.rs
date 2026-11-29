@@ -46,15 +46,22 @@ pub(super) fn open_session_blocking(
     );
     if let Some(gid) = group_id {
         match &mut entry {
-            manager::Entry::Session(session) => session.set_group_id(Some(gid.clone())),
+            manager::Entry::Session(session) => session.set_group_id_initial(Some(gid.clone())),
             manager::Entry::Failed(failed) => failed.group_id = Some(gid.clone()),
         }
         info.group_id = Some(gid);
     }
+    let live_session = match &entry {
+        manager::Entry::Session(session) => Some(session.clone()),
+        manager::Entry::Failed(_) => None,
+    };
     host.sessions
         .lock()
         .unwrap()
         .insert_entry(id.clone(), entry);
+    if let Some(session) = live_session {
+        session.bump_revision();
+    }
     if let Some(error) = &info.error {
         notifications.record(
             "app",

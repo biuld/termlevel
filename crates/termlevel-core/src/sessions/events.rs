@@ -252,6 +252,13 @@ impl Session {
         status::resolved(info)
     }
 
+    pub fn set_group_id_initial(&self, group_id: Option<String>) {
+        let normalized = group_id
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty());
+        self.info.lock().unwrap().group_id = normalized;
+    }
+
     pub fn set_group_id(&self, group_id: Option<String>) {
         let normalized = group_id
             .map(|id| id.trim().to_owned())

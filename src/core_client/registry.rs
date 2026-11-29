@@ -210,14 +210,18 @@ pub(crate) fn upsert_host(spec: HostSpecRecord) -> Result<(), String> {
         existing.client.set_label(spec.label.clone());
         if !same_target {
             existing.client.disconnect();
-            existing.client = Arc::new(CoreClient::new(spec.id, spec.label, target));
+            existing.client = Arc::new(CoreClient::new(spec.id.clone(), spec.label, target));
         }
+        drop(state);
+        super::watch::daemon::emit_host_changed(&spec.id);
         return Ok(());
     }
     let id = spec.id.clone();
     let client = Arc::new(CoreClient::new(id.clone(), spec.label.clone(), target));
     state.order.push(id.clone());
-    state.hosts.insert(id, HostEntry { spec, client });
+    state.hosts.insert(id.clone(), HostEntry { spec, client });
+    drop(state);
+    super::watch::daemon::emit_host_changed(&id);
     Ok(())
 }
 
@@ -231,6 +235,8 @@ pub(crate) fn remove_host(id: &str) -> Result<(), String> {
         removed.client.disconnect();
     }
     state.order.retain(|item| item != key);
+    drop(state);
+    super::watch::daemon::emit_host_changed(key);
     Ok(())
 }
 

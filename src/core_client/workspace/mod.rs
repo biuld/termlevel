@@ -8,7 +8,6 @@ pub(crate) mod git_discovery;
 pub(crate) mod git_ops;
 pub(crate) mod preview_cache;
 pub(crate) mod search;
-pub(crate) mod watch;
 
 use super::host_client;
 use std::future::Future;

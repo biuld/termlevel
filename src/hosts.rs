@@ -2,11 +2,15 @@
 //! over SSH (`termleveld proxy` stdio tunnel), interactive `SSH_ASKPASS`
 //! prompts, and `~/.ssh/config` host discovery.
 
-use crate::core_client::{
-    HostStatusSnapshot,
-    askpass::{self, SshAuthPromptInfo},
-    registry::{self, HostSpecRecord},
-    ssh_config::{self, SshConfigHost},
+use crate::{
+    core_client::{
+        HostStatusSnapshot,
+        askpass::{self, SshAuthPromptInfo},
+        registry::{self, HostSpecRecord},
+        ssh_config::{self, SshConfigHost},
+        watch::daemon::{self as sync_watch, SyncBatch},
+    },
+    sessions::SessionInfo,
 };
 use nsh_core::prelude::*;
 
@@ -156,6 +160,33 @@ fn to_record(spec: HostSpec) -> Result<HostSpecRecord, String> {
     })
 }
 
+/// Coalesced low-frequency daemon state changes pushed to the UI sync coordinator.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub struct DaemonSyncBatch {
+    /// Host IDs whose connection state, stage, error, or session count changed.
+    pub hosts_changed: Vec<String>,
+    /// Host IDs whose authoritative daemon group list changed.
+    pub groups_changed: Vec<String>,
+    /// Qualified session IDs explicitly removed by their daemon.
+    pub sessions_removed: Vec<String>,
+    /// Sessions newly created, reassigned to a group, or transitioned to exited.
+    pub sessions_upserted: Vec<SessionInfo>,
+    /// Whether aggregated notifications across local and connected remote hosts changed.
+    pub notifications_changed: bool,
+}
+
+impl From<SyncBatch> for DaemonSyncBatch {
+    fn from(b: SyncBatch) -> Self {
+        Self {
+            hosts_changed: b.hosts_changed,
+            groups_changed: b.groups_changed,
+            sessions_removed: b.sessions_removed,
+            sessions_upserted: b.sessions_upserted,
+            notifications_changed: b.notifications_changed,
+        }
+    }
+}
+
 /// Remote daemon connection registry.
 #[module]
 pub struct Hosts;
@@ -227,5 +258,20 @@ impl Hosts {
             .into_iter()
             .map(Into::into)
             .collect()
+    }
+
+    /// Opens a push-driven daemon state watch covering local and connected remote hosts.
+    pub fn watch_open() -> u32 {
+        sync_watch::open()
+    }
+
+    /// Awaits the next coalesced batch of daemon state changes (all fields empty when closed).
+    pub async fn watch_next(id: u32) -> DaemonSyncBatch {
+        sync_watch::next(id).await.into()
+    }
+
+    /// Closes a daemon state watch and wakes any pending waiter.
+    pub fn watch_close(id: u32) {
+        sync_watch::close(id);
     }
 }

@@ -1,12 +1,14 @@
 //! Long-lived gRPC stream tasks owned by each `CoreClient` connection.
 
 use super::{
-    SessionHandle,
+    LiveSessionState, SessionHandle,
     control::{GroupCache, NotificationCache},
-    session_client, transport,
+    qualify_session_id, session_client, transport,
+    watch::daemon as sync_watch,
 };
+use crate::sessions::SessionInfo;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -19,7 +21,15 @@ use tokio::{sync::mpsc, task::JoinHandle};
 use tokio_stream::{StreamExt, wrappers::UnboundedReceiverStream};
 use tonic::transport::Channel;
 
+fn mark_connection_closed(host_id: &str, closed: &AtomicBool) {
+    if !closed.swap(true, Ordering::AcqRel) {
+        sync_watch::emit_host_changed(host_id);
+        sync_watch::emit_notifications_changed();
+    }
+}
+
 pub(super) async fn attach_workspace_lifecycle(
+    host_id: String,
     channel: Channel,
     closed: Arc<AtomicBool>,
 ) -> (Option<String>, Option<JoinHandle<()>>) {
@@ -36,12 +46,13 @@ pub(super) async fn attach_workspace_lifecycle(
     let client_id = attached.client_id;
     let task = tokio::spawn(async move {
         while let Some(Ok(_)) = stream.next().await {}
-        closed.store(true, Ordering::Release);
+        mark_connection_closed(&host_id, &closed);
     });
     (Some(client_id), Some(task))
 }
 
 pub(super) fn spawn_input_stream(
+    host_id: String,
     channel: Channel,
     input_rx: mpsc::UnboundedReceiver<InputCommand>,
     closed: Arc<AtomicBool>,
@@ -49,41 +60,97 @@ pub(super) fn spawn_input_stream(
     tokio::spawn(async move {
         let stream = UnboundedReceiverStream::new(input_rx);
         let _ = session_client(channel).stream_input(stream).await;
-        closed.store(true, Ordering::Release);
+        mark_connection_closed(&host_id, &closed);
     })
 }
 
 pub(super) fn spawn_session_watcher(
+    host_id: String,
     channel: Channel,
     handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
-    live_sessions: Arc<Mutex<HashSet<String>>>,
+    live_sessions: Arc<Mutex<HashMap<String, LiveSessionState>>>,
     closed: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let Ok(resp) = session_client(channel).watch_sessions(Empty {}).await else {
-            closed.store(true, Ordering::Release);
+            mark_connection_closed(&host_id, &closed);
             return;
         };
         let mut stream = resp.into_inner();
         while let Some(Ok(event)) = stream.next().await {
-            if event.removed {
-                live_sessions.lock().unwrap().remove(&event.session_id);
-                handles.lock().unwrap().remove(&event.session_id);
-            } else {
-                live_sessions
+            let removed = event.removed
+                || event
+                    .info
+                    .as_ref()
+                    .is_some_and(|info| info.state == "closed");
+            if removed {
+                let existed = live_sessions
                     .lock()
                     .unwrap()
-                    .insert(event.session_id.clone());
+                    .remove(&event.session_id)
+                    .is_some();
+                if let Some(handle) = handles.lock().unwrap().remove(&event.session_id) {
+                    handle.mark_removed(event.revision);
+                }
+                if existed {
+                    sync_watch::emit_host_changed(&host_id);
+                }
+                sync_watch::emit_session_removed(qualify_session_id(&host_id, &event.session_id));
+            } else {
+                let mut should_emit_upsert = false;
+                let mut host_count_changed = false;
+                {
+                    let mut map = live_sessions.lock().unwrap();
+                    match (map.get_mut(&event.session_id), event.info.as_ref()) {
+                        (None, Some(info)) => {
+                            map.insert(
+                                event.session_id.clone(),
+                                LiveSessionState {
+                                    group_id: info.group_id.clone(),
+                                    state: info.state.clone(),
+                                },
+                            );
+                            host_count_changed = true;
+                            should_emit_upsert = true;
+                        }
+                        (None, None) => {
+                            map.insert(event.session_id.clone(), LiveSessionState::default());
+                            host_count_changed = true;
+                        }
+                        (Some(prev), Some(info)) => {
+                            let group_changed = prev.group_id != info.group_id;
+                            let exited_now = prev.state != "exited" && info.state == "exited";
+                            if group_changed || exited_now {
+                                should_emit_upsert = true;
+                            }
+                            prev.group_id = info.group_id.clone();
+                            prev.state = info.state.clone();
+                        }
+                        (Some(_), None) => {}
+                    }
+                }
+                if host_count_changed {
+                    sync_watch::emit_host_changed(&host_id);
+                }
+                if should_emit_upsert && let Some(pb_info) = event.info.clone() {
+                    let mut info: SessionInfo = pb_info.into();
+                    info.id = qualify_session_id(&host_id, &event.session_id);
+                    sync_watch::emit_session_upserted(info);
+                }
                 if let Some(handle) = handles.lock().unwrap().get(&event.session_id).cloned() {
                     handle.apply_session_event(event);
                 }
             }
         }
-        closed.store(true, Ordering::Release);
+        mark_connection_closed(&host_id, &closed);
     })
 }
 
-pub(super) fn spawn_group_watcher(channel: Channel, groups: Arc<GroupCache>) -> JoinHandle<()> {
+pub(super) fn spawn_group_watcher(
+    host_id: String,
+    channel: Channel,
+    groups: Arc<GroupCache>,
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         let Ok(resp) = transport::group_client(channel)
             .watch_groups(Empty {})
@@ -93,12 +160,13 @@ pub(super) fn spawn_group_watcher(channel: Channel, groups: Arc<GroupCache>) -> 
         };
         let mut stream = resp.into_inner();
         while let Some(Ok(list)) = stream.next().await {
-            groups.update(list.revision, list.groups);
+            groups.update(&host_id, list.revision, list.groups);
         }
     })
 }
 
 pub(super) fn spawn_notification_watcher(
+    host_id: String,
     channel: Channel,
     notices: Arc<NotificationCache>,
 ) -> JoinHandle<()> {
@@ -111,7 +179,7 @@ pub(super) fn spawn_notification_watcher(
         };
         let mut stream = resp.into_inner();
         while let Some(Ok(list)) = stream.next().await {
-            notices.update(list.revision, list.notices);
+            notices.update(&host_id, list.revision, list.notices);
         }
     })
 }

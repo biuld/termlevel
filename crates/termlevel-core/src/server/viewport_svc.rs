@@ -92,6 +92,9 @@ impl ViewportService for ViewportSvc {
             }
 
             loop {
+                if session.is_closed() {
+                    break;
+                }
                 // Re-check atomic counters before parking so notify_waiters() never races.
                 let cur_rev = session.revision.load(Ordering::Acquire);
                 let cur_epoch = session.input_epoch.load(Ordering::Acquire);

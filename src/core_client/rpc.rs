@@ -5,15 +5,15 @@
 //! the queue first so read-after-write semantics remain deterministic.
 
 use super::{
-    CoreClient, control::ControlCommand, debug_session_client, group_client, qualify_session_id,
-    registry::LOCAL_HOST_ID, session_client, terminal_search_client, transport,
+    CoreClient, LiveSessionState, control::ControlCommand, debug_session_client, group_client,
+    qualify_session_id, registry::LOCAL_HOST_ID, session_client, terminal_search_client, transport,
+    watch::daemon as sync_watch,
 };
 use crate::{
     notifications::Notice,
     search::output::OutputResults,
     sessions::{DaemonGroupInfo, SessionInfo},
 };
-use std::sync::atomic::Ordering;
 use termlevel_protocol::{
     SCROLLBACK_LIMIT,
     pb::{
@@ -87,7 +87,14 @@ impl CoreClient {
         })?;
         let raw_id = info.id.clone();
         if info.error.is_none() {
-            self.live_sessions.lock().unwrap().insert(raw_id);
+            self.live_sessions.lock().unwrap().insert(
+                raw_id,
+                LiveSessionState {
+                    group_id: info.group_id.clone(),
+                    state: info.state.clone(),
+                },
+            );
+            sync_watch::emit_host_changed(&host_id);
         }
         info.id = qualify_session_id(&host_id, &info.id);
         if info.error.is_some() {
@@ -116,10 +123,16 @@ impl CoreClient {
             return Vec::new();
         };
         {
-            let mut set = self.live_sessions.lock().unwrap();
-            set.clear();
+            let mut map = self.live_sessions.lock().unwrap();
+            map.clear();
             for s in &sessions {
-                set.insert(s.id.clone());
+                map.insert(
+                    s.id.clone(),
+                    LiveSessionState {
+                        group_id: s.group_id.clone(),
+                        state: s.state.clone(),
+                    },
+                );
             }
         }
         sessions
@@ -153,10 +166,11 @@ impl CoreClient {
         };
         self.flush_control();
         let groups = self.groups.clone();
+        let host_id = self.host_id().to_owned();
         self.runtime()
             .block_on(async move {
                 let payload = group_client(ch).list(Empty {}).await.ok()?.into_inner();
-                groups.update(payload.revision, payload.groups.clone());
+                groups.update(&host_id, payload.revision, payload.groups.clone());
                 Some(payload.groups.into_iter().map(Into::into).collect())
             })
             .unwrap_or_default()
@@ -183,7 +197,9 @@ impl CoreClient {
     }
 
     pub(crate) fn close_session(&self, id: String) {
-        self.live_sessions.lock().unwrap().remove(&id);
+        if self.live_sessions.lock().unwrap().remove(&id).is_some() {
+            sync_watch::emit_host_changed(self.host_id());
+        }
         self.remove_handle(&id);
         self.enqueue_control(ControlCommand::CloseSession(id));
     }
@@ -244,30 +260,28 @@ impl CoreClient {
     }
 
     fn sync_notifications(&self) {
-        let Ok(ch) = self.channel() else {
+        let Ok(ch) = self.live_channel() else {
             return;
         };
         let notices = self.notices.clone();
+        let host_id = self.host_id().to_owned();
         self.runtime().block_on(async move {
             if let Ok(resp) = transport::notification_client(ch).list(Empty {}).await {
                 let payload = resp.into_inner();
-                notices.update(payload.revision, payload.notices);
+                notices.update(&host_id, payload.revision, payload.notices);
             }
         });
     }
 
-    pub(crate) fn notifications_revision(&self) -> u64 {
-        self.ensure_connected();
-        self.notices.revision.load(Ordering::Acquire)
-    }
-
     pub(crate) fn notifications_list(&self) -> Vec<Notice> {
-        self.ensure_connected();
+        if self.is_local() {
+            self.ensure_connected();
+        }
         self.notices.list.lock().unwrap().clone()
     }
 
     pub(crate) fn notifications_read_all(&self) {
-        let Ok(ch) = self.channel() else {
+        let Ok(ch) = self.live_channel() else {
             return;
         };
         let _ = self
@@ -277,7 +291,7 @@ impl CoreClient {
     }
 
     pub(crate) fn notifications_clear(&self) {
-        let Ok(ch) = self.channel() else {
+        let Ok(ch) = self.live_channel() else {
             return;
         };
         let _ = self
@@ -287,7 +301,7 @@ impl CoreClient {
     }
 
     pub(crate) fn notifications_dismiss(&self, id: String) {
-        let Ok(ch) = self.channel() else {
+        let Ok(ch) = self.live_channel() else {
             return;
         };
         let _ = self.runtime().block_on(async move {

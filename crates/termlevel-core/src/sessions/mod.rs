@@ -86,8 +86,15 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
     /// Increment revision, wake all `WatchViewport` streams, and broadcast metadata event.
     pub fn bump_revision(&self) {
+        if self.is_closed() {
+            return;
+        }
         let revision = self.revision.fetch_add(1, Ordering::AcqRel) + 1;
         self.notify.notify_waiters();
         let (render_held, mouse_enabled) = {
