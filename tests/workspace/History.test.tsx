@@ -275,3 +275,29 @@ test("history branch rows omit redundant tooltips and commit-list tooltips dismi
     app.dispose();
   }
 });
+
+test("failed commit detail renders retry state instead of epoch timestamp and retries on button or re-click", async () => {
+  const app = await open("./fixtures/HistoryStatesFixture.tsx", options);
+  try {
+    await app.press("id:dashboard-view-history");
+    await app.waitFor("id:history-commit-ddddddd");
+    await app.press("id:history-commit-ddddddd");
+    await app.waitFor("id:history-detail-error");
+    await app.waitFor("id:history-detail-retry");
+    expect(app.texts()).toContain("Git query cancelled.");
+    expect(app.texts().some((text) => text.startsWith("1970-01-01"))).toBe(false);
+    expect(app.texts()).not.toContain("No changed paths reported.");
+
+    // Retry button triggers a fresh fetch (fixture fails twice before succeeding).
+    await app.press("id:history-detail-retry");
+    await app.waitFor("id:history-detail-error");
+
+    // Re-clicking the already-selected failed commit also retries and loads full details.
+    await app.press("id:history-commit-ddddddd");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("fixture for ddddddd")));
+    expect(app.shows("id:history-detail-error")).toBe(false);
+    await app.waitFor("id:history-file-ui-git-HistoryPanel-panel-tsx");
+  } finally {
+    app.dispose();
+  }
+});

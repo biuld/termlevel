@@ -112,6 +112,7 @@ mount(() => {
   let behind = 0;
   let pullAttempts = 0;
   let pushAttempts = 0;
+  let transientDetailAttempts = 0;
   const git: GitTransport = {
     status: async () => ({ ...status, behind }),
     diff: async () => "",
@@ -123,7 +124,24 @@ mount(() => {
         ? ({ commits, hasMore: true, truncated: false, error: null })
         : ({ commits: [{ ...commits[3], oid: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", short: "eeeeeee", subject: "Older match" }], hasMore: false, truncated: false, error: null });
     },
-    commit: async (_root, oid) => detail(oid),
+    commit: async (_root, oid) => {
+      if (oid === commits[3].oid) {
+        transientDetailAttempts++;
+        if (transientDetailAttempts <= 2) {
+          return {
+            commit: { oid, short: oid.slice(0, 7), parents: [], author: "", email: "", timestamp: 0, refs: [], subject: "" },
+            body: "",
+            files: [],
+            additions: 0,
+            deletions: 0,
+            patch: "",
+            truncated: false,
+            error: "Git query cancelled.",
+          };
+        }
+      }
+      return detail(oid);
+    },
     formatPatch: async (_root, oids) => oids.map((oid) => `From ${oid}\nSubject: [PATCH] ${oid.slice(0, 7)}\n`).join("\n"),
     exportPatch: async (_root, oids, suggestedName) => `/tmp/${suggestedName}#${oids.map((oid) => oid.slice(0, 7)).join(",")}`,
     fetch: async () => { behind = 2; return "Fetch complete."; },

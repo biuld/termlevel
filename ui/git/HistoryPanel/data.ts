@@ -27,10 +27,12 @@ export function createHistoryData(state: HistoryState) {
   cleanup(() => { disposed = true; loadGeneration++; logGeneration++; detailGeneration++; searchGeneration++; if (searchTimer !== undefined) clearTimeout(searchTimer); });
 
   cleanup(() => untracked(() => {
+    const currentDetail = detail();
     props.session?.saveHistory({
       version: sessionVersion, status: status(), branches: branches(), worktrees: worktrees(), commits: commits(),
       graphRows: graphRows(), graphMaxLanes: graphMaxLanes(), graphClipped: graphClipped(), hasMore: hasMore(),
-      logTruncated: logTruncated(), detail: detail(), scope: scope(), query: query(), searchOpen: searchOpen(),
+      logTruncated: logTruncated(), detail: currentDetail && !currentDetail.error ? currentDetail : null,
+      scope: scope(), query: query(), searchOpen: searchOpen(),
       selectedOid: selectedOid(), selectedFile: selectedFile(), selectedBranch: selectedBranch(), selectedWorktree: selectedWorktree(),
       expanded: expanded(), railTab: railTab(), scrollOffset: scrollOffset(),
       refsKey: lastRefs, branchVersion: lastBranches, treeVersion: lastWorktrees,
@@ -97,7 +99,6 @@ export function createHistoryData(state: HistoryState) {
   async function reloadLog(nextScope = scope()) {
     if (disposed) return;
     const generation = ++logGeneration;
-    props.git.cancel?.("log");
     logLoading.set(true);
     loadingMore.set(false);
     logError.set("");
@@ -210,8 +211,11 @@ export function createHistoryData(state: HistoryState) {
     const oid = selectedOid();
     const path = cwd();
     const generation = ++detailGeneration;
-    props.git.cancel?.("commit");
-    if (!oid) { detail.set(null); selectedFile.set(null); detailLoading.set(false); return; }
+    if (!oid) {
+      props.git.cancel?.("commit");
+      detail.set(null); selectedFile.set(null); detailLoading.set(false);
+      return;
+    }
     const previousFile = detail()?.commit.oid === oid ? selectedFile() : null;
     detailLoading.set(true);
     try {
@@ -251,6 +255,6 @@ export function createHistoryData(state: HistoryState) {
   if (!props.preview && !props.refreshTick) {
     pollWhileActive(5000, () => { void syncRefs(); });
   }
-  return { reloadLog, load, loadMore, refresh };
+  return { reloadLog, load, loadMore, loadDetail, refresh };
 }
 export type HistoryData = ReturnType<typeof createHistoryData>;

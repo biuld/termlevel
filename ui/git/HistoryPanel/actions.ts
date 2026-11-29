@@ -10,14 +10,14 @@ import type { HistoryData } from "./data";
 export function createHistoryActions(state: HistoryState, data: HistoryData) {
   const {
     props, store, groupId, cwd, status, branches, worktrees, commits, commitsByOid, visibleGraph,
-    selectedOid, selectedOids, selectionAnchor, selectedOidsOrdered, exporting,
+    selectedOid, selectedOids, selectionAnchor, selectedOidsOrdered, exporting, detail, detailLoading,
     scope, query, authorFilter, dateFilter, noMerges, railTab, selectedBranch,
     selectedWorktree, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     removeDialog, newBranchName, newBranchCheckout, branchStart, newWorktreePath,
     newWorktreeBranch, removeTarget, deleteTarget, repo, selectedBranchInfo, canCheckout,
     canDeleteBranch, selectedWorktreeInfo,
   } = state;
-  const { reloadLog, load } = data;
+  const { reloadLog, load, loadDetail } = data;
   async function updateRemote(action: "fetch" | "pull" | "push") {
     if (busy() || props.preview || !repo()) return;
     const path = cwd();
@@ -248,11 +248,15 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
       toggleCommitSelection(oid);
       return;
     }
+    const same = selectedOid() === oid;
     batch(() => {
       selectedOid.set(oid);
       selectedOids.set([oid]);
       selectionAnchor.set(oid);
     });
+    if (same && !detailLoading() && (!detail() || detail()?.commit.oid !== oid || !!detail()?.error)) {
+      void loadDetail();
+    }
     props.onCommitChosen?.(oid);
   }
 
