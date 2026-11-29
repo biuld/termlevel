@@ -6,7 +6,9 @@ import { createRepositoryPreferences } from "../repository-preferences";
 import { createSessionStore, createSettingsStore, parseSettingsRecord } from "../../state";
 import { swapTerminal } from "./swap-terminal";
 import { createFiles } from "./files";
+import { createSearchTabs } from "./search-tabs";
 import { createStandaloneEditor } from "./standalone-editor";
+import { createViewActions } from "./views";
 import { initialWorkspace } from "./initial";
 import { groupOperations } from "./groups";
 import { createRuntimeRegistry, extractRuntime, splitTabPatch, type TabRuntime } from "./runtime";
@@ -49,6 +51,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   const repositories = createRepositoryPreferences(snapshot?.gitRepositories ?? {}, () => groups().map((group) => group.id));
   const savedFiles = snapshot?.files ?? {};
   const fileViews = createFiles({}, session);
+  const searchTabs = createSearchTabs();
   const standalone = createStandaloneEditor(session);
   let activeEditorTarget: EditorCommandTarget | null = null;
   const registerEditorTarget = (target: EditorCommandTarget) => {
@@ -63,13 +66,14 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     refresh: () => activeEditorTarget?.refresh?.(),
   };
   const filesShowing = computed(() => !!fileViews.files()[workspaceKey()]?.showing);
+  const searchShowing = computed(() => !!searchTabs.tabs()[workspaceKey()]?.showing);
   const activeGitView = computed<GitView | null>(() => {
     const view = fileViews.files()[workspaceKey()];
     if (!view?.showing) return null;
     return view.panelMode === "changes" || view.panelMode === "history" ? view.panelMode : null;
   });
   const editorShowing = computed(() => workspaceKey() === "" && standalone.state().showing);
-  const canvasBlocked = computed(() => filesShowing() || editorShowing());
+  const canvasBlocked = computed(() => filesShowing() || editorShowing() || searchShowing());
   // A sidebar choice outside the current split fills the canvas alone. The split tree stays put.
   const foreground = signal<string | null>(null);
   const tabsById = computed(() => new Map(tabs().map((t) => [t.id, t])));
@@ -162,26 +166,14 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     layouts.update((all) => ({ ...all, [key]: state }));
   }
 
-  function leaveActiveEditor(
-    target: { kind: "files"; id: string } | { kind: "standalone" } | { kind: "terminal"; groupKey: string } | { kind: "switch-workspace"; id: string },
-    proceed: () => void,
-  ): boolean {
-    if (editorShowing() && target.kind !== "standalone" && standalone.unsaved()) return standalone.hide(proceed);
-    const currentKey = workspaceKey();
-    if (filesShowing() && currentKey && !((target.kind === "files" || target.kind === "switch-workspace") && target.id === currentKey) && fileViews.unsaved()) {
-      return target.kind === "terminal" && target.groupKey === currentKey
-        ? fileViews.hide(currentKey, proceed) : fileViews.guardSwitch(currentKey, proceed);
-    }
-    proceed();
-    return true;
-  }
-
-  function requestAppQuit(onProceed?: () => void): boolean {
-    if (editorShowing() && standalone.unsaved()) { standalone.leave.set({ action: "quit", then: onProceed }); return false; }
-    const currentKey = workspaceKey();
-    if (filesShowing() && currentKey && fileViews.unsaved()) { fileViews.leave.set({ id: currentKey, action: "quit", then: onProceed }); return false; }
-    return true;
-  }
+  const {
+    leaveActiveEditor, requestAppQuit, openFiles, openGitView,
+    revealFileInGroup, revealDirectoryInGroup, openEditorFile, showEditor,
+    closeEditor, closeFiles, closeGitView, openSearchTab, showSearchTab,
+    closeSearchTab, updateSearchTab,
+  } = createViewActions({
+    workspaceKey, filesShowing, editorShowing, fileViews, standalone, searchTabs, settings, group, patchGroup,
+  });
 
   function selectGroup(id: string) {
     if (!group(id)) return;
@@ -190,7 +182,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
         standalone.hide();
         workspaceKey.set(id);
         patchGroup(id, { collapsed: false });
-        if (!fileViews.files()[id]?.showing && !layoutOf(id).root) {
+        if (!fileViews.files()[id]?.showing && !searchTabs.tabs()[id]?.showing && !layoutOf(id).root) {
           const first = tabs().find((item) => item.groupId === id);
           if (first) applySelect(first.id, true);
         }
@@ -199,10 +191,11 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   }
 
   function selectUngrouped() {
-    if (workspaceKey() === "" && !editorShowing()) return;
+    if (workspaceKey() === "" && !editorShowing() && !searchShowing()) return;
     leaveActiveEditor({ kind: "switch-workspace", id: "" }, () => {
       batch(() => {
         standalone.hide();
+        searchTabs.hide("");
         workspaceKey.set("");
         if (!layoutOf("").root) {
           const first = tabs().find((item) => !item.groupId);
@@ -212,79 +205,6 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     });
   }
 
-  function openGitView(kind: GitView, id = workspaceKey()) {
-    openFiles(id, kind);
-  }
-
-  function openFiles(id = workspaceKey(), mode?: EditorPanelMode) {
-    if (!group(id)) return;
-    leaveActiveEditor({ kind: "files", id }, () => {
-      batch(() => {
-        standalone.hide();
-        workspaceKey.set(id);
-        patchGroup(id, { collapsed: false });
-        fileViews.show(id, mode);
-      });
-    });
-  }
-
-  function revealFileInGroup(id: string, relative: string, line?: number, column?: number): boolean {
-    if (!id || !group(id)) return false;
-    let opened = false;
-    leaveActiveEditor({ kind: "files", id }, () => {
-      batch(() => {
-        standalone.hide();
-        if (!fileViews.openRelative(id, relative, line, column)) return;
-        if (relative.split("/").some((part) => part.startsWith("."))) {
-          settings.showHiddenFiles.set(true);
-        }
-        opened = true;
-        workspaceKey.set(id);
-        patchGroup(id, { collapsed: false });
-      });
-    });
-    return opened;
-  }
-
-  function openEditorFile(path: string, line?: number, column?: number): boolean {
-    if (!path) return false;
-    let opened = false;
-    leaveActiveEditor({ kind: "standalone" }, () => {
-      batch(() => {
-        const key = workspaceKey();
-        if (key) fileViews.hide(key);
-        if (!standalone.openFile(path, line, column)) return;
-        opened = true;
-        workspaceKey.set("");
-      });
-    });
-    return opened;
-  }
-
-  function showEditor() {
-    if (!standalone.state().open) return;
-    leaveActiveEditor({ kind: "standalone" }, () => {
-      batch(() => {
-        const key = workspaceKey();
-        if (key) fileViews.hide(key);
-        workspaceKey.set("");
-        standalone.show();
-      });
-    });
-  }
-
-  function closeEditor() {
-    standalone.close();
-  }
-
-  function closeFiles(id: string) {
-    fileViews.close(id);
-  }
-
-  function closeGitView(id: string, _kind: GitView) {
-    fileViews.close(id);
-  }
-
   function applySelect(id: string, acknowledge: boolean) {
     const currentTab = tabStructural(id);
     if (!currentTab) return;
@@ -292,6 +212,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     batch(() => {
       const key = layoutKey(currentTab.groupId);
       standalone.hide();
+      searchTabs.hide(key);
       if (key) fileViews.hide(key);
       if (workspaceKey() !== key) workspaceKey.set(key);
       const state = layoutOf(key);
@@ -387,8 +308,8 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
       const keys = new Set(valid.map((id) => layoutKey(tabStructural(id)?.groupId)));
       tabs.update((all) => all.filter((t) => !closing.has(t.id)));
       for (const key of keys) tilingOps.pruneLayout(key, closing);
-      // A background shell exiting must not replace the open Editor view.
-      if (filesShowing() || editorShowing()) return;
+      // A background shell exiting must not replace the open Editor or Search view.
+      if (filesShowing() || editorShowing() || searchShowing()) return;
       const active = layoutOf(workspaceKey());
       const still = panes(active.root);
       if (still.length) {
@@ -416,7 +337,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     transport, groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence: () => ++sequence,
     tab: tabStructural, group, addTab, attachSession, closeTabs, detachTabs, layoutOf, layoutKey, layoutSessions: tilingOps.layoutSessions,
     placeSplit: tilingOps.placeSplit, select, forgetSession: tilingOps.forgetSession, patchGroup,
-    nextPane: tilingOps.nextPane, setLayout, forgetFiles: fileViews.forget,
+    nextPane: tilingOps.nextPane, setLayout, forgetFiles: (id: string) => { fileViews.forget(id); searchTabs.forget(id); },
   });
   const { reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession } = remoteSyncOperations({
     transport, groups, tabs, layouts, foreground, recent, runtime, activeId, nextSequence: () => ++sequence,
@@ -463,7 +384,8 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     settings, session,
     tabs, groups, activeId, activeTab, expanded, sidebarWidth, fontSize, scrollback, clipboardRead, workspaceKey, snapshot: snapshotFile,
     openLinkEditor, openLinkCommand, linkSchemes, linkUrls, linkPaths, linkRules, linkSettingsJson,
-    ...repositories, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles, revealFileInGroup,
+    ...repositories, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles, revealFileInGroup, revealDirectoryInGroup,
+    searchTabs: searchTabs.tabs, searchShowing, openSearchTab, showSearchTab, closeSearchTab, updateSearchTab,
     openFilesTab: fileViews.openTab, closeFilesTab: fileViews.closeTab, setFilesMode: fileViews.setMode,
     patchFiles: fileViews.patch, filesPreviewModes: fileViews.previewModes, setFilesPreviewMode: fileViews.setPreviewMode, filesUnsaved: fileViews.unsaved, filesDirtyPaths: fileViews.dirtyPaths, filesLeave: fileViews.leave, releaseFiles: fileViews.release, filesReveal: fileViews.revealFile, filesRevealState: fileViews.reveal, clearFilesReveal: fileViews.clearReveal,
     standaloneEditor: standalone.state, standalonePreviewModes: standalone.previewModes, setStandalonePreviewMode: standalone.setPreviewMode, editorShowing, openEditorFile, showEditor, closeEditor,

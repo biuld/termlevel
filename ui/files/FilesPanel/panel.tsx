@@ -95,7 +95,7 @@ export function FilesPanel(props: {
     scopeKey,
     openTabs: () => props.openTabs.filter((id) => !isVirtualTab(id)),
     activePath: tabOrder.activeFilePath,
-    reveal: () => props.reveal,
+    reveal: () => props.reveal?.kind === "dir" ? null : props.reveal,
     onRevealed: props.onRevealed,
     notify: props.notify,
     isDeleted: (path) => !!dirTree?.gitMarks().files.get(path)?.deleted,
@@ -196,6 +196,17 @@ export function FilesPanel(props: {
     onExpanded: props.onExpanded,
     onShowHidden: props.onShowHidden,
     onLoadDirectory: treeCtrl.ensureDirectory,
+  });
+
+  let consumedDirReveal = 0;
+  effect(() => {
+    const req = props.reveal;
+    if (!req || req.kind !== "dir" || req.nonce === consumedDirReveal) return;
+    consumedDirReveal = req.nonce;
+    untracked(() => {
+      treeReveal.revealManual(req.path);
+      props.onRevealed?.();
+    });
   });
 
   const selectedGit = computed(() => tabOrder.activeFilePath() ? treeCtrl.gitMarks().files.get(tabOrder.activeFilePath()!) : undefined);

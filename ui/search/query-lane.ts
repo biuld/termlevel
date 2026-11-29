@@ -1,36 +1,210 @@
-import { effect, signal } from "nsh";
+import { cleanup, effect, signal } from "nsh";
+import type { CancelableHandle, SearchMatch, SearchResults, SearchStreamChunk } from "./types";
 
-const DEBOUNCE_MS = 150;
+const DEFAULT_DEBOUNCE_MS = 150;
+const STREAM_MERGE_INTERVAL_MS = 50;
 
-/** A source owns its pending state and never publishes a superseded response. */
-export function createQueryLane<T>(prepare: () => (() => Promise<T>) | undefined, cancel?: () => void) {
+export type LaneRequest<T> =
+  | (() => Promise<T>)
+  | (() => { promise: Promise<T>; cancel(): void });
+
+/**
+ * Single-flight async query lane with configurable adaptive debounce and true
+ * in-flight cancellation. Never publishes a superseded response.
+ */
+export function createQueryLane<T>(
+  prepare: () => LaneRequest<T> | undefined,
+  options?: {
+    debounceMs?: () => number;
+    cancel?: () => void;
+  },
+) {
   const result = signal<T | null>(null);
   const pending = signal(false);
   const error = signal("");
+
   effect(() => {
     const request = prepare();
+    const delay = options?.debounceMs ? options.debounceMs() : DEFAULT_DEBOUNCE_MS;
     result.set(null);
     error.set("");
     pending.set(!!request);
     if (!request) return;
+
     let current = true;
-    let running = false;
+    let activeCancel: (() => void) | undefined;
     const timer = setTimeout(() => {
-      running = true;
-      void request().then((value) => {
+      if (!current) return;
+      const started = request();
+      const promise = "promise" in started ? started.promise : started;
+      if ("cancel" in started) activeCancel = started.cancel;
+      void promise.then((value) => {
         if (current) result.set(value);
       }).catch((failure: unknown) => {
         if (current) error.set(failure instanceof Error ? failure.message : String(failure));
       }).finally(() => {
-        running = false;
+        activeCancel = undefined;
         if (current) pending.set(false);
       });
-    }, DEBOUNCE_MS);
+    }, Math.max(0, delay));
+
     return () => {
       current = false;
       clearTimeout(timer);
-      if (running) cancel?.();
+      if (activeCancel) activeCancel();
+      else if (pending()) options?.cancel?.();
     };
   });
+
   return { result, pending, error };
+}
+
+export interface StreamLaneStarter {
+  start: (handlers: {
+    onChunk: (chunk: SearchStreamChunk) => void;
+    onError: (error: string) => void;
+  }) => CancelableHandle;
+}
+
+/**
+ * Single-flight streaming content search lane with adaptive debounce, 50ms UI
+ * batch coalescing, first-chunk immediate flush, and explicit Stop control.
+ */
+export function createStreamLane(
+  prepare: () => StreamLaneStarter | undefined,
+  options?: {
+    debounceMs?: () => number;
+  },
+) {
+  const result = signal<SearchResults | null>(null);
+  const pending = signal(false);
+  const error = signal("");
+  let activeHandle: CancelableHandle | null = null;
+  let activeFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeStop: (() => void) | null = null;
+
+  cleanup(() => {
+    activeHandle?.cancel();
+    activeHandle = null;
+    if (activeFlushTimer) clearTimeout(activeFlushTimer);
+  });
+
+  effect(() => {
+    const starter = prepare();
+    const delay = options?.debounceMs ? options.debounceMs() : DEFAULT_DEBOUNCE_MS;
+    result.set(null);
+    error.set("");
+    pending.set(!!starter);
+    activeStop = null;
+    if (!starter) return;
+
+    let current = true;
+    let matches: SearchMatch[] = [];
+    let buffered: SearchMatch[] = [];
+    let seenFiles = new Set<string>();
+    let finalFiles = 0;
+    let truncated = false;
+    let timedOut = false;
+    let done = false;
+    let firstFlushed = false;
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    let handle: CancelableHandle | null = null;
+
+    const flush = () => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+        activeFlushTimer = null;
+      }
+      if (!current) return;
+      if (buffered.length > 0) {
+        for (const item of buffered) seenFiles.add(item.path);
+        matches = matches.concat(buffered);
+        buffered = [];
+      }
+      result.set({
+        matches,
+        files: done ? Math.max(finalFiles, seenFiles.size) : seenFiles.size,
+        truncated,
+        timedOut,
+      });
+      if (done) pending.set(false);
+    };
+
+    const scheduleFlush = () => {
+      if (!firstFlushed) {
+        firstFlushed = true;
+        flush();
+        return;
+      }
+      if (flushTimer) return;
+      flushTimer = setTimeout(flush, STREAM_MERGE_INTERVAL_MS);
+      activeFlushTimer = flushTimer;
+    };
+
+    const stopKeepingResults = () => {
+      if (!current) return;
+      handle?.cancel();
+      handle = null;
+      activeHandle = null;
+      done = true;
+      truncated = truncated || true;
+      flush();
+    };
+    activeStop = stopKeepingResults;
+
+    const timer = setTimeout(() => {
+      if (!current) return;
+      handle = starter.start({
+        onChunk: (chunk) => {
+          if (!current) return;
+          if (chunk.matches.length > 0) buffered.push(...chunk.matches);
+          if (chunk.done) {
+            done = true;
+            finalFiles = chunk.files;
+            truncated = chunk.truncated;
+            timedOut = chunk.timedOut;
+            handle = null;
+            activeHandle = null;
+            flush();
+            return;
+          }
+          if (buffered.length > 0) scheduleFlush();
+        },
+        onError: (message) => {
+          if (!current) return;
+          handle = null;
+          activeHandle = null;
+          if (flushTimer) {
+            clearTimeout(flushTimer);
+            flushTimer = null;
+            activeFlushTimer = null;
+          }
+          error.set(message);
+          pending.set(false);
+        },
+      });
+      activeHandle = handle;
+    }, Math.max(0, delay));
+
+    return () => {
+      current = false;
+      clearTimeout(timer);
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+        activeFlushTimer = null;
+      }
+      handle?.cancel();
+      if (activeHandle === handle) activeHandle = null;
+      if (activeStop === stopKeepingResults) activeStop = null;
+    };
+  });
+
+  return {
+    result,
+    pending,
+    error,
+    stop: () => activeStop?.(),
+  };
 }

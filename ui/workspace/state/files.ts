@@ -55,10 +55,11 @@ export function emptyFiles(): FilesState {
   return { open: false, showing: false, treeOpen: true, panelMode: "files", expanded: [], openTabs: [], selected: null };
 }
 
-/** A one-shot request to reveal a file position in the Files editor. */
+/** A one-shot request to reveal a file position or directory in the Files view. */
 export interface FilesReveal {
   id: string;
   path: string;
+  kind?: "file" | "dir";
   line?: number;
   column?: number;
   nonce: number;
@@ -132,7 +133,27 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
         expanded,
       });
       prunePreviewModes(id, openTabs);
-      reveal.set({ id, path: relative, line, column, nonce: ++revealNonce });
+      reveal.set({ id, path: relative, kind: "file", line, column, nonce: ++revealNonce });
+      return true;
+    },
+    /** Opens the Files tree for `id`, expands `relative` and its parents, and reveals the directory. */
+    revealDirectory(id: string, relative: string): boolean {
+      const clean = relative.replace(/^\/+|\/+$/g, "");
+      if (!clean) return false;
+      const state = current(id);
+      const parents = [...parentDirectories(clean), clean];
+      if (parents.length > MAX_EXPANDED) return false;
+      const expanded = mergeExpanded(state.expanded, [...state.expanded, ...parents]);
+      if (!parents.every((parent) => expanded.includes(parent))) return false;
+      write(id, {
+        ...state,
+        open: true,
+        showing: true,
+        treeOpen: true,
+        panelMode: "files",
+        expanded,
+      });
+      reveal.set({ id, path: clean, kind: "dir", nonce: ++revealNonce });
       return true;
     },
     /** Opens or activates a relative file path as a tab without leaving Files. */

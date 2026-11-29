@@ -1,13 +1,16 @@
-import type { OutputMatch, PathMatch, SearchMatch, TerminalHit } from "./types";
+import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchScopeTab, TerminalHit } from "./types";
 
-export type Scope = "all" | "terminals" | "files" | "output";
+export type Scope = SearchScopeTab;
+
 export type Row =
-  | { kind: "header"; id: string; label: string; note: string }
-  | { kind: "terminal"; id: string; hit: TerminalHit }
-  | { kind: "path"; id: string; match: PathMatch; index: number }
+  | { kind: "header"; id: string; label: string; note: string; actionScope?: Exclude<Scope, "all">; actionLabel?: string }
+  | { kind: "terminal"; id: string; hit: TerminalHit; badge?: string }
+  | { kind: "recent-file"; id: string; file: RecentFileHit; index: number }
+  | { kind: "path"; id: string; match: PathMatch; index: number; badge?: string }
   | { kind: "file"; id: string; match: SearchMatch; index: number; grouped: boolean }
   | { kind: "output"; id: string; hit: OutputMatch; terminal: TerminalHit }
-  | { kind: "more"; id: string; scope: Exclude<Scope, "all">; label: string };
+  | { kind: "more"; id: string; scope: Exclude<Scope, "all">; label: string }
+  | { kind: "hint"; id: string; text: string };
 
 export function groupBy<T>(items: readonly T[], key: (item: T) => string) {
   const groups = new Map<string, T[]>();
@@ -33,5 +36,5 @@ export function previewRows<T>(groups: Map<string, T[]>, limit: number) {
     }
     if (!found) break;
   }
-  return [...groups.values()].flatMap(group => group.filter(item => selected.has(item)));
+  return [...groups.values()].flatMap((group) => group.filter((item) => selected.has(item)));
 }

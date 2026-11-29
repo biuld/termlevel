@@ -1,0 +1,241 @@
+import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchScopeTab, TerminalHit } from "./types";
+import { groupBy, previewRows, type Row } from "./rows";
+
+const ALL_SECTION_LIMIT = 4;
+const EMPTY_RECENT_TERMINALS = 5;
+const EMPTY_RECENT_FILES = 5;
+/** Basename exact/stem-exact (>= 960) or strong prefix (>= 820) qualifies as Best Match. */
+const BEST_PATH_SCORE = 820;
+/** Quality floor for File/Folder hits shown inside the mixed `All` tab. */
+const ALL_PATH_QUALITY_FLOOR = 240;
+
+export interface AggregateInput {
+  scope: SearchScopeTab;
+  query: string;
+  scopeLabel: string;
+  hasFileSearch: boolean;
+  hasPathSearch: boolean;
+  hasOutput: boolean;
+  textSkippedShort: boolean;
+  terminals: readonly TerminalHit[];
+  recentFiles: readonly RecentFileHit[];
+  pathHits: readonly PathMatch[];
+  pathPending: boolean;
+  pathError: string;
+  textHits: readonly SearchMatch[];
+  textPending: boolean;
+  textError: string;
+  outputHits: ReadonlyArray<{ hit: OutputMatch; terminal: TerminalHit }>;
+  outputPending: boolean;
+  outputError: string;
+  outputPartial: boolean;
+}
+
+export interface AggregateOutput {
+  rows: Row[];
+  bestMatchId: string | null;
+}
+
+/**
+ * Builds the flat virtualized row model for both the redesigned `All` tab
+ * (empty-state recents, Best Match promotion, quality-gated sections) and
+ * single-category tabs (`Terminals`, `Files`, `Text`, `Output`).
+ */
+export function buildSearchRows(input: AggregateInput): AggregateOutput {
+  const typed = input.query.trim();
+  const needle = typed.toLowerCase();
+  const all: Row[] = [];
+  let bestMatchId: string | null = null;
+
+  const pushHeader = (
+    id: string,
+    label: string,
+    note: string,
+    actionScope?: Exclude<SearchScopeTab, "all">,
+    actionLabel?: string,
+  ) => {
+    all.push({ kind: "header", id, label, note, actionScope, actionLabel });
+  };
+  const pushMore = (scope: Exclude<SearchScopeTab, "all">, label: string) => {
+    all.push({ kind: "more", id: `more:${scope}`, scope, label });
+  };
+
+  // --- Empty query state ---
+  if (!typed) {
+    if (input.scope === "all" || input.scope === "terminals") {
+      const limit = input.scope === "all" ? EMPTY_RECENT_TERMINALS : input.terminals.length;
+      const shown = input.terminals.slice(0, limit);
+      if (shown.length > 0) {
+        pushHeader("terminals", "Recent terminals", String(shown.length));
+        for (const hit of shown) all.push({ kind: "terminal", id: `terminal:${hit.id}`, hit });
+      }
+    }
+    if ((input.scope === "all" || input.scope === "files") && input.hasFileSearch) {
+      const limit = input.scope === "all" ? EMPTY_RECENT_FILES : input.recentFiles.length;
+      const shown = input.recentFiles.slice(0, limit);
+      if (shown.length > 0) {
+        pushHeader("recent-files", `Recent files · ${input.scopeLabel}`, String(shown.length));
+        for (let index = 0; index < shown.length; index++) {
+          const file = shown[index];
+          all.push({ kind: "recent-file", id: `recent:${file.path}`, file, index });
+        }
+      }
+    }
+    return { rows: all, bestMatchId: null };
+  }
+
+  // --- Single-category tabs ---
+  if (input.scope === "terminals") {
+    if (input.terminals.length > 0) {
+      pushHeader("terminals", "Terminals", String(input.terminals.length));
+      for (const hit of input.terminals) all.push({ kind: "terminal", id: `terminal:${hit.id}`, hit });
+    }
+    return { rows: all, bestMatchId: null };
+  }
+
+  if (input.scope === "files") {
+    if (input.hasPathSearch) {
+      const shown = input.pathHits;
+      if (shown.length > 0 || input.pathPending || input.pathError) {
+        const note = input.pathError || (input.pathPending ? "Searching…" : String(shown.length));
+        pushHeader("paths", `Files & folders · ${input.scopeLabel}`, note);
+      }
+      for (let index = 0; index < shown.length; index++) {
+        const match = shown[index];
+        all.push({ kind: "path", id: `pathhit:${match.path}`, match, index });
+      }
+    }
+    return { rows: all, bestMatchId: null };
+  }
+
+  if (input.scope === "text") {
+    if (input.hasFileSearch) {
+      const hits = input.textHits.map((match, index) => ({ match, index }));
+      const groups = groupBy(hits, ({ match }) => match.path);
+      const shown = [...groups.values()].flat();
+      if (shown.length > 0 || input.textPending || input.textError) {
+        const note = input.textError || (input.textPending
+          ? shown.length > 0 ? `${shown.length} · Searching…` : "Searching…"
+          : String(shown.length));
+        pushHeader("text", `Text · ${input.scopeLabel}`, note);
+      }
+      let previousPath: string | undefined;
+      for (const { match, index } of shown) {
+        const grouped = (groups.get(match.path)?.length ?? 0) > 1;
+        if (grouped && match.path !== previousPath) {
+          pushHeader(`path:${match.path}`, match.path, String(groups.get(match.path)?.length ?? ""));
+        }
+        all.push({ kind: "file", id: `file:${match.path}:${match.line}:${match.column}`, match, index, grouped });
+        previousPath = match.path;
+      }
+    }
+    return { rows: all, bestMatchId: null };
+  }
+
+  if (input.scope === "output") {
+    if (input.hasOutput) {
+      const shown = input.outputHits;
+      if (shown.length > 0 || input.outputPending || input.outputError || input.outputPartial) {
+        const note = input.outputError || (input.outputPending
+          ? "Searching…"
+          : input.outputPartial ? `${shown.length} shown · limited scan` : String(shown.length));
+        pushHeader("output", "Output · Open terminals", note);
+      }
+      for (const { hit, terminal } of shown) {
+        all.push({ kind: "output", id: `output:${hit.id}`, hit, terminal });
+      }
+    }
+    return { rows: all, bestMatchId: null };
+  }
+
+  // --- Redesigned `All` tab: Best Match promotion + quality-gated compact sections ---
+  const exactTerminal = input.terminals.find((t) => t.title.toLowerCase() === needle);
+  const qualifiedPaths = input.pathHits.filter((m) => m.score >= ALL_PATH_QUALITY_FLOOR);
+  const topPath = qualifiedPaths[0];
+
+  let promotedTerminalId: string | null = null;
+  let promotedPathKey: string | null = null;
+
+  if (exactTerminal) {
+    promotedTerminalId = exactTerminal.id;
+    bestMatchId = `terminal:${exactTerminal.id}`;
+    pushHeader("best", "Best match", "Exact terminal");
+    all.push({ kind: "terminal", id: bestMatchId, hit: exactTerminal, badge: "Best" });
+  } else if (topPath && topPath.score >= BEST_PATH_SCORE) {
+    promotedPathKey = topPath.path;
+    bestMatchId = `pathhit:${topPath.path}`;
+    pushHeader("best", "Best match", topPath.isDir ? "Folder" : "File");
+    all.push({ kind: "path", id: bestMatchId, match: topPath, index: 0, badge: "Best" });
+  }
+
+  // Terminals section
+  const remainingTerminals = promotedTerminalId
+    ? input.terminals.filter((t) => t.id !== promotedTerminalId)
+    : input.terminals;
+  if (remainingTerminals.length > 0) {
+    const shown = remainingTerminals.slice(0, ALL_SECTION_LIMIT);
+    const hasMore = remainingTerminals.length > shown.length;
+    pushHeader("terminals", "Terminals", String(input.terminals.length), hasMore ? "terminals" : undefined, hasMore ? "View all" : undefined);
+    for (const hit of shown) all.push({ kind: "terminal", id: `terminal:${hit.id}`, hit });
+    if (hasMore) pushMore("terminals", `Show all ${input.terminals.length} terminals`);
+  }
+
+  // Files & folders section
+  if (input.hasPathSearch) {
+    const remainingPaths = promotedPathKey
+      ? qualifiedPaths.filter((m) => m.path !== promotedPathKey)
+      : qualifiedPaths;
+    const shown = remainingPaths.slice(0, ALL_SECTION_LIMIT);
+    const hasMore = remainingPaths.length > shown.length || input.pathHits.length > qualifiedPaths.length;
+    if (shown.length > 0 || input.pathPending || input.pathError) {
+      const note = input.pathError || (input.pathPending ? "Searching…" : String(input.pathHits.length));
+      pushHeader("paths", `Files & folders · ${input.scopeLabel}`, note, hasMore ? "files" : undefined, hasMore ? "View all" : undefined);
+    }
+    for (let i = 0; i < shown.length; i++) {
+      const match = shown[i];
+      const originalIndex = input.pathHits.indexOf(match);
+      all.push({ kind: "path", id: `pathhit:${match.path}`, match, index: originalIndex >= 0 ? originalIndex : i });
+    }
+    if (hasMore) pushMore("files", `Show all ${input.pathHits.length} file results`);
+  }
+
+  // Text content section
+  if (input.hasFileSearch) {
+    if (input.textSkippedShort) {
+      all.push({ kind: "hint", id: "hint:text-short", text: "Type 2+ characters or switch to Text to search file contents." });
+    } else {
+      const hits = input.textHits.map((match, index) => ({ match, index }));
+      const groups = groupBy(hits, ({ match }) => match.path);
+      const shown = previewRows(groups, ALL_SECTION_LIMIT);
+      const hasMore = hits.length > shown.length;
+      if (shown.length > 0 || input.textPending || input.textError) {
+        const note = input.textError || (input.textPending
+          ? hits.length > 0 ? `${hits.length} · Searching…` : "Searching…"
+          : String(hits.length));
+        pushHeader("text", `Text · ${input.scopeLabel}`, note, hasMore ? "text" : undefined, hasMore ? "View all" : undefined);
+      }
+      for (const { match, index } of shown) {
+        all.push({ kind: "file", id: `file:${match.path}:${match.line}:${match.column}`, match, index, grouped: false });
+      }
+      if (hasMore) pushMore("text", `Show all ${hits.length} text matches`);
+    }
+  }
+
+  // Output section
+  if (input.hasOutput) {
+    const shown = previewRows(groupBy(input.outputHits, ({ hit }) => hit.sessionId), ALL_SECTION_LIMIT);
+    const hasMore = input.outputHits.length > shown.length;
+    if (shown.length > 0 || input.outputPending || input.outputError || input.outputPartial) {
+      const note = input.outputError || (input.outputPending
+        ? "Searching…"
+        : input.outputPartial ? `${shown.length} shown · limited scan` : String(input.outputHits.length));
+      pushHeader("output", "Output · Open terminals", note, hasMore ? "output" : undefined, hasMore ? "View all" : undefined);
+    }
+    for (const { hit, terminal } of shown) {
+      all.push({ kind: "output", id: `output:${hit.id}`, hit, terminal });
+    }
+    if (hasMore) pushMore("output", `Show all ${input.outputHits.length} output matches`);
+  }
+
+  return { rows: all, bestMatchId };
+}

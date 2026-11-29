@@ -18,6 +18,15 @@ export function revealInFiles(
   return store.revealFileInGroup(groupId, relative, line, column);
 }
 
+/** Reveal and expand a group-relative directory in the group's Files tree. */
+export function revealDirectoryInFiles(
+  store: Workspace,
+  groupId: string,
+  relative: string,
+): boolean {
+  return store.revealDirectoryInGroup(groupId, relative);
+}
+
 /**
  * Open a terminal file link in Termlevel's editor: inside the group's Files
  * view when the path lives under the group directory, or in the standalone

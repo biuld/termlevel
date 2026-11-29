@@ -77,7 +77,7 @@ export function SearchPanel(props: {
     const transport = props.output;
     if (!text || !outputScope() || !transport) return;
     return () => transport.query(text);
-  }, () => props.output?.cancel());
+  }, { cancel: () => props.output?.cancel() });
 
   const terminals = computed(() => scope() === "all" || scope() === "terminals" ? props.searchTerminals(query()) : []);
   const outputHits = computed(() => output.result()?.matches.flatMap(hit => {
@@ -171,7 +171,7 @@ export function SearchPanel(props: {
     else if (row.kind === "path") props.openResult(row.match.path, 1, 1);
     else if (row.kind === "file") props.openResult(row.match.path, row.match.line, row.match.column);
     else if (row.kind === "more") chooseScope(row.scope);
-    else if (props.output) {
+    else if (row.kind === "output" && props.output) {
       opening.set(true);
       void props.output.open(row.hit).then(() => {
         if (!disposed) props.openTerminal(row.hit.sessionId);
