@@ -1,5 +1,5 @@
 use super::*;
-use crate::session_view::window::Window;
+use crate::{hosts::link_probe::ProbedPath, session_view::window::Window};
 use nsh_base::{TerminalRun, TerminalSize, TerminalStyle};
 use std::{
     sync::Arc,
@@ -351,4 +351,74 @@ fn custom_rules_override_built_in_detection() {
     ));
     let found = resolve_with("see https://old.example", "old", Path::new("/"), &rules).unwrap();
     assert_eq!(found.target, Target::Url("https://new.example".into()));
+}
+
+#[test]
+fn remote_file_uri_matches_session_hostname_and_rejects_foreign_hosts() {
+    let host = LinkHost {
+        hostname: Some("dev-box.local"),
+    };
+    let matching = [run_with(
+        "open",
+        Some("file://dev-box/srv/app/main.rs:14:2"),
+    )];
+    let candidate = extract_runs(
+        &matching,
+        0,
+        0,
+        80,
+        Path::new("/srv/app"),
+        &Rules::default(),
+        host,
+    )
+    .expect("matching remote file URI should extract");
+    let Candidate::Path(path_cand) = candidate else {
+        panic!("expected path candidate");
+    };
+    assert_eq!(
+        path_cand.probes,
+        vec![
+            ("/srv/app/main.rs".into(), Some(14), Some(2)),
+            ("/srv/app/main.rs:14:2".into(), None, None),
+        ]
+    );
+    let probed = ProbedPath {
+        matched_index: 0,
+        resolved_path: PathBuf::from("/srv/app/main.rs"),
+        is_dir: false,
+    };
+    let resolved = finish_probed(&path_cand, &probed).expect("finalize probed file");
+    assert_eq!(
+        resolved.target,
+        Target::File {
+            path: PathBuf::from("/srv/app/main.rs"),
+            line: Some(14),
+            column: Some(2),
+            is_dir: false,
+        }
+    );
+    assert_eq!(resolved.hint, "/srv/app/main.rs:14:2");
+
+    // A directory match with a `:line` suffix is rejected just like local resolution.
+    let dir_probed = ProbedPath {
+        matched_index: 0,
+        resolved_path: PathBuf::from("/srv/app/main.rs"),
+        is_dir: true,
+    };
+    assert_eq!(finish_probed(&path_cand, &dir_probed), None);
+
+    // A foreign host in `file://` is rejected.
+    let foreign = [run_with("open", Some("file://other-host/srv/app/main.rs"))];
+    assert_eq!(
+        extract_runs(
+            &foreign,
+            0,
+            0,
+            80,
+            Path::new("/srv/app"),
+            &Rules::default(),
+            host
+        ),
+        None
+    );
 }

@@ -106,9 +106,7 @@ impl Display {
             if self.session.render_held() {
                 return;
             }
-            if let Some(resolved) = self.resolve_link_at(e.position) {
-                self.activate(resolved.target, "open", cx);
-            }
+            self.activate_at(e.position, "open", cx);
             return;
         }
         let event = self.mouse_event(
@@ -297,14 +295,7 @@ impl Display {
                     {
                         return;
                     }
-                    if let Some(target) = open
-                        .hover
-                        .get_untracked()
-                        .map(|resolved| resolved.target)
-                        .or_else(|| open.link_at_cursor())
-                    {
-                        open.activate(target, "open", cx);
-                    }
+                    open.activate_hovered_or_cursor(cx);
                 },
             );
             if display.synthetic_keys.get() {

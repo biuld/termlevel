@@ -11,7 +11,9 @@ use nsh_core::prelude::*;
 use std::{cell::RefCell, rc::Rc, sync::Arc, time::Instant};
 
 mod demand;
+mod hover;
 use demand::Demand;
+use hover::RemoteHoverProbe;
 
 #[cfg(debug_assertions)]
 mod stats;
@@ -21,6 +23,7 @@ use stats::Stats;
 struct Inner {
     window: Window,
     demand: Demand,
+    hover_probe: RemoteHoverProbe,
     applied_seq: u64,
     last_tick: Option<Instant>,
     selection_drag: Option<SelectionDrag>,
@@ -80,6 +83,7 @@ impl SurfaceController {
             inner: Rc::new(RefCell::new(Inner {
                 window,
                 demand: Demand::default(),
+                hover_probe: RemoteHoverProbe::default(),
                 applied_seq: initial.seq,
                 last_tick: None,
                 selection_drag: None,
@@ -212,7 +216,8 @@ impl SurfaceController {
             let mut inner = self.inner.borrow_mut();
             let selecting = inner.selection_drag.is_some();
             let has_frame = self.viewport.has_unread(inner.applied_seq);
-            if !selecting && !has_frame && !inner.demand.has_work() {
+            let has_probe = inner.hover_probe.has_work();
+            if !selecting && !has_frame && !has_probe && !inner.demand.has_work() {
                 inner.last_tick = Some(now);
                 #[cfg(debug_assertions)]
                 {
@@ -272,11 +277,13 @@ impl SurfaceController {
         }
         let mut hover_link: Option<Option<link::Resolved>> = None;
         if hover_clear {
+            self.inner.borrow_mut().hover_probe.clear();
             hover_link = Some(None);
         }
         if hover.is_some() || drag.is_some() {
             if self.session.render_held() {
                 if hover.is_some() {
+                    self.inner.borrow_mut().hover_probe.clear();
                     hover_link = Some(None);
                 }
             } else if let Some((col, row, rectangle)) = drag {
@@ -290,12 +297,19 @@ impl SurfaceController {
         } else {
             hover
         };
-        if let Some((col, row)) = hover_at
-            && hover_link.is_none()
-        {
+        if hover_link.is_none() {
             let cwd = self.session.working_directory();
             let snap = self.snap.get_untracked();
-            hover_link = Some(link::resolve(&snap, col, row, &cwd, rules));
+            let mut inner = self.inner.borrow_mut();
+            if let Some((col, row)) = hover_at {
+                hover_link =
+                    inner
+                        .hover_probe
+                        .resolve(&self.session, &snap, col, row, &cwd, rules, now);
+            }
+            if hover_link.is_none() {
+                hover_link = inner.hover_probe.poll(&self.session, &snap, &cwd, now);
+            }
         }
         #[cfg(debug_assertions)]
         {

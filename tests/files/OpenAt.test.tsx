@@ -5,8 +5,8 @@ import { openFileAt, revealInFiles } from "../../ui/files/open-at";
 import type { FilesTransport } from "../../ui/files/types";
 import { createWorkspace } from "../../ui/workspace/state";
 
-function fileLink(path: string): FileLink {
-  return { path, line: 12, column: 3, directory: false, action: "files" };
+function fileLink(path: string, hostId = "local"): FileLink {
+  return { path, line: 12, column: 3, directory: false, action: "files", hostId };
 }
 
 function transport(
@@ -115,7 +115,7 @@ test("remote file links open in group Files when inside, or in host-qualified St
   };
 
   // In-group remote file reveals in group Files.
-  expect(await openFileAt(store, transport(remoteRelative, true), sessionId, fileLink("/srv/app/src/index.ts"), "prod-ssh")).toBe(true);
+  expect(await openFileAt(store, transport(remoteRelative, true), sessionId, fileLink("/srv/app/src/index.ts", "prod-ssh"), "prod-ssh")).toBe(true);
   expect(store.files()[groupId].showing).toBe(true);
   expect(store.files()[groupId].selected).toBe("src/index.ts");
 
@@ -124,14 +124,14 @@ test("remote file links open in group Files when inside, or in host-qualified St
     store,
     transport(remoteRelative, true),
     sessionId,
-    { path: "/srv/app/src/routes", line: null, column: null, directory: true, action: "open" },
+    { path: "/srv/app/src/routes", line: null, column: null, directory: true, action: "open", hostId: "prod-ssh" },
     "prod-ssh",
   )).toBe(true);
   expect(store.files()[groupId].expanded).toContain("src");
   expect(store.files()[groupId].expanded).toContain("src/routes");
 
   // Out-of-group remote file opens in StandaloneEditor with a host-qualified tab key.
-  expect(await openFileAt(store, transport(remoteRelative, true), sessionId, fileLink("/etc/nginx/nginx.conf"), "prod-ssh")).toBe(true);
+  expect(await openFileAt(store, transport(remoteRelative, true), sessionId, fileLink("/etc/nginx/nginx.conf", "prod-ssh"), "prod-ssh")).toBe(true);
   expect(store.editorShowing()).toBe(true);
   expect(store.standaloneEditor().activePath).toBe("prod-ssh::/etc/nginx/nginx.conf");
   expect(store.standaloneEditor().openTabs).toEqual(["prod-ssh::/etc/nginx/nginx.conf"]);
@@ -142,7 +142,7 @@ test("remote file links open in group Files when inside, or in host-qualified St
     store,
     transport(remoteRelative, true),
     sessionId,
-    { path: "/etc/nginx", line: null, column: null, directory: true, action: "open" },
+    { path: "/etc/nginx", line: null, column: null, directory: true, action: "open", hostId: "prod-ssh" },
     "prod-ssh",
   )).toBe(false);
 });

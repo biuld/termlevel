@@ -110,7 +110,7 @@ pub(super) fn workspace_lifecycle_client(
         .send_compressed(CompressionEncoding::Zstd)
 }
 
-pub(super) fn files_client(channel: Channel) -> FilesServiceClient<Channel> {
+pub(crate) fn files_client(channel: Channel) -> FilesServiceClient<Channel> {
     FilesServiceClient::new(channel)
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
         .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)

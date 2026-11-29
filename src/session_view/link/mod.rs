@@ -4,6 +4,10 @@
 //! its printed text. Other cells are scanned only for the token under the
 //! pointer, against the already published window, so this stays a hover-time
 //! operation and never rescans the viewport per frame.
+//!
+//! Resolution splits into pure lexical extraction (`extract`) and host-side
+//! existence probing (`resolve_local_candidate` for local hosts, or
+//! `hosts::link_probe` + `finish_probed` for remote SSH hosts).
 use crate::terminal::{GridRun, WindowSnap};
 use std::{
     fmt::Write as _,
@@ -11,10 +15,18 @@ use std::{
 };
 use url::Url;
 
+mod path;
 mod row;
 mod rules;
+use path::{file_candidate, path_candidate};
+pub(super) use path::{finish_probed, resolve_local_candidate};
 use row::{RowText, hyperlink_at};
 pub(crate) use rules::Rules;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct LinkHost<'a> {
+    pub(super) hostname: Option<&'a str>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Target {
@@ -39,7 +51,7 @@ pub(super) struct Resolved {
 }
 
 impl Resolved {
-    fn new(target: Target, hint: String) -> Self {
+    pub(super) fn new(target: Target, hint: String) -> Self {
         Self {
             target,
             hint,
@@ -50,11 +62,51 @@ impl Resolved {
     }
 }
 
+/// A lexically valid file-path candidate waiting for host existence verification.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PathCandidate {
+    pub(super) cwd: PathBuf,
+    /// Ordered probe candidates paired with optional 1-based `(line, column)`.
+    pub(super) probes: Vec<(String, Option<u32>, Option<u32>)>,
+    pub(super) start: u16,
+    pub(super) end: u16,
+    pub(super) at: (u16, usize),
+}
+
+impl PathCandidate {
+    pub(super) fn probe_paths(&self) -> Vec<String> {
+        self.probes.iter().map(|(raw, _, _)| raw.clone()).collect()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Candidate {
+    Resolved(Resolved),
+    Path(PathCandidate),
+}
+
+impl Candidate {
+    fn set_span(&mut self, start: u16, end: u16, at: (u16, usize)) {
+        match self {
+            Self::Resolved(resolved) => {
+                resolved.start = start;
+                resolved.end = end;
+                resolved.at = at;
+            }
+            Self::Path(path) => {
+                path.start = start;
+                path.end = end;
+                path.at = at;
+            }
+        }
+    }
+}
+
 pub(super) async fn open_url(url: String) -> bool {
     nsh_core::element::open_url(url).await
 }
 
-fn format_file_target(path: &Path, line: Option<u32>, column: Option<u32>) -> String {
+pub(super) fn format_file_target(path: &Path, line: Option<u32>, column: Option<u32>) -> String {
     let mut text = path.display().to_string();
     if let Some(line) = line {
         let _ = write!(text, ":{line}");
@@ -75,6 +127,22 @@ pub(super) fn target_text(target: &Target) -> String {
     }
 }
 
+/// Pure lexical extraction (no filesystem I/O). URLs return immediately as
+/// `Candidate::Resolved`; path-like targets return `Candidate::Path`.
+pub(super) fn extract(
+    snap: &WindowSnap,
+    col: u16,
+    row: usize,
+    cwd: &Path,
+    rules: &Rules,
+    host: LinkHost<'_>,
+) -> Option<Candidate> {
+    let runs = snap.rows.get(row)?;
+    extract_runs(runs, col, row, snap.frame.cols, cwd, rules, host)
+}
+
+/// Synchronous local resolution (used for unit tests).
+#[cfg(test)]
 pub(super) fn resolve(
     snap: &WindowSnap,
     col: u16,
@@ -86,6 +154,7 @@ pub(super) fn resolve(
     resolve_runs(runs, col, row, snap.frame.cols, cwd, rules)
 }
 
+#[cfg(test)]
 fn resolve_runs(
     runs: &[GridRun],
     col: u16,
@@ -94,18 +163,36 @@ fn resolve_runs(
     cwd: &Path,
     rules: &Rules,
 ) -> Option<Resolved> {
+    match extract_runs(runs, col, row, cols, cwd, rules, LinkHost::default())? {
+        Candidate::Resolved(resolved) => Some(resolved),
+        Candidate::Path(path) => resolve_local_candidate(path),
+    }
+}
+
+fn extract_runs(
+    runs: &[GridRun],
+    col: u16,
+    row: usize,
+    cols: u16,
+    cwd: &Path,
+    rules: &Rules,
+    host: LinkHost<'_>,
+) -> Option<Candidate> {
     if let Some((uri, start, end)) = hyperlink_at(runs, col) {
         // An OSC 8 target is still a target when this resolver refuses it.
         // Falling through would let the printed label open something else.
-        let mut resolved = from_uri(uri, cwd, rules, true)?;
-        (resolved.start, resolved.end, resolved.at) = (start, end, (col, row));
-        return Some(resolved);
+        let mut candidate = from_uri_candidate(uri, cwd, rules, true, host)?;
+        candidate.set_span(start, end, (col, row));
+        return Some(candidate);
     }
     let text = RowText::new(runs, cols as usize);
     let byte = text.byte_at(col as usize)?;
-    if let Some(mut resolved) = text.rule_at(byte, cwd, rules) {
-        resolved.at = (col, row);
-        return Some(resolved);
+    if let Some(mut candidate) = text.rule_at(byte, cwd, rules, host) {
+        match &mut candidate {
+            Candidate::Resolved(r) => r.at = (col, row),
+            Candidate::Path(p) => p.at = (col, row),
+        }
+        return Some(candidate);
     }
     let (raw_start, raw_end) = text.token_range_at(byte)?;
     let (trim_start, trim_end) = trim_span(&text.text[raw_start..raw_end]);
@@ -116,138 +203,49 @@ fn resolve_runs(
     }
     let token = &text.text[start..end];
     let (link_start, link_end) = text.span(start, end)?;
-    let mut resolved = if looks_like_text_url(token, rules) {
-        from_uri(token, cwd, rules, rules.paths)?
+    let mut candidate = if looks_like_text_url(token, rules) {
+        from_uri_candidate(token, cwd, rules, rules.paths, host)?
     } else if rules.paths && !token.contains("://") {
-        path_target(token, cwd)?
+        path_candidate(token, cwd)?
     } else {
         return None;
     };
-    (resolved.start, resolved.end, resolved.at) = (link_start, link_end, (col, row));
-    Some(resolved)
+    candidate.set_span(link_start, link_end, (col, row));
+    Some(candidate)
 }
 
-fn from_uri(uri: &str, cwd: &Path, rules: &Rules, allow_file: bool) -> Option<Resolved> {
+pub(super) fn from_uri_candidate(
+    uri: &str,
+    cwd: &Path,
+    rules: &Rules,
+    allow_file: bool,
+    host: LinkHost<'_>,
+) -> Option<Candidate> {
     let uri = uri.trim();
     if uri.is_empty() {
         return None;
     }
     if let Ok(url) = Url::parse(uri) {
         if url.scheme().eq_ignore_ascii_case("file") {
-            return allow_file.then(|| file_target(&url)).flatten();
+            return allow_file
+                .then(|| file_candidate(&url, cwd, host))
+                .flatten();
         }
         if nsh_core::open_url::check_url(uri).is_ok() && rules.allows_scheme(url.scheme()) {
-            return Some(Resolved::new(Target::Url(uri.to_owned()), url_hint(uri)));
+            return Some(Candidate::Resolved(Resolved::new(
+                Target::Url(uri.to_owned()),
+                url_hint(uri),
+            )));
         }
         return None;
     }
-    path_target(uri, cwd)
+    path_candidate(uri, cwd)
 }
 
 fn url_hint(uri: &str) -> String {
     nsh_core::open_url::hint_url(uri, 120)
         .map(|(head, rest)| format!("{head}{rest}"))
         .unwrap_or_else(|| uri.to_owned())
-}
-
-fn file_target(url: &Url) -> Option<Resolved> {
-    let host = url.host_str().unwrap_or("");
-    if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
-        return None;
-    }
-    let original = url.to_file_path().ok()?;
-    let (path, line, column) = match original.to_str() {
-        Some(text) => {
-            let (raw, line, column) = split_suffix(text);
-            (PathBuf::from(raw), line, column)
-        }
-        None => (original.clone(), None, None),
-    };
-    finish_path(path, line, column).or_else(|| {
-        line.is_some()
-            .then(|| finish_path(original, None, None))
-            .flatten()
-    })
-}
-
-fn path_target(token: &str, cwd: &Path) -> Option<Resolved> {
-    let (raw, line, column) = split_suffix(token);
-    if !looks_like_path(raw, line) {
-        return None;
-    }
-    if let Some(path) = resolve_path(raw, cwd)
-        && let Some(found) = finish_path(path, line, column)
-    {
-        return Some(found);
-    }
-    if line.is_some() {
-        // A real filename may contain `:12`; prefer the whole token when the
-        // stripped path does not exist.
-        if let Some(path) = resolve_path(token, cwd) {
-            return finish_path(path, None, None);
-        }
-    }
-    None
-}
-
-fn looks_like_path(raw: &str, line: Option<u32>) -> bool {
-    if raw.is_empty() || raw.starts_with("//") {
-        return false;
-    }
-    raw.starts_with('/')
-        || raw == "~"
-        || raw.starts_with("~/")
-        || raw.starts_with("./")
-        || raw.starts_with("../")
-        || raw.contains('/')
-        || line.is_some()
-}
-
-fn resolve_path(raw: &str, cwd: &Path) -> Option<PathBuf> {
-    if raw.is_empty() || raw.contains('\0') {
-        return None;
-    }
-    if raw == "~" {
-        return home();
-    }
-    if let Some(rest) = raw.strip_prefix("~/") {
-        return Some(home()?.join(rest));
-    }
-    if raw.starts_with('~') {
-        return None;
-    }
-    let path = Path::new(raw);
-    Some(if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        cwd.join(path)
-    })
-}
-
-fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .map(PathBuf::from)
-}
-
-fn finish_path(path: PathBuf, line: Option<u32>, column: Option<u32>) -> Option<Resolved> {
-    if !path.is_absolute() {
-        return None;
-    }
-    let meta = std::fs::metadata(&path).ok()?;
-    if line.is_some() && !meta.is_file() {
-        return None;
-    }
-    let hint = format_file_target(&path, line, column);
-    Some(Resolved::new(
-        Target::File {
-            path,
-            line,
-            column,
-            is_dir: meta.is_dir(),
-        },
-        hint,
-    ))
 }
 
 /// Only tokens that spell a scheme and either use `scheme://` or the two
@@ -315,34 +313,6 @@ fn trim_span(token: &str) -> (usize, usize) {
 
 fn count(text: &str, c: char) -> usize {
     text.chars().filter(|&x| x == c).count()
-}
-
-/// Splits an optional `:line` or `:line:column` suffix. A non-numeric suffix
-/// stays part of the path.
-fn split_suffix(input: &str) -> (&str, Option<u32>, Option<u32>) {
-    let mut end = input.len();
-    let mut line = None;
-    let mut column = None;
-    for _ in 0..2 {
-        let Some(colon) = input[..end].rfind(':') else {
-            break;
-        };
-        let tail = &input[colon + 1..end];
-        if tail.is_empty() || !tail.bytes().all(|b| b.is_ascii_digit()) {
-            break;
-        }
-        let Ok(number) = tail.parse::<u32>() else {
-            break;
-        };
-        if line.is_none() {
-            line = Some(number);
-        } else {
-            column = line.take();
-            line = Some(number);
-        }
-        end = colon;
-    }
-    (&input[..end], line, column)
 }
 
 #[cfg(test)]

@@ -75,7 +75,10 @@ pub async fn run_foreground(socket: &Path, exit_on_stdin_eof: bool) -> Result<()
         UnixListener::bind(socket).map_err(|e| format!("bind socket {}: {e}", socket.display()))?;
     let _ = fs::set_permissions(socket, fs::Permissions::from_mode(0o600));
 
-    let host = Arc::new(CoreHost::with_capabilities(vec!["workspace".into()]));
+    let host = Arc::new(CoreHost::with_capabilities(vec![
+        "workspace".into(),
+        "link-probe".into(),
+    ]));
     let workspace = Arc::new(WorkspaceHost::new());
     if exit_on_stdin_eof {
         let stdin_host = host.clone();

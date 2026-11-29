@@ -2,6 +2,7 @@
 //! management, runtime policy synchronization, and per-host capability routing.
 
 pub(crate) mod capabilities;
+pub(crate) mod link_probe;
 pub(crate) mod policy;
 
 pub(crate) use capabilities::HostCapabilities;

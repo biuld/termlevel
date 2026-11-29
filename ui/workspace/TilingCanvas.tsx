@@ -108,7 +108,6 @@ export function TilingCanvas(props: {
       return resolveTabHostId(id, gid ? store.group(gid) : undefined);
     };
     const isRemote = () => isRemoteHost(hostId());
-    const filesForLink = () => transports.filesFor(hostId());
     const title = () => showPath() ? cwd() : tab()?.title;
     const endDrag = () => { store.finishPaneDrag(); };
     return <View testID={`pane-${id}`} class="absolute overflow-hidden rounded-(--radius-panel) bg-terminal-background"
@@ -192,7 +191,7 @@ export function TilingCanvas(props: {
           <IconButton icon="more" label="Terminal actions" testID={focused() ? "terminal-actions" : `terminal-actions-${id}`} onPress={() => menu(id)} />
         </View>
       </View>
-      <View class="relative min-h-0 flex-1"><TerminalSurface id={id} workspace={store} preview={props.preview} hostMonitor={props.hostMonitor} openFileInFiles={(link) => openFileAt(store, filesForLink(), id, link, hostId())} notify={props.notify} previewSurface={props.previewSurface} finding={props.finding} findQuery={props.findQuery} /></View>
+      <View class="relative min-h-0 flex-1"><TerminalSurface id={id} workspace={store} preview={props.preview} hostMonitor={props.hostMonitor} openFileInFiles={(link) => { const targetHost = link.hostId || hostId(); return openFileAt(store, transports.filesFor(targetHost), id, link, targetHost); }} notify={props.notify} previewSurface={props.previewSurface} finding={props.finding} findQuery={props.findQuery} /></View>
       <If when={focused() && store.paneList().length > 1}>
         <View testID="focused-pane-ring" class="absolute inset-0 rounded-(--radius-panel) border border-ring" style={{ pointerEvents: "none" }} />
       </If>

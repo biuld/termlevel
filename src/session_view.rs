@@ -85,6 +85,8 @@ pub struct FileLink {
     pub directory: bool,
     /// `open`, `files`, `zed` or `system`.
     pub action: String,
+    /// Owning host ID (`"local"` or configured remote host ID).
+    pub host_id: String,
 }
 
 /// Low-frequency updates only; PTY output and keystrokes stay in Rust.

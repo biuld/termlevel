@@ -11,6 +11,17 @@ use tonic::{Request, Response, Status};
 
 pub(super) struct DaemonSvc(pub(super) Arc<CoreHost>);
 
+fn current_hostname() -> Option<String> {
+    let mut buf = [0u8; 256];
+    let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast::<libc::c_char>(), buf.len()) };
+    if rc != 0 {
+        return None;
+    }
+    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    let name = std::str::from_utf8(&buf[..len]).ok()?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 #[tonic::async_trait]
 impl DaemonService for DaemonSvc {
     async fn get_status(&self, _req: Request<Empty>) -> Result<Response<DaemonStatus>, Status> {
@@ -30,6 +41,7 @@ impl DaemonService for DaemonSvc {
             session_count: mgr.len() as u64,
             scrollback: mgr.scrollback() as u64,
             capabilities,
+            hostname: current_hostname(),
         }))
     }
 

@@ -11,7 +11,8 @@ use termlevel_protocol::pb::{
     FileStat, FileText, FileWatchCommand, FileWatchEvent, FilesBytesRequest, FilesCreateRequest,
     FilesDeleteRequest, FilesListRequest, FilesPathRequest, FilesRangeRequest,
     FilesRelativeRequest, FilesRenameRequest, FilesSaveAbsoluteRequest, FilesSaveRequest,
-    StringValue, WatchNote, files_service_server::FilesService,
+    ProbeLinkPathsReply, ProbeLinkPathsRequest, StringValue, WatchNote,
+    files_service_server::FilesService,
 };
 use tokio_stream::Stream;
 use tonic::{Request, Response, Status, Streaming};
@@ -329,6 +330,31 @@ impl FilesService for FilesSvc {
             .await
             .map_err(to_status)?;
         Ok(Response::new(StringValue { value }))
+    }
+
+    async fn probe_link_paths(
+        &self,
+        req: Request<ProbeLinkPathsRequest>,
+    ) -> Result<Response<ProbeLinkPathsReply>, Status> {
+        let req = req.into_inner();
+        let found = Files::probe_link_paths(req.cwd, req.candidates)
+            .await
+            .map_err(to_status)?;
+        let reply = match found {
+            Some(hit) => ProbeLinkPathsReply {
+                found: true,
+                matched_index: hit.matched_index,
+                resolved_path: hit.resolved_path,
+                is_dir: hit.is_dir,
+            },
+            None => ProbeLinkPathsReply {
+                found: false,
+                matched_index: 0,
+                resolved_path: String::new(),
+                is_dir: false,
+            },
+        };
+        Ok(Response::new(reply))
     }
 
     type WatchDirsStream = Pin<Box<dyn Stream<Item = Result<DirWatchEvent, Status>> + Send>>;

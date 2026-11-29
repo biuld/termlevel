@@ -48,6 +48,7 @@ message DaemonStatus {
   uint64 session_count = 4;
   uint64 scrollback = 5;
   repeated string capabilities = 6;
+  optional string hostname = 7;
 }
 
 message ScrollbackValue {

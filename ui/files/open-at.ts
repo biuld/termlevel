@@ -44,7 +44,7 @@ export async function openFileAt(
   if (!files) return false;
   const groupId = store.tab(sessionId)?.groupId ?? store.workspaceKey();
   const group = groupId ? store.group(groupId) : undefined;
-  const hostId = normalizeHostId(explicitHostId ?? resolveTabHostId(sessionId, group));
+  const hostId = normalizeHostId(explicitHostId ?? link.hostId ?? resolveTabHostId(sessionId, group));
   if (groupId && group && files.relative) {
     try {
       const relative = await files.relative(group.cwd, link.path);

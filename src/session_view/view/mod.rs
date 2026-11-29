@@ -477,9 +477,10 @@ mod tests {
             column: Some(3),
             is_dir: false,
         };
-        let link = file_link(&target, "open").unwrap();
+        let link = file_link(&target, "open", "local").unwrap();
         assert_eq!(link.line, Some(12));
         assert_eq!(link.column, Some(3));
+        assert_eq!(link.host_id, "local");
         assert!(!link.directory);
         let directory = link::Target::File {
             path: root.clone(),
@@ -487,8 +488,17 @@ mod tests {
             column: None,
             is_dir: true,
         };
-        assert!(file_link(&directory, "files").unwrap().directory);
-        assert!(file_link(&link::Target::Url("https://example.com".into()), "open").is_none());
+        let remote_dir = file_link(&directory, "files", "prod-ssh").unwrap();
+        assert!(remote_dir.directory);
+        assert_eq!(remote_dir.host_id, "prod-ssh");
+        assert!(
+            file_link(
+                &link::Target::Url("https://example.com".into()),
+                "open",
+                "local"
+            )
+            .is_none()
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

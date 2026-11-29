@@ -183,6 +183,18 @@ message FilesRelativeRequest {
   string absolute = 2;
 }
 
+message ProbeLinkPathsRequest {
+  string cwd = 1;
+  repeated string candidates = 2;
+}
+
+message ProbeLinkPathsReply {
+  bool found = 1;
+  uint32 matched_index = 2;
+  string resolved_path = 3;
+  bool is_dir = 4;
+}
+
 message DirWatchCommand {
   uint64 request_id = 1;
   string root = 2;
@@ -239,6 +251,7 @@ service FilesService {
   rpc ResolveRegularFile(FilesPathRequest) returns (StringValue);
   rpc ResolveAbsoluteFile(AbsolutePathRequest) returns (StringValue);
   rpc TerminalDirectory(FilesPathRequest) returns (StringValue);
+  rpc ProbeLinkPaths(ProbeLinkPathsRequest) returns (ProbeLinkPathsReply);
   rpc WatchDirs(stream DirWatchCommand) returns (stream DirWatchEvent);
   rpc WatchFiles(stream FileWatchCommand) returns (stream FileWatchEvent);
 }

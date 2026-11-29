@@ -16,11 +16,15 @@ use crate::admission::Pool;
 
 const INTERACTIVE_SLOTS: usize = 2;
 const BACKGROUND_SLOTS: usize = 2;
+const PROBE_SLOTS: usize = 2;
 /// User-initiated reads, saves and file actions stay separate from bulk directory
 /// listings and watch updates so restoring many expanded folders cannot head-of-line
 /// block opening or saving the active file.
 static INTERACTIVE_POOL: Pool = Pool::new(INTERACTIVE_SLOTS);
 static BACKGROUND_POOL: Pool = Pool::new(BACKGROUND_SLOTS);
+/// Dedicated lightweight metadata probe pool so terminal link hover never contends
+/// with file reads, saves, or directory listings.
+static PROBE_POOL: Pool = Pool::new(PROBE_SLOTS);
 
 pub(crate) fn pool_stats() -> ((u32, u32), (u32, u32)) {
     (INTERACTIVE_POOL.stats(), BACKGROUND_POOL.stats())
@@ -80,6 +84,13 @@ pub struct FileStat {
     pub bytes: u64,
     pub modified_ms: u64,
     pub readonly: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkPathProbe {
+    pub matched_index: u32,
+    pub resolved_path: String,
+    pub is_dir: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -319,6 +330,17 @@ impl Files {
     /// Directory a new terminal uses for this entry.
     pub async fn terminal_directory(root: String, path: String) -> Result<String, String> {
         off_thread(move || path::terminal_directory(&root, &path)).await
+    }
+
+    /// Lightweight metadata probe for ordered terminal link path candidates.
+    pub async fn probe_link_paths(
+        cwd: String,
+        candidates: Vec<String>,
+    ) -> Result<Option<LinkPathProbe>, String> {
+        run_on(&PROBE_POOL, move || {
+            Ok(ops::probe_link_paths(&cwd, &candidates))
+        })
+        .await
     }
 
     /// Open one directory-watch subscription. It watches nothing until `watch_set`.

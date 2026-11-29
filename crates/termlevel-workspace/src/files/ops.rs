@@ -5,7 +5,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
-use super::{FileStat, FileText, content, path};
+use super::{FileStat, FileText, LinkPathProbe, content, path};
 
 pub(crate) fn home_dir() -> String {
     termlevel_protocol::home_directory()
@@ -32,6 +32,61 @@ pub(crate) fn stat_absolute(absolute: &str) -> Result<FileStat, String> {
         return Err("The path is not absolute.".into());
     }
     stat_path(&expanded)
+}
+
+const MAX_LINK_PROBE_CANDIDATES: usize = 8;
+const MAX_LINK_PROBE_LEN: usize = 4096;
+
+/// Resolves ordered terminal link candidates against `cwd` and the host's `~`
+/// home directory, following symlinks via `std::fs::metadata` and returning the
+/// first existing entry.
+pub(crate) fn probe_link_paths(cwd: &str, candidates: &[String]) -> Option<LinkPathProbe> {
+    if cwd.contains('\0') || cwd.len() > MAX_LINK_PROBE_LEN {
+        return None;
+    }
+    let base_cwd = if cwd.is_empty() {
+        None
+    } else {
+        let expanded = crate::paths::expand_home(cwd);
+        expanded.is_absolute().then_some(expanded)
+    };
+    for (index, raw) in candidates
+        .iter()
+        .take(MAX_LINK_PROBE_CANDIDATES)
+        .enumerate()
+    {
+        if raw.is_empty() || raw.len() > MAX_LINK_PROBE_LEN || raw.contains('\0') {
+            continue;
+        }
+        // Reject `~user` forms just like local link resolution.
+        if raw.starts_with('~') && raw != "~" && !raw.starts_with("~/") {
+            continue;
+        }
+        let candidate = if raw == "~" || raw.starts_with("~/") {
+            crate::paths::expand_home(raw)
+        } else {
+            let p = Path::new(raw);
+            if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                let Some(ref dir) = base_cwd else {
+                    continue;
+                };
+                dir.join(p)
+            }
+        };
+        if !candidate.is_absolute() {
+            continue;
+        }
+        if let Ok(meta) = std::fs::metadata(&candidate) {
+            return Some(LinkPathProbe {
+                matched_index: index as u32,
+                resolved_path: candidate.to_string_lossy().into_owned(),
+                is_dir: meta.is_dir(),
+            });
+        }
+    }
+    None
 }
 
 fn stat_path(target: &Path) -> Result<FileStat, String> {
@@ -272,6 +327,50 @@ mod tests {
         delete_entry(&root, "sub/world.txt", false).unwrap();
         delete_entry(&root, "sub", false).unwrap();
         assert!(!dir.join("sub").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn probe_link_paths_resolves_relative_priority_and_symlinks() {
+        let dir = std::env::temp_dir().join(format!(
+            "termlevel-probe-ops-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let file = dir.join("src/lib.rs");
+        std::fs::write(&file, "pub fn ok() {}\n").unwrap();
+        let colon = dir.join("item:42");
+        std::fs::write(&colon, "x").unwrap();
+
+        let cwd = dir.to_string_lossy().into_owned();
+        let hit = probe_link_paths(&cwd, &["src/lib.rs".into(), "src/lib.rs:9".into()]).unwrap();
+        assert_eq!(hit.matched_index, 0);
+        assert_eq!(PathBuf::from(&hit.resolved_path), file);
+        assert!(!hit.is_dir);
+
+        let second = probe_link_paths(&cwd, &["item".into(), "item:42".into()]).unwrap();
+        assert_eq!(second.matched_index, 1);
+        assert_eq!(PathBuf::from(&second.resolved_path), colon);
+
+        let dir_hit = probe_link_paths(&cwd, &["src".into()]).unwrap();
+        assert!(dir_hit.is_dir);
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&file, dir.join("sym-file")).unwrap();
+            std::os::unix::fs::symlink(dir.join("src"), dir.join("sym-dir")).unwrap();
+            std::os::unix::fs::symlink(dir.join("missing"), dir.join("sym-broken")).unwrap();
+            assert!(!probe_link_paths(&cwd, &["sym-file".into()]).unwrap().is_dir);
+            assert!(probe_link_paths(&cwd, &["sym-dir".into()]).unwrap().is_dir);
+            assert!(probe_link_paths(&cwd, &["sym-broken".into()]).is_none());
+        }
+
+        assert!(probe_link_paths(&cwd, &["~otheruser/file".into()]).is_none());
+        assert!(probe_link_paths(&cwd, &["missing.rs".into()]).is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

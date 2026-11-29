@@ -59,6 +59,7 @@ pub(crate) struct DaemonMeta {
     pub(crate) daemon_version: String,
     pub(crate) daemon_pid: u32,
     pub(crate) capabilities: Vec<String>,
+    pub(crate) hostname: Option<String>,
 }
 
 pub(super) struct Connection {
@@ -163,6 +164,14 @@ impl CoreClient {
             .is_some_and(|meta| meta.capabilities.iter().any(|cap| cap == capability))
     }
 
+    pub(crate) fn hostname(&self) -> Option<String> {
+        self.meta
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|meta| meta.hostname.clone())
+    }
+
     pub(crate) fn runtime(&self) -> &'static Runtime {
         shared_runtime()
     }
@@ -192,6 +201,7 @@ impl CoreClient {
         self.notices.clear();
         self.groups.clear();
         *self.meta.lock().unwrap() = None;
+        crate::hosts::link_probe::clear_host(&self.host_id);
         watch::daemon::emit_host_changed(&self.host_id);
     }
 

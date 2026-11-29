@@ -1,6 +1,6 @@
 //! Row-level text reconstruction and OSC 8 span lookup for link resolution.
 
-use super::{Resolved, Rules, from_uri, is_delimiter};
+use super::{Candidate, LinkHost, Rules, from_uri_candidate, is_delimiter};
 use crate::terminal::GridRun;
 use std::path::Path;
 use unicode_width::UnicodeWidthChar;
@@ -126,7 +126,13 @@ impl RowText {
 
     /// A custom rule whose match contains `byte`. Rules see the whole row, so a
     /// pattern can include spaces that token detection would split.
-    pub(super) fn rule_at(&self, byte: usize, cwd: &Path, rules: &Rules) -> Option<Resolved> {
+    pub(super) fn rule_at(
+        &self,
+        byte: usize,
+        cwd: &Path,
+        rules: &Rules,
+        host: LinkHost<'_>,
+    ) -> Option<Candidate> {
         for rule in &rules.rules {
             for captures in rule.regex.captures_iter(&self.text) {
                 let Some(matched) = captures.get(0) else {
@@ -143,12 +149,20 @@ impl RowText {
                 if expanded.len() > 16 * 1024 {
                     continue;
                 }
-                let Some(mut resolved) = from_uri(&expanded, cwd, rules, true) else {
+                let Some(mut candidate) = from_uri_candidate(&expanded, cwd, rules, true, host)
+                else {
                     continue;
                 };
                 let (start, end) = self.span(matched.start(), matched.end())?;
-                (resolved.start, resolved.end) = (start, end);
-                return Some(resolved);
+                match &mut candidate {
+                    Candidate::Resolved(resolved) => {
+                        (resolved.start, resolved.end) = (start, end);
+                    }
+                    Candidate::Path(path) => {
+                        (path.start, path.end) = (start, end);
+                    }
+                }
+                return Some(candidate);
             }
         }
         None

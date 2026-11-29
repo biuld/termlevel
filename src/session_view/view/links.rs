@@ -1,13 +1,45 @@
 use super::*;
+use crate::hosts::link_probe::{self, CacheLookup};
 
 impl Display {
-    pub(super) fn resolve_link_at(&self, position: Point<Points>) -> Option<link::Resolved> {
-        let (cw, lh) = self.metrics();
-        let at = self.surface.local_hit(position.x.0, position.y.0, cw, lh);
+    fn extract_candidate_at(&self, col: u16, row: usize) -> Option<link::Candidate> {
         let snap = self.surface.snap().get_untracked();
         let cwd = self.session.working_directory();
         let rules = self.rules.get_untracked();
-        link::resolve(&snap, at.0, at.1, &cwd, &rules)
+        let hostname = self.session.hostname();
+        let host = link::LinkHost {
+            hostname: hostname.as_deref(),
+        };
+        link::extract(&snap, col, row, &cwd, &rules, host)
+    }
+
+    fn resolve_candidate_sync(&self, candidate: link::Candidate) -> Option<link::Resolved> {
+        match candidate {
+            link::Candidate::Resolved(resolved) => Some(resolved),
+            link::Candidate::Path(path_candidate) => {
+                if self.session.is_local() {
+                    return link::resolve_local_candidate(path_candidate);
+                }
+                let cwd_str = path_candidate.cwd.to_string_lossy();
+                let probes = path_candidate.probe_paths();
+                match link_probe::lookup_cached(self.session.host_id(), &cwd_str, &probes) {
+                    CacheLookup::Hit(Some(probed)) => link::finish_probed(&path_candidate, &probed),
+                    CacheLookup::Hit(None) | CacheLookup::Miss => None,
+                }
+            }
+        }
+    }
+
+    pub(super) fn resolve_link_at(&self, position: Point<Points>) -> Option<link::Resolved> {
+        let (cw, lh) = self.metrics();
+        let at = self.surface.local_hit(position.x.0, position.y.0, cw, lh);
+        if let Some(hovered) = self.hover.get_untracked()
+            && hovered.at == at
+        {
+            return Some(hovered);
+        }
+        let candidate = self.extract_candidate_at(at.0, at.1)?;
+        self.resolve_candidate_sync(candidate)
     }
 
     /// Open a resolved target through the right destination: URLs directly,
@@ -25,23 +57,100 @@ impl Display {
                 });
             }
             target @ link::Target::File { .. } => {
-                if let Some(link) = file_link(&target, action) {
+                if let Some(link) = file_link(&target, action, self.session.host_id()) {
                     cx.emit(super::SessionTerminalEvent::FileLink(link));
                 }
             }
         }
     }
 
-    /// The link at the terminal cursor, for keyboard activation with no hover.
-    pub(super) fn link_at_cursor(&self) -> Option<link::Target> {
+    /// Activate the link at a pointer position, falling back to an async remote
+    /// daemon probe when a remote path candidate has not been cached yet.
+    pub(super) fn activate_at(
+        &self,
+        position: Point<Points>,
+        action: &'static str,
+        cx: Scope<super::SessionTerminalEvent>,
+    ) {
+        let (cw, lh) = self.metrics();
+        let at = self.surface.local_hit(position.x.0, position.y.0, cw, lh);
+        if let Some(hovered) = self.hover.get_untracked()
+            && hovered.at == at
+        {
+            self.activate(hovered.target, action, cx);
+            return;
+        }
+        self.activate_cell(at.0, at.1, action, cx);
+    }
+
+    /// Activate the currently hovered link, or the link at the terminal cursor.
+    pub(super) fn activate_hovered_or_cursor(&self, cx: Scope<super::SessionTerminalEvent>) {
+        if let Some(resolved) = self.hover.get_untracked() {
+            self.activate(resolved.target, "open", cx);
+            return;
+        }
         let snap = self.surface.snap().get_untracked();
         if !snap.frame.cursor.visible {
-            return None;
+            return;
         }
-        let (col, row) = window::cursor_viewport_cell(&snap)?;
-        let cwd = self.session.working_directory();
-        let rules = self.rules.get_untracked();
-        link::resolve(&snap, col, row, &cwd, &rules).map(|resolved| resolved.target)
+        let Some((col, row)) = window::cursor_viewport_cell(&snap) else {
+            return;
+        };
+        self.activate_cell(col, row, "open", cx);
+    }
+
+    fn activate_cell(
+        &self,
+        col: u16,
+        row: usize,
+        action: &'static str,
+        cx: Scope<super::SessionTerminalEvent>,
+    ) {
+        let Some(candidate) = self.extract_candidate_at(col, row) else {
+            return;
+        };
+        match candidate {
+            link::Candidate::Resolved(resolved) => self.activate(resolved.target, action, cx),
+            link::Candidate::Path(path_candidate) => {
+                if self.session.is_local() {
+                    if let Some(resolved) = link::resolve_local_candidate(path_candidate) {
+                        self.activate(resolved.target, action, cx);
+                    }
+                    return;
+                }
+                let cwd_str = path_candidate.cwd.to_string_lossy().into_owned();
+                let probes = path_candidate.probe_paths();
+                match link_probe::lookup_cached(self.session.host_id(), &cwd_str, &probes) {
+                    CacheLookup::Hit(Some(probed)) => {
+                        if let Some(resolved) = link::finish_probed(&path_candidate, &probed) {
+                            self.activate(resolved.target, action, cx);
+                        }
+                    }
+                    CacheLookup::Hit(None) => {}
+                    CacheLookup::Miss => {
+                        if !self.session.is_host_connected() {
+                            return;
+                        }
+                        let display = self.clone();
+                        let client = self.session.client().clone();
+                        spawn(async move {
+                            let (tx, rx) = tokio::sync::oneshot::channel();
+                            client.runtime().spawn(async move {
+                                let probed =
+                                    link_probe::probe_remote(client, cwd_str, probes).await;
+                                let _ = tx.send(probed);
+                            });
+                            if let Ok(Some(probed)) = rx.await
+                                && let Some(resolved) =
+                                    link::finish_probed(&path_candidate, &probed)
+                            {
+                                display.activate(resolved.target, action, cx);
+                            }
+                        });
+                    }
+                }
+            }
+        }
     }
 
     /// A link menu replaces the right press; return false when the press should
@@ -111,7 +220,11 @@ impl Display {
     }
 }
 
-pub(super) fn file_link(target: &link::Target, action: &str) -> Option<super::FileLink> {
+pub(super) fn file_link(
+    target: &link::Target,
+    action: &str,
+    host_id: &str,
+) -> Option<super::FileLink> {
     let link::Target::File {
         path,
         line,
@@ -127,5 +240,6 @@ pub(super) fn file_link(target: &link::Target, action: &str) -> Option<super::Fi
         column: *column,
         directory: *is_dir,
         action: action.to_owned(),
+        host_id: host_id.to_owned(),
     })
 }

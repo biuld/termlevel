@@ -108,6 +108,22 @@ impl SessionHandle {
         self.client.is_connected()
     }
 
+    pub(crate) fn host_id(&self) -> &str {
+        self.client.host_id()
+    }
+
+    pub(crate) fn is_local(&self) -> bool {
+        self.client.is_local()
+    }
+
+    pub(crate) fn hostname(&self) -> Option<String> {
+        self.client.hostname()
+    }
+
+    pub(crate) fn client(&self) -> &Arc<CoreClient> {
+        &self.client
+    }
+
     pub(crate) fn capabilities(&self) -> crate::hosts::HostCapabilities {
         crate::hosts::HostCapabilities::for_client(&self.client)
     }
