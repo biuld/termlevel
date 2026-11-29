@@ -64,7 +64,6 @@ export function installMenusAndKeys(options: {
   });
 
   effect(() => {
-    const hasSessions = store.tabs().length > 0;
     const inMenuBar = system.showInMenuBar();
     const keepRunning = system.keepSessionsOnQuit();
     Menu.setApplicationMenu([
@@ -77,8 +76,6 @@ export function installMenusAndKeys(options: {
         { type: "separator" },
         { role: "hide" }, { role: "hideOthers" }, { role: "showAll" },
         { type: "separator" },
-        { label: "Close All Sessions", disabled: !hasSessions, onSelect: system.closeAllSessions },
-        { type: "separator" },
         { role: "quit" },
         { label: "Quit and Close All Sessions", shortcut: "mod+alt+q", onSelect: () => { void system.quitAndCloseAllSessions(); } },
       ] },
@@ -89,7 +86,6 @@ export function installMenusAndKeys(options: {
         { label: "Save", shortcut: "mod+s", onSelect: shortcuts["mod+s"] },
         { type: "separator" },
         { label: "Close terminal or tab", shortcut: "mod+w", onSelect: shortcuts["mod+w"] },
-        { label: "Close All Sessions", disabled: !hasSessions, onSelect: system.closeAllSessions },
       ] },
       { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
       { label: "View", submenu: [

@@ -176,7 +176,7 @@ export function WorkspaceDialogs(props: {
       version={props.version} preview={props.preview}
       systemNotificationStatus={props.systemNotificationStatus}
       setSystemNotifications={props.toggleSystemNotifications}
-      system={props.system} sessionCount={() => store.tabs().length}
+      system={props.system}
       onHostChanged={props.onHostChanged}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
 

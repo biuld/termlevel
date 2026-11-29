@@ -1,5 +1,5 @@
 import { View, type Signal } from "nsh";
-import { Action, SwitchRow } from "../shared/controls";
+import { SwitchRow } from "../shared/controls";
 import { Type } from "../shared/type";
 
 export interface SystemSettingsModel {
@@ -9,12 +9,10 @@ export interface SystemSettingsModel {
   launchAtLogin: Signal<boolean>;
   launchAtLoginStatus: Signal<string>;
   setLaunchAtLogin: (enabled: boolean) => void;
-  closeAllSessions: () => void;
 }
 
 export function SystemSettings(props: {
   system: SystemSettingsModel;
-  sessionCount: () => number;
 }) {
   const { system } = props;
   const menuBarOn = () => system.showInMenuBar();
@@ -43,7 +41,7 @@ export function SystemSettings(props: {
       <Type role="label" tone="muted-foreground">Session lifecycle &amp; startup</Type>
       <SwitchRow
         label="Keep sessions running after quitting"
-        detail="Closing the window hides it while Termlevel stays in the menu bar. Quitting (⌘Q) exits Termlevel while termleveld keeps terminal sessions alive in the background so reopening Termlevel reattaches automatically."
+        detail="Closing the window hides it while Termlevel stays in the menu bar. Quitting (⌘Q) exits Termlevel while local termleveld keeps terminal sessions alive in the background so reopening Termlevel reattaches automatically. Remote host sessions always remain running on their hosts."
         testID="setting-keep-sessions-on-quit"
         checked={system.keepSessionsOnQuit()}
         onChange={(checked) => system.keepSessionsOnQuit.set(checked)} />
@@ -56,22 +54,6 @@ export function SystemSettings(props: {
         testID="setting-launch-at-login"
         checked={system.launchAtLogin()}
         onChange={system.setLaunchAtLogin} />
-    </View>
-
-    <View class="h-px bg-sidebar-border" />
-
-    <View class="gap-2">
-      <Type role="label" tone="muted-foreground">Session actions</Type>
-      <Type role="caption">
-        {props.sessionCount() === 0
-          ? "No active terminal sessions."
-          : `${props.sessionCount()} active terminal ${props.sessionCount() === 1 ? "session" : "sessions"} in this workspace.`}
-      </Type>
-      <View class="flex-row flex-wrap gap-2">
-        <Action destructive testID="action-close-all-sessions" disabled={props.sessionCount() === 0} onPress={() => {
-          system.closeAllSessions();
-        }}>Close all sessions</Action>
-      </View>
     </View>
   </View>;
 }

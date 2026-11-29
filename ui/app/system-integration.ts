@@ -15,7 +15,6 @@ export interface SystemIntegration extends SystemPreferences {
   launchAtLoginStatus: Signal<string>;
   setLaunchAtLogin: (enabled: boolean) => void;
   focusWindow: () => void;
-  closeAllSessions: () => void;
   quitApp: () => void;
   quitAndCloseAllSessions: () => Promise<void>;
 }
@@ -77,10 +76,6 @@ export function createSystemIntegration(options: {
       return;
     }
     win.focus();
-  }
-
-  function closeAllSessions() {
-    store.closeAllTabs();
   }
 
   function finishQuit() {
@@ -176,11 +171,6 @@ export function createSystemIntegration(options: {
         ...sessionItems,
         { type: "separator" },
         {
-          label: "Close All Sessions",
-          disabled: count === 0,
-          onSelect: closeAllSessions,
-        },
-        {
           label: "Settings…",
           onSelect: () => {
             focusWindow();
@@ -210,7 +200,6 @@ export function createSystemIntegration(options: {
     launchAtLoginStatus,
     setLaunchAtLogin,
     focusWindow,
-    closeAllSessions,
     quitApp,
     quitAndCloseAllSessions,
   };

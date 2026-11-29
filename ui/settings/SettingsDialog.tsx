@@ -88,7 +88,6 @@ export function SettingsDialog(props: {
   systemNotificationStatus: Signal<string>;
   setSystemNotifications: (on: boolean) => void;
   system: SystemSettingsModel;
-  sessionCount: () => number;
   scrollbackMin: number;
   scrollbackMax: number;
   scrollbackStep: number;
@@ -240,7 +239,7 @@ export function SettingsDialog(props: {
             <HostsSettings hosts={s.hosts} preview={props.preview} onHostChanged={props.onHostChanged} />
           </If>
           <If when={page() === "system"}>
-            <SystemSettings system={props.system} sessionCount={props.sessionCount} />
+            <SystemSettings system={props.system} />
           </If>
           <If when={page() === "shortcuts"}>
             <View>
@@ -256,7 +255,7 @@ export function SettingsDialog(props: {
           <If when={page() === "about"}>
             <View class="gap-1">
               <Type role="body">Termlevel {props.version}</Type>
-              <Type role="caption">{props.preview ? "Interactive UI preview. No shell is connected. Workspace and settings are not saved in preview." : "Native terminal sessions powered by Ghostty and termleveld. Closing the window hides it while Termlevel stays in the menu bar; quitting detaches without ending running sessions when enabled; closing a terminal or choosing Close All Sessions ends its processes."}</Type>
+              <Type role="caption">{props.preview ? "Interactive UI preview. No shell is connected. Workspace and settings are not saved in preview." : "Native terminal sessions powered by Ghostty and termleveld. Closing the window hides it while Termlevel stays in the menu bar; quitting detaches without ending running sessions when enabled; closing a terminal ends its processes, and Quit and Close All Sessions ends local daemon sessions while disconnecting remote hosts."}</Type>
               <If when={!props.preview}>
                 <Type role="caption">Settings live in ~/Library/Application Support/app.termlevel.desktop/storage.json.</Type>
               </If>

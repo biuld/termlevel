@@ -410,7 +410,7 @@ test("link editor and detection settings are saved through the Links page", asyn
   } finally { app.dispose(); }
 });
 
-test("macOS system settings persist through the System page and close all sessions clears open tabs", async () => {
+test("macOS system settings persist through the System page", async () => {
   const app = await open("./fixtures/RestoreFixture.tsx", {
     ...options,
     storage: { workspace: JSON.stringify({ version: 1 }) },
@@ -420,8 +420,6 @@ test("macOS system settings persist through the System page and close all sessio
   try {
     await app.press("id:empty-new-terminal");
     await app.waitFor("id:terminal-session-1");
-    await app.press("id:titlebar-new-terminal");
-    await app.waitFor("id:terminal-session-2");
     await app.press("id:settings");
     await app.press("id:settings-system");
     await app.waitFor("id:setting-show-in-menu-bar");
@@ -429,8 +427,6 @@ test("macOS system settings persist through the System page and close all sessio
     await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).showSessionCountInMenuBar === false);
     await app.press("id:setting-keep-sessions-on-quit");
     await app.waitUntil(() => JSON.parse(app.storage().settings).keepSessionsOnQuit === false);
-    await app.press("id:action-close-all-sessions");
-    await app.waitUntil(() => JSON.parse(app.storage().workspace).tabs.length === 0);
     savedWorkspace = app.storage().workspace;
     savedSettings = app.storage().settings;
   } finally { app.dispose(); }
@@ -440,7 +436,7 @@ test("macOS system settings persist through the System page and close all sessio
     storage: { workspace: savedWorkspace, settings: savedSettings },
   });
   try {
-    await restored.waitFor("id:empty-state");
+    await restored.waitFor("id:terminal-session-1");
     await restored.press("id:settings");
     await restored.press("id:settings-system");
     await restored.waitFor("id:setting-show-in-menu-bar");
