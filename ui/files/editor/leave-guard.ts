@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, untracked, type Signal } from "nsh";
+import { batch, cleanup, effect, signal, untracked, type Signal } from "nsh";
 import { Application } from "nsh/desktop";
 import type { BufferStore } from "./buffer-store";
 import type { PendingEditorLeave } from "./LeaveDialog";
@@ -53,15 +53,31 @@ export function createEditorLeaveGuard(input: {
     confirmDiscard.set(true);
   }
 
-  function requestCloseOthers(keepPath: string, openTabs: readonly string[]) {
-    const others = openTabs.filter((item) => item !== keepPath);
-    const clean = others.filter((item) => !input.buffers.isDirty(item));
-    for (const item of clean) input.closeTab(item);
-    const dirty = others.filter((item) => input.buffers.isDirty(item));
+  function requestCloseTabs(paths: readonly string[]) {
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const item of paths) {
+      if (!seen.has(item)) {
+        seen.add(item);
+        unique.push(item);
+      }
+    }
+    if (unique.length === 0) return;
+    const clean = unique.filter((item) => !input.buffers.isDirty(item));
+    if (clean.length > 0) {
+      batch(() => {
+        for (const item of clean) input.closeTab(item);
+      });
+    }
+    const dirty = unique.filter((item) => input.buffers.isDirty(item));
     if (dirty.length === 0) return;
     queuedCloseTabs = dirty.slice(1);
     pending.set({ kind: "close-tab", path: dirty[0] });
     confirmDiscard.set(true);
+  }
+
+  function requestCloseOthers(keepPath: string, openTabs: readonly string[]) {
+    requestCloseTabs(openTabs.filter((item) => item !== keepPath));
   }
 
   function keepEditing() {
@@ -139,6 +155,7 @@ export function createEditorLeaveGuard(input: {
     confirmDiscard,
     pending,
     requestCloseTab,
+    requestCloseTabs,
     requestCloseOthers,
     keepEditing,
     discardAndContinue,

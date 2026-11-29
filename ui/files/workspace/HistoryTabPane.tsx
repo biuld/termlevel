@@ -1,6 +1,6 @@
 import { Clipboard, Scroll, signal, token, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
-import { IconButton, resizeHandleClass } from "../../shared/controls";
+import { createScrollTooltipHandler, dismissTooltipsOnScroll, IconButton, resizeHandleClass } from "../../shared/controls";
 import { FloatingFilterBar } from "../../shared/FindBar";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
@@ -177,7 +177,8 @@ export function HistoryTabPane(props: {
                   </If>
                   <If when={detail()}>{(item) =>
                     <View class="min-h-0 flex-1 flex-col">
-                      <Scroll class="max-h-[42%] shrink-0" contentClass="flex-col gap-1.5 px-3 py-2.5">
+                      <Scroll class="max-h-[42%] shrink-0" contentClass="flex-col gap-1.5 px-3 py-2.5"
+                        onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}>
                         <View class="flex-row items-center gap-1.5">
                           <Type role="label" class="min-w-0 flex-1" lines={1}>{item().commit.author}</Type>
                           <Type role="caption" tone="subtle-foreground" class="shrink-0" lines={1}>{fullDate(item().commit.timestamp)}</Type>

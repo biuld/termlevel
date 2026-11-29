@@ -34,6 +34,7 @@ export function createStandaloneEditor(session: SessionStore) {
   const previewModes = () => session.previewModesFor(STANDALONE_EDITOR_SCOPE) ?? {};
   const prunePreviewModes = (openTabs: readonly string[]) => {
     session.prunePreviewModes(STANDALONE_EDITOR_SCOPE, openTabs);
+    session.prunePinnedTabs(STANDALONE_EDITOR_SCOPE, openTabs);
   };
   const setPreviewMode = (path: string, enabled: boolean) => {
     session.setPreviewMode(STANDALONE_EDITOR_SCOPE, path, enabled);

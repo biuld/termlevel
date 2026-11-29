@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, keymap, List, Overlay, signal, Text, token, View, type InputRef, type ListRef } from "nsh";
 import { Button, Input } from "nsh/base";
-import { DialogKeys, IconButton, overlaySurfaceClass } from "../shared/controls";
+import { createScrollTooltipHandler, DialogKeys, dismissTooltipsOnScroll, IconButton, overlaySurfaceClass } from "../shared/controls";
 import { errorMessage } from "../shared/format";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
@@ -340,6 +340,8 @@ export function SearchPanel(props: {
         <List testID="search-results" each={rows()} style={{ height: listHeight() }}
           keyExtractor={(item) => item.id}
           ref={(ref) => { list = ref; }}
+          onWheel={dismissTooltipsOnScroll}
+          onScroll={createScrollTooltipHandler()}
           contentClass="px-2 py-1.5">
           {renderRow}
         </List>

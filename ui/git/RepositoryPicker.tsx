@@ -157,7 +157,7 @@ function RepositoryPickerPopup(props: {
             const isActive = () => repo().root === activeRoot();
             const summary = () => props.workspace.repositorySummaries()[repo().root];
             return <Button testID={`git-repository-${repo().root}`} accessibilityLabel={`Select ${repo().root}`}
-              selected={isActive()} tooltip={<RefHint label={repo().root} />}
+              selected={isActive()}
               onPress={() => activate(repo().root)}
               class="h-(--height-search-row) w-full flex-row items-center gap-2.5 rounded-(--radius-tab) border px-2.5 focus-visible:ring-1 ring-ring"
               classList={{
@@ -282,7 +282,7 @@ export function RepositoryPicker(props: {
       popupClass={`w-(--width-repository-picker) ${overlaySurfaceClass}`}
       popupStyle={{ boxShadow: [{ x: 0, y: 12, blur: 32, color: token("panel-shadow") }] }}
       trigger={<Button testID="git-repository-selector" accessibilityLabel="Select Git repository"
-        tooltip={props.selected() ? <RefHint label={props.selected()!} /> : undefined}
+        tooltip={props.selected() ? <RefHint placement="bottom" label={props.selected()!} /> : undefined}
         class="min-w-0 shrink flex-row items-center justify-center gap-1 rounded-(--radius-control) px-2 py-1 hover:bg-control-hover">
         <Type role="label" class="min-w-0" lines={1} overflow="ellipsis-middle">
           {current()?.label || (props.selected() ? "Unavailable repository" : props.scanning() ? "Searching…" : "Select repository")}

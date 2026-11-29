@@ -1,6 +1,6 @@
 import { cleanup, Clipboard, computed, effect, Image, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { Hint, IconButton } from "../shared/controls";
+import { IconButton } from "../shared/controls";
 import { monoFont } from "../shared/fonts";
 import { pathBasename } from "../shared/format";
 import { Icon } from "../shared/icons";
@@ -108,7 +108,6 @@ export function MarkdownFigure(props: {
       <View testID="markdown-figure-frame"
         role="button"
         accessibilityLabel={label()}
-        tooltip={<Hint>{props.title?.trim() || "Click to zoom"}</Hint>}
         class="overflow-hidden rounded-[8px] border border-border/60"
         style={{
           width: boxSize()?.width ?? Math.min(containerWidth(), 480),
@@ -180,7 +179,6 @@ export function MermaidCard(props: {
         <If when={!!rendered()}>
           <Button testID="mermaid-toggle-source"
             accessibilityLabel={showSource() ? "Show diagram" : "Show source"}
-            tooltip={<Hint>{showSource() ? "Show diagram" : "Show source"}</Hint>}
             class="h-(--height-control) items-center justify-center rounded-(--radius-control) px-2 hover:bg-control-hover active:bg-control-pressed"
             onPress={() => showSource.update((value) => !value)}>
             <Type role="caption" tone="muted-foreground">{showSource() ? "Diagram" : "Source"}</Type>
@@ -220,7 +218,6 @@ export function MermaidCard(props: {
         }}>
         <View role="button"
           accessibilityLabel={props.label}
-          tooltip={<Hint>Click to zoom</Hint>}
           style={{
             width: diagramSize()?.width ?? Math.max(1, bodyWidth() - 32),
             height: diagramSize()?.height ?? 200,

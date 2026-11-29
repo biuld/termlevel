@@ -1,49 +1,157 @@
-import { Text, token, View, type JSX } from "nsh";
+import { cleanup, signal, Text, token, View, type JSX, type ScrollEvent, type StyleProp, type ViewStyle } from "nsh";
 import { Button, Dialog, Switch, Toggle, ToggleGroup, Tooltip, type Placement } from "nsh/base";
 import { Icon, type IconName } from "./icons";
 import { Type } from "./type";
 import { DialogKeys as NativeDialogKeys } from "termlevel/native";
 
-const hintSurfaceClass = "rounded-(--radius-overlay) border border-border bg-popover";
-const hintShadow = () => [{ x: 0, y: 2, blur: 8, color: token("panel-shadow") }];
+const hintSurfaceClass = "rounded-(--radius-tab) border border-border bg-popover";
+const detailHintSurfaceClass = "rounded-(--radius-tooltip) border border-border bg-popover";
+const hintShadow = () => [{ x: 0, y: 4, blur: 14, color: token("panel-shadow") }];
+
+const SCROLL_TOOLTIP_COOLDOWN_MS = 200;
+const tooltipScrollEpoch = signal(0);
+let lastTooltipScrollAt = 0;
+
+/**
+ * Dismisses any open hover tooltip and briefly defers warm-reopen during
+ * wheel / scroll motion so tooltips anchored inside scrollable trees or lists
+ * never slide along with scrolling content.
+ */
+export function dismissTooltipsOnScroll() {
+  lastTooltipScrollAt = Date.now();
+  tooltipScrollEpoch.update((n) => n + 1);
+}
+
+/**
+ * Returns an `onScroll` callback that dismisses tooltips only when the scroll
+ * offset actually changes (ignoring initial layout offset reports).
+ */
+export function createScrollTooltipHandler() {
+  let lastX: number | null = null;
+  let lastY: number | null = null;
+  return (event: ScrollEvent) => {
+    const x = event.offset.x;
+    const y = event.offset.y;
+    if (lastX !== null && lastY !== null && (Math.abs(x - lastX) >= 0.5 || Math.abs(y - lastY) >= 0.5)) {
+      dismissTooltipsOnScroll();
+    }
+    lastX = x;
+    lastY = y;
+  };
+}
+
+function ScrollDismissTooltip(props: {
+  placement?: Placement;
+  class?: string;
+  style?: StyleProp<ViewStyle>;
+  children?: JSX.Element;
+}) {
+  const openedAt = signal<number | null>(null);
+  let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearPending = () => {
+    if (pendingTimer !== null) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+  };
+
+  cleanup(() => {
+    clearPending();
+  });
+
+  // Short-circuit before reading `tooltipScrollEpoch()` when closed so high-frequency
+  // scroll updates never fan out across idle rows.
+  const isOpen = () => {
+    const at = openedAt();
+    return at !== null && at === tooltipScrollEpoch();
+  };
+
+  return <Tooltip
+    open={isOpen()}
+    placement={props.placement}
+    offset={6}
+    margin={8}
+    class={props.class}
+    style={props.style}
+    onOpenChange={({ open, reason }) => {
+      clearPending();
+      if (!open) {
+        openedAt.set(null);
+        return;
+      }
+      const epoch = tooltipScrollEpoch();
+      const elapsed = Date.now() - lastTooltipScrollAt;
+      if (reason === "hover" && lastTooltipScrollAt > 0 && elapsed < SCROLL_TOOLTIP_COOLDOWN_MS) {
+        pendingTimer = setTimeout(() => {
+          pendingTimer = null;
+          if (tooltipScrollEpoch() === epoch) {
+            openedAt.set(epoch);
+          }
+        }, SCROLL_TOOLTIP_COOLDOWN_MS - elapsed);
+        return;
+      }
+      openedAt.set(epoch);
+    }}
+    onClose={() => {
+      clearPending();
+      openedAt.set(null);
+    }}
+  >
+    {props.children}
+  </Tooltip>;
+}
 
 /** A compact, opaque hint with the same surface as other popovers. */
-export function Hint(props: { children: string; lines?: number; placement?: Placement }) {
-  if (props.placement) {
-    return <Tooltip placement={props.placement} class={`${hintSurfaceClass} px-2.5 py-1`} style={{ boxShadow: hintShadow() }}>
-      <Text class="text-(length:--text-caption) text-popover-foreground"
-        style={{ numberOfLines: props.lines, textOverflow: props.lines ? "ellipsis" : undefined }}>
-        {props.children}
-      </Text>
-    </Tooltip>;
-  }
-  return <Text
-    class={`${hintSurfaceClass} px-2.5 py-1 text-(length:--text-caption) text-popover-foreground`}
-    style={{ numberOfLines: props.lines, textOverflow: props.lines ? "ellipsis" : undefined, boxShadow: hintShadow() }}
-  >{props.children}</Text>;
+export function Hint(props: { children: string; lines?: number; placement?: Placement; class?: string }) {
+  return <ScrollDismissTooltip
+    placement={props.placement}
+    class={props.class ? `${hintSurfaceClass} px-2.5 py-1 ${props.class}` : `${hintSurfaceClass} px-2.5 py-1`}
+    style={{ boxShadow: hintShadow() }}
+  >
+    <Text class="text-(length:--text-caption) text-popover-foreground"
+      style={{ numberOfLines: props.lines, textOverflow: props.lines ? "ellipsis" : undefined }}>
+      {props.children}
+    </Text>
+  </ScrollDismissTooltip>;
 }
 
 /** Structured multi-row tooltip where each row styles and truncates independently. */
 export function DetailHint(props: {
   title: string;
   meta?: string;
+  metaTone?: "muted-foreground" | "subtle-foreground" | "destructive" | "git-modified" | "git-added";
+  metaDot?: string;
+  metaDotHollow?: boolean;
   path?: string;
   detail?: string;
+  detailTone?: "muted-foreground" | "subtle-foreground" | "destructive";
   titleLines?: number;
   pathLines?: number;
   detailLines?: number;
+  placement?: Placement;
 }) {
   const pathLines = () => props.pathLines ?? 1;
-  return <View
-    class={`${hintSurfaceClass} max-w-80 flex-col gap-0.5 px-3 py-1.5`}
+  return <ScrollDismissTooltip
+    placement={props.placement}
+    class={`${detailHintSurfaceClass} max-w-80 flex-col gap-1 px-2.5 py-2`}
     style={{ boxShadow: hintShadow() }}
   >
-    <View class="flex-row items-start justify-between gap-3">
-      <Type role="caption" tone="popover-foreground" class="min-w-0 shrink font-medium"
+    <View class="flex-row items-center justify-between gap-3">
+      <Type role="label" tone="popover-foreground" class="min-w-0 shrink font-medium"
         lines={props.titleLines ?? 1} overflow="ellipsis">{props.title}</Type>
       <If when={props.meta}>
-        <Type role="caption" tone="muted-foreground" class="max-w-28 shrink-0"
-          lines={1} overflow="ellipsis">{props.meta}</Type>
+        <View class="max-w-32 shrink-0 flex-row items-center gap-1.5">
+          <If when={!!props.metaDot}>
+            <View class="h-1.5 w-1.5 shrink-0 rounded-full" style={{
+              backgroundColor: props.metaDotHollow ? "transparent" : props.metaDot,
+              borderWidth: props.metaDotHollow ? 1 : 0,
+              borderColor: props.metaDotHollow ? props.metaDot : "transparent",
+            }} />
+          </If>
+          <Type role="caption" tone={props.metaTone ?? "muted-foreground"} class="min-w-0 shrink"
+            lines={1} overflow="ellipsis">{props.meta}</Type>
+        </View>
       </If>
     </View>
     <If when={props.path}>
@@ -51,10 +159,11 @@ export function DetailHint(props: {
         overflow={pathLines() > 1 ? "ellipsis" : "ellipsis-middle"}>{props.path}</Type>
     </If>
     <If when={props.detail}>
-      <Type role="caption" tone="muted-foreground" lines={props.detailLines ?? 1}
+      <Type role="caption" tone={props.detailTone ?? (props.path ? "subtle-foreground" : "muted-foreground")}
+        lines={props.detailLines ?? 1}
         overflow="ellipsis">{props.detail}</Type>
     </If>
-  </View>;
+  </ScrollDismissTooltip>;
 }
 
 /** Bind inside the dialog's mounted scope, after terminal input handlers. */
@@ -75,8 +184,8 @@ export const splitHandleClass = "bg-border group-hover:bg-sidebar-border group-a
 export const overlaySurfaceClass = "overflow-hidden rounded-(--radius-overlay) border border-border bg-popover";
 
 /** Compact ref/path tooltip constrained to the ref-tooltip token width. */
-export function RefHint(props: { label: string }) {
-  return <View class="max-w-(--width-git-ref-tooltip)"><Hint>{props.label}</Hint></View>;
+export function RefHint(props: { label: string; placement?: Placement }) {
+  return <Hint placement={props.placement} class="max-w-(--width-git-ref-tooltip)">{props.label}</Hint>;
 }
 
 /** Centered modal on NSH `Dialog`. The runtime supplies the layer; this draws the window floor. */

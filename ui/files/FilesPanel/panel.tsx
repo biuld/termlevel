@@ -153,7 +153,6 @@ export function FilesPanel(props: {
       virtualTabs: tabOrder.virtualTabs,
       activeTabId: tabOrder.activeTabId,
       openVirtualTab: tabOrder.openVirtualTab,
-      replaceTab: tabOrder.replaceTab,
       fileHasGitChange: (path) => !!dirTree?.gitMarks().files.has(path),
       gitRepoPrefix: () => dirTree?.gitMarks().prefix ?? null,
       gitRepoRoot: () => dirTree?.gitMarks().repoRoot ?? null,
@@ -420,6 +419,8 @@ export function FilesPanel(props: {
           onLayoutPersist={props.onDockLayoutChange}
           openTabs={tabOrder.allOpenTabs}
           activePath={tabOrder.activeTabId}
+          pinnedTabs={session ? () => session.pinnedTabsFor(sessionScope()) : undefined}
+          onTogglePinTab={session ? (id) => session.togglePinnedTab(sessionScope(), id) : undefined}
           buffers={buffers}
           find={find}
           testPrefix="files"
@@ -440,7 +441,7 @@ export function FilesPanel(props: {
           }}
           onReorderTabs={tabOrder.reorderTabs}
           onRequestCloseTab={guard.requestCloseTab}
-          onRequestCloseOthers={(keep) => guard.requestCloseOthers(keep, tabOrder.allOpenTabs())}
+          onRequestCloseTabs={guard.requestCloseTabs}
           onOpenWithDefaultApp={props.transport && !isRemote() ? openWithDefaultApp : undefined}
           onRevealInFiles={props.transport ? revealInFiles : undefined}
           onRevealInFinder={props.transport && !isRemote() ? revealInFinder : undefined}

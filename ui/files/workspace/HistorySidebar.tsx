@@ -99,7 +99,7 @@ export function HistorySidebar(props: {
         <View class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border px-2">
           <If when={repo()}>
             <Type role="caption" family="mono" tone="foreground" class="min-w-0 flex-1 pl-0.5" lines={1}
-              overflow="ellipsis-middle" tooltip={<RefHint label={currentBranchLabel()} />}>
+              overflow="ellipsis-middle" tooltip={<RefHint placement="bottom" label={currentBranchLabel()} />}>
               {currentBranchLabel()}
             </Type>
             <If when={(status()?.ahead ?? 0) > 0 || (status()?.behind ?? 0) > 0}>

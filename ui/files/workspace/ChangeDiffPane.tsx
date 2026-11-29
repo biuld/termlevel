@@ -1,111 +1,27 @@
-import { cleanup, effect, signal, Text, token, untracked, View } from "nsh";
+import { cleanup, effect, signal, token, untracked, View } from "nsh";
 import { Button, DiffView, type DiffLayout } from "nsh/base";
 import { IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
-import { errorMessage, gitScopeLabel, gitStatusColor } from "../../shared/format";
-import { Icon } from "../../shared/icons";
+import { errorMessage } from "../../shared/format";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import type { GitTransport } from "../../git/git-types";
 import { scopedGit } from "../../git/scoped-git";
-import type { ChangesState } from "./ChangesSidebar";
 
 /** Right-aligned toolbar buttons rendered in DockArea's tab bar for a Diff tab. */
 export function ChangeDiffToolbar(props: {
   canOpenSource: () => boolean;
   onOpenSource: () => void;
-  preview?: boolean;
-  onPin?: () => void;
 }) {
   return <>
     <If when={props.canOpenSource()}>
       <IconButton icon="file" label="Open source file" testID="changes-open-file" tooltipPlacement="bottom" onPress={props.onOpenSource} />
     </If>
-    <If when={!!props.preview && !!props.onPin}>
-      <IconButton icon="pin" label="Pin diff tab" testID="diff-pin-tab" tooltipPlacement="bottom" onPress={props.onPin!} />
-    </If>
   </>;
 }
 
-/** Working-tree diff panel for the live preview Diff tab backed by ChangesState. */
-export function LiveChangeDiffPane(props: {
-  changes: () => ChangesState | null;
-  layout?: () => DiffLayout;
-}) {
-  return <View class="h-full min-h-0 flex-col">
-    <If when={!props.changes()}>
-      <View class="flex-1 items-center justify-center">
-        <Type role="body" tone="muted-foreground">Git is unavailable.</Type>
-      </View>
-    </If>
-    <Each of={props.changes() ? [props.changes()!] : []} key={(state) => state.instanceId}>{(state) => {
-      const s = state();
-      const layout = () => props.layout ? props.layout() : s.diffLayout();
-      return <View class="h-full min-h-0 flex-col">
-        <If when={!s.change()}>
-          <View class="flex-1 items-center justify-center gap-2 px-6">
-            <Icon name="gitBranch" size={18} />
-            <Type role="body" tone="muted-foreground">Select a changed file to inspect its diff.</Type>
-          </View>
-        </If>
-        <If when={!!s.change()}>
-          <View class="h-7 shrink-0 flex-row items-center gap-2 border-b border-border px-3">
-            <MaterialFileIcon path={s.change()!.path} size={14} />
-            <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
-              overflow="ellipsis-middle">{s.change()!.path}</Type>
-            <Text style={{
-              fontFamily: monoFont(), fontSize: token("text-caption"),
-              color: gitStatusColor(s.change()!.status),
-            }}>{s.change()!.status}</Text>
-            <If when={s.change()!.staged && s.change()!.unstaged && !s.change()!.untracked}>
-              <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
-                <Each of={["unstaged", "staged"] as const}>{(mode) =>
-                  <Button testID={`diff-scope-${mode()}`} accessibilityLabel={`${mode()} diff`}
-                    selected={s.scope() === mode()} onPress={() => s.scope.set(mode())}
-                    class="h-5 items-center justify-center rounded-(--radius-control) px-2 focus-visible:ring-2 ring-sidebar-ring"
-                    classList={{ "bg-sidebar": s.scope() === mode() }}>
-                    <Type role="caption" tone={s.scope() === mode() ? "foreground" : "muted-foreground"}>
-                      {mode() === "unstaged" ? "Unstaged" : "Staged"}
-                    </Type>
-                  </Button>}</Each>
-              </View>
-            </If>
-            <If when={!s.change()!.staged || !s.change()!.unstaged || s.change()!.untracked}>
-              <Type role="caption" tone="muted-foreground">{gitScopeLabel(s.change()!)}</Type>
-            </If>
-          </View>
-          <If when={!!s.patchError()}>
-            <View class="flex-1 items-center justify-center gap-2 px-6">
-              <Icon name="alert" size={18} color={token("destructive")} />
-              <Type role="body" tone="muted-foreground" class="text-center">{s.patchError()}</Type>
-            </View>
-          </If>
-          <If when={!s.patchError() && s.patchLoading() && !s.patch()}>
-            <View class="flex-1 items-center justify-center">
-              <Type role="body" tone="muted-foreground">Loading patch…</Type>
-            </View>
-          </If>
-          <If when={!s.patchError() && !s.patchLoading() && !s.patch()}>
-            <View class="flex-1 items-center justify-center">
-              <Type role="body" tone="muted-foreground">No text diff for this file.</Type>
-            </View>
-          </If>
-          <If when={!s.patchError() && !!s.patch()}>
-            <Each of={[`${s.selected() ?? ""}:${s.scope()}:${layout()}`]} key={(value) => value}>{() =>
-              <DiffView testID={`changes-diff-${layout()}`} patch={s.patch()} layout={layout()}
-                softWrap contextLines={3}
-                fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
-                class="min-h-0 flex-1" />
-            }</Each>
-          </If>
-        </If>
-      </View>;
-    }}</Each>
-  </View>;
-}
-
-/** Self-contained pinned diff tab for comparing a specific file alongside source or other diffs. */
-export function PinnedChangeDiffPane(props: {
+/** Self-contained working-tree diff tab for inspecting a changed file alongside source or other diffs. */
+export function ChangeDiffPane(props: {
   git?: GitTransport;
   repoRoot: string;
   path: string;
@@ -134,7 +50,7 @@ export function PinnedChangeDiffPane(props: {
     const currentMode = mode();
     const tick = props.refreshTick();
     const isActive = props.active();
-    // Skip periodic background refreshes for inactive pinned diff tabs; catch up once activated.
+    // Skip periodic background refreshes for inactive diff tabs; catch up once activated.
     if (!isActive && loadedKey !== "") return;
     const nextKey = `${currentMode}:${tick}`;
     if (nextKey === loadedKey) return;
@@ -194,7 +110,7 @@ export function PinnedChangeDiffPane(props: {
     </If>
     <If when={!error() && !!patch()}>
       <Each of={[`${props.path}:${mode()}:${props.layout()}`]} key={(v) => v}>{() =>
-        <DiffView patch={patch()} layout={props.layout()} softWrap contextLines={3}
+        <DiffView testID={`changes-diff-${props.layout()}`} patch={patch()} layout={props.layout()} softWrap contextLines={3}
           fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
           class="min-h-0 flex-1" />
       }</Each>

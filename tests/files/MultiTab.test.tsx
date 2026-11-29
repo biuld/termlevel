@@ -55,3 +55,111 @@ test("multi-tab Files keeps edits across tabs, guards individual and multi-dirty
     expect(app.texts().join(" ")).toContain("save:notes.txt:B notes");
   } finally { app.dispose(); }
 });
+
+test("editor tab menu supports Close tabs to the left, Close tabs to the right, and Close all tabs with dirty guards and split scoping", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    // Open four tabs in order: readme.md, notes.txt, page.html, drawing.svg.
+    for (const id of ["file-readme-md", "file-notes-txt", "file-page-html", "file-drawing-svg"]) {
+      await app.press(`id:${id}`);
+    }
+    await app.waitFor("id:editor-tab-drawing-svg");
+
+    // Leftmost tab disables "Close tabs to the left"; rightmost tab disables "Close tabs to the right".
+    await app.rightClick("id:editor-tab-readme-md");
+    expect(app.menu()?.find((item) => item.label === "Close tabs to the left")?.disabled).toBe(true);
+    expect(app.menu()?.find((item) => item.label === "Close tabs to the right")?.disabled).toBe(false);
+    expect(app.menu()?.find((item) => item.label === "Close all tabs")?.disabled).toBe(false);
+    await app.closeMenu();
+
+    await app.rightClick("id:editor-tab-drawing-svg");
+    expect(app.menu()?.find((item) => item.label === "Close tabs to the left")?.disabled).toBe(false);
+    expect(app.menu()?.find((item) => item.label === "Close tabs to the right")?.disabled).toBe(true);
+    await app.closeMenu();
+
+    // Dirty notes.txt, then Close tabs to the left of page.html: readme.md closes immediately, notes.txt prompts.
+    await app.press("id:editor-tab-notes-txt");
+    await app.waitFor("id:files-editor");
+    await app.type("id:files-editor", "edited ");
+    await app.waitFor("id:editor-tab-dirty-notes-txt");
+
+    await app.rightClick("id:editor-tab-page-html");
+    await app.chooseMenuItem("Close tabs to the left");
+    await app.waitFor("text:Save changes to notes.txt?");
+    expect(app.shows("id:editor-tab-readme-md")).toBe(false);
+    expect(app.shows("id:editor-tab-notes-txt")).toBe(true);
+    await app.press("id:files-discard");
+    await app.waitUntil(() => !app.shows("id:editor-tab-notes-txt"));
+    expect(app.shows("id:editor-tab-page-html")).toBe(true);
+    expect(app.shows("id:editor-tab-drawing-svg")).toBe(true);
+
+    // Open diagram.mmd, then Close tabs to the right of page.html.
+    await app.press("id:file-diagram-mmd");
+    await app.waitFor("id:editor-tab-diagram-mmd");
+    await app.rightClick("id:editor-tab-page-html");
+    await app.chooseMenuItem("Close tabs to the right");
+    await app.waitUntil(() => !app.shows("id:editor-tab-drawing-svg") && !app.shows("id:editor-tab-diagram-mmd"));
+    expect(app.shows("id:editor-tab-page-html")).toBe(true);
+
+    // Split notes.txt to the right, open readme.md beside it; Close all tabs in the right pane preserves left pane.
+    await app.press("id:file-notes-txt");
+    await app.waitFor("id:editor-tab-notes-txt");
+    await app.rightClick("id:editor-tab-notes-txt");
+    await app.chooseMenuItem("Split right");
+    await app.press("id:file-readme-md");
+    await app.waitFor("id:editor-tab-readme-md");
+
+    await app.rightClick("id:editor-tab-notes-txt");
+    expect(app.menu()?.find((item) => item.label === "Close tabs to the left")?.disabled).toBe(true);
+    expect(app.menu()?.find((item) => item.label === "Close tabs to the right")?.disabled).toBe(false);
+    await app.chooseMenuItem("Close all tabs");
+    await app.waitUntil(() => !app.shows("id:editor-tab-notes-txt") && !app.shows("id:editor-tab-readme-md"));
+    expect(app.shows("id:editor-tab-page-html")).toBe(true);
+
+    // Close all tabs on the remaining pane empties the dock.
+    await app.rightClick("id:editor-tab-page-html");
+    await app.chooseMenuItem("Close all tabs");
+    await app.waitFor("text:Select a file to edit it.");
+    expect(app.shows("id:editor-tab-page-html")).toBe(false);
+  } finally { app.dispose(); }
+});
+
+test("pinning editor tabs keeps them grouped on the left and protects them from bulk close actions", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    for (const id of ["file-readme-md", "file-notes-txt", "file-page-html", "file-drawing-svg"]) {
+      await app.press(`id:${id}`);
+    }
+    await app.waitFor("id:editor-tab-drawing-svg");
+
+    // Pin page.html: moves to the leftmost position and shows the pin icon instead of close.
+    await app.rightClick("id:editor-tab-page-html");
+    await app.chooseMenuItem("Pin tab");
+    await app.waitFor("id:editor-tab-pinned-page-html");
+    expect(app.layout("id:editor-tab-page-html")!.x).toBeLessThan(app.layout("id:editor-tab-readme-md")!.x);
+
+    // Close tabs to the left of notes.txt closes readme.md but skips pinned page.html.
+    await app.rightClick("id:editor-tab-notes-txt");
+    await app.chooseMenuItem("Close tabs to the left");
+    await app.waitUntil(() => !app.shows("id:editor-tab-readme-md"));
+    expect(app.shows("id:editor-tab-page-html")).toBe(true);
+    expect(app.shows("id:editor-tab-notes-txt")).toBe(true);
+    expect(app.shows("id:editor-tab-drawing-svg")).toBe(true);
+
+    // Close all tabs closes every unpinned tab while keeping pinned page.html open.
+    await app.rightClick("id:editor-tab-notes-txt");
+    await app.chooseMenuItem("Close all tabs");
+    await app.waitUntil(() => !app.shows("id:editor-tab-notes-txt") && !app.shows("id:editor-tab-drawing-svg"));
+    expect(app.shows("id:editor-tab-page-html")).toBe(true);
+
+    // When only pinned tabs remain, Close all tabs is disabled, while Unpin tab / clicking the pin icon unpins it.
+    await app.rightClick("id:editor-tab-page-html");
+    expect(app.menu()?.find((item) => item.label === "Unpin tab")?.disabled).toBe(false);
+    expect(app.menu()?.find((item) => item.label === "Close all tabs")?.disabled).toBe(true);
+    await app.closeMenu();
+
+    await app.press("id:editor-tab-unpin-page-html");
+    await app.waitUntil(() => !app.shows("id:editor-tab-pinned-page-html"));
+    await app.waitFor("id:editor-tab-close-page-html");
+  } finally { app.dispose(); }
+});

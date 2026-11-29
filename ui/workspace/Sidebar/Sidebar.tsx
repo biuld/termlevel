@@ -1,6 +1,6 @@
 import { computed, effect, keymap, Scroll, Text, token, View, type Signal } from "nsh";
 import { Button } from "nsh/base";
-import { Hint, IconButton } from "../../shared/controls";
+import { createScrollTooltipHandler, dismissTooltipsOnScroll, Hint, IconButton } from "../../shared/controls";
 import { pathBasename } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
@@ -95,7 +95,8 @@ export function Sidebar(props: {
       </View>
     </If>
 
-    <Scroll class="min-h-0 flex-1" classList={{ "pt-1.5": props.expanded() }} scrollbar={false}>
+    <Scroll class="min-h-0 flex-1" classList={{ "pt-1.5": props.expanded() }} scrollbar={false}
+      onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}>
       <View testID="ungrouped-section" class="mb-2 pb-2" classList={{ "border-b border-sidebar-border": props.expanded() }}>
         <View class="relative justify-center" classList={{ "h-(--height-toolbar) border-b border-sidebar-border": !props.expanded() }}>
           <If when={store.workspaceKey() === ""}>
@@ -104,7 +105,7 @@ export function Sidebar(props: {
               style={{ pointerEvents: "none" }} />
           </If>
           <Button testID="workspace-ungrouped" accessibilityLabel="Open Ungrouped workspace" onPress={store.selectUngrouped}
-            tooltip={<Hint>Ungrouped</Hint>}
+            tooltip={!props.expanded() ? <Hint>Ungrouped</Hint> : undefined}
             class="h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-control) hover:bg-sidebar-accent focus-visible:ring-2 ring-sidebar-ring"
             classList={{ "mx-1": props.expanded(), "w-(--height-tab) self-center": !props.expanded() }}
             style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 9 : 0 }}>

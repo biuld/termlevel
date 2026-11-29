@@ -125,6 +125,8 @@ export function StandaloneEditor(props: {
       onLayoutPersist={(layout) => store.session.setDockLayout(STANDALONE_EDITOR_SCOPE, layout)}
       openTabs={openTabs}
       activePath={activePath}
+      pinnedTabs={() => store.session.pinnedTabsFor(STANDALONE_EDITOR_SCOPE)}
+      onTogglePinTab={(id) => store.session.togglePinnedTab(STANDALONE_EDITOR_SCOPE, id)}
       buffers={buffers}
       find={find}
       testPrefix="standalone"
@@ -140,7 +142,7 @@ export function StandaloneEditor(props: {
       onOpenTab={store.openEditorFile}
       onReorderTabs={(paths) => store.setStandaloneTabs(paths, activePath())}
       onRequestCloseTab={guard.requestCloseTab}
-      onRequestCloseOthers={(keep) => guard.requestCloseOthers(keep, openTabs())}
+      onRequestCloseTabs={guard.requestCloseTabs}
       onOpenWithDefaultApp={props.files.openWithDefaultAppAbsolute
         ? (path) => { void run("Could not open file", () => props.files.openWithDefaultAppAbsolute!(path)); }
         : undefined}

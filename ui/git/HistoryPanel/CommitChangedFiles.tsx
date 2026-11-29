@@ -1,6 +1,5 @@
 import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
 import { Tree, type TreeEntry } from "nsh/base";
-import { Hint } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { pathBasename, pathDirname, slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
@@ -93,8 +92,7 @@ export function CommitChangedFiles(props: {
       const leafFolder = pathBasename(entry.label, entry.label);
       return <View testID={`${prefix}-dir-${slugifyId(folderPath)}`}
         class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-        style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}
-        tooltip={<Hint>{folderPath}</Hint>}>
+        style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}>
         <Each of={guides}>{(level) =>
           <View class="absolute bottom-0 top-0 w-px bg-sidebar-border/60"
             style={{ left: 12 + level() * 12, pointerEvents: "none" }} />
@@ -113,7 +111,6 @@ export function CommitChangedFiles(props: {
     return <View testID={`${prefix}-${slug}`}
       class="group relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
       style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}
-      tooltip={<Hint>{file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}</Hint>}
       onContextMenu={(event) => props.onContextMenu?.(file, event)}>
       <Each of={guides}>{(level) =>
         <View class="absolute bottom-0 top-0 w-px bg-sidebar-border/60"
@@ -156,7 +153,6 @@ export function CommitChangedFiles(props: {
     return <View class="group w-full" onContextMenu={(event) => props.onContextMenu?.(file(), event)}>
       <View testID={`${prefix}-${slug()}`} role="button"
         accessibilityLabel={file().path} accessibilityState={{ selected: active() }}
-        tooltip={<Hint>{file().oldPath ? `${file().oldPath} → ${file().path}` : file().path}</Hint>}
         onPress={(event) => {
           props.onSelectFile(file().path);
           if (event.clickCount >= 2) props.onOpenDiff?.(file().path);

@@ -36,6 +36,7 @@ export function createSessionStore() {
 
   // Per-scope (`groupId` or `STANDALONE_EDITOR_SCOPE`) editor & DockArea session state.
   const previewModes = signal<Record<string, Readonly<Record<string, boolean>>>>({});
+  const pinnedTabs = signal<Record<string, readonly string[]>>({});
   const dockPreferences = signal<Record<string, DockPreferences>>({});
   const dockLayouts = new Map<string, DockAreaLayout>();
   const tabOrders = new Map<string, TabOrderState>();
@@ -94,9 +95,44 @@ export function createSessionStore() {
     return tabOrders.get(scope);
   }
 
+  function pinnedTabsFor(scope: string): readonly string[] {
+    return pinnedTabs()[scope] ?? [];
+  }
+
+  function togglePinnedTab(scope: string, id: string) {
+    pinnedTabs.update((all) => {
+      const current = all[scope] ?? [];
+      const next = current.includes(id)
+        ? current.filter((item) => item !== id)
+        : [...current, id];
+      if (next.length === 0) {
+        if (!(scope in all)) return all;
+        const copy = { ...all };
+        delete copy[scope];
+        return copy;
+      }
+      return { ...all, [scope]: next };
+    });
+  }
+
+  function prunePinnedTabs(scope: string, openTabs: readonly string[]) {
+    const existing = pinnedTabs()[scope];
+    if (!existing || existing.length === 0) return;
+    const openSet = new Set(openTabs);
+    const kept = existing.filter((id) => openSet.has(id));
+    if (kept.length === existing.length) return;
+    pinnedTabs.update((all) => {
+      const copy = { ...all };
+      if (kept.length > 0) copy[scope] = kept;
+      else delete copy[scope];
+      return copy;
+    });
+  }
+
   function setTabOrder(scope: string, state: TabOrderState) {
     tabOrders.set(scope, { ordered: [...state.ordered], activeVirtual: state.activeVirtual });
-    // Prune pinned diff mode overrides for tabs that have been closed.
+    prunePinnedTabs(scope, state.ordered);
+    // Prune diff mode overrides for tabs that have been closed.
     const existingModes = dockPreferences()[scope]?.pinnedDiffModes;
     if (!existingModes || Object.keys(existingModes).length === 0) return;
     const openSet = new Set(state.ordered);
@@ -164,6 +200,12 @@ export function createSessionStore() {
       delete copy[scope];
       return copy;
     });
+    pinnedTabs.update((all) => {
+      if (!(scope in all)) return all;
+      const copy = { ...all };
+      delete copy[scope];
+      return copy;
+    });
     dockPreferences.update((all) => {
       if (!(scope in all)) return all;
       const copy = { ...all };
@@ -178,6 +220,9 @@ export function createSessionStore() {
     previewModesFor,
     setPreviewMode,
     prunePreviewModes,
+    pinnedTabsFor,
+    togglePinnedTab,
+    prunePinnedTabs,
     dockLayoutFor,
     setDockLayout,
     tabOrderFor,

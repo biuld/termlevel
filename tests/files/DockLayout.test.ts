@@ -2,13 +2,14 @@ import { batch, effect, signal } from "nsh";
 import { expect, test } from "nsh/test";
 import type { DockAreaLayout } from "nsh/base";
 import { createBufferStore } from "../../ui/files/editor/buffer-store";
-import { DIFF_PREVIEW_TAB, HISTORY_TAB, pinnedDiffTabId } from "../../ui/files/editor/tabs";
+import { diffTabId, HISTORY_TAB } from "../../ui/files/editor/tabs";
 import { createEditorTabOrder } from "../../ui/files/FilesPanel/tab-order";
 import { createSessionStore } from "../../ui/state/session";
 import {
   closeGroup,
   groupsOf,
   languageLabel,
+  orderPinnedPanels,
   panelsOf,
   sameLayout,
   sameStringList,
@@ -268,27 +269,28 @@ test("createEditorTabOrder preserves interleaved real and virtual tab order acro
     },
   });
 
-  order.openVirtualTab(DIFF_PREVIEW_TAB);
-  expect(order.allOpenTabs()).toEqual(["a.ts", "b.ts", DIFF_PREVIEW_TAB]);
-  expect(order.activeTabId()).toBe(DIFF_PREVIEW_TAB);
+  const diffA = diffTabId("/repo", "a.ts");
+  order.openVirtualTab(diffA);
+  expect(order.allOpenTabs()).toEqual(["a.ts", "b.ts", diffA]);
+  expect(order.activeTabId()).toBe(diffA);
 
   // Drag virtual diff tab between a.ts and b.ts: interleaved position stays intact.
-  order.reorderTabs(["a.ts", DIFF_PREVIEW_TAB, "b.ts"]);
-  expect(order.allOpenTabs()).toEqual(["a.ts", DIFF_PREVIEW_TAB, "b.ts"]);
+  order.reorderTabs(["a.ts", diffA, "b.ts"]);
+  expect(order.allOpenTabs()).toEqual(["a.ts", diffA, "b.ts"]);
   // Real tab subsequence did not change order, so persistence is not churned.
   expect(reordered).toEqual([]);
 
   // Dragging b.ts before a.ts updates both unified order and real tab order.
-  order.reorderTabs(["b.ts", DIFF_PREVIEW_TAB, "a.ts"]);
-  expect(order.allOpenTabs()).toEqual(["b.ts", DIFF_PREVIEW_TAB, "a.ts"]);
+  order.reorderTabs(["b.ts", diffA, "a.ts"]);
+  expect(order.allOpenTabs()).toEqual(["b.ts", diffA, "a.ts"]);
   expect(reordered).toEqual([["b.ts", "a.ts"]]);
 
   // Adding a new real tab keeps existing interleaved positions intact.
   realTabs.set(["b.ts", "a.ts", "c.ts"]);
-  expect(order.allOpenTabs()).toEqual(["b.ts", DIFF_PREVIEW_TAB, "a.ts", "c.ts"]);
+  expect(order.allOpenTabs()).toEqual(["b.ts", diffA, "a.ts", "c.ts"]);
 
-  // Replacing a preview tab with a pinned tab keeps its exact slot.
-  order.replaceTab(DIFF_PREVIEW_TAB, HISTORY_TAB);
+  // Replacing one virtual tab with another keeps its exact slot.
+  order.replaceTab(diffA, HISTORY_TAB);
   expect(order.allOpenTabs()).toEqual(["b.ts", HISTORY_TAB, "a.ts", "c.ts"]);
   expect(order.activeTabId()).toBe(HISTORY_TAB);
 
@@ -377,7 +379,8 @@ test("createBufferStore preserves previewMode across silent reloads, skips dirty
 
 test("createEditorTabOrder + SessionStore preserve virtual tabs, diff layout, and inspector state across switches and remounts", () => {
   const session = createSessionStore();
-  const pinnedA = pinnedDiffTabId("/repo-a", "src/a.ts");
+  const pinnedA = diffTabId("/repo-a", "src/a.ts");
+  const diffB = diffTabId("/repo-b", "pkg/b.ts");
 
   const scope = signal("group-a");
   const realByGroup: Record<string, string[]> = {
@@ -431,9 +434,9 @@ test("createEditorTabOrder + SessionStore preserve virtual tabs, diff layout, an
   expect(order1.allOpenTabs()).toEqual(["pkg/b.ts"]);
   expect(order1.activeTabId()).toBe("pkg/b.ts");
 
-  order1.openVirtualTab(DIFF_PREVIEW_TAB);
-  expect(order1.allOpenTabs()).toEqual(["pkg/b.ts", DIFF_PREVIEW_TAB]);
-  expect(order1.activeTabId()).toBe(DIFF_PREVIEW_TAB);
+  order1.openVirtualTab(diffB);
+  expect(order1.allOpenTabs()).toEqual(["pkg/b.ts", diffB]);
+  expect(order1.activeTabId()).toBe(diffB);
 
   // Switching back to group-a restores all virtual tabs, interleaved order, and active virtual tab.
   batch(() => {
@@ -469,5 +472,22 @@ test("createEditorTabOrder + SessionStore preserve virtual tabs, diff layout, an
   expect(session.tabOrderFor("group-a")).toBeUndefined();
   expect(session.treeWidth("group-a")).toBe(260);
   expect(session.historyInspectorOpen("group-a")).toBe(true);
-  expect(session.tabOrderFor("group-b")?.ordered).toEqual(["pkg/b.ts", DIFF_PREVIEW_TAB]);
+  expect(session.tabOrderFor("group-b")?.ordered).toEqual(["pkg/b.ts", diffB]);
+});
+
+test("orderPinnedPanels and syncLayout keep pinned tabs grouped on the left of each pane", () => {
+  const base: DockAreaLayout = { center: { type: "tabs", panels: ["a.ts", "b.ts", "c.ts", "d.ts"], activeIndex: 2 } };
+  const pinned = new Set(["c.ts"]);
+  const ordered = orderPinnedPanels(base, pinned);
+  expect(panelsOf(ordered)).toEqual(["c.ts", "a.ts", "b.ts", "d.ts"]);
+  expect(groupsOf(ordered.center)[0].activeIndex).toBe(0);
+
+  // Pinning a second tab groups it right after the first pinned tab.
+  pinned.add("d.ts");
+  const twoPinned = orderPinnedPanels(ordered, pinned);
+  expect(panelsOf(twoPinned)).toEqual(["c.ts", "d.ts", "a.ts", "b.ts"]);
+
+  // Opening a new tab while a pinned tab is active inserts after all pinned tabs.
+  const withNew = syncLayout(twoPinned, ["c.ts", "d.ts", "a.ts", "b.ts", "e.ts"], "e.ts", "c.ts", pinned);
+  expect(panelsOf(withNew)).toEqual(["c.ts", "d.ts", "e.ts", "a.ts", "b.ts"]);
 });

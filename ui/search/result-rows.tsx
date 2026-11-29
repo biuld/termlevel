@@ -70,7 +70,7 @@ export function TerminalResultRow(props: {
     .filter(Boolean);
   return <ResultButton testID={`search-terminal-${props.hit.id}`} open={props.open} active={props.active}
     label={summary().join(", ")}
-    tooltip={runtime() ? <View class="max-w-80"><Hint lines={1}>{runtime()}</Hint></View> : undefined}>
+    tooltip={runtime() ? <Hint lines={1} class="max-w-80">{runtime()}</Hint> : undefined}>
     <ResultIconTile>
       <TerminalStatusIcon status={status()} group={props.hit.groupColor} pinned={props.hit.pinned}
         neutralColor={token("search-icon")} indicator={props.indicator} />

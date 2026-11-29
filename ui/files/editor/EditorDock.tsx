@@ -9,7 +9,7 @@ import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import { FilePreview, previewKind } from "../FilePreview";
 import type { BufferEntry, BufferStore } from "./buffer-store";
-import { closeGroup, groupsOf, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topRightGroup } from "./dock-layout";
+import { closeGroup, groupsOf, orderPinnedPanels, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topRightGroup } from "./dock-layout";
 import { EditorFindBar, type EditorFindState } from "./EditorFindBar";
 import { isVirtualTab } from "./tabs";
 
@@ -19,7 +19,6 @@ export interface CustomTabInfo {
   tooltip?: string;
   icon?: IconName;
   filePath?: string;
-  preview?: boolean;
   testID?: string;
 }
 
@@ -27,7 +26,6 @@ export interface CustomTabAdapter {
   describe(id: string): CustomTabInfo | null;
   renderToolbar?(id: string): JSX.Element | null;
   renderPanel(id: string): JSX.Element | null;
-  onPinTab?(id: string): void;
   renderFileToolbarExtra?(path: string): JSX.Element | null;
 }
 
@@ -37,6 +35,8 @@ export interface EditorDockProps {
   onLayoutPersist?: (layout: DockAreaLayout) => void;
   openTabs: () => readonly string[];
   activePath: () => string | null;
+  pinnedTabs?: () => readonly string[];
+  onTogglePinTab?: (id: string) => void;
   buffers: BufferStore;
   find: EditorFindState;
   testPrefix: "files" | "standalone";
@@ -49,6 +49,7 @@ export interface EditorDockProps {
   onOpenTab?: (path: string) => void;
   onReorderTabs?: (ids: string[]) => void;
   onRequestCloseTab: (id: string) => void;
+  onRequestCloseTabs?: (ids: string[]) => void;
   onRequestCloseOthers?: (keepId: string) => void;
   onOpenWithDefaultApp?: (path: string) => void;
   onRevealInFiles?: (path: string) => void;
@@ -61,8 +62,14 @@ function canTogglePreview(path: string, entry: BufferEntry | undefined): boolean
   return ["markdown", "html", "mermaid"].includes(previewKind(path)) || path.toLowerCase().endsWith(".svg");
 }
 
-function TabCloseMark(props: { dirty: boolean; slug: string }) {
-  return <If when={props.dirty} else={<Icon name="close" size={11} color={token("muted-foreground")} />}>
+function TabCloseMark(props: { dirty: boolean; pinned: boolean; active: boolean; slug: string }) {
+  return <If when={props.dirty} else={
+    <If when={props.pinned} else={<Icon name="close" size={11} color={token("muted-foreground")} />}>
+      <View testID={`editor-tab-pinned-${props.slug}`} class="items-center justify-center">
+        <Icon name="pin" size={11} color={token(props.active ? "primary" : "muted-foreground")} />
+      </View>
+    </If>
+  }>
     <View testID={`editor-tab-dirty-${props.slug}`} class="h-2 w-2 rounded-full bg-notification-warning" />
   </If>;
 }
@@ -115,8 +122,11 @@ function MountedEditor(props: {
 export function EditorDock(props: EditorDockProps) {
   const emptyLayout = (): DockAreaLayout => ({ center: { type: "tabs", panels: [] } });
   const layout = signal<DockAreaLayout>(props.initialLayout?.() ?? emptyLayout());
+  const localPinned = signal<readonly string[]>([]);
   let seenScope = props.scopeKey?.() ?? "";
   let near: string | null = null;
+
+  const pinnedSet = computed(() => new Set(props.pinnedTabs ? props.pinnedTabs() : localPinned()));
 
   const commitLayout = (next: DockAreaLayout) => {
     layout.set(next);
@@ -131,18 +141,40 @@ export function EditorDock(props: EditorDockProps) {
     const scope = props.scopeKey?.() ?? "";
     const keys = props.openTabs();
     const active = props.activePath();
+    const pinned = pinnedSet();
     untracked(() => {
       let base = layout();
       if (scope !== seenScope) {
         seenScope = scope;
         near = null;
+        if (!props.pinnedTabs) localPinned.set([]);
         base = props.initialLayout?.() ?? emptyLayout();
+      } else if (!props.pinnedTabs) {
+        const keySet = new Set(keys);
+        const kept = localPinned().filter((id) => keySet.has(id));
+        if (kept.length !== localPinned().length) localPinned.set(kept);
       }
-      const next = syncLayout(base, keys, active, near);
+      const next = syncLayout(base, keys, active, near, pinned);
       near = active;
       if (!sameLayout(next, layout())) commitLayout(next);
     });
   });
+
+  function togglePin(id: string) {
+    const nextPinned = new Set(pinnedSet());
+    if (nextPinned.has(id)) nextPinned.delete(id);
+    else nextPinned.add(id);
+    if (props.onTogglePinTab) {
+      props.onTogglePinTab(id);
+    } else {
+      localPinned.set([...nextPinned]);
+    }
+    const next = orderPinnedPanels(layout(), nextPinned);
+    if (!sameLayout(next, layout())) {
+      commitLayout(next);
+      props.onReorderTabs?.(panelsOf(next));
+    }
+  }
 
   function applySplit(panel: string, axis: "horizontal" | "vertical") {
     const next = splitPane(layout(), panel, axis);
@@ -153,7 +185,7 @@ export function EditorDock(props: EditorDockProps) {
   }
 
   function applyCloseGroup(panel: string) {
-    const next = closeGroup(layout(), panel);
+    const next = closeGroup(layout(), panel, pinnedSet());
     if (!next) return;
     commitLayout(next);
     props.onSelectTab(panel);
@@ -162,16 +194,27 @@ export function EditorDock(props: EditorDockProps) {
 
   function openTabMenu(id: string, at?: { x: number; y: number }) {
     const group = groupsOf(layout().center).find((g) => g.panels.includes(id));
-    const canSplit = (group?.panels.length ?? 0) >= 2;
+    const panels = group?.panels ?? props.openTabs();
+    const pinned = pinnedSet();
+    const isPinned = pinned.has(id);
+    const index = panels.indexOf(id);
+    const leftTabs = (index > 0 ? panels.slice(0, index) : []).filter((panel) => !pinned.has(panel));
+    const rightTabs = (index >= 0 && index < panels.length - 1 ? panels.slice(index + 1) : []).filter((panel) => !pinned.has(panel));
+    const otherTabs = panels.filter((panel) => panel !== id && !pinned.has(panel));
+    const allTabs = panels.filter((panel) => !pinned.has(panel));
+    const canSplit = panels.length >= 2;
     const virtual = isVirtualTab(id);
-    const customInfo = virtual ? props.customTab?.describe(id) : null;
     const entry = virtual ? undefined : props.buffers.entry(id);
     void Menu.popup([
-      ...(customInfo?.preview && props.customTab?.onPinTab
-        ? [{ label: "Pin tab", onSelect: () => props.customTab!.onPinTab!(id) }]
-        : []),
+      { label: isPinned ? "Unpin tab" : "Pin tab", onSelect: () => togglePin(id) },
+      { type: "separator" as const },
       { label: "Close tab", onSelect: () => props.onRequestCloseTab(id) },
-      ...(props.onRequestCloseOthers && props.openTabs().length > 1
+      ...(props.onRequestCloseTabs ? [
+        { label: "Close other tabs", disabled: otherTabs.length === 0, onSelect: () => props.onRequestCloseTabs!(otherTabs) },
+        { label: "Close tabs to the left", disabled: leftTabs.length === 0, onSelect: () => props.onRequestCloseTabs!(leftTabs) },
+        { label: "Close tabs to the right", disabled: rightTabs.length === 0, onSelect: () => props.onRequestCloseTabs!(rightTabs) },
+        { label: "Close all tabs", disabled: allTabs.length === 0, onSelect: () => props.onRequestCloseTabs!(allTabs) },
+      ] : props.onRequestCloseOthers && otherTabs.length > 0
         ? [{ label: "Close other tabs", onSelect: () => props.onRequestCloseOthers!(id) }]
         : []),
       { type: "separator" as const },
@@ -203,6 +246,7 @@ export function EditorDock(props: EditorDockProps) {
       return { title: label.title, detail: label.detail, tooltip: id, filePath: id };
     });
     const isActive = computed(() => props.activePath() === id);
+    const isPinned = computed(() => pinnedSet().has(id));
     const entry = computed(() => virtual ? undefined : props.buffers.entry(id));
     const isDirty = computed(() => !!entry()?.dirty());
 
@@ -211,12 +255,9 @@ export function EditorDock(props: EditorDockProps) {
       accessibilityLabel={info().tooltip ?? info().title}
       tooltip={<Hint placement="bottom">{info().tooltip ?? info().title}</Hint>}
       class="group h-[35px] flex-row items-center gap-1.5 pl-3 pr-1.5"
-      onPress={(event) => {
-        props.onSelectTab(id);
-        if (event.clickCount >= 2 && info().preview) props.customTab?.onPinTab?.(id);
-      }}
+      onPress={() => props.onSelectTab(id)}
       onMouseUp={(event: MouseEvent) => {
-        if (event.button === "middle") props.onRequestCloseTab(id);
+        if (event.button === "middle" && !isPinned()) props.onRequestCloseTab(id);
       }}
       onContextMenu={(event: ContextMenuEvent) => openTabMenu(id, event.pagePosition)}>
       <If when={!!info().filePath}>
@@ -229,7 +270,6 @@ export function EditorDock(props: EditorDockProps) {
         style={{
           color: token(isActive() ? "foreground" : "muted-foreground"),
           fontWeight: isActive() ? "500" : "400",
-          fontStyle: info().preview ? "italic" : "normal",
           numberOfLines: 1,
         }}>{info().title}</Text>
       <If when={!!info().detail}>
@@ -237,10 +277,14 @@ export function EditorDock(props: EditorDockProps) {
           {info().detail}
         </Text>
       </If>
-      <View testID={`editor-tab-close-${slug}`} role="button" accessibilityLabel={`Close ${info().title}`}
+      <View testID={isPinned() ? `editor-tab-unpin-${slug}` : `editor-tab-close-${slug}`} role="button"
+        accessibilityLabel={isPinned() ? `Unpin ${info().title}` : `Close ${info().title}`}
         class="ml-0.5 h-5 w-5 items-center justify-center rounded-(--radius-control) hover:bg-control-hover"
-        onPress={() => props.onRequestCloseTab(id)}>
-        <TabCloseMark dirty={isDirty()} slug={slug} />
+        onPress={() => {
+          if (isPinned()) togglePin(id);
+          else props.onRequestCloseTab(id);
+        }}>
+        <TabCloseMark dirty={isDirty()} pinned={isPinned()} active={isActive()} slug={slug} />
       </View>
     </View>;
   }
@@ -384,7 +428,8 @@ export function EditorDock(props: EditorDockProps) {
       <DockArea testID="editor-dock" class="min-h-0 flex-1 bg-terminal-background"
         compact={false}
         layout={layout()}
-        onLayoutChange={({ layout: next }) => {
+        onLayoutChange={({ layout: rawNext }) => {
+          const next = orderPinnedPanels(rawNext, pinnedSet());
           commitLayout(next);
           const nextPanels = panelsOf(next);
           if (!sameStringList(nextPanels, props.openTabs())) {

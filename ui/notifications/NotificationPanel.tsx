@@ -1,6 +1,6 @@
 import { computed, Overlay, Scroll, signal, token, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { DialogKeys, IconButton, overlaySurfaceClass } from "../shared/controls";
+import { createScrollTooltipHandler, DialogKeys, dismissTooltipsOnScroll, IconButton, overlaySurfaceClass } from "../shared/controls";
 import { Type } from "../shared/type";
 import { NotificationRow } from "./NotificationRow";
 import { Icon } from "../shared/icons";
@@ -101,7 +101,9 @@ export function NotificationPanel(props: {
       </View>
     </If>
     <If when={props.entries.length > 0}>
-      <Scroll testID="notifications-history" scrollbar={true} style={{ height: Math.min(contentHeight(), token("height-notifications-max"), Math.max(64, props.windowHeight - token("height-titlebar") - token("height-toolbar") - token("height-notifications-footer") - 2 * token("gap-pane") - 2)) }}>
+      <Scroll testID="notifications-history" scrollbar={true}
+        onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}
+        style={{ height: Math.min(contentHeight(), token("height-notifications-max"), Math.max(64, props.windowHeight - token("height-titlebar") - token("height-toolbar") - token("height-notifications-footer") - 2 * token("gap-pane") - 2)) }}>
         <View>
           <Each of={props.entries} key={entry => entry.id}>{(entry) =>
             <View testID={`notification-${entry().id}`} class="border-b border-border"

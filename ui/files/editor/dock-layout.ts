@@ -100,17 +100,38 @@ function parentOf(node: DockNode, child: DockNode): DockSplitNode | undefined {
   return undefined;
 }
 
+/** Keeps pinned tabs grouped at the left of each tab group while preserving relative order. */
+export function orderPinnedPanels(layout: DockAreaLayout, pinned: ReadonlySet<string>): DockAreaLayout {
+  if (pinned.size === 0) return layout;
+  const center = mapGroups(layout.center, (group) => {
+    const pinnedList: string[] = [];
+    const unpinnedList: string[] = [];
+    for (const panel of group.panels) {
+      if (pinned.has(panel)) pinnedList.push(panel);
+      else unpinnedList.push(panel);
+    }
+    if (pinnedList.length === 0 || unpinnedList.length === 0) return group;
+    const panels = [...pinnedList, ...unpinnedList];
+    if (sameStringList(panels, group.panels)) return group;
+    const shown = group.panels[group.activeIndex ?? 0];
+    const activeIndex = shown !== undefined ? Math.max(0, panels.indexOf(shown)) : 0;
+    return { ...group, panels, activeIndex };
+  });
+  return { ...layout, center };
+}
+
 /**
  * Synchronizes a controlled `DockAreaLayout` with the open tab keys and active
  * tab. Closed tabs are pruned and empty splits collapse; new tabs open in the
- * group of `near` (right after it) or the first group; the active tab becomes
- * displayed in its group.
+ * group of `near` (right after it, never before pinned tabs) or the first group;
+ * the active tab becomes displayed in its group.
  */
 export function syncLayout(
   layout: DockAreaLayout,
   keys: readonly string[],
   active: string | null,
   near?: string | null,
+  pinned?: ReadonlySet<string>,
 ): DockAreaLayout {
   const keep = new Set(keys);
   let center: DockNode = dropEmpty(prune(layout.center, keep)) ?? { type: "tabs", panels: [] };
@@ -140,7 +161,8 @@ export function syncLayout(
       return at >= 0 && at !== (group.activeIndex ?? 0) ? { ...group, activeIndex: at } : group;
     });
   }
-  return { ...layout, center };
+  const next = { ...layout, center };
+  return pinned && pinned.size > 0 ? orderPinnedPanels(next, pinned) : next;
 }
 
 /** Moves `panel` out of its tab group into a new sibling group on `axis`. */
@@ -165,7 +187,7 @@ export function splitPane(layout: DockAreaLayout, panel: string, axis: "horizont
 }
 
 /** Merges the tab group holding `panel` into its neighbor group. */
-export function closeGroup(layout: DockAreaLayout, panel: string): DockAreaLayout | null {
+export function closeGroup(layout: DockAreaLayout, panel: string, pinned?: ReadonlySet<string>): DockAreaLayout | null {
   const all = groupsOf(layout.center).filter((group) => group.panels.length > 0);
   const at = all.findIndex((group) => group.panels.includes(panel));
   if (at < 0 || all.length < 2) return null;
@@ -177,7 +199,8 @@ export function closeGroup(layout: DockAreaLayout, panel: string): DockAreaLayou
     target,
     { ...target, panels: merged, activeIndex: merged.indexOf(panel) },
   );
-  return { ...layout, center: dropEmpty(next) ?? { type: "tabs", panels: merged, activeIndex: merged.indexOf(panel) } };
+  const result = { ...layout, center: dropEmpty(next) ?? { type: "tabs", panels: merged, activeIndex: merged.indexOf(panel) } };
+  return pinned && pinned.size > 0 ? orderPinnedPanels(result, pinned) : result;
 }
 
 /** The group at the top-right corner of the layout (for shared right-side actions). */

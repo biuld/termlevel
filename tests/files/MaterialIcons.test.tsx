@@ -99,7 +99,7 @@ test("Files tree, Editor tabs, Changes, and Commit files render Material icons",
     await app.waitFor("id:change-file-src-app-ts");
     expect(app.shows("label:material-icon:typescript")).toBe(true);
     await app.press("id:change-file-src-app-ts");
-    await app.waitFor("id:editor-tab-diff-preview");
+    await app.waitFor("id:editor-tab-diff-src-app-ts");
     expect(app.count("label:material-icon:typescript")).toBeGreaterThanOrEqual(2);
 
     // History commit inspector renders Material icons in Changed files tree and flat views.

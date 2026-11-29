@@ -6,10 +6,9 @@ import { errorMessage } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import type { GitCommitDetail, GitTransport } from "../../git/git-types";
+import { scopedGit } from "../../git/scoped-git";
 import { fileLineStats, patchForFile, statusColor } from "../../git/HistoryPanel/common";
 import { LineDelta } from "../../git/HistoryPanel/CommitChangedFiles";
-import { scopedGit } from "../../git/scoped-git";
-import type { HistoryController } from "./HistorySidebar";
 
 /** Right-aligned toolbar buttons rendered in DockArea's tab bar for a Commit Diff tab. */
 export function CommitDetailToolbar(props: {
@@ -17,8 +16,6 @@ export function CommitDetailToolbar(props: {
   onOpenFile: () => void;
   canExport?: () => boolean;
   onExport?: () => void;
-  preview?: boolean;
-  onPin?: () => void;
 }) {
   return <>
     <If when={props.canOpenFile()}>
@@ -28,72 +25,7 @@ export function CommitDetailToolbar(props: {
       <IconButton icon="export" label="Export commit patch" testID="commit-tab-export" tooltipPlacement="bottom"
         disabled={props.canExport ? !props.canExport() : false} onPress={props.onExport!} />
     </If>
-    <If when={!!props.preview && !!props.onPin}>
-      <IconButton icon="pin" label="Pin commit diff tab" testID="commit-pin-tab" tooltipPlacement="bottom" onPress={props.onPin!} />
-    </If>
   </>;
-}
-
-/** Full-width Commit File Diff viewer rendered in DockArea for the active History commit + file. */
-export function LiveCommitDetailPane(props: {
-  history: () => HistoryController | null;
-  layout: () => DiffLayout;
-}) {
-  return <View class="h-full min-h-0 flex-col bg-terminal-background">
-    <If when={!props.history()}>
-      <View class="flex-1 items-center justify-center">
-        <Type role="body" tone="muted-foreground">Git is unavailable.</Type>
-      </View>
-    </If>
-    <Each of={props.history() ? [props.history()!] : []} key={(ctrl) => ctrl.instanceId}>{(ctrl) => {
-      const { detail, selectedFile, selectedPatch, selectedFileInfo, selectedFileStats, detailLoading } = ctrl().state;
-      return <View class="h-full min-h-0 flex-col">
-        <If when={!detail() && detailLoading()}>
-          <View class="flex-1 items-center justify-center">
-            <Type role="body" tone="muted-foreground">Loading commit diff…</Type>
-          </View>
-        </If>
-        <If when={!detail() && !detailLoading()}>
-          <View class="flex-1 items-center justify-center gap-2 px-6">
-            <Icon name="gitCommit" size={18} />
-            <Type role="body" tone="muted-foreground">Select a changed file in History to inspect its diff.</Type>
-          </View>
-        </If>
-        <If when={detail()}>{(item) =>
-          <View class="h-full min-h-0 flex-col">
-            <View class="h-7 shrink-0 flex-row items-center gap-2 border-b border-border px-3">
-              <Icon name="gitCommit" size={12} color={token("icon")} />
-              <Type role="mono" family="mono" tone="subtle-foreground" class="shrink-0">{item().commit.short}</Type>
-              <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
-                overflow="ellipsis-middle">{selectedFile() ?? item().commit.subject}</Type>
-              <If when={!!selectedFileStats()}>
-                <LineDelta additions={selectedFileStats()!.additions} deletions={selectedFileStats()!.deletions} binary={selectedFileStats()!.binary} />
-              </If>
-              <If when={!!selectedFileInfo()}>
-                <Text style={{
-                  fontFamily: monoFont(), fontSize: token("text-caption"),
-                  color: statusColor(selectedFileInfo()!.status),
-                }}>{selectedFileInfo()!.status}</Text>
-              </If>
-            </View>
-            <If when={!!selectedPatch()}>
-              <Each of={[`${item().commit.oid}:${selectedFile() ?? ""}:${props.layout()}`]} key={(v) => v}>{() =>
-                <DiffView testID={`commit-diff-${props.layout()}`} patch={selectedPatch()} layout={props.layout()}
-                  softWrap contextLines={3}
-                  fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
-                  class="min-h-0 flex-1" />
-              }</Each>
-            </If>
-            <If when={!selectedPatch()}>
-              <View class="flex-1 items-center justify-center px-6">
-                <Type role="body" tone="muted-foreground">No text diff for this file.</Type>
-              </View>
-            </If>
-          </View>
-        }</If>
-      </View>;
-    }}</Each>
-  </View>;
 }
 
 const COMMIT_DETAIL_CACHE_CAP = 16;
@@ -119,8 +51,8 @@ function loadCachedCommit(git: GitTransport, repoRoot: string, oid: string): Pro
   return pending;
 }
 
-/** Self-contained pinned commit file diff tab so multiple commit diffs can be compared side by side. */
-export function PinnedCommitDetailPane(props: {
+/** Self-contained commit file diff tab so multiple commit diffs can be compared side by side. */
+export function CommitDetailPane(props: {
   git?: GitTransport;
   repoRoot: string;
   oid: string;
@@ -195,7 +127,7 @@ export function PinnedCommitDetailPane(props: {
         </View>
         <If when={!!patch()}>
           <Each of={[`${item().commit.oid}:${targetPath() ?? ""}:${props.layout()}`]} key={(v) => v}>{() =>
-            <DiffView patch={patch()} layout={props.layout()} softWrap contextLines={3}
+            <DiffView testID={`commit-diff-${props.layout()}`} patch={patch()} layout={props.layout()} softWrap contextLines={3}
               fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
               class="min-h-0 flex-1" />
           }</Each>

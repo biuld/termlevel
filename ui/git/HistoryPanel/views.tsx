@@ -1,14 +1,14 @@
 import { Canvas, Clipboard, List, token, View } from "nsh";
 import { Button, type TreeEntry } from "nsh/base";
 import { Menu } from "nsh/desktop";
-import { Action, Hint, IconButton } from "../../shared/controls";
+import { Action, createScrollTooltipHandler, dismissTooltipsOnScroll, Hint, IconButton } from "../../shared/controls";
 import { slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 
 import type { GraphRow } from "../commit-graph";
 import type { GitWorktree } from "../git-types";
-import { COMPACT_ROW_HEIGHT, ROW_HEIGHT, pathName, formatDate, drawGraph, RefChip, RefHint } from "./common";
+import { COMPACT_ROW_HEIGHT, ROW_HEIGHT, pathName, formatDate, drawGraph, RefChip } from "./common";
 import type { HistoryState } from "./state";
 import type { HistoryData } from "./data";
 import type { HistoryActions } from "./actions";
@@ -38,8 +38,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
         : "folder";
       return <View testID={`history-folder-${slugifyId(entry.id)}`}
         class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-        style={{ paddingLeft: 8 + visualDepth * 14, paddingRight: 8 }}
-        tooltip={!isSection ? <RefHint label={entry.label} /> : undefined}>
+        style={{ paddingLeft: 8 + visualDepth * 14, paddingRight: 8 }}>
         <Each of={guides}>{(level) =>
           <View class="absolute bottom-0 top-0 w-px bg-sidebar-border/60"
             style={{ left: 12 + level() * 14, pointerEvents: "none" }} />
@@ -106,7 +105,6 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
     return <View testID={`history-branch-${slugifyId(fullName)}`}
       class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
       style={{ paddingLeft: 8 + visualDepth * 14, paddingRight: 8 }}
-      tooltip={<RefHint label={branch()?.fullName ?? entry.label} />}
       onContextMenu={(event) => openBranchMenu(event.pagePosition)}>
       <Each of={guides}>{(level) =>
         <View class="absolute bottom-0 top-0 w-px bg-sidebar-border/60"
@@ -318,6 +316,8 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
           class="min-h-0 flex-1" each={visibleGraph().rows} keyExtractor={row => row.commit.oid}
           estimatedItemSize={rowHeight()}
           initialScrollIndex={Math.min(Math.floor(scrollOffset() / rowHeight()), Math.max(0, visibleGraph().rows.length - 1))}
+          onWheel={dismissTooltipsOnScroll}
+          onScroll={createScrollTooltipHandler()}
           onScrollEnd={({ offset }) => scrollOffset.set(Math.max(0, offset.y))}
           footer={() => <View>
             <If when={hasMore()}>

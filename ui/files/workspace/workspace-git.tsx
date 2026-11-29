@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, signal, token, untracked, View } from "nsh";
 import { IconButton } from "../../shared/controls";
-import { gitScopeLabel, gitStatusColor, pathBasename, slugifyId } from "../../shared/format";
+import { pathBasename, slugifyId } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
 import { createChangesState } from "../../git/changes-state";
 import type { GitTransport } from "../../git/git-types";
@@ -8,22 +8,20 @@ import { openChangeInFiles, openRepoFileInFiles } from "../../git/open-in-files"
 import type { Workspace } from "../../workspace/state";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import {
-  COMMIT_PREVIEW_TAB,
-  DIFF_PREVIEW_TAB,
+  commitTabId,
+  diffTabId,
   HISTORY_TAB,
   isCommitTab,
   isDiffTab,
   isHistoryTab,
-  parsePinnedCommitTab,
-  parsePinnedDiffTab,
-  pinnedCommitTabId,
-  pinnedDiffTabId,
+  parseCommitTab,
+  parseDiffTab,
   type CustomStatusInfo,
   type CustomTabAdapter,
 } from "../editor";
-import { ChangeDiffToolbar, LiveChangeDiffPane, PinnedChangeDiffPane } from "./ChangeDiffPane";
+import { ChangeDiffPane, ChangeDiffToolbar } from "./ChangeDiffPane";
 import { ChangesSidebar, type ChangesState } from "./ChangesSidebar";
-import { CommitDetailToolbar, LiveCommitDetailPane, PinnedCommitDetailPane } from "./CommitDetailPane";
+import { CommitDetailPane, CommitDetailToolbar } from "./CommitDetailPane";
 import { createGroupGitContext, type GroupGitContext } from "./git-context";
 import { createHistoryController, HistorySidebar, type HistoryController } from "./HistorySidebar";
 import { HistoryTabPane, HistoryTabToolbar } from "./HistoryTabPane";
@@ -43,7 +41,6 @@ export function createWorkspaceGitBridge(input: {
   virtualTabs: () => readonly string[];
   activeTabId: () => string | null;
   openVirtualTab: (id: string) => void;
-  replaceTab: (fromId: string, toId: string) => void;
   fileHasGitChange: (relativePath: string) => boolean;
   gitRepoPrefix: () => string | null;
   gitRepoRoot: () => string | null;
@@ -170,24 +167,18 @@ export function createWorkspaceGitBridge(input: {
   });
 
   const openHistoryTab = () => input.openVirtualTab(HISTORY_TAB);
-  const openDiffPreview = () => input.openVirtualTab(DIFF_PREVIEW_TAB);
-  const openCommitDiffPreview = () => input.openVirtualTab(COMMIT_PREVIEW_TAB);
 
-  function pinTab(id: string) {
-    if (id === DIFF_PREVIEW_TAB) {
-      const s = changesState();
-      const root = s?.status()?.root ?? gitCtx()?.selected();
-      const path = s?.change()?.path;
-      if (root && path) input.replaceTab(id, pinnedDiffTabId(root, path));
-      return;
-    }
-    if (id === COMMIT_PREVIEW_TAB) {
-      const h = historyCtrl();
-      const root = h?.state.status()?.root ?? gitCtx()?.selected();
-      const oid = h?.state.selectedOid();
-      const path = h?.state.selectedFile() ?? undefined;
-      if (root && oid) input.replaceTab(id, pinnedCommitTabId(root, oid, path));
-    }
+  function openDiffTab(path: string, explicitRoot?: string | null) {
+    const root = explicitRoot ?? changesState()?.status()?.root ?? gitCtx()?.selected() ?? input.gitRepoRoot();
+    if (root) input.openVirtualTab(diffTabId(root, path));
+  }
+
+  function openCommitDiffTab(path?: string) {
+    const h = historyCtrl();
+    const root = h?.state.status()?.root ?? gitCtx()?.selected();
+    const oid = h?.state.selectedOid();
+    const targetPath = path ?? h?.state.selectedFile() ?? undefined;
+    if (root && oid) input.openVirtualTab(commitTabId(root, oid, targetPath));
   }
 
   function openDiffForRelativeFile(relativePath: string) {
@@ -195,13 +186,8 @@ export function createWorkspaceGitBridge(input: {
     const prefix = input.gitRepoPrefix();
     const gitPath = prefix ? `${prefix}/${relativePath}` : relativePath;
     const entryKey = `file:${gitPath}`;
-    if (s && s.tree().changes.has(entryKey)) {
-      s.select(entryKey);
-      openDiffPreview();
-      return;
-    }
-    const root = s?.status()?.root ?? gitCtx()?.selected() ?? input.gitRepoRoot();
-    if (root) input.openVirtualTab(pinnedDiffTabId(root, gitPath));
+    if (s && s.tree().changes.has(entryKey)) s.select(entryKey);
+    openDiffTab(gitPath);
   }
 
   const customTab: CustomTabAdapter = {
@@ -216,63 +202,34 @@ export function createWorkspaceGitBridge(input: {
           detail: scope,
           tooltip: root ? `Git History · ${root}` : "Git History",
           icon: "gitBranch",
-          preview: false,
           testID: "editor-tab-history",
         };
       }
-      if (id === DIFF_PREVIEW_TAB) {
-        const path = changesState()?.change()?.path;
+      const diff = parseDiffTab(id);
+      if (diff) {
         return {
-          title: path ? pathBasename(path, path) : "Changes",
+          title: pathBasename(diff.path, diff.path),
           detail: "Diff",
-          tooltip: path ? `Diff · ${path}` : "Working tree diff",
+          tooltip: `Diff · ${diff.path}`,
           icon: "diffUnified",
-          filePath: path,
-          preview: true,
-          testID: "editor-tab-diff-preview",
+          filePath: diff.path,
+          testID: `editor-tab-diff-${slugifyId(diff.path)}`,
         };
       }
-      const pinnedDiff = parsePinnedDiffTab(id);
-      if (pinnedDiff) {
+      const commit = parseCommitTab(id);
+      if (commit) {
+        const short = commit.oid.slice(0, 7);
         return {
-          title: pathBasename(pinnedDiff.path, pinnedDiff.path),
-          detail: "Diff",
-          tooltip: `Diff · ${pinnedDiff.path}`,
-          icon: "diffUnified",
-          filePath: pinnedDiff.path,
-          preview: false,
-        };
-      }
-      if (id === COMMIT_PREVIEW_TAB) {
-        const commit = historyCtrl()?.state.detail()?.commit;
-        const oid = historyCtrl()?.state.selectedOid();
-        const file = historyCtrl()?.state.selectedFile();
-        const short = commit?.short ?? (oid ? oid.slice(0, 7) : "Commit");
-        return {
-          title: file ? pathBasename(file, file) : short,
+          title: commit.path ? pathBasename(commit.path, commit.path) : short,
           detail: short,
-          tooltip: file ? `${short} · ${file}` : commit ? `${commit.short} · ${commit.subject}` : "Commit diff",
+          tooltip: commit.path ? `${short} · ${commit.path}` : `Commit · ${commit.oid}`,
           icon: "gitCommit",
-          filePath: file ?? undefined,
-          preview: true,
-          testID: "editor-tab-commit-preview",
-        };
-      }
-      const pinnedCommit = parsePinnedCommitTab(id);
-      if (pinnedCommit) {
-        const short = pinnedCommit.oid.slice(0, 7);
-        return {
-          title: pinnedCommit.path ? pathBasename(pinnedCommit.path, pinnedCommit.path) : short,
-          detail: short,
-          tooltip: pinnedCommit.path ? `${short} · ${pinnedCommit.path}` : `Commit · ${pinnedCommit.oid}`,
-          icon: "gitCommit",
-          filePath: pinnedCommit.path,
-          preview: false,
+          filePath: commit.path,
+          testID: `editor-tab-commit-${short}-${slugifyId(commit.path ?? "all")}`,
         };
       }
       return null;
     },
-    onPinTab: pinTab,
     renderFileToolbarExtra(relativePath) {
       if (!input.git || !input.fileHasGitChange(relativePath)) return null;
       const isActive = () => input.activeTabId() === relativePath;
@@ -289,43 +246,22 @@ export function createWorkspaceGitBridge(input: {
           inspectorOpen={inspectorOpen}
           onToggleInspector={() => setInspectorOpen(!inspectorOpen())} />;
       }
-      if (id === DIFF_PREVIEW_TAB) {
-        const s = () => changesState();
-        return <ChangeDiffToolbar
-          canOpenSource={() => !!s()?.openablePath()}
-          onOpenSource={() => s()?.openSelected()}
-          preview
-          onPin={() => pinTab(id)} />;
-      }
-      const pinnedDiff = parsePinnedDiffTab(id);
-      if (pinnedDiff) {
+      const diff = parseDiffTab(id);
+      if (diff) {
         return <ChangeDiffToolbar
           canOpenSource={() => true}
-          onOpenSource={() => { openRepoFileInFiles(input.workspace, pinnedDiff.path, pinnedDiff.repoRoot); }} />;
+          onOpenSource={() => { openRepoFileInFiles(input.workspace, diff.path, diff.repoRoot); }} />;
       }
-      if (id === COMMIT_PREVIEW_TAB) {
+      const commit = parseCommitTab(id);
+      if (commit) {
         const h = () => historyCtrl();
         return <CommitDetailToolbar
-          canOpenFile={() => !!h()?.state.selectedFileInfo()}
+          canOpenFile={() => !!commit.path}
           onOpenFile={() => {
-            const path = h()?.state.selectedFileInfo()?.path;
-            if (path) h()?.actions.openHistoryFile(path);
+            if (commit.path) openRepoFileInFiles(input.workspace, commit.path, commit.repoRoot);
           }}
-          canExport={() => !input.preview && !h()?.state.exporting() && !!h()?.state.detail() && !!input.git?.exportPatch}
-          onExport={() => {
-            const oid = h()?.state.detail()?.commit.oid;
-            if (oid) void h()?.actions.exportSelectedPatch([oid]);
-          }}
-          preview
-          onPin={() => pinTab(id)} />;
-      }
-      const pinnedCommit = parsePinnedCommitTab(id);
-      if (pinnedCommit) {
-        return <CommitDetailToolbar
-          canOpenFile={() => !!pinnedCommit.path}
-          onOpenFile={() => {
-            if (pinnedCommit.path) openRepoFileInFiles(input.workspace, pinnedCommit.path, pinnedCommit.repoRoot);
-          }} />;
+          canExport={() => !input.preview && !h()?.state.exporting() && !!input.git?.exportPatch}
+          onExport={() => { void h()?.actions.exportSelectedPatch([commit.oid]); }} />;
       }
       return null;
     },
@@ -338,28 +274,22 @@ export function createWorkspaceGitBridge(input: {
           inspectorWidth={inspectorWidth}
           onInspectorWidth={setInspectorWidth}
           onCloseInspector={() => setInspectorOpen(false)}
-          onInspectFileDiff={() => openCommitDiffPreview()} />;
+          onInspectFileDiff={(path) => openCommitDiffTab(path)} />;
       }
-      if (id === DIFF_PREVIEW_TAB) {
-        return <LiveChangeDiffPane changes={changesState} layout={diffLayout} />;
-      }
-      const pinnedDiff = parsePinnedDiffTab(id);
-      if (pinnedDiff) {
-        return <PinnedChangeDiffPane git={input.git}
-          repoRoot={pinnedDiff.repoRoot} path={pinnedDiff.path}
+      const diff = parseDiffTab(id);
+      if (diff) {
+        return <ChangeDiffPane git={input.git}
+          repoRoot={diff.repoRoot} path={diff.path}
           layout={diffLayout}
           mode={() => session.pinnedDiffMode(input.scope(), id)}
           onMode={(next) => session.setPinnedDiffMode(input.scope(), id, next)}
           refreshTick={() => gitCtx()?.refreshTick() ?? 0}
           active={() => input.activeTabId() === id} />;
       }
-      if (id === COMMIT_PREVIEW_TAB) {
-        return <LiveCommitDetailPane history={historyCtrl} layout={diffLayout} />;
-      }
-      const pinnedCommit = parsePinnedCommitTab(id);
-      if (pinnedCommit) {
-        return <PinnedCommitDetailPane git={input.git}
-          repoRoot={pinnedCommit.repoRoot} oid={pinnedCommit.oid} path={pinnedCommit.path}
+      const commit = parseCommitTab(id);
+      if (commit) {
+        return <CommitDetailPane git={input.git}
+          repoRoot={commit.repoRoot} oid={commit.oid} path={commit.path}
           layout={diffLayout} />;
       }
       return null;
@@ -376,32 +306,15 @@ export function createWorkspaceGitBridge(input: {
       return { label: `History · ${scope}`, meta: `${count} commits loaded` };
     }
     if (isDiffTab(activeId)) {
-      if (activeId === DIFF_PREVIEW_TAB) {
-        const item = changesState()?.change();
-        if (!item) return { label: "Changes", meta: "Diff" };
-        return {
-          label: item.path,
-          badge: item.status,
-          badgeColor: gitStatusColor(item.status),
-          meta: `${gitScopeLabel(item)} · ${diffLayout() === "split" ? "Split" : "Unified"}`,
-        };
-      }
-      const pinned = parsePinnedDiffTab(activeId);
-      return pinned ? { label: pinned.path, badge: "Diff", badgeColor: token("muted-foreground"), meta: "Pinned" } : null;
+      const diff = parseDiffTab(activeId);
+      return diff
+        ? { label: diff.path, badge: "Diff", badgeColor: token("muted-foreground"), meta: diffLayout() === "split" ? "Split" : "Unified" }
+        : null;
     }
     if (isCommitTab(activeId)) {
-      if (activeId === COMMIT_PREVIEW_TAB) {
-        const item = historyCtrl()?.state.detail();
-        const file = historyCtrl()?.state.selectedFile();
-        if (!item) return { label: "History", meta: "Commit Diff" };
-        return {
-          label: file ? `${item.commit.short} · ${file}` : `${item.commit.short} · ${item.commit.subject}`,
-          meta: diffLayout() === "split" ? "Split" : "Unified",
-        };
-      }
-      const pinned = parsePinnedCommitTab(activeId);
-      return pinned
-        ? { label: pinned.path ? `${pinned.oid.slice(0, 7)} · ${pinned.path}` : pinned.oid.slice(0, 7), meta: "Commit · Pinned" }
+      const commit = parseCommitTab(activeId);
+      return commit
+        ? { label: commit.path ? `${commit.oid.slice(0, 7)} · ${commit.path}` : commit.oid.slice(0, 7), meta: diffLayout() === "split" ? "Split" : "Unified" }
         : null;
     }
     return null;
@@ -411,7 +324,7 @@ export function createWorkspaceGitBridge(input: {
     return <View class="min-h-0 flex-1 flex-col">
       <If when={gitCtx()}>{(ctx) =>
         <ChangesSidebar workspace={input.workspace} gitCtx={ctx()} changes={changesState} preview={input.preview}
-          onSelectChange={() => openDiffPreview()}
+          onSelectChange={(path) => openDiffTab(path, changesState()?.status()?.root ?? ctx().selected())}
           onOpenSource={(path) => {
             const root = changesState()?.status()?.root ?? ctx().selected();
             if (!openChangeInFiles(input.workspace, path, root) && root) {
@@ -440,8 +353,8 @@ export function createWorkspaceGitBridge(input: {
     renderChangesSidebar,
     renderHistorySidebar,
     openHistoryTab,
-    openDiffPreview,
-    openCommitDiffPreview,
+    openDiffTab,
+    openCommitDiffTab,
     hasGitChanges: () => (changesState()?.changes().length ?? 0) > 0,
     liveRepoStatus: () => changesState()?.status() ?? historyCtrl()?.state.status() ?? null,
     notifyFilesChanged: () => {

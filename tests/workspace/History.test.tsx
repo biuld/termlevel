@@ -143,11 +143,11 @@ test("the history view renders branches, worktrees, commits and a patch", async 
   await app.waitFor("id:history-file-ui-git-HistoryPanel-panel-tsx");
   await app.press("text:Group commits by lane");
   await app.waitUntil(() => app.texts().some((text) => text.includes("fixture for ccccccc")));
-  // Double-clicking a changed file opens its Commit Diff preview tab; single-clicking stays on History.
+  // Double-clicking a changed file opens its dedicated Commit Diff tab; single-clicking stays on History.
   await app.press("id:history-file-src-git-rs");
-  expect(app.shows("id:editor-tab-commit-preview")).toBe(false);
+  expect(app.shows("id:editor-tab-commit-ccccccc-src-git-rs")).toBe(false);
   await app.press("id:history-file-src-git-rs");
-  await app.waitFor("id:editor-tab-commit-preview");
+  await app.waitFor("id:editor-tab-commit-ccccccc-src-git-rs");
   await app.waitUntil(() => app.texts().some((text) => text.includes("No text diff for this file")));
   await app.press("id:editor-tab-history");
   await app.waitFor("id:history-file-ui-git-HistoryPanel-panel-tsx");
@@ -243,4 +243,35 @@ test("history displays line stats, jumps changed files to Files, and exports sin
   await app.press("id:commit-open-file");
   await app.waitUntil(() => app.texts().includes("files:ui/git/HistoryPanel/panel.tsx|ui,ui/git,ui/git/HistoryPanel"));
   app.dispose();
+});
+
+test("history branch rows omit redundant tooltips and commit-list tooltips dismiss on scroll", async () => {
+  const app = await open("./fixtures/GitScaleFixture.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 780,
+    colorScheme: "dark",
+  });
+  try {
+    const branchId = "id:history-branch-refs-remotes-origin-feature-history-rendering-and-large-repository-performance-keep-the-distinguishing-suffix-1";
+    const redundantBranchTip = "refs/remotes/origin/feature/history-rendering-and-large-repository-performance/keep-the-distinguishing-suffix-1";
+
+    await app.waitFor(branchId);
+    await app.hover(branchId);
+    await app.wait(650);
+    expect(app.texts()).not.toContain(redundantBranchTip);
+
+    // Meaningful tooltips inside the scrollable commit list (e.g. +1 hidden refs) open on hover and dismiss when scrolling.
+    const extraRefsSelector = "id:history-commit-row-0000000 >> text:+1";
+    const hiddenRefTip = "tag: release/2026.11.17-with-a-very-long-release-name";
+    await app.waitFor(extraRefsSelector);
+    await app.hover(extraRefsSelector);
+    await app.waitUntil(() => app.texts().includes(hiddenRefTip));
+
+    await app.scroll("id:history-commits", 300);
+    await app.waitUntil(() => !app.texts().includes(hiddenRefTip));
+    expect(app.texts()).not.toContain(hiddenRefTip);
+  } finally {
+    app.dispose();
+  }
 });

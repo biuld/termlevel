@@ -35,10 +35,8 @@ export function ChangesSidebar(props: {
     const visualDepth = Math.min(entry.depth, 6);
     if (entry.folder) {
       const open = () => expandedSet().has(entry.id);
-      const folderPath = entry.id.startsWith("dir:") ? entry.id.slice(4) : entry.label;
       return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-        style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}
-        tooltip={<Hint>{folderPath}</Hint>}>
+        style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}>
         <Icon name={open() ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
         <MaterialFileIcon path={pathBasename(entry.label, entry.label)} folder expanded={open()} size={15} />
         <Type role="body" class="min-w-0 flex-1" lines={1} overflow="ellipsis-middle">{entry.label}</Type>
@@ -47,7 +45,6 @@ export function ChangesSidebar(props: {
     const item = () => state.tree().changes.get(entry.id);
     return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
       style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}
-      tooltip={item() ? <Hint>{item()!.path}</Hint> : undefined}
       onPress={(event) => {
         const current = item();
         if (!current) return;
@@ -107,7 +104,7 @@ export function ChangesSidebar(props: {
           <If when={!!s.status()?.repo}>
             <Type role="caption" family="mono" tone="foreground" class="min-w-0 flex-1" lines={1}
               overflow="ellipsis-middle"
-              tooltip={s.status()?.root ? <Hint>{`Repository: ${s.status()!.root!}`}</Hint> : undefined}>
+              tooltip={s.status()?.root ? <Hint placement="bottom">{`Repository: ${s.status()!.root!}`}</Hint> : undefined}>
               {s.status()?.detached ? `HEAD@${s.status()?.branch ?? ""}` : s.status()?.branch ?? "—"}
             </Type>
             <If when={(s.status()?.ahead ?? 0) > 0 || (s.status()?.behind ?? 0) > 0}>

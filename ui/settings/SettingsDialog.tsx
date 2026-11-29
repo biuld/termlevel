@@ -1,6 +1,6 @@
 import { keymap, Scroll, setColorScheme, signal, Text, token, View, type ScrollRef, type Signal } from "nsh";
 import { Button, Radio, RadioGroup, Tab, Tabs } from "nsh/base";
-import { AppDialog, SegmentedControl, SwitchRow } from "../shared/controls";
+import { AppDialog, createScrollTooltipHandler, dismissTooltipsOnScroll, SegmentedControl, SwitchRow } from "../shared/controls";
 import { applyFonts, interfaceFont, interfaceFonts, monoFont, monoFonts } from "../shared/fonts";
 import { Type } from "../shared/type";
 import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIndicator";
@@ -117,7 +117,8 @@ export function SettingsDialog(props: {
           </Tab>
         }</Each>
       </Tabs>
-      <Scroll ref={(ref) => content.set(ref)} testID="settings-content" class="min-h-0 min-w-0 flex-1 rounded-(--radius-panel) bg-sidebar" scrollbar={true}>
+      <Scroll ref={(ref) => content.set(ref)} testID="settings-content" class="min-h-0 min-w-0 flex-1 rounded-(--radius-panel) bg-sidebar" scrollbar={true}
+        onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}>
         <View class="gap-4 p-3">
           <If when={page() === "appearance"}>
             <View class="gap-2">

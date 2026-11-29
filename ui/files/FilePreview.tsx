@@ -1,7 +1,7 @@
 import { batch, cleanup, colorScheme, computed, effect, Scroll, signal, untracked, Video, View } from "nsh";
 import { TextView, type TextViewCustomNode, type TextViewDocument, type TextViewImage } from "nsh/base";
 import { Mermaid } from "termlevel/native";
-import { Action } from "../shared/controls";
+import { Action, createScrollTooltipHandler, dismissTooltipsOnScroll } from "../shared/controls";
 import { Type } from "../shared/type";
 import { ImageLightbox, ZoomableImageView, type LightboxImage } from "./ImageViewer";
 import { MarkdownFigure, MermaidCard, type MermaidBlockState } from "./MarkdownMedia";
@@ -415,7 +415,8 @@ export function FilePreview(props: {
       </View>
     </If>
     <If when={!error() && (props.kind === "markdown" || props.kind === "html")}>
-      <Scroll testID="file-text-preview-scroll" class="min-h-0 flex-1" contentClass="items-center" scrollbar={true}>
+      <Scroll testID="file-text-preview-scroll" class="min-h-0 flex-1" contentClass="items-center" scrollbar={true}
+        onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}>
         <TextView testID="file-text-preview" class="w-full max-w-(--width-markdown-preview) px-6 py-6" selectable={true}
           document={document()}
           renderCustom={renderCustomBlock}

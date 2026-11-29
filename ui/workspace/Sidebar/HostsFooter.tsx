@@ -2,7 +2,7 @@ import { cleanup, computed, effect, reduceMotion, Scroll, signal, token, View } 
 import { Button } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { Hosts, type HostStatusInfo } from "termlevel/native";
-import { DetailHint, Hint } from "../../shared/controls";
+import { createScrollTooltipHandler, DetailHint, dismissTooltipsOnScroll, Hint } from "../../shared/controls";
 import { errorMessage } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
@@ -40,15 +40,30 @@ function stateLabel(state: HostVisualState): string {
   }
 }
 
-function hostDetail(item: HostRowItem, preview: boolean): string {
+function hostDetail(item: HostRowItem, preview: boolean): string | undefined {
   if (item.state === "error" && item.error) return item.error;
   const parts: string[] = [];
   if (preview && item.kind === "local") parts.push("Preview mode");
   else if (item.daemonVersion) parts.push(`termleveld v${item.daemonVersion}`);
   if (item.daemonPid != null) parts.push(`PID ${item.daemonPid}`);
-  parts.push(`${item.sessionCount} ${item.sessionCount === 1 ? "session" : "sessions"}`);
+  if (item.state === "connected" || item.sessionCount > 0) {
+    parts.push(`${item.sessionCount} ${item.sessionCount === 1 ? "session" : "sessions"}`);
+  }
   if (item.groupCount > 0) parts.push(`${item.groupCount} ${item.groupCount === 1 ? "group" : "groups"}`);
-  return parts.join(" · ");
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+function hostMetaStyle(state: HostVisualState) {
+  switch (state) {
+    case "connected":
+      return { tone: "git-added" as const, dot: token("notification-success"), hollow: false };
+    case "connecting":
+      return { tone: "git-modified" as const, dot: token("git-modified"), hollow: false };
+    case "error":
+      return { tone: "destructive" as const, dot: token("destructive"), hollow: false };
+    default:
+      return { tone: "subtle-foreground" as const, dot: token("subtle-foreground"), hollow: true };
+  }
 }
 
 /** Persistent sidebar footer showing local and remote host health with connect/disconnect controls. */
@@ -303,14 +318,20 @@ export function HostsFooter(props: {
         ? "Reconnect"
         : "Connect";
 
+    const metaStyle = () => hostMetaStyle(item().state);
+
     return <View
       testID={`sidebar-host-${item().id}`}
       onContextMenu={(event) => openHostMenu(item(), event.pagePosition)}
       tooltip={<DetailHint
         title={item().label}
         meta={stateLabel(item().state)}
+        metaTone={metaStyle().tone}
+        metaDot={metaStyle().dot}
+        metaDotHollow={metaStyle().hollow}
         path={item().target}
         detail={hostDetail(item(), props.preview)}
+        detailTone={item().state === "error" ? "destructive" : undefined}
         detailLines={item().state === "error" ? 2 : 1}
       />}
       class="group h-(--height-tree-row) flex-row items-center gap-2 rounded-(--radius-tab) px-2 hover:bg-tab-hover"
@@ -399,7 +420,8 @@ export function HostsFooter(props: {
           </If>
         </View>
         <If when={rows().length > 4}>
-          <Scroll class="max-h-[104px]" scrollbar={false}>
+          <Scroll class="max-h-[104px]" scrollbar={false}
+            onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}>
             <Each of={rows()} key={(item) => item.id}>{(item) => <HostRow item={item()} />}</Each>
           </Scroll>
         </If>

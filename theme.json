@@ -6,6 +6,7 @@
       "radius": "6px",
       "radius-control": "5px",
       "radius-tab": "6px",
+      "radius-tooltip": "8px",
       "radius-panel": "12px",
       "radius-dialog": "9px",
       "radius-overlay": "14px",
