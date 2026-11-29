@@ -110,7 +110,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     return { ...base, ...runtime.get(id) };
   };
   const group = (id: string) => groupsById().get(id);
-  const groupTitle = (id: string | null) => id ? group(id)?.title.trim() || "Untitled group" : "Ungrouped";
+  const groupTitle = (id: string | null) => id ? group(id)?.title.trim() || "Untitled group" : "~";
   const activeTab = computed(() => {
     const id = activeId();
     return id ? tab(id) : undefined;
@@ -249,13 +249,14 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     leaveActiveEditor({ kind: "terminal", groupKey: layoutKey(currentTab.groupId) }, () => applySelect(id, acknowledge));
   }
 
-  function addTab(groupId: string | null = null, focus = true, directory = "") {
+  function addTab(groupId: string | null = null, focus = true, directory = "", hostId?: string) {
     sequence++;
     const destination = groupId ? group(groupId) : undefined;
+    const targetHostId = destination?.hostId ?? hostId;
     // With no active terminal, a new one starts in the home folder.
     const active = activeId() ? tabStructural(activeId()!) : undefined;
-    const cwd = directory || destination?.cwd || active?.liveCwd || active?.cwd || "~";
-    const session = transport?.open(cwd, destination?.hostId, destination ? daemonGroupId(destination) : undefined);
+    const cwd = directory || destination?.cwd || (targetHostId && targetHostId !== "local" ? "~" : active?.liveCwd || active?.cwd || "~");
+    const session = transport?.open(cwd, targetHostId, destination ? daemonGroupId(destination) : undefined);
     const fullTab = tabFromSession(session, {
       id: `tab-${sequence}`, title: `Terminal ${sequence}`, groupId: destination ? groupId : null, cwd,
     });

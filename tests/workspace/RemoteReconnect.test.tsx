@@ -350,15 +350,16 @@ test("Startup preserves remote session IDs, auto-connects silently when possible
     });
 
     try {
-      await app.waitFor("id:tab-mac-studio::rs-live");
+      await app.waitFor("id:tab-local-1");
       await app.waitUntil(() => calls.includes("connectSilent:mac-studio"));
-      // Startup never fires interactive connect or Sessions.open; remote tab stays cleanly disconnected.
+      // Startup never fires interactive connect or Sessions.open; remote tab stays hidden on This Mac.
       expect(calls).not.toContain("connect:mac-studio");
       expect(calls).not.toContain("open");
-      expect(app.shows("label:status-icon:disconnected")).toBe(true);
+      expect(app.shows("id:tab-mac-studio::rs-live")).toBe(false);
 
-      // Selecting the disconnected remote tab triggers interactive connect and auto-reattaches.
-      await app.press("id:tab-mac-studio::rs-live");
+      // Switching to Mac Studio selects its remote tab, triggers interactive connect, and auto-reattaches.
+      await app.press("id:sidebar-host-select-mac-studio");
+      await app.waitFor("id:tab-mac-studio::rs-live");
       await app.waitFor("text:reattached shell");
       expect(calls).toContain("connect:mac-studio");
       expect(calls).not.toContain("open");

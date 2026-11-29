@@ -2,20 +2,20 @@ import { expect, open, test } from "nsh/test";
 
 const options = { platform: "macos" as const, width: 1200, height: 780, colorScheme: "dark" as const, modules: { "termlevel/native": { "Runtime.previewMode": true } } };
 
-test("Ungrouped switches context even without an ungrouped terminal", async () => {
+test("the default ~ group shows when occupied, hides when empty in another group, and spawns from host menu", async () => {
   const app = await open("./fixtures/PreviewApp.tsx", options);
+  expect(app.shows("id:workspace-ungrouped >> text:~")).toBe(true);
   await app.press("id:tab-home");
   await app.keyboard.press("mod+w");
   await app.press("id:tab-prototype");
+  expect(app.shows("id:workspace-ungrouped")).toBe(false);
   await app.press("id:titlebar-editor");
   await app.waitFor("id:files-view");
   await app.press("id:editor-mode-changes");
-  await app.press("id:toggle-sidebar");
-  await app.press("id:workspace-ungrouped");
-  await app.waitFor("id:empty-state");
-  await app.press("id:titlebar-new-terminal");
+  await app.rightClick("id:sidebar-host-local");
+  await app.chooseMenuItem("New terminal in ~");
   await app.waitFor("id:terminal-tab-1");
-  await app.press("id:toggle-sidebar");
+  expect(app.shows("id:workspace-ungrouped >> text:~")).toBe(true);
   await app.press("id:group-termlevel");
   expect(app.shows("id:tab-tab-1")).toBe(true);
   await app.press("id:group-termlevel");
@@ -412,9 +412,9 @@ test("dragging onto a terminal joins its group, or starts one when it has none",
   await app.press("id:group-termlevel");
 
   await app.rightClick("id:tab-colors");
-  await app.chooseMenuItem("Move to group > No group");
+  await app.chooseMenuItem("Move to group > ~");
   await app.rightClick("id:tab-preview");
-  await app.chooseMenuItem("Move to group > No group");
+  await app.chooseMenuItem("Move to group > ~");
   await app.dragAndHold("id:tab-colors", { y: 36 });
   await app.waitFor("id:drop-tab-preview");
   await app.drop();

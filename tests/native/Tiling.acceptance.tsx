@@ -101,7 +101,7 @@ test("native pane menu swaps with another terminal", async () => {
     const sessions: Array<{ id: string }> = JSON.parse(app.texts().find(t => t.startsWith('[{"id":')) ?? "[]");
     expect(sessions.length).toBe(3);
     await app.press("id:terminal-actions");
-    await app.chooseMenuItem("Swap with terminal > Terminal 1 · Ungrouped");
+    await app.chooseMenuItem("Swap with terminal > Terminal 1 · ~");
     await app.waitFor(`id:terminal-${sessions[0].id}`);
     expect(app.shows(`id:terminal-${sessions[1].id}`)).toBe(true);
     await app.screenshot("artifacts/swap-terminal-native.png");

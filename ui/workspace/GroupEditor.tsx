@@ -70,7 +70,7 @@ export function GroupEditor(props: {
     <Button testID="group-editor-ungroup"
       onPress={() => { props.close(false); store.ungroup(id); }}
       class="h-(--height-action) justify-center rounded-(--radius-control) px-2 hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-ring">
-      <Type role="body" tone="popover-foreground">Ungroup terminals</Type>
+      <Type role="body" tone="popover-foreground">Move terminals to ~</Type>
     </Button>
     <View class="mx-2 my-1 h-px bg-border" />
     <If when={isRemoteGroup(store.group(id))}>

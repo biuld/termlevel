@@ -49,6 +49,7 @@ const EMPTY_WORKSPACE: HostWorkspaceState = {
 export function GroupPathDialog(props: {
   open: boolean;
   preview?: boolean;
+  defaultHostId?: string;
   paths?: string[];
   pathsForHost?: (hostId: string) => string[];
   hosts?: RemoteHostConfig[];
@@ -134,7 +135,9 @@ export function GroupPathDialog(props: {
 
   effect(() => {
     if (props.open) {
-      selectedHost.set("local");
+      const preferred = props.defaultHostId;
+      const valid = preferred && (preferred === "local" || (props.hosts ?? []).some((h) => h.id === preferred));
+      selectedHost.set(valid ? preferred : "local");
       pathInput.set("");
       showHidden.set(false);
       manualIndex.set(null);

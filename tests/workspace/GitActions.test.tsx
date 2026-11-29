@@ -5,7 +5,7 @@ test("Git results appear as temporary toasts and remain in global notification h
   try {
     await app.waitFor("id:history-fetch");
     await app.press("id:history-fetch");
-    await app.press("id:workspace-ungrouped");
+    await app.press("id:group-other");
     await app.waitFor("id:notification-toast");
     expect(app.texts()).toContain("Fetch complete");
     await app.waitFor("id:notifications-unread");

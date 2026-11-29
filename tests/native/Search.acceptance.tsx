@@ -20,10 +20,10 @@ test("output search reveals the selected duplicate in a background PTY during re
     await app.waitFor("label:Terminal 2");
     await app.press("id:search-files");
     await app.type("id:search-files-query", "API_TIMEOUT");
-    await app.waitFor(`label:${old}, Terminal 1, Ungrouped`);
+    await app.waitFor(`label:${old}, Terminal 1, ~`);
     await app.press("id:search-scope-output");
-    await app.waitFor(`label:${recent}, Terminal 1, Ungrouped`);
-    await app.waitFor(`label:${old}, Terminal 1, Ungrouped`);
+    await app.waitFor(`label:${recent}, Terminal 1, ~`);
+    await app.waitFor(`label:${old}, Terminal 1, ~`);
     await app.hover("id:search-files-query");
     await app.screenshot("artifacts/native-search-output-results.png");
 
@@ -51,7 +51,7 @@ test("opening overwritten terminal output leaves the query open", async () => {
     await app.press("id:search-files");
     await app.press("id:search-scope-output");
     await app.type("id:search-files-query", "gone_OUTPUT");
-    await app.waitFor("label:gone_OUTPUT, Terminal 1, Ungrouped");
+    await app.waitFor("label:gone_OUTPUT, Terminal 1, ~");
     await app.waitUntil(() => app.texts().some(value => value.includes("replacement line")));
     await app.keyboard.press("enter");
     await app.waitFor("text:This output changed or scrolled out of the buffer.");

@@ -78,7 +78,7 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
     await app.press("id:group-path-create");
 
     await app.waitFor("id:terminal-mac-studio::session-1");
-    expect(app.shows("id:host-section-mac-studio >> id:group-group-1")).toBe(true);
+    expect(app.shows("id:group-group-1")).toBe(true);
     expect(app.shows("id:group-host-badge-group-1")).toBe(false);
     expect(app.shows("id:sidebar-host-mac-studio")).toBe(true);
     expect(app.shows("id:sidebar-host-icon-local")).toBe(true);
@@ -86,14 +86,15 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
     expect(app.shows("id:sidebar-hosts-summary")).toBe(true);
     expect(app.shows("label:Finder unavailable for remote hosts")).toBe(true);
 
-    // Collapsing a host section hides its groups and toggling restores them.
-    await app.press("id:sidebar-host-toggle-mac-studio");
+    // Switching hosts in the bottom HOSTS switcher isolates groups per host.
+    await app.press("id:sidebar-host-select-local");
     expect(app.shows("id:group-group-1")).toBe(false);
-    await app.press("id:sidebar-host-toggle-mac-studio");
+    await app.press("id:sidebar-host-select-mac-studio");
     expect(app.shows("id:group-group-1")).toBe(true);
 
-    // Collapsed sidebar renders compact per-host section icons.
+    // Collapsed sidebar switches the footer to clickable compact host icons.
     await app.press("id:toggle-sidebar");
+    await app.waitFor("id:sidebar-hosts-collapsed");
     await app.waitFor("id:sidebar-host-collapsed-local");
     await app.waitFor("id:sidebar-host-collapsed-mac-studio");
     await app.press("id:toggle-sidebar");
@@ -118,7 +119,7 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
   });
   try {
     await restored.waitFor("id:terminal-mac-studio::session-1");
-    expect(restored.shows("id:host-section-mac-studio >> id:group-group-1")).toBe(true);
+    expect(restored.shows("id:group-group-1")).toBe(true);
     expect(restored.shows("id:group-host-badge-group-1")).toBe(false);
     await restored.press("id:settings");
     await restored.press("id:settings-hosts");
@@ -235,24 +236,18 @@ test("Sidebar HOSTS footer reflects live status and toggles manual connect / dis
     expect(app.shows("id:sidebar-host-count-mac-studio")).toBe(true);
 
     // Local count, remote count, and hover disconnect action share the same right-slot center.
-    const localRow = app.layout("id:sidebar-host-local")!;
-    const remoteRow = app.layout("id:sidebar-host-mac-studio")!;
-    const localCount = app.layout("id:sidebar-host-count-local")!;
-    const remoteCount = app.layout("id:sidebar-host-count-mac-studio")!;
-    const remoteAction = app.layout("id:sidebar-host-action-mac-studio")!;
-    const manageButton = app.layout("id:sidebar-hosts-manage")!;
-    const localCenterX = localCount.x + localCount.width / 2;
-    const remoteCenterX = remoteCount.x + remoteCount.width / 2;
-    const actionCenterX = remoteAction.x + remoteAction.width / 2;
-    const manageCenterX = manageButton.x + manageButton.width / 2;
-    expect(Math.abs(localCenterX - remoteCenterX)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(actionCenterX - remoteCenterX)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(manageCenterX - remoteCenterX)).toBeLessThanOrEqual(0.5);
-    const localOffsetY = (localCount.y + localCount.height / 2) - (localRow.y + localRow.height / 2);
-    const remoteOffsetY = (remoteCount.y + remoteCount.height / 2) - (remoteRow.y + remoteRow.height / 2);
-    const actionOffsetY = (remoteAction.y + remoteAction.height / 2) - (remoteRow.y + remoteRow.height / 2);
-    expect(Math.abs(localOffsetY - remoteOffsetY)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(actionOffsetY - remoteOffsetY)).toBeLessThanOrEqual(0.5);
+    const cx = (id: string) => { const b = app.layout(id)!; return b.x + b.width / 2; };
+    const dy = (child: string, row: string) => {
+      const c = app.layout(child)!, r = app.layout(row)!;
+      return (c.y + c.height / 2) - (r.y + r.height / 2);
+    };
+    const remoteCenterX = cx("id:sidebar-host-count-mac-studio");
+    expect(Math.abs(cx("id:sidebar-host-count-local") - remoteCenterX)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(cx("id:sidebar-host-action-mac-studio") - remoteCenterX)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(cx("id:sidebar-hosts-manage") - remoteCenterX)).toBeLessThanOrEqual(0.5);
+    const remoteOffsetY = dy("id:sidebar-host-count-mac-studio", "id:sidebar-host-mac-studio");
+    expect(Math.abs(dy("id:sidebar-host-count-local", "id:sidebar-host-local") - remoteOffsetY)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(dy("id:sidebar-host-action-mac-studio", "id:sidebar-host-mac-studio") - remoteOffsetY)).toBeLessThanOrEqual(0.5);
 
     // Disconnect the connected remote host from the sidebar footer.
     await app.press("id:sidebar-host-action-mac-studio");
@@ -332,10 +327,14 @@ test("Search Everywhere distinguishes remote host labels in terminals, output, a
   });
 
   try {
-    await app.waitFor("id:host-section-mac-studio >> id:group-group-remote");
-    expect(app.shows("id:host-section-local >> id:group-group-local")).toBe(true);
-    expect(app.shows("id:group-host-badge-group-remote")).toBe(false);
-    expect(app.shows("id:group-host-badge-group-local")).toBe(false);
+    // Active tab is on Mac Studio, so the sidebar isolates Mac Studio's groups until switched to This Mac.
+    await app.waitFor("id:group-group-remote");
+    expect(app.shows("id:group-group-local")).toBe(false);
+    await app.press("id:sidebar-host-select-local");
+    await app.waitFor("id:group-group-local");
+    expect(app.shows("id:group-group-remote")).toBe(false);
+    await app.press("id:sidebar-host-select-mac-studio");
+    await app.waitFor("id:group-group-remote");
     await app.press("id:search-files");
     await app.waitFor("id:search-panel");
 

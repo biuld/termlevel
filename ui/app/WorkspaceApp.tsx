@@ -329,6 +329,7 @@ export function WorkspaceApp(props: {
     onHostDisconnected: (hid) => notifications.unseedHost(hid),
     notify: notifications.publish,
   });
+  const selectedHostId = signal<string>(hostMonitor.activeHostId());
   installDaemonSyncCoordinator({
     store,
     hostMonitor,
@@ -463,11 +464,12 @@ export function WorkspaceApp(props: {
       }}>
       <Sidebar workspace={store} actions={actions} groupEditor={editingGroup} position={settings.sidebarPosition()}
         expanded={sidebarOpen} indicator={settings.workingIndicator} tabDropAction={settings.tabDropAction}
-        preview={preview} hostMonitor={hostMonitor} hostRefreshTick={hostRefreshTick} notify={notifications.publish} />
+        preview={preview} hostMonitor={hostMonitor} selectedHostId={selectedHostId}
+        hostRefreshTick={hostRefreshTick} notify={notifications.publish} />
     </View>
 
     <WorkspaceDialogs store={store} settings={settings} preview={preview} version={version} search={props.search}
-      files={files} hostMonitor={hostMonitor}
+      files={files} hostMonitor={hostMonitor} selectedHostId={selectedHostId}
       notifications={notifications} notificationAnchor={() => notificationAnchor}
       windowHeight={windowHeight} windowWidth={windowWidth}
       editor={editor} draft={draft} saveEditor={saveEditor}

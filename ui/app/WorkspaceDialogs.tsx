@@ -29,6 +29,7 @@ export function WorkspaceDialogs(props: {
   search?: SearchTransport;
   files?: FilesTransport;
   hostMonitor?: HostStatusMonitor;
+  selectedHostId?: Signal<string>;
   notifications: NotificationCenter;
   notificationAnchor: () => ViewRef | undefined;
   windowHeight: Signal<number>;
@@ -145,6 +146,7 @@ export function WorkspaceDialogs(props: {
     </AppDialog>
 
     <GroupPathDialog open={props.choosingPath()} preview={props.preview} error={props.pathError()} dismiss={() => props.choosingPath.set(false)}
+      defaultHostId={props.selectedHostId?.()}
       pathsForHost={suggestedPathsForHost}
       filesForHost={hostTransports.filesFor}
       hosts={props.settings.hosts()}

@@ -11,6 +11,7 @@ export type DropTarget = {
   beforeId: string | null;
   headerId: string | null;
   combineId: string | null;
+  homeHostId?: string | null;
 };
 
 export function createSidebarDrag(options: {
@@ -100,7 +101,7 @@ export function createSidebarDrag(options: {
       const peers = members(null).filter((t) =>
         t.id !== sourceId && t.pinned === source.pinned && resolveTabHostId(t.id) === sourceHost,
       );
-      return { groupId: null, pinned: source.pinned, beforeId: peers[0]?.id ?? null, headerId: null, combineId: null };
+      return { groupId: null, pinned: source.pinned, beforeId: peers[0]?.id ?? null, headerId: null, combineId: null, homeHostId: slot.hostId ?? sourceHost };
     }
     const target = slot.id ? store.tabStructural(slot.id) : undefined;
     if (!target || target.id === sourceId) return null;

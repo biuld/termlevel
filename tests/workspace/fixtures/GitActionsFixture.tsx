@@ -5,7 +5,16 @@ import { createWorkspace } from "../../../ui/workspace/state";
 import { parseSnapshot } from "../../../ui/workspace/workspace-snapshot";
 
 mount(() => {
-  const snapshot = parseSnapshot(JSON.stringify({ version: 1, groups: [{ id: "termlevel", title: "termlevel", cwd: "/work", color: "purple" }], tabs: [], layouts: {}, workspaceKey: "termlevel" }));
+  const snapshot = parseSnapshot(JSON.stringify({
+    version: 1,
+    groups: [
+      { id: "termlevel", title: "termlevel", cwd: "/work", color: "purple" },
+      { id: "other", title: "other", cwd: "/other", color: "blue" },
+    ],
+    tabs: [],
+    layouts: {},
+    workspaceKey: "termlevel",
+  }));
   const workspace = createWorkspace(undefined, { snapshot });
   workspace.openGitView("history", "termlevel");
   const git = {
