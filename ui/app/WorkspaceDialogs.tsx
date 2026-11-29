@@ -144,7 +144,8 @@ export function WorkspaceDialogs(props: {
         close={() => props.searchOpen.set(false)} report={notifications.report} />
     </If>
 
-    <SettingsDialog open={props.settingsOpen()} page={props.settingsPage} dismiss={() => props.settingsOpen.set(false)}
+    <SettingsDialog open={props.settingsOpen()} page={props.settingsPage}
+      dismiss={() => { if (!props.sshAuthPrompt?.()) props.settingsOpen.set(false); }}
       settings={props.settings} clipboardRead={store.clipboardRead}
       version={props.version} preview={props.preview}
       systemNotificationStatus={props.systemNotificationStatus}

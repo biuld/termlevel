@@ -1,7 +1,7 @@
 //! Multi-host registry mapping `host_id` (`"local"` or configured remote host IDs)
 //! to independent `CoreClient` instances sharing one Tokio gRPC runtime.
 
-use super::{CoreClient, HostStatusSnapshot, stdio::HostTarget};
+use super::{CoreClient, stdio::HostTarget};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, OnceLock},
@@ -9,6 +9,23 @@ use std::{
 use tokio::runtime::{Builder, Runtime};
 
 pub(crate) const LOCAL_HOST_ID: &str = "local";
+
+#[derive(Clone, Debug)]
+pub(crate) struct HostStatusSnapshot {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) kind: String,
+    pub(crate) target: String,
+    pub(crate) state: String,
+    pub(crate) daemon_version: Option<String>,
+    pub(crate) daemon_pid: Option<u32>,
+    pub(crate) session_count: u64,
+    pub(crate) capabilities: Vec<String>,
+    pub(crate) error: Option<String>,
+    pub(crate) error_code: Option<String>,
+    pub(crate) error_detail: Option<String>,
+    pub(crate) connect_stage: Option<String>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HostSpecRecord {

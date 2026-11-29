@@ -102,6 +102,23 @@ fn clear_session_prompts(session_id: u64) {
     state.queue = kept;
 }
 
+/// Cancels any pending SSH authentication prompts belonging to `host_id`.
+pub(crate) fn cancel_host_prompts(host_id: &str) {
+    let mut state = broker().lock().unwrap_or_else(|e| e.into_inner());
+    let mut kept = VecDeque::with_capacity(state.queue.len());
+    while let Some(entry) = state.queue.pop_front() {
+        if entry.info.host_id == host_id {
+            let _ = entry.reply_tx.send(AskpassReply {
+                accepted: false,
+                response: None,
+            });
+        } else {
+            kept.push_back(entry);
+        }
+    }
+    state.queue = kept;
+}
+
 #[derive(Deserialize)]
 struct HelperRequest {
     token: String,

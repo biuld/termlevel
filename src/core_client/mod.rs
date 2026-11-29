@@ -38,8 +38,9 @@ use tonic::transport::Channel;
 
 pub(crate) use handle::SessionHandle;
 pub(crate) use registry::{
-    client_for_session, connected_clients, host_client, is_local_host, local_client as client,
-    normalize_host_id, qualify_session_id, shared_runtime, split_session_id,
+    HostStatusSnapshot, client_for_session, connected_clients, host_client, is_local_host,
+    local_client as client, normalize_host_id, qualify_session_id, shared_runtime,
+    split_session_id,
 };
 pub(crate) use transport::{session_client, viewport_client};
 
@@ -48,23 +49,6 @@ pub(crate) struct DaemonMeta {
     pub(crate) daemon_version: String,
     pub(crate) daemon_pid: u32,
     pub(crate) capabilities: Vec<String>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct HostStatusSnapshot {
-    pub(crate) id: String,
-    pub(crate) label: String,
-    pub(crate) kind: String,
-    pub(crate) target: String,
-    pub(crate) state: String,
-    pub(crate) daemon_version: Option<String>,
-    pub(crate) daemon_pid: Option<u32>,
-    pub(crate) session_count: u64,
-    pub(crate) capabilities: Vec<String>,
-    pub(crate) error: Option<String>,
-    pub(crate) error_code: Option<String>,
-    pub(crate) error_detail: Option<String>,
-    pub(crate) connect_stage: Option<String>,
 }
 
 pub(super) struct NotificationCache {
@@ -119,7 +103,13 @@ pub(crate) struct CoreClient {
     host_id: String,
     host_label: Mutex<String>,
     target: HostTarget,
+    /// Short-lived lock protecting only the live connection pointer; never held
+    /// across `establish_connection()` so UI polls (`is_connected`, `Hosts.list`)
+    /// never block or deadlock against interactive `SSH_ASKPASS` prompts.
     conn: Mutex<Option<Arc<Connection>>>,
+    /// Serializes concurrent connection attempts without blocking status readers.
+    connect_lock: Mutex<()>,
+    disconnect_epoch: AtomicU64,
     meta: Mutex<Option<DaemonMeta>>,
     connect_stage: Arc<Mutex<Option<String>>>,
     last_failure: Mutex<Option<(Instant, SshFailure)>>,
@@ -144,6 +134,8 @@ impl CoreClient {
             host_label: Mutex::new(host_label),
             target,
             conn: Mutex::new(None),
+            connect_lock: Mutex::new(()),
+            disconnect_epoch: AtomicU64::new(0),
             meta: Mutex::new(None),
             connect_stage: Arc::new(Mutex::new(None)),
             last_failure: Mutex::new(None),
@@ -175,6 +167,8 @@ impl CoreClient {
     }
 
     pub(crate) fn disconnect(&self) {
+        self.disconnect_epoch.fetch_add(1, Ordering::AcqRel);
+        askpass::cancel_host_prompts(&self.host_id);
         self.conn.lock().unwrap().take();
         self.handles.lock().unwrap().clear();
         self.live_sessions.lock().unwrap().clear();
@@ -240,8 +234,13 @@ impl CoreClient {
     }
 
     fn connection(&self) -> Result<Arc<Connection>, String> {
-        let mut slot = self.conn.lock().unwrap();
-        if let Some(existing) = slot.as_ref()
+        if let Some(existing) = self.conn.lock().unwrap().as_ref()
+            && !existing.is_closed()
+        {
+            return Ok(existing.clone());
+        }
+        let _connect_guard = self.connect_lock.lock().unwrap();
+        if let Some(existing) = self.conn.lock().unwrap().as_ref()
             && !existing.is_closed()
         {
             return Ok(existing.clone());
@@ -251,10 +250,14 @@ impl CoreClient {
         {
             return Err(err.summary.clone());
         }
+        let epoch = self.disconnect_epoch.load(Ordering::Acquire);
         match self.establish_connection() {
             Ok(fresh) => {
+                if self.disconnect_epoch.load(Ordering::Acquire) != epoch {
+                    return Err("Connection cancelled.".into());
+                }
                 *self.last_failure.lock().unwrap() = None;
-                *slot = Some(fresh.clone());
+                *self.conn.lock().unwrap() = Some(fresh.clone());
                 Ok(fresh)
             }
             Err(err) => {

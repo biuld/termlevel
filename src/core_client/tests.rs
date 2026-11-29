@@ -165,3 +165,43 @@ fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
     let _ = daemon.wait();
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn status_and_list_never_block_while_remote_connect_is_in_flight() {
+    let host_id = format!("test-slow-connect-{}", std::process::id());
+    registry::register_test_command_host(
+        &host_id,
+        "/bin/sh".into(),
+        vec!["-c".into(), "sleep 1".into()],
+    );
+
+    let connect_id = host_id.clone();
+    let worker = thread::spawn(move || {
+        let _ = shared_runtime().block_on(registry::connect_host(connect_id));
+    });
+
+    // Give connect_host a moment to enter establish_connection().
+    thread::sleep(Duration::from_millis(80));
+
+    // UI-thread calls must return immediately without blocking on the in-flight handshake.
+    let started = Instant::now();
+    let hosts = registry::list_hosts();
+    let snap = registry::host_status(&host_id).expect("status while connecting");
+    let _ = registry::connected_clients();
+    let elapsed = started.elapsed();
+
+    assert!(
+        elapsed < Duration::from_millis(200),
+        "UI status reads blocked for {elapsed:?} during in-flight remote connect"
+    );
+    assert!(hosts.iter().any(|h| h.id == host_id));
+    assert_ne!(snap.state, "connected");
+
+    // Disconnect must also never block on the in-flight handshake.
+    let disc_start = Instant::now();
+    registry::disconnect_host(&host_id).expect("disconnect while connecting");
+    assert!(disc_start.elapsed() < Duration::from_millis(200));
+
+    let _ = worker.join();
+    let _ = registry::remove_host(&host_id);
+}
