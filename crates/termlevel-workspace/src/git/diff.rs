@@ -25,6 +25,9 @@ pub(super) fn diff_sync(root: &str, path: &str, mode: &str) -> Result<String, St
             args.push(path.as_str());
             let output = run_capture(&git, Some(&repo_root), &args, DIFF_TIMEOUT, MAX_DIFF_BYTES)?;
             if !output.status.success() {
+                if mode == "head" && is_untracked_file(&git, &repo_root, &path) {
+                    return untracked_patch(&repo_root, &path);
+                }
                 return Err(stderr_message(&output));
             }
             if output.truncated {
@@ -32,11 +35,25 @@ pub(super) fn diff_sync(root: &str, path: &str, mode: &str) -> Result<String, St
                     "Diff is too large to display (over 2 MB). Open it in the terminal.".into(),
                 );
             }
+            if output.stdout.is_empty()
+                && matches!(mode, "head" | "unstaged")
+                && is_untracked_file(&git, &repo_root, &path)
+            {
+                return untracked_patch(&repo_root, &path);
+            }
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         }
         "untracked" => untracked_patch(&repo_root, &path),
         _ => Err("Unknown diff mode.".into()),
     }
+}
+
+fn is_untracked_file(git: &Path, repo_root: &Path, path: &str) -> bool {
+    let args = ["ls-files", "--others", "--exclude-standard", "--", path];
+    matches!(
+        run_capture(git, Some(repo_root), &args, DIFF_TIMEOUT, 4096),
+        Ok(out) if out.status.success() && !String::from_utf8_lossy(&out.stdout).trim().is_empty()
+    )
 }
 
 pub(super) fn untracked_patch(repo_root: &Path, path: &str) -> Result<String, String> {

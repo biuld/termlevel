@@ -283,6 +283,7 @@ export function createWorkspaceGitBridge(input: {
           layout={diffLayout}
           mode={() => session.pinnedDiffMode(input.scope(), id)}
           onMode={(next) => session.setPinnedDiffMode(input.scope(), id, next)}
+          isUntracked={() => changesState()?.status()?.changes.some((c) => c.path === diff.path && c.untracked) ?? false}
           refreshTick={() => gitCtx()?.refreshTick() ?? 0}
           active={() => input.activeTabId() === id} />;
       }

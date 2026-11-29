@@ -250,6 +250,13 @@ fn reports_a_real_repository() {
     assert!(diff.contains("+two"));
     let patch = diff_sync(dir.to_str().unwrap(), "new.txt", "untracked").unwrap();
     assert!(patch.contains("+new"));
+    let head_untracked = diff_sync(dir.to_str().unwrap(), "new.txt", "head").unwrap();
+    assert!(head_untracked.contains("--- /dev/null"));
+    assert!(head_untracked.contains("+new"));
+    let unstaged_untracked = diff_sync(dir.to_str().unwrap(), "new.txt", "unstaged").unwrap();
+    assert!(unstaged_untracked.contains("+new"));
+    let staged_untracked = diff_sync(dir.to_str().unwrap(), "new.txt", "staged").unwrap();
+    assert!(staged_untracked.is_empty());
 
     run(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
     run(&[

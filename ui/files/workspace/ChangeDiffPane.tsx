@@ -28,12 +28,15 @@ export function ChangeDiffPane(props: {
   layout: () => DiffLayout;
   mode?: () => "head" | "unstaged" | "staged";
   onMode?: (mode: "head" | "unstaged" | "staged") => void;
+  isUntracked?: () => boolean;
   refreshTick: () => number;
   active: () => boolean;
 }) {
   const git = props.git ? scopedGit(props.git) : undefined;
   const localMode = signal<"head" | "unstaged" | "staged">("head");
   const mode = () => props.mode ? props.mode() : localMode();
+  const untrackedFile = () => props.isUntracked?.() ?? false;
+  const effectiveMode = () => (untrackedFile() && mode() !== "staged") ? "untracked" : mode();
   const setMode = (next: "head" | "unstaged" | "staged") => {
     if (props.onMode) props.onMode(next);
     else localMode.set(next);
@@ -47,12 +50,12 @@ export function ChangeDiffPane(props: {
   cleanup(() => { disposed = true; gen++; });
 
   effect(() => {
-    const currentMode = mode();
+    const requestMode = effectiveMode();
     const tick = props.refreshTick();
     const isActive = props.active();
     // Skip periodic background refreshes for inactive diff tabs; catch up once activated.
     if (!isActive && loadedKey !== "") return;
-    const nextKey = `${currentMode}:${tick}`;
+    const nextKey = `${requestMode}:${tick}`;
     if (nextKey === loadedKey) return;
     loadedKey = nextKey;
     if (!git) {
@@ -63,7 +66,7 @@ export function ChangeDiffPane(props: {
     const tokenId = ++gen;
     untracked(() => {
       loading.set(true);
-      void git.diff(props.repoRoot, props.path, currentMode).then((value) => {
+      void git.diff(props.repoRoot, props.path, requestMode).then((value) => {
         if (disposed || tokenId !== gen) return;
         patch.set(value);
         error.set("");
@@ -82,6 +85,9 @@ export function ChangeDiffPane(props: {
       <MaterialFileIcon path={props.path} size={14} />
       <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
         overflow="ellipsis-middle">{props.path}</Type>
+      <If when={untrackedFile()}>
+        <Type testID="changes-diff-untracked-badge" role="caption" tone="git-added">Untracked</Type>
+      </If>
       <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
         <Each of={["head", "unstaged", "staged"] as const}>{(item) =>
           <Button selected={mode() === item()} onPress={() => setMode(item())}
@@ -105,11 +111,15 @@ export function ChangeDiffPane(props: {
     </If>
     <If when={!error() && !loading() && !patch()}>
       <View class="flex-1 items-center justify-center">
-        <Type role="body" tone="muted-foreground">No text diff for this file.</Type>
+        <Type role="body" tone="muted-foreground">
+          {untrackedFile() && mode() === "staged"
+            ? "No staged changes for this untracked file."
+            : "No text diff for this file."}
+        </Type>
       </View>
     </If>
     <If when={!error() && !!patch()}>
-      <Each of={[`${props.path}:${mode()}:${props.layout()}`]} key={(v) => v}>{() =>
+      <Each of={[`${props.path}:${effectiveMode()}:${props.layout()}`]} key={(v) => v}>{() =>
         <DiffView testID={`changes-diff-${props.layout()}`} patch={patch()} layout={props.layout()} softWrap contextLines={3}
           fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
           class="min-h-0 flex-1" />
