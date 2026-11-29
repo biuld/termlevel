@@ -90,7 +90,7 @@ export function ChangeDiffPane(props: {
       </If>
       <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
         <Each of={["head", "unstaged", "staged"] as const}>{(item) =>
-          <Button selected={mode() === item()} onPress={() => setMode(item())}
+          <Button testID={`diff-scope-${item()}`} selected={mode() === item()} onPress={() => setMode(item())}
             class="h-5 items-center justify-center rounded-(--radius-control) px-2"
             classList={{ "bg-sidebar": mode() === item() }}>
             <Type role="caption" tone={mode() === item() ? "foreground" : "muted-foreground"}>

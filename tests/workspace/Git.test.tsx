@@ -13,6 +13,9 @@ test("the overview renders Git changes, a clean tree, no repository and an old G
   await app.waitFor("id:dashboard");
   await app.waitFor("id:change-file-src-app-rs");
   await app.press("id:change-file-src-app-rs");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("head-diff")));
+  await app.waitFor("id:diff-scope-unstaged");
+  await app.press("id:diff-scope-unstaged");
   await app.waitUntil(() => app.texts().some((text) => text.includes("unstaged-diff")));
   await app.press("id:change-file-src-both-rs");
   await app.waitFor("id:diff-scope-staged");
@@ -39,6 +42,7 @@ test("Changes switches between unified and side-by-side patches without losing f
   const app = await open("./fixtures/GitStatesFixture.tsx", options);
   await app.waitFor("id:change-file-src-both-rs");
   await app.press("id:change-file-src-both-rs");
+  await app.waitFor("id:diff-scope-staged");
   await app.press("id:diff-scope-staged");
   await app.waitUntil(() => app.texts().some(text => text.includes("staged-diff")));
   await app.waitFor("id:changes-diff-unified");
@@ -49,12 +53,12 @@ test("Changes switches between unified and side-by-side patches without losing f
   expect(app.texts().some(text => text.includes("old-line"))).toBe(true);
   expect(app.texts().some(text => text.includes("staged-diff"))).toBe(true);
   await app.press("id:change-file-src-app-rs");
-  await app.waitUntil(() => app.texts().some(text => text.includes("unstaged-diff")));
+  await app.waitUntil(() => app.texts().some(text => text.includes("head-diff")));
   expect(app.shows("id:changes-diff-split")).toBe(true);
   await app.setViewport(700, 700);
   await app.press("id:fixture-diff-layout-unified");
   await app.waitFor("id:changes-diff-unified");
-  expect(app.texts().some(text => text.includes("unstaged-diff"))).toBe(true);
+  expect(app.texts().some(text => text.includes("head-diff"))).toBe(true);
   app.dispose();
 });
 
