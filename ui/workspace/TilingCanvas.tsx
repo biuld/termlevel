@@ -11,11 +11,11 @@ import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import { groupColor } from "../shared/theme";
 import { FilesWorkspace } from "../files/FilesWorkspace";
-import { createNativeFileTransport, nativeFileTransport } from "../files/native-files";
 import { StandaloneEditor } from "../files/StandaloneEditor";
 import { openFileAt } from "../files/open-at";
 import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
+import { createHostTransportRegistry, isRemoteHost, resolveTabHostId } from "../hosts";
 import type { Workspace } from "./state";
 import { isRemoteSession } from "./state/daemon-sync";
 import type { HostStatusMonitor } from "./Sidebar/host-status";
@@ -36,6 +36,7 @@ export function TilingCanvas(props: {
   renderSearchTab?: (groupKey: string) => JSX.Element;
 }) {
   const store = props.workspace;
+  const transports = createHostTransportRegistry({ files: props.files, git: props.git });
   let canvas: ViewRef | undefined;
   let measuring = false;
   let disposed = false;
@@ -104,15 +105,10 @@ export function TilingCanvas(props: {
     const cwd = () => tab()?.liveCwd ?? tab()?.cwd;
     const hostId = () => {
       const gid = tab()?.groupId;
-      const hid = gid ? store.group(gid)?.hostId : undefined;
-      return hid && hid !== "local" ? hid : undefined;
+      return resolveTabHostId(id, gid ? store.group(gid) : undefined);
     };
-    const isRemote = () => !!hostId();
-    const filesForLink = () => {
-      const hid = hostId();
-      if (props.files === nativeFileTransport && hid) return createNativeFileTransport(hid);
-      return props.files;
-    };
+    const isRemote = () => isRemoteHost(hostId());
+    const filesForLink = () => transports.filesFor(hostId());
     const title = () => showPath() ? cwd() : tab()?.title;
     const endDrag = () => { store.finishPaneDrag(); };
     return <View testID={`pane-${id}`} class="absolute overflow-hidden rounded-(--radius-panel) bg-terminal-background"

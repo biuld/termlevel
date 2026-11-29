@@ -322,16 +322,11 @@ impl Sessions {
 
     /// Allows terminal programs to read the system clipboard via OSC52.
     pub fn set_clipboard_read(allow: bool) {
-        crate::clipboard::allow_read(allow);
-        for cli in connected_clients() {
-            cli.set_clipboard_read(allow);
-        }
+        crate::hosts::policy::set_clipboard_read(allow);
     }
 
     /// Lines kept above the screen. Applies to open sessions and the next one opened.
     pub fn set_scrollback(lines: u32) {
-        for cli in connected_clients() {
-            cli.set_scrollback(u64::from(lines));
-        }
+        crate::hosts::policy::set_scrollback(u64::from(lines));
     }
 }

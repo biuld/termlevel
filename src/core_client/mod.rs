@@ -13,8 +13,8 @@ pub(crate) mod ssh_error;
 pub(crate) mod stdio;
 mod streams;
 #[cfg(test)]
-mod tests;
-mod transport;
+pub(crate) mod tests;
+pub(crate) mod transport;
 pub(crate) mod watch;
 pub(crate) mod workspace;
 
@@ -153,6 +153,14 @@ impl CoreClient {
 
     pub(crate) fn is_local(&self) -> bool {
         self.host_id == registry::LOCAL_HOST_ID
+    }
+
+    pub(crate) fn has_capability(&self, capability: &str) -> bool {
+        self.meta
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|meta| meta.capabilities.iter().any(|cap| cap == capability))
     }
 
     pub(crate) fn runtime(&self) -> &'static Runtime {

@@ -3,8 +3,8 @@ import { SessionTerminal, Runtime, type FileLink, type SessionTerminalRef } from
 import { monoFont } from "../shared/fonts";
 import { errorMessage } from "../shared/format";
 import { hostIconName, resolveHostIconId } from "../shared/host-icons";
+import { hostCapabilities, resolveTabHostId } from "../hosts";
 import type { Workspace } from "../workspace/state";
-import { groupHostId, sessionHostId } from "../workspace/state/daemon-sync";
 import type { HostStatusMonitor, HostVisualState } from "../workspace/Sidebar/host-status";
 import { FindBar } from "./FindBar";
 import { RemoteTerminalOverlay } from "./RemoteTerminalOverlay";
@@ -35,12 +35,11 @@ export function TerminalSurface(props: {
   const tab = () => store.tabStructural(id);
   const rt = () => store.tabRuntime(id);
   const tabHostId = () => {
-    const fromId = sessionHostId(id);
-    if (fromId !== "local") return fromId;
     const gid = tab()?.groupId;
-    return gid ? groupHostId(store.group(gid)) : "local";
+    return resolveTabHostId(id, gid ? store.group(gid) : undefined);
   };
-  const isRemoteHost = () => tabHostId() !== "local";
+  const caps = () => hostCapabilities(tabHostId());
+  const isRemoteHostTab = () => caps().isRemote;
   const hostRow = () => {
     const hid = tabHostId();
     return hid !== "local" ? props.hostMonitor?.rowById(hid) : undefined;
@@ -52,16 +51,16 @@ export function TerminalSurface(props: {
   const hostLabel = () => hostRow()?.label ?? hostConfig()?.label ?? tabHostId();
   const hostIcon = () => hostRow()?.icon ?? hostIconName(resolveHostIconId(hostConfig(), store.settings.hosts()));
   const hostState = (): HostVisualState => {
-    if (!isRemoteHost()) return "connected";
+    if (!isRemoteHostTab()) return "connected";
     const row = hostRow();
     if (row) return row.state;
     return rt().state === "disconnected" ? "disconnected" : "connected";
   };
-  const hostConnected = () => !isRemoteHost() || hostState() === "connected";
-  const isMissing = () => isRemoteHost() && rt().state === "missing";
-  const hasMountedSession = signal(!isRemoteHost() || (hostConnected() && !isMissing() && rt().state !== "disconnected"));
+  const hostConnected = () => !isRemoteHostTab() || hostState() === "connected";
+  const isMissing = () => isRemoteHostTab() && rt().state === "missing";
+  const hasMountedSession = signal(!isRemoteHostTab() || (hostConnected() && !isMissing() && rt().state !== "disconnected"));
   effect(() => {
-    if (!isRemoteHost()) {
+    if (!isRemoteHostTab()) {
       hasMountedSession.set(true);
       return;
     }
@@ -69,9 +68,9 @@ export function TerminalSurface(props: {
       hasMountedSession.set(true);
     }
   });
-  const showNativeTerminal = () => !isRemoteHost() || (hasMountedSession() && !isMissing());
-  const showDisconnectedBanner = () => isRemoteHost() && hasMountedSession() && !isMissing() && !hostConnected();
-  const showDisconnectedCard = () => isRemoteHost() && !hasMountedSession() && !isMissing();
+  const showNativeTerminal = () => !isRemoteHostTab() || (hasMountedSession() && !isMissing());
+  const showDisconnectedBanner = () => isRemoteHostTab() && hasMountedSession() && !isMissing() && !hostConnected();
+  const showDisconnectedCard = () => isRemoteHostTab() && !hasMountedSession() && !isMissing();
   const reconnectHost = () => {
     const hid = tabHostId();
     if (hid !== "local") void props.hostMonitor?.connectHostById(hid);
@@ -109,7 +108,7 @@ export function TerminalSurface(props: {
     })();
   };
   const openFileLink = async (link: FileLink) => {
-    if (isRemoteHost()) {
+    if (!caps().canOpenLocalEditor) {
       if (link.directory) {
         props.notify?.("info", "Remote folder", "Local Finder is unavailable for remote SSH hosts.");
         return;

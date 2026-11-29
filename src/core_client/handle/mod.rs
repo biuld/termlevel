@@ -108,6 +108,10 @@ impl SessionHandle {
         self.client.is_connected()
     }
 
+    pub(crate) fn capabilities(&self) -> crate::hosts::HostCapabilities {
+        crate::hosts::HostCapabilities::for_client(&self.client)
+    }
+
     pub(crate) fn host_connect_epoch(&self) -> u64 {
         self.client.connect_epoch()
     }
@@ -321,11 +325,14 @@ impl SessionHandle {
         let ch = self.client.live_channel().ok()?;
         let session_id = self.id.clone();
         self.client.runtime().block_on(async move {
-            session_client(ch)
-                .get_selection_text(SessionId { session_id })
-                .await
-                .ok()
-                .and_then(|r| r.into_inner().value)
+            tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                session_client(ch).get_selection_text(SessionId { session_id }),
+            )
+            .await
+            .ok()
+            .and_then(|res| res.ok())
+            .and_then(|r| r.into_inner().value)
         })
     }
 

@@ -171,6 +171,10 @@ impl CoreClient {
                 capabilities: status.capabilities,
             };
 
+            // Sync global runtime policies (clipboard_read, scrollback) on every
+            // connect/reconnect so late-connecting hosts never drift from UI settings.
+            crate::hosts::policy::apply_to_channel(channel.clone()).await;
+
             if let Ok(resp) = session_client(channel.clone()).list(Empty {}).await {
                 let sessions = resp.into_inner().sessions;
                 {

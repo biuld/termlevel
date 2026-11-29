@@ -1,5 +1,13 @@
+import {
+  groupHostId,
+  isRemoteGroup,
+  isRemoteSession,
+  sessionHostId,
+} from "../../hosts";
 import { groupColorIds, type GroupColor } from "../../shared/theme";
 import type { DaemonGroupMeta, SessionListItem, SessionTransport, Tab, TabGroup } from "./types";
+
+export { groupHostId, isRemoteGroup, isRemoteSession, sessionHostId };
 
 export function tabFromSession(
   session: SessionListItem | undefined,
@@ -35,24 +43,6 @@ export function normalizeGroupColor(value?: string | null): GroupColor {
 
 export function daemonGroupId(group: Pick<TabGroup, "id" | "remoteGroupId">): string {
   return group.remoteGroupId?.trim() || group.id;
-}
-
-export function groupHostId(group?: Pick<TabGroup, "hostId">): string {
-  const hid = group?.hostId?.trim();
-  return hid && hid !== "local" ? hid : "local";
-}
-
-export function sessionHostId(sessionId: string): string {
-  const sep = sessionId.indexOf("::");
-  return sep > 0 ? sessionId.slice(0, sep) : "local";
-}
-
-export function isRemoteGroup(group?: Pick<TabGroup, "hostId">): boolean {
-  return groupHostId(group) !== "local";
-}
-
-export function isRemoteSession(sessionId: string, group?: Pick<TabGroup, "hostId">): boolean {
-  return sessionHostId(sessionId) !== "local" || isRemoteGroup(group);
 }
 
 export function toDaemonGroupMeta(group: TabGroup): DaemonGroupMeta {

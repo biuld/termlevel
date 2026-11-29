@@ -46,7 +46,7 @@ use tower::service_fn;
 
 const DAEMON_CHILD_GUARD_ENV: &str = "TERMLEVEL_DAEMON_CHILD";
 
-pub(super) fn daemon_client(channel: Channel) -> DaemonServiceClient<Channel> {
+pub(crate) fn daemon_client(channel: Channel) -> DaemonServiceClient<Channel> {
     DaemonServiceClient::new(channel)
         .accept_compressed(CompressionEncoding::Zstd)
         .send_compressed(CompressionEncoding::Zstd)

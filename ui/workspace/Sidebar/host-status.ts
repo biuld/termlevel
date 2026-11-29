@@ -1,10 +1,10 @@
 import { cleanup, computed, effect, signal, token, untracked } from "nsh";
 import { Hosts, Sessions, type HostStatusInfo } from "termlevel/native";
+import { groupHostId, resolveTabHostId, sessionHostId } from "../../hosts";
 import { errorMessage } from "../../shared/format";
 import { hostIconName, LOCAL_HOST_ICON, resolveHostIconId } from "../../shared/host-icons";
 import type { IconName } from "../../shared/icons";
 import type { DaemonGroupMeta, SessionListItem, Workspace } from "../state";
-import { groupHostId, sessionHostId } from "../state/daemon-sync";
 
 export type HostVisualState = "connected" | "disconnected" | "error" | "connecting";
 
@@ -24,10 +24,8 @@ export interface HostRowItem {
 
 const HOST_POLL_MS = 3000;
 
-function hostIdFromTab(tabId: string, groupHostId?: string): string {
-  const sep = tabId.indexOf("::");
-  if (sep > 0) return tabId.slice(0, sep);
-  return groupHostId && groupHostId !== "local" ? groupHostId : "local";
+function hostIdFromTab(tabId: string, groupHost?: string): string {
+  return resolveTabHostId(tabId, groupHost ? { hostId: groupHost } : undefined);
 }
 
 export function hostStateLabel(state: HostVisualState, stage?: string | null): string {

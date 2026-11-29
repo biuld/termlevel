@@ -1,0 +1,60 @@
+//! Host capability model distinguishing local desktop actions from daemon-side
+//! capabilities advertised by local or remote `termleveld` instances.
+
+use crate::core_client::CoreClient;
+
+/// Capability flags for a host or session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HostCapabilities {
+    /// True when the target runs on the local macOS host (`"local"`).
+    pub(crate) is_local: bool,
+    /// True when Finder reveal / local open-path actions are valid for paths on this host.
+    pub(crate) can_reveal_in_finder: bool,
+    /// True when local external editors (System default, Zed, custom argv) can open paths directly.
+    pub(crate) can_open_local_editor: bool,
+    /// True when the native macOS open-file dialog can pick files directly for this host.
+    pub(crate) can_pick_local_file: bool,
+    /// True when the connected daemon advertises `FilesService.ProbeLinkPaths`.
+    pub(crate) supports_link_probe: bool,
+}
+
+impl HostCapabilities {
+    pub(crate) fn from_flags(is_local: bool, supports_link_probe: bool) -> Self {
+        Self {
+            is_local,
+            can_reveal_in_finder: is_local,
+            can_open_local_editor: is_local,
+            can_pick_local_file: is_local,
+            supports_link_probe,
+        }
+    }
+
+    pub(crate) fn for_client(client: &CoreClient) -> Self {
+        Self::from_flags(client.is_local(), client.has_capability("link-probe"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_and_remote_capabilities_separate_desktop_actions() {
+        let local = HostCapabilities::from_flags(true, true);
+        assert!(local.is_local);
+        assert!(local.can_reveal_in_finder);
+        assert!(local.can_open_local_editor);
+        assert!(local.can_pick_local_file);
+        assert!(local.supports_link_probe);
+
+        let remote = HostCapabilities::from_flags(false, true);
+        assert!(!remote.is_local);
+        assert!(!remote.can_reveal_in_finder);
+        assert!(!remote.can_open_local_editor);
+        assert!(!remote.can_pick_local_file);
+        assert!(remote.supports_link_probe);
+
+        let legacy_remote = HostCapabilities::from_flags(false, false);
+        assert!(!legacy_remote.supports_link_probe);
+    }
+}

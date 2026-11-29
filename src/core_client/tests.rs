@@ -20,7 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) struct IsolatedDaemon {
+pub(crate) struct IsolatedDaemon {
     bin: PathBuf,
     tmp: PathBuf,
     sock: PathBuf,
@@ -29,7 +29,7 @@ pub(super) struct IsolatedDaemon {
 }
 
 impl IsolatedDaemon {
-    pub(super) fn spawn(prefix: &str) -> Self {
+    pub(crate) fn spawn(prefix: &str) -> Self {
         let Some(bin) = transport::find_cli_binary() else {
             panic!("termleveld binary not found; build it with `cargo build -p termleveld` first");
         };
@@ -67,7 +67,7 @@ impl IsolatedDaemon {
         }
     }
 
-    pub(super) fn register_proxy(&self, host_id: &str) {
+    pub(crate) fn register_proxy(&self, host_id: &str) {
         registry::register_test_command_host(
             host_id,
             self.bin.to_string_lossy().into_owned(),
@@ -79,7 +79,7 @@ impl IsolatedDaemon {
         );
     }
 
-    pub(super) fn tmp(&self) -> &Path {
+    pub(crate) fn tmp(&self) -> &Path {
         &self.tmp
     }
 }

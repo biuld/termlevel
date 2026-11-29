@@ -1,6 +1,7 @@
 import { batch, type Signal } from "nsh";
+import { groupHostId, isRemoteHost, resolveTabHostId, sessionHostId } from "../../hosts";
 import type { LayoutNode, TilingState } from "../tiling";
-import { daemonGroupId, groupHostId, sessionHostId, syncGroupToDaemon, tabFromSession } from "./daemon-sync";
+import { daemonGroupId, syncGroupToDaemon, tabFromSession } from "./daemon-sync";
 import { extractRuntime, type RuntimeRegistry } from "./runtime";
 import type { DaemonGroupMeta, SessionListItem, SessionTransport, Tab, TabGroup } from "./types";
 
@@ -23,9 +24,7 @@ type Context = {
 };
 
 function tabOwningHostId(tab: Tab, groupById: (id: string) => TabGroup | undefined): string {
-  const fromId = sessionHostId(tab.id);
-  if (fromId !== "local") return fromId;
-  return tab.groupId ? groupHostId(groupById(tab.groupId)) : "local";
+  return resolveTabHostId(tab.id, tab.groupId ? groupById(tab.groupId) : undefined);
 }
 
 function replaceLayoutSession(node: LayoutNode | null, oldId: string, newId: string): LayoutNode | null {
@@ -55,7 +54,7 @@ export function remoteSyncOperations(context: Context) {
     liveGroups: DaemonGroupMeta[],
     liveSessions: SessionListItem[],
   ) {
-    if (!hostId || hostId === "local") return;
+    if (!isRemoteHost(hostId)) return;
     const liveById = new Map(liveSessions.map((item) => [item.id, item]));
     const liveGroupIds = new Set(liveGroups.map((g) => g.id));
     applyDaemonGroups(hostId, liveGroups);
@@ -121,7 +120,7 @@ export function remoteSyncOperations(context: Context) {
 
   /** Marks open tabs for a disconnected remote host offline without failing remote sessions. */
   function markHostDisconnected(hostId: string) {
-    if (!hostId || hostId === "local") return;
+    if (!isRemoteHost(hostId)) return;
     batch(() => {
       for (const item of tabs()) {
         if (tabOwningHostId(item, group) !== hostId) continue;

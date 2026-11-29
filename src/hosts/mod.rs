@@ -1,6 +1,10 @@
-//! NSH `Hosts` module managing local and remote `termleveld` daemon connections
-//! over SSH (`termleveld proxy` stdio tunnel), interactive `SSH_ASKPASS`
-//! prompts, and `~/.ssh/config` host discovery.
+//! Multi-host orchestration layer and NSH `Hosts` module: daemon connection
+//! management, runtime policy synchronization, and per-host capability routing.
+
+pub(crate) mod capabilities;
+pub(crate) mod policy;
+
+pub(crate) use capabilities::HostCapabilities;
 
 use crate::{
     core_client::{

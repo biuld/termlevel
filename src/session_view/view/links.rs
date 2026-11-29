@@ -65,6 +65,7 @@ impl Display {
         items.push(MenuItem::new("Open Link").on_select(move || {
             open_display.activate(open_target.clone(), "open", cx);
         }));
+        let caps = self.session.capabilities();
         let copy_text = link::target_text(&target);
         match &target {
             link::Target::Url(_) => {
@@ -74,28 +75,34 @@ impl Display {
             }
             link::Target::File { path, is_dir, .. } => {
                 if !is_dir {
-                    for (label, action) in [
-                        ("Open in Zed", "zed"),
-                        ("Open in Termlevel Editor", "files"),
-                    ] {
+                    if caps.can_open_local_editor {
                         let d = self.clone();
                         let t = target.clone();
-                        items.push(MenuItem::new(label).on_select(move || {
-                            d.activate(t.clone(), action, cx);
+                        items.push(MenuItem::new("Open in Zed").on_select(move || {
+                            d.activate(t.clone(), "zed", cx);
                         }));
                     }
+                    let d = self.clone();
+                    let t = target.clone();
+                    items.push(
+                        MenuItem::new("Open in Termlevel Editor").on_select(move || {
+                            d.activate(t.clone(), "files", cx);
+                        }),
+                    );
                     items.push(MenuItem::separator());
                 }
                 items.push(MenuItem::new("Copy Link Address").on_select(move || {
                     drop(set_clipboard(copy_text.clone()));
                 }));
-                let reveal = path.clone();
-                items.push(MenuItem::new("Reveal in Finder").on_select(move || {
-                    let path = reveal.clone();
-                    spawn(async move {
-                        let _ = nsh_core::element::reveal_path(path).await;
-                    });
-                }));
+                if caps.can_reveal_in_finder {
+                    let reveal = path.clone();
+                    items.push(MenuItem::new("Reveal in Finder").on_select(move || {
+                        let path = reveal.clone();
+                        spawn(async move {
+                            let _ = nsh_core::element::reveal_path(path).await;
+                        });
+                    }));
+                }
             }
         }
         self.local.menu_gesture.set(true);

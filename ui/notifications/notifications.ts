@@ -1,5 +1,6 @@
 import { cleanup, computed, signal, type NotificationPermission } from "nsh";
 import { Notifications, type Notice } from "termlevel/native";
+import { LOCAL_HOST_ID, splitHostKey } from "../hosts";
 import { gitNoticeContext, type GitNoticeMeta, type NoticeMeta, type NotifyLevel } from "../shared/notify";
 import { createSystemNotifier } from "./system-notifications";
 
@@ -12,13 +13,9 @@ export type ToastNotice = {
 
 /** Returns the owning host ID for a notice (`"local"` for unqualified IDs). */
 export function noticeHostId(notice: Pick<Notice, "id" | "sessionId">): string {
-  const fromId = notice.id.indexOf("::");
-  if (fromId > 0) return notice.id.slice(0, fromId);
-  if (notice.sessionId) {
-    const fromSid = notice.sessionId.indexOf("::");
-    if (fromSid > 0) return notice.sessionId.slice(0, fromSid);
-  }
-  return "local";
+  const fromId = splitHostKey(notice.id).hostId;
+  if (fromId !== LOCAL_HOST_ID) return fromId;
+  return notice.sessionId ? splitHostKey(notice.sessionId).hostId : LOCAL_HOST_ID;
 }
 
 export interface NotificationCenterOptions {

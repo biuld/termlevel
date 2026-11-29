@@ -1,5 +1,6 @@
 import { signal } from "nsh";
 import { Hosts, Sessions, type HostStatusInfo } from "termlevel/native";
+import { groupHostId, LOCAL_HOST_ID, resolveTabHostId } from "../hosts";
 import type { NotificationCenter } from "../notifications/notifications";
 import { errorMessage } from "../shared/format";
 import type { Workspace } from "../workspace/state";
@@ -54,16 +55,10 @@ export function createRefreshGate(input: {
 
 function activeHostId(store: Workspace): string {
   const key = store.workspaceKey();
-  if (key) {
-    const hid = store.group(key)?.hostId;
-    return hid && hid !== "local" ? hid : "local";
-  }
+  if (key) return groupHostId(store.group(key));
   const active = store.activeTab();
-  if (!active) return "local";
-  const sep = active.id.indexOf("::");
-  if (sep > 0) return active.id.slice(0, sep);
-  const hid = active.groupId ? store.group(active.groupId)?.hostId : undefined;
-  return hid && hid !== "local" ? hid : "local";
+  if (!active) return LOCAL_HOST_ID;
+  return resolveTabHostId(active.id, active.groupId ? store.group(active.groupId) : undefined);
 }
 
 async function listHostsSafe(): Promise<HostStatusInfo[]> {
