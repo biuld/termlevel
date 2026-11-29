@@ -8,11 +8,11 @@ use crate::{
 };
 use std::{pin::Pin, sync::Arc};
 use termlevel_protocol::pb::{
-    ContextRoot, Empty, FilePathMatch, FilePathSearchRequest, FilePathSearchResults,
-    FileSearchChunk, FileSearchMatch, FileSearchRange, FileSearchRequest, FileSearchResults,
-    GitDiscoveryPollRequest, GitDiscoveryStartRequest, GitDiscoveryUpdateRequest,
-    GitDiscoveryWatchRequest, Repositories, Repository, U32Value, WorkspaceClientAttached,
-    WorkspaceDiagnostics, file_search_service_server::FileSearchService,
+    ContextRoot, Empty, FilePathMatch, FilePathSearchChunk, FilePathSearchRequest,
+    FilePathSearchResults, FileSearchChunk, FileSearchMatch, FileSearchRange, FileSearchRequest,
+    FileSearchResults, GitDiscoveryPollRequest, GitDiscoveryStartRequest,
+    GitDiscoveryUpdateRequest, GitDiscoveryWatchRequest, Repositories, Repository, U32Value,
+    WorkspaceClientAttached, WorkspaceDiagnostics, file_search_service_server::FileSearchService,
     git_discovery_service_server::GitDiscoveryService,
     workspace_lifecycle_service_server::WorkspaceLifecycleService,
 };
@@ -260,19 +260,26 @@ impl FileSearchService for FileSearchSvc {
         let mut rx = Search::query_stream(req.root, req.query, from_pb_search_options(req.options));
         let (tx, out_rx) = mpsc::unbounded_channel();
         tokio::spawn(async move {
-            while let Some(item) = rx.recv().await {
-                let mapped = match item {
-                    Ok(chunk) => Ok(FileSearchChunk {
-                        matches: chunk.matches.into_iter().map(to_pb_search_match).collect(),
-                        done: chunk.done,
-                        files: chunk.files,
-                        truncated: chunk.truncated,
-                        timed_out: chunk.timed_out,
-                    }),
-                    Err(error) => Err(Status::failed_precondition(error)),
-                };
-                if tx.send(mapped).is_err() {
-                    break;
+            loop {
+                tokio::select! {
+                    biased;
+                    () = tx.closed() => break,
+                    item = rx.recv() => {
+                        let Some(item) = item else { break };
+                        let mapped = match item {
+                            Ok(chunk) => Ok(FileSearchChunk {
+                                matches: chunk.matches.into_iter().map(to_pb_search_match).collect(),
+                                done: chunk.done,
+                                files: chunk.files,
+                                truncated: chunk.truncated,
+                                timed_out: chunk.timed_out,
+                            }),
+                            Err(error) => Err(Status::failed_precondition(error)),
+                        };
+                        if tx.send(mapped).is_err() {
+                            break;
+                        }
+                    }
                 }
             }
         });
@@ -301,26 +308,76 @@ impl FileSearchService for FileSearchSvc {
         .await
         .map_err(Status::failed_precondition)?;
         Ok(Response::new(FilePathSearchResults {
-            matches: results
-                .matches
-                .into_iter()
-                .map(|m| FilePathMatch {
-                    path: m.path,
-                    score: m.score,
-                    ranges: m
-                        .ranges
-                        .into_iter()
-                        .map(|r| FileSearchRange {
-                            start: r.start,
-                            end: r.end,
-                        })
-                        .collect(),
-                    is_dir: m.is_dir,
-                })
-                .collect(),
+            matches: results.matches.into_iter().map(to_pb_path_match).collect(),
             scanned: results.scanned,
             truncated: results.truncated,
             timed_out: results.timed_out,
         }))
+    }
+
+    type QueryPathsStreamStream =
+        Pin<Box<dyn Stream<Item = Result<FilePathSearchChunk, Status>> + Send>>;
+
+    async fn query_paths_stream(
+        &self,
+        req: Request<FilePathSearchRequest>,
+    ) -> Result<Response<Self::QueryPathsStreamStream>, Status> {
+        let req = req.into_inner();
+        let opts = req.options.unwrap_or_default();
+        let mut rx = Search::query_paths_stream(
+            req.root,
+            req.query,
+            PathSearchOptions {
+                include_hidden: opts.include_hidden,
+                include_ignored: opts.include_ignored,
+                limit: opts.limit,
+                include_dirs: opts.include_dirs,
+                prefer_prefixes: opts.prefer_prefixes,
+            },
+        );
+        let (tx, out_rx) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    () = tx.closed() => break,
+                    item = rx.recv() => {
+                        let Some(item) = item else { break };
+                        let mapped = match item {
+                            Ok(chunk) => Ok(FilePathSearchChunk {
+                                matches: chunk.matches.into_iter().map(to_pb_path_match).collect(),
+                                scanned: chunk.scanned,
+                                done: chunk.done,
+                                truncated: chunk.truncated,
+                                timed_out: chunk.timed_out,
+                            }),
+                            Err(error) => Err(Status::failed_precondition(error)),
+                        };
+                        if tx.send(mapped).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        Ok(Response::new(Box::pin(UnboundedReceiverStream::new(
+            out_rx,
+        ))))
+    }
+}
+
+fn to_pb_path_match(m: crate::search::PathMatch) -> FilePathMatch {
+    FilePathMatch {
+        path: m.path,
+        score: m.score,
+        ranges: m
+            .ranges
+            .into_iter()
+            .map(|r| FileSearchRange {
+                start: r.start,
+                end: r.end,
+            })
+            .collect(),
+        is_dir: m.is_dir,
     }
 }

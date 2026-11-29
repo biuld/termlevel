@@ -284,3 +284,21 @@ test("truncated Files path scan surfaces partial status and still finds open edi
     app.dispose();
   }
 });
+
+test("streaming Files path search delivers early hits and Stop keeps arrived matches", async () => {
+  const app = await open("./fixtures/SearchApp.tsx", options);
+  try {
+    await openSearch(app);
+    await app.press("id:search-scope-files");
+    await app.type("id:search-files-query", "streaming-stop");
+    await app.waitFor("id:search-path-0");
+    await app.waitFor("id:search-stop");
+    expect(app.texts()).toContain("main.ts");
+    await app.press("id:search-stop");
+    await app.waitUntil(() => !app.shows("id:search-stop"));
+    expect(app.shows("id:search-path-0")).toBe(true);
+    await app.waitFor("text:1 · partial scan");
+  } finally {
+    app.dispose();
+  }
+});

@@ -77,4 +77,29 @@ export const searchFixture: SearchTransport = {
       });
     return { matches, scanned: candidates.length, truncated: false, timedOut: false };
   },
+  queryPathsStream: (_root, query, options, handlers) => {
+    const q = query.trim().toLowerCase();
+    if (q === "streaming-stop") {
+      const timer = setTimeout(() => {
+        handlers.onChunk({
+          matches: [{
+            path: "src/main.ts",
+            score: 960,
+            ranges: [{ start: 4, end: 8 }],
+            isDir: false,
+          }],
+          scanned: 1200,
+          done: false,
+          truncated: false,
+          timedOut: false,
+        });
+      }, 20);
+      return { cancel: () => clearTimeout(timer) };
+    }
+    let cancelled = false;
+    void searchFixture.queryPaths!(_root, query, options).then((res) => {
+      if (!cancelled) handlers.onChunk({ ...res, done: true });
+    });
+    return { cancel: () => { cancelled = true; } };
+  },
 };

@@ -54,8 +54,15 @@ export function formatSearchStatus(input: SearchStatusInput): string {
     parts.push(`${textCount} ${textCount === 1 ? "match" : "matches"} in ${input.textResults.files} ${input.textResults.files === 1 ? "file" : "files"}`);
   }
   if (input.outputCount) parts.push(`${input.outputCount} output ${input.outputCount === 1 ? "match" : "matches"}`);
-  if (input.pathResults?.timedOut) parts.push("Path scan stopped at time limit");
-  else if (input.pathResults?.truncated) parts.push("Path scan limited");
+  if (input.pathPending) {
+    parts.push(input.pathResults?.scanned
+      ? `Scanning (${input.pathResults.scanned.toLocaleString()})…`
+      : "Scanning…");
+  } else if (input.pathResults?.timedOut) {
+    parts.push("Path scan stopped at safety limit");
+  } else if (input.pathResults?.truncated) {
+    parts.push("Path scan limited");
+  }
   if (input.textPending) parts.push("Streaming…");
   else if (input.textResults?.timedOut) parts.push("Scan stopped at time limit");
   else if (input.textResults?.truncated) parts.push("Results limited");

@@ -20,15 +20,15 @@ use super::types::{SearchMatch, SearchOptions, SearchResults, SearchStreamChunk}
 /// The Files view cannot open a larger file, so a result in one could not open.
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const DEFAULT_MAX_MATCHES: usize = 200;
-const HARD_MAX_MATCHES: usize = 2_000;
+const HARD_MAX_MATCHES: usize = 5_000;
 const DEFAULT_MAX_FILES: u32 = 100;
-const HARD_MAX_FILES: u32 = 500;
-/// Filesystem entries one query visits before it stops.
-const MAX_SCANNED_FILES: usize = 50_000;
+const HARD_MAX_FILES: u32 = 1_000;
+/// Filesystem entries one query visits before it stops (safety valve).
+const MAX_SCANNED_FILES: usize = 200_000;
 const MAX_QUERY_CHARS: usize = 1024;
-const DEFAULT_TIMEOUT_MS: u64 = 5_000;
+const DEFAULT_TIMEOUT_MS: u64 = 15_000;
 const MIN_TIMEOUT_MS: u64 = 200;
-const HARD_MAX_TIMEOUT_MS: u64 = 15_000;
+const HARD_MAX_TIMEOUT_MS: u64 = 60_000;
 const MAX_WALK_THREADS: usize = 4;
 const STREAM_BATCH_MATCHES: usize = 24;
 const STREAM_FLUSH_INTERVAL: Duration = Duration::from_millis(50);

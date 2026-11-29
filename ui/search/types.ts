@@ -1,12 +1,12 @@
 import type {
-  PathMatch, PathSearchOptions, PathSearchResults,
+  PathMatch, PathSearchOptions, PathSearchResults, PathSearchStreamChunk,
   SearchMatch, SearchOptions, SearchResults, SearchStreamChunk, TerminalStatusInfo,
 } from "termlevel/native";
 import type { IconName } from "../shared/icons";
 import type { GroupColor } from "../shared/theme";
 
 export type {
-  PathMatch, PathSearchOptions, PathSearchResults,
+  PathMatch, PathSearchOptions, PathSearchResults, PathSearchStreamChunk,
   SearchMatch, SearchOptions, SearchRange, SearchResults, SearchStreamChunk,
 } from "termlevel/native";
 
@@ -64,6 +64,15 @@ export interface SearchTransport {
     query: string,
     options: PathSearchOptions,
   ): { promise: Promise<PathSearchResults>; cancel(): void };
+  queryPathsStream?(
+    root: string,
+    query: string,
+    options: PathSearchOptions,
+    handlers: {
+      onChunk: (chunk: PathSearchStreamChunk) => void;
+      onError: (error: string) => void;
+    },
+  ): CancelableHandle;
 }
 
 /** Preview data loader used when the search view widens past the dual-pane threshold. */

@@ -49,6 +49,31 @@ export function createNativeSearch(hostId?: string | null): SearchTransport {
         },
       };
     },
+    queryPathsStream: (root, query, options, handlers) => {
+      const id = Search.startPathStream(root, query, options, host);
+      let cancelled = false;
+      void (async () => {
+        try {
+          while (!cancelled) {
+            const chunk = await Search.nextPathStreamChunk(id);
+            if (cancelled) break;
+            handlers.onChunk(chunk);
+            if (chunk.done) break;
+          }
+        } catch (failure: unknown) {
+          if (!cancelled) {
+            handlers.onError(failure instanceof Error ? failure.message : String(failure));
+          }
+        }
+      })();
+      return {
+        cancel: () => {
+          if (cancelled) return;
+          cancelled = true;
+          Search.cancelPathStream(id);
+        },
+      };
+    },
   };
 }
 

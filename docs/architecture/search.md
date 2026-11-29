@@ -7,10 +7,10 @@ Search Everywhere finds open terminals, their retained output, files and folders
 - **Host tabs** isolate every search lane (`Terminals`, `Files`, `Text`, `Output` and `All`) to one active host at a time (`This Mac` or a configured SSH host), defaulting to the active group's host. Non-active remote hosts receive zero search traffic.
 - **Directory scope** anchors `Files` and `Text` to the active group's root directory by default, with in-panel switching to the group's selected Git repository root, the active terminal's subdirectory, or another group on the same host.
 - **Terminals** match title, live working directory, group and host label synchronously in memory for the selected host.
-- **Files** (`FileSearchService.QueryPaths`) match both files and directories (`include_dirs: true`, `is_dir` on matches) via tiered path scoring, respecting `.gitignore` (including outside Git repositories via `require_git(false)`), applying gentle locality tie-breaking (`prefer_prefixes` from the active terminal directory and selected Git repository), merging currently open editor files in scope immediately, and returning UTF-16 highlight ranges over relative paths. Selecting a file opens it in Editor; selecting a folder opens Editor, expands ancestor directories and reveals the folder in the Files tree.
-- **Text** (`FileSearchService.QueryStream`) streams file content matches under the active directory scope with optional `case_sensitive`, `regex`, `whole_word`, `include_hidden`, `include_ignored`, `include_globs` / `exclude_globs`, and floating vs. tab-level scan caps.
+- **Files** (`FileSearchService.QueryPathsStream`, falling back to `QueryPaths` on older remote daemons) match both files and directories (`include_dirs: true`, `is_dir` on matches) via tiered path scoring, respecting `.gitignore` (including outside Git repositories via `require_git(false)`), applying gentle locality tie-breaking (`prefer_prefixes` from the active terminal directory and selected Git repository), merging currently open editor files in scope immediately, and streaming incremental ranked Top-K snapshots as a shared background two-phase scanner indexes the root. Selecting a file opens it in Editor; selecting a folder opens Editor, expands ancestor directories and reveals the folder in the Files tree.
+- **Text** (`FileSearchService.QueryStream`) streams file content matches under the active directory scope with optional `case_sensitive`, `regex`, `whole_word`, `include_hidden`, `include_ignored`, `include_globs` / `exclude_globs`, and floating vs. tab-level safety-valve caps.
 - **Output** (`OutputSearch`) matches literal text in the retained Ghostty primary-screen buffers of open terminals on the selected host.
-- Search does not replace text or search symbols or actions yet. Per-root path snapshots live in a short-lived daemon LRU cache (15 s TTL for complete scans, 5 s TTL for partial scans, max 8 roots, invalidated across overlapping ancestor/descendant roots on file mutations and mutating Git operations); floating panel dimensions and open Group Search tabs stay in memory for the current app session without persisting to disk.
+- Search does not replace text or search symbols or actions yet. Shared background path scan sessions live in a daemon LRU cache (30 s TTL for complete scans, 10 s TTL for partial scans, max 8 roots, invalidated and cancelled across overlapping ancestor/descendant roots on file mutations and mutating Git operations); floating panel dimensions and open Group Search tabs stay in memory for the current app session without persisting to disk.
 - **Daemon staleness guard**: `DaemonStatus` carries `build_id` and `binary_mtime_ms`. On local connect, if a stale `termleveld` has zero active PTY sessions and a fresh binary is on disk, the client restarts it transparently; when active sessions exist (or on a remote SSH host), the daemon stays untouched and the UI surfaces a non-blocking stale-daemon notice in Search and Settings → Hosts (with an explicit local **Restart daemon** action).
 
 ## Data path
@@ -19,11 +19,11 @@ Search Everywhere finds open terminals, their retained output, files and folders
 TSX SearchPanel (resizable floating overlay) / WorkspaceSearchTab (group canvas tab)
   └─ SearchWorkspace (adaptive: single column ≤ 860 pt, dual-pane + SearchPreviewPane > 860 pt)
        ├─ Terminals ── 0 ms (synchronous, active host only)
-       ├─ Files ────── 80 ms local / 120 ms remote debounce ── Search.startPathQuery / cancelPathQuery
-       │                 └─ gRPC FileSearchService.QueryPaths ── termleveld (termlevel-workspace)
-       │                      2-slot PATH_POOL · 15 s / 5 s per-root path+dir cache
+       ├─ Files ────── 80 ms local / 120 ms remote debounce ── Search.startPathStream / nextPathStreamChunk / cancelPathStream
+       │                 └─ gRPC FileSearchService.QueryPathsStream (fallback: QueryPaths) ── termleveld (termlevel-workspace)
+       │                      2-slot PATH_POOL · shared incremental ScanSession (30 s / 10 s LRU)
        │                      two-phase shallow-first ignore::WalkBuilder (depth ≤ 3 then deep, ≤ 4 threads)
-       │                      tiered scorer + prefer_prefixes locality boost + open-tab merge
+       │                      incremental tiered scorer + prefer_prefixes locality boost + open-tab merge + Stop
        ├─ Text ─────── 150 ms local / 250 ms remote debounce ── Search.startStream / nextStreamChunk / cancelStream
        │                 └─ gRPC FileSearchService.QueryStream ── termleveld (termlevel-workspace)
        │                      2-slot POOL · parallel ignore::WalkBuilder (≤ 4 threads)
@@ -81,9 +81,9 @@ The file transport uses `FileSearchService` in [workspace.proto](../../crates/te
 | Parallel walk thread cap | `min(available_parallelism, 4)` |
 | Daemon concurrency pools | 2 slots `POOL` (text) + 2 slots `PATH_POOL` (paths) |
 | Stream batching (daemon → UI) | First batch immediate; subsequent 24 matches or 50 ms; 50 ms UI merge |
-| Path cache | 15 s TTL (5 s when truncated), max 8 roots, max 100,000 entries, 3 s walk timeout (depth ≤ 3 shallow pass first) |
-| Floating `Text` caps | 200 matches, 100 files, 5 s timeout, 50,000 scanned files, 2 MiB max file |
-| Search Tab `Text` caps | 1,000 matches, 300 files, 10 s timeout (daemon hard cap: 2,000 / 500 / 15 s) |
+| Path cache & safety valve | Shared incremental `ScanSession`: 30 s TTL (10 s when partial), max 8 roots, 500,000 entries / 45 s safety valve (depth ≤ 3 shallow pass first) |
+| Floating `Text` caps | 500 matches, 200 files, 15 s safety timeout, 200,000 scanned files, 2 MiB max file |
+| Search Tab `Text` caps | 2,000 matches, 500 files, 60 s safety timeout (daemon hard cap: 5,000 / 1,000 / 60 s) |
 | Adaptive preview threshold | Container width `> 860 pt` |
 | Output scan | 1 s deadline, 128 sessions, 32,768 physical rows overall / 8,192 per session, 80 matches overall / 20 per session |
 

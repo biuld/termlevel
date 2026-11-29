@@ -1,5 +1,8 @@
 import { cleanup, effect, signal } from "nsh";
-import type { CancelableHandle, SearchMatch, SearchResults, SearchStreamChunk } from "./types";
+import type {
+  CancelableHandle, PathSearchResults, PathSearchStreamChunk,
+  SearchMatch, SearchResults, SearchStreamChunk,
+} from "./types";
 
 const DEFAULT_DEBOUNCE_MS = 150;
 const STREAM_MERGE_INTERVAL_MS = 50;
@@ -170,6 +173,146 @@ export function createStreamLane(
             return;
           }
           if (buffered.length > 0) scheduleFlush();
+        },
+        onError: (message) => {
+          if (!current) return;
+          handle = null;
+          activeHandle = null;
+          if (flushTimer) {
+            clearTimeout(flushTimer);
+            flushTimer = null;
+            activeFlushTimer = null;
+          }
+          error.set(message);
+          pending.set(false);
+        },
+      });
+      activeHandle = handle;
+    }, Math.max(0, delay));
+
+    return () => {
+      current = false;
+      clearTimeout(timer);
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+        activeFlushTimer = null;
+      }
+      handle?.cancel();
+      if (activeHandle === handle) activeHandle = null;
+      if (activeStop === stopKeepingResults) activeStop = null;
+    };
+  });
+
+  return {
+    result,
+    pending,
+    error,
+    stop: () => activeStop?.(),
+  };
+}
+
+export interface PathStreamLaneStarter {
+  start: (handlers: {
+    onChunk: (chunk: PathSearchStreamChunk) => void;
+    onError: (error: string) => void;
+  }) => CancelableHandle;
+}
+
+/**
+ * Single-flight streaming path search lane. Each incoming chunk is a complete
+ * ranked Top-K snapshot, so coalescing keeps only the latest snapshot while
+ * flushing the first non-empty snapshot immediately and supporting explicit Stop.
+ */
+export function createPathStreamLane(
+  prepare: () => PathStreamLaneStarter | undefined,
+  options?: {
+    debounceMs?: () => number;
+  },
+) {
+  const result = signal<PathSearchResults | null>(null);
+  const pending = signal(false);
+  const error = signal("");
+  let activeHandle: CancelableHandle | null = null;
+  let activeFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeStop: (() => void) | null = null;
+
+  cleanup(() => {
+    activeHandle?.cancel();
+    activeHandle = null;
+    if (activeFlushTimer) clearTimeout(activeFlushTimer);
+  });
+
+  effect(() => {
+    const starter = prepare();
+    const delay = options?.debounceMs ? options.debounceMs() : DEFAULT_DEBOUNCE_MS;
+    result.set(null);
+    error.set("");
+    pending.set(!!starter);
+    activeStop = null;
+    if (!starter) return;
+
+    let current = true;
+    let latest: PathSearchResults | null = null;
+    let done = false;
+    let firstFlushed = false;
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    let handle: CancelableHandle | null = null;
+
+    const flush = () => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+        activeFlushTimer = null;
+      }
+      if (!current) return;
+      if (latest) result.set(latest);
+      if (done) pending.set(false);
+    };
+
+    const scheduleFlush = (immediate: boolean) => {
+      if (immediate) {
+        firstFlushed = true;
+        flush();
+        return;
+      }
+      if (flushTimer) return;
+      flushTimer = setTimeout(flush, STREAM_MERGE_INTERVAL_MS);
+      activeFlushTimer = flushTimer;
+    };
+
+    const stopKeepingResults = () => {
+      if (!current) return;
+      handle?.cancel();
+      handle = null;
+      activeHandle = null;
+      done = true;
+      latest = latest
+        ? { ...latest, truncated: true }
+        : { matches: [], scanned: 0, truncated: true, timedOut: false };
+      flush();
+    };
+    activeStop = stopKeepingResults;
+
+    const timer = setTimeout(() => {
+      if (!current) return;
+      handle = starter.start({
+        onChunk: (chunk) => {
+          if (!current) return;
+          latest = {
+            matches: chunk.matches,
+            scanned: chunk.scanned,
+            truncated: chunk.truncated,
+            timedOut: chunk.timedOut,
+          };
+          if (chunk.done) {
+            done = true;
+            handle = null;
+            activeHandle = null;
+            flush();
+            return;
+          }
+          scheduleFlush(!firstFlushed && chunk.matches.length > 0);
         },
         onError: (message) => {
           if (!current) return;

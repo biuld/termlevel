@@ -386,3 +386,35 @@ Uncommitted changes on `master` at `3742cba` (macOS arm64, NSH 0.7.2).
 ### Not covered
 
 - Manual visual review of the docked Search tab and host-tab icons in both light and dark macOS appearances.
+
+## 2026-11-30 · Incremental streaming path search, end-to-end stream cancellation, and relaxed safety valves
+
+### State
+
+Uncommitted changes on `master` at `f99080f` (macOS arm64, NSH 0.7.2).
+
+### Change
+
+- Added `FileSearchService.QueryPathsStream` (`FilePathSearchChunk`) in `workspace.proto`, bumped `DAEMON_BUILD_ID` to `0.1.0+search-v3`, and consolidated daemon search capabilities into `"file-search-stream"`.
+- Extracted shared background incremental scanning into `crates/termlevel-workspace/src/search/paths/scanner.rs` (`ScanSession` backed by `tokio::sync::watch`, 30 s complete / 10 s partial LRU TTL, 500,000 entries / 45 s safety valve, and a 2 s unsubscribed grace period that abandons and evicts idle scans after panel close or Stop while bridging typing debounce seamlessly).
+- Hardened end-to-end in-flight cancellation: `discovery_search_svc.rs` (`query_stream` and `query_paths_stream`), `search/mod.rs` (`query_stream`), and `paths/mod.rs` (`query_paths_stream`) all select biased on `tx.closed()` so client cancellation stops streams and workers immediately; `src/core_client/workspace/search/` (split into `mod.rs` + `paths.rs`) falls back to unary `QueryPaths` on `tonic::Code::Unimplemented` for older remote daemons.
+- Relaxed streaming `Text` safety-valve caps (floating: 500 matches / 200 files / 15 s; Search tab: 2,000 matches / 500 files / 60 s; daemon hard cap: 5,000 / 1,000 / 60 s, 200,000 scanned files) and wired `createPathStreamLane` + live `Scanning (N)…` progress + shared `Stop` control in Search UI.
+
+### Commands
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | passed |
+| `./scripts/nsh check` | passed |
+| `cargo clippy --workspace --all-targets -- -D warnings` | passed (0 warnings) |
+| `unset TERMLEVEL_DAEMON_CHILD && cargo test -p termlevel-workspace -- search` | 24 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && cargo test --lib -- core_client::connect::tests` | 1 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && cargo test -p termleveld --test workspace` | 1 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/Search.test.tsx` | 15 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/RemoteHosts.test.tsx` | 4 passed, 0 failed |
+| `./scripts/nsh build` | passed (`App.tsx` bundled into `.nsh/out`) |
+| `cargo build -p termleveld` | passed |
+
+### Not covered
+
+- Real multi-repository (`Projects`-scale) live streaming feel, 2 s unsubscribed abandonment timing on slow disks, and fallback against an older remote SSH `termleveld` lacking `QueryPathsStream`.

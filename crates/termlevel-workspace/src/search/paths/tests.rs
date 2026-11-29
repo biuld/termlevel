@@ -197,3 +197,42 @@ fn invalidate_cache_clears_ancestor_and_descendant_roots() {
         Some("subrepo/added.rs")
     );
 }
+
+#[test]
+fn query_paths_stream_delivers_incremental_snapshots_and_completes() {
+    let dir = TempDir::new();
+    fs::create_dir_all(dir.path().join("pkg/deep/sub/leaf")).unwrap();
+    fs::write(dir.path().join("pkg/criterion-model.md"), "").unwrap();
+    fs::write(dir.path().join("pkg/deep/sub/leaf/criterion-extra.md"), "").unwrap();
+
+    let root = dir.path().to_string_lossy().into_owned();
+    let chunks = crate::runtime::runtime().block_on(async {
+        let mut rx = Search::query_paths_stream(
+            root,
+            "criterion-model".into(),
+            PathSearchOptions {
+                include_dirs: true,
+                ..Default::default()
+            },
+        );
+        let mut out = Vec::new();
+        while let Some(item) = rx.recv().await {
+            let chunk = item.unwrap();
+            let done = chunk.done;
+            out.push(chunk);
+            if done {
+                break;
+            }
+        }
+        out
+    });
+
+    assert!(!chunks.is_empty());
+    let final_chunk = chunks.last().unwrap();
+    assert!(final_chunk.done);
+    assert!(!final_chunk.timed_out);
+    assert_eq!(
+        final_chunk.matches.first().map(|m| m.path.as_str()),
+        Some("pkg/criterion-model.md")
+    );
+}

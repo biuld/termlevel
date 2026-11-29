@@ -100,3 +100,13 @@ pub struct PathSearchResults {
     pub truncated: bool,
     pub timed_out: bool,
 }
+
+/// One incremental ranked snapshot from `Search.nextPathStreamChunk`.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct PathSearchStreamChunk {
+    pub matches: Vec<PathMatch>,
+    pub scanned: u32,
+    pub done: bool,
+    pub truncated: bool,
+    pub timed_out: bool,
+}

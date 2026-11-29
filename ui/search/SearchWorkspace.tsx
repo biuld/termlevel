@@ -7,7 +7,7 @@ import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import { buildSearchRows } from "./aggregator";
 import { mergeOpenFilePathHits, parseGlobs, preferPrefixesForScope } from "./open-files";
 import { PREVIEW_WIDTH_THRESHOLD } from "./panel-size";
-import { createQueryLane, createStreamLane } from "./query-lane";
+import { createPathStreamLane, createQueryLane, createStreamLane } from "./query-lane";
 import { SearchRowView } from "./result-rows";
 import type { Row } from "./rows";
 import { SearchFooter, formatSearchStatus } from "./SearchFooter";
@@ -101,7 +101,8 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   };
 
   const hasFileSearch = () => !hostDisconnected() && !!activeDirScope()?.root && !!activeTransport();
-  const hasPathSearch = () => hasFileSearch() && (!!activeTransport()?.queryPathsCancelable || !!activeTransport()?.queryPaths);
+  const hasPathSearch = () => hasFileSearch()
+    && (!!activeTransport()?.queryPathsStream || !!activeTransport()?.queryPathsCancelable || !!activeTransport()?.queryPaths);
   const filesTabActive = computed(() => scope() === "all" || scope() === "files");
   const textTabActive = computed(() => scope() === "all" || scope() === "text");
   const outputTabActive = computed(() => scope() === "all" || scope() === "output");
@@ -134,8 +135,8 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
 
   const preferPrefixes = computed(() => preferPrefixesForScope(activeDirScope(), dirScopes()));
 
-  // Lane 2: Files & Folders path search (80ms local / 120ms remote, single-flight cancelable).
-  const pathLane = createQueryLane(() => {
+  // Lane 2: Files & Folders streaming path search (80ms local / 120ms remote, shared background scan + Stop).
+  const pathLane = createPathStreamLane(() => {
     const text = query().trim();
     const transport = activeTransport();
     const root = activeDirScope()?.root ?? "";
@@ -149,13 +150,23 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
       includeDirs: true,
       ...(prefixes.length ? { preferPrefixes: prefixes } : {}),
     };
-    if (transport.queryPathsCancelable) {
-      return () => transport.queryPathsCancelable!(root, text, reqOpts);
+    if (transport.queryPathsStream) {
+      return { start: (handlers) => transport.queryPathsStream!(root, text, reqOpts, handlers) };
     }
-    if (transport.queryPaths) {
-      return () => transport.queryPaths!(root, text, reqOpts);
-    }
-    return;
+    return {
+      start: (handlers) => {
+        let cancelled = false;
+        const started = transport.queryPathsCancelable
+          ? transport.queryPathsCancelable(root, text, reqOpts)
+          : { promise: transport.queryPaths!(root, text, reqOpts), cancel: () => {} };
+        void started.promise.then((res) => {
+          if (!cancelled) handlers.onChunk({ ...res, done: true });
+        }).catch((failure: unknown) => {
+          if (!cancelled) handlers.onError(errorMessage(failure));
+        });
+        return { cancel: () => { cancelled = true; started.cancel(); } };
+      },
+    };
   }, {
     debounceMs: () => isRemoteHost() ? 120 : 80,
   });
@@ -173,9 +184,9 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
       ...flags,
       includeGlobs: inc.length ? inc : undefined,
       excludeGlobs: exc.length ? exc : undefined,
-      maxMatches: props.mode === "tab" ? 1000 : 200,
-      maxFiles: props.mode === "tab" ? 300 : 100,
-      timeoutMs: props.mode === "tab" ? 10_000 : 5_000,
+      maxMatches: props.mode === "tab" ? 2000 : 500,
+      maxFiles: props.mode === "tab" ? 500 : 200,
+      timeoutMs: props.mode === "tab" ? 60_000 : 15_000,
     };
     if (transport.queryStream) {
       return {
@@ -460,7 +471,8 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     </If>
 
     <SearchFooter mode={props.mode} status={status()} showStatus={rows().length > 0 || hostDisconnected()}
-      isError={!!openError()} streaming={textLane.pending()} onStop={textLane.stop}
+      isError={!!openError()} streaming={pathLane.pending() || textLane.pending()}
+      onStop={() => { pathLane.stop(); textLane.stop(); }}
       width={effectiveWidth()} canOpenInTab={!!props.onOpenInTab} />
   </View>;
 }

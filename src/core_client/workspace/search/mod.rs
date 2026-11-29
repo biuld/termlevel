@@ -1,12 +1,11 @@
-//! `FileSearchService` gRPC calls (unary, streaming, and cancelable handles).
+//! `FileSearchService` gRPC calls (content unary/streaming and path unary/streaming).
+
+mod paths;
 
 use super::run_async_on;
 use crate::{
     core_client::{host_client, shared_runtime, transport::file_search_client},
-    search::types::{
-        PathMatch, PathSearchOptions, PathSearchResults, SearchMatch, SearchOptions, SearchRange,
-        SearchResults, SearchStreamChunk,
-    },
+    search::types::{SearchMatch, SearchOptions, SearchRange, SearchResults, SearchStreamChunk},
 };
 use std::{
     collections::HashMap,
@@ -15,38 +14,33 @@ use std::{
         atomic::{AtomicU32, Ordering},
     },
 };
-use termlevel_protocol::pb::{
-    FilePathSearchOptions, FilePathSearchRequest, FileSearchMatch, FileSearchOptions,
-    FileSearchRequest,
-};
+use termlevel_protocol::pb::{FileSearchMatch, FileSearchOptions, FileSearchRequest};
 use tokio::{
-    sync::{Mutex as AsyncMutex, mpsc, oneshot},
+    sync::{Mutex as AsyncMutex, mpsc},
     task::AbortHandle,
 };
 
+pub(crate) use paths::{
+    await_path_query, cancel_path_query, cancel_path_stream, next_path_stream_chunk, query_paths,
+    start_path_query, start_path_stream,
+};
+
 type StreamRx = Arc<AsyncMutex<mpsc::UnboundedReceiver<Result<SearchStreamChunk, String>>>>;
-type PathQueryRx = Arc<AsyncMutex<Option<oneshot::Receiver<Result<PathSearchResults, String>>>>>;
 
 struct StreamEntry {
     rx: StreamRx,
     abort: AbortHandle,
 }
 
-struct PathQueryEntry {
-    rx: PathQueryRx,
-    abort: AbortHandle,
-}
-
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 static STREAMS: OnceLock<Mutex<HashMap<u32, StreamEntry>>> = OnceLock::new();
-static PATH_QUERIES: OnceLock<Mutex<HashMap<u32, PathQueryEntry>>> = OnceLock::new();
+
+pub(super) fn next_handle_id() -> u32 {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
 
 fn streams() -> &'static Mutex<HashMap<u32, StreamEntry>> {
     STREAMS.get_or_init(Default::default)
-}
-
-fn path_queries() -> &'static Mutex<HashMap<u32, PathQueryEntry>> {
-    PATH_QUERIES.get_or_init(Default::default)
 }
 
 fn to_pb_options(options: SearchOptions) -> FileSearchOptions {
@@ -113,7 +107,7 @@ pub(crate) fn start_stream(
     options: SearchOptions,
     host_id: Option<String>,
 ) -> u32 {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let id = next_handle_id();
     let (tx, rx) = mpsc::unbounded_channel();
     let handle = shared_runtime().spawn(async move {
         let cli = match host_client(host_id.as_deref()) {
@@ -255,127 +249,6 @@ pub(crate) async fn next_stream_chunk(id: u32) -> Result<SearchStreamChunk, Stri
 
 pub(crate) fn cancel_stream(id: u32) {
     if let Some(entry) = streams()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&id)
-    {
-        entry.abort.abort();
-    }
-}
-
-pub(crate) async fn query_paths(
-    root: String,
-    query: String,
-    options: PathSearchOptions,
-    host_id: Option<String>,
-) -> Result<PathSearchResults, String> {
-    run_async_on(host_id, move |ch, _| async move {
-        let resp = file_search_client(ch)
-            .query_paths(FilePathSearchRequest {
-                root,
-                query,
-                options: Some(FilePathSearchOptions {
-                    include_hidden: options.include_hidden,
-                    include_ignored: options.include_ignored,
-                    limit: options.limit.unwrap_or(0),
-                    include_dirs: options.include_dirs.unwrap_or(false),
-                    prefer_prefixes: options.prefer_prefixes.unwrap_or_default(),
-                }),
-            })
-            .await
-            .map_err(|e| e.message().to_owned())?
-            .into_inner();
-        Ok(PathSearchResults {
-            matches: resp
-                .matches
-                .into_iter()
-                .map(|m| PathMatch {
-                    path: m.path,
-                    score: m.score,
-                    ranges: m
-                        .ranges
-                        .into_iter()
-                        .map(|r| SearchRange {
-                            start: r.start,
-                            end: r.end,
-                        })
-                        .collect(),
-                    is_dir: m.is_dir,
-                })
-                .collect(),
-            scanned: resp.scanned,
-            truncated: resp.truncated,
-            timed_out: resp.timed_out,
-        })
-    })
-    .await
-}
-
-pub(crate) fn start_path_query(
-    root: String,
-    query: String,
-    options: PathSearchOptions,
-    host_id: Option<String>,
-) -> u32 {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let (tx, rx) = oneshot::channel();
-    let handle = shared_runtime().spawn(async move {
-        let result = query_paths(root, query, options, host_id).await;
-        let _ = tx.send(result);
-    });
-    path_queries()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(
-            id,
-            PathQueryEntry {
-                rx: Arc::new(AsyncMutex::new(Some(rx))),
-                abort: handle.abort_handle(),
-            },
-        );
-    id
-}
-
-pub(crate) async fn await_path_query(id: u32) -> Result<PathSearchResults, String> {
-    let rx = {
-        let guard = path_queries().lock().unwrap_or_else(|e| e.into_inner());
-        guard.get(&id).map(|entry| Arc::clone(&entry.rx))
-    };
-    let Some(rx) = rx else {
-        return Ok(PathSearchResults {
-            matches: Vec::new(),
-            scanned: 0,
-            truncated: false,
-            timed_out: false,
-        });
-    };
-    let receiver = rx.lock().await.take();
-    let result = match receiver {
-        Some(oneshot) => match oneshot.await {
-            Ok(res) => res,
-            Err(_) => Ok(PathSearchResults {
-                matches: Vec::new(),
-                scanned: 0,
-                truncated: false,
-                timed_out: false,
-            }),
-        },
-        None => Ok(PathSearchResults {
-            matches: Vec::new(),
-            scanned: 0,
-            truncated: false,
-            timed_out: false,
-        }),
-    };
-    path_queries()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&id);
-    result
-}
-
-pub(crate) fn cancel_path_query(id: u32) {
-    if let Some(entry) = path_queries()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(&id)

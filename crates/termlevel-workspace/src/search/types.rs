@@ -101,3 +101,13 @@ pub struct PathSearchResults {
     pub truncated: bool,
     pub timed_out: bool,
 }
+
+/// One incremental ranked snapshot from `Search::query_paths_stream`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathSearchStreamChunk {
+    pub matches: Vec<PathMatch>,
+    pub scanned: u32,
+    pub done: bool,
+    pub truncated: bool,
+    pub timed_out: bool,
+}

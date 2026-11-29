@@ -99,7 +99,10 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
 
   const pathNote = (count: number) => {
     if (input.pathError) return input.pathError;
-    if (input.pathPending) return count > 0 ? `${count} · Searching…` : "Searching…";
+    if (input.pathPending) {
+      const progress = input.pathScanned ? `Scanning (${input.pathScanned.toLocaleString()})…` : "Scanning…";
+      return count > 0 ? `${count} · ${progress}` : progress;
+    }
     if (input.pathTimedOut) return `${count} · timed out`;
     if (input.pathTruncated) return `${count} · partial scan`;
     return String(count);

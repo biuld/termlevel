@@ -8,7 +8,8 @@ use crate::core_client::workspace::search as rpc;
 use nsh_core::prelude::*;
 
 pub use types::{
-    PathSearchOptions, PathSearchResults, SearchOptions, SearchResults, SearchStreamChunk,
+    PathSearchOptions, PathSearchResults, PathSearchStreamChunk, SearchOptions, SearchResults,
+    SearchStreamChunk,
 };
 
 /// Workspace text and path search backed by `termleveld`.
@@ -76,5 +77,25 @@ impl Search {
     /// Cancel an in-flight path search and drop its gRPC future promptly.
     pub fn cancel_path_query(id: u32) {
         rpc::cancel_path_query(id);
+    }
+
+    /// Start a streaming fuzzy path search under `root` and return its stream handle ID.
+    pub fn start_path_stream(
+        root: String,
+        query: String,
+        options: PathSearchOptions,
+        host_id: Option<String>,
+    ) -> u32 {
+        rpc::start_path_stream(root, query, options, host_id)
+    }
+
+    /// Await the next ranked snapshot chunk from an active path search stream.
+    pub async fn next_path_stream_chunk(id: u32) -> Result<PathSearchStreamChunk, String> {
+        rpc::next_path_stream_chunk(id).await
+    }
+
+    /// Cancel an active path search stream and drop its gRPC stream promptly.
+    pub fn cancel_path_stream(id: u32) {
+        rpc::cancel_path_stream(id);
     }
 }

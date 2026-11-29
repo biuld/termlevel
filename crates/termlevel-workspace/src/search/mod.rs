@@ -22,8 +22,8 @@ use tokio::sync::mpsc;
 use crate::admission::Pool;
 
 pub use types::{
-    PathMatch, PathSearchOptions, PathSearchResults, SearchMatch, SearchOptions, SearchRange,
-    SearchResults, SearchStreamChunk,
+    PathMatch, PathSearchOptions, PathSearchResults, PathSearchStreamChunk, SearchMatch,
+    SearchOptions, SearchRange, SearchResults, SearchStreamChunk,
 };
 
 const SLOTS: usize = 2;
@@ -95,14 +95,23 @@ impl Search {
         let cancel = Arc::new(AtomicBool::new(false));
         let task_cancel = Arc::clone(&cancel);
         crate::runtime::runtime().spawn(async move {
-            let permit = POOL.acquire().await;
+            let permit = tokio::select! {
+                biased;
+                () = tx.closed() => {
+                    task_cancel.store(true, Ordering::Release);
+                    return;
+                }
+                permit = POOL.acquire() => permit,
+            };
             if tx.is_closed() {
                 task_cancel.store(true, Ordering::Release);
                 return;
             }
-            let _ = crate::runtime::spawn_blocking(move || {
+            let tx_worker = tx.clone();
+            let blocking = crate::runtime::spawn_blocking(move || {
                 let _permit = permit;
-                let tx_chunk = tx.clone();
+                let tx_chunk = tx_worker.clone();
+                let chunk_cancel = Arc::clone(&task_cancel);
                 let res = walk::search_streaming(
                     &root,
                     &query,
@@ -117,15 +126,21 @@ impl Search {
                             timed_out: false,
                         };
                         if tx_chunk.send(Ok(chunk)).is_err() {
-                            task_cancel.store(true, Ordering::Release);
+                            chunk_cancel.store(true, Ordering::Release);
                             return false;
                         }
                         true
                     },
                 );
-                let _ = tx.send(res);
-            })
-            .await;
+                let _ = tx_worker.send(res);
+            });
+            tokio::select! {
+                biased;
+                () = tx.closed() => {
+                    cancel.store(true, Ordering::Release);
+                }
+                _ = blocking => {}
+            }
         });
         rx
     }
@@ -136,11 +151,16 @@ impl Search {
         query: String,
         options: PathSearchOptions,
     ) -> Result<PathSearchResults, String> {
-        let cancel = Arc::new(AtomicBool::new(false));
-        let _guard = CancelOnDrop(Arc::clone(&cancel));
-        run_on(&PATH_POOL, move || {
-            paths::query_paths_with_cancel(&root, &query, options, cancel)
-        })
-        .await
+        paths::query_paths_async(&PATH_POOL, root, query, options).await
+    }
+
+    /// Streams incremental ranked path snapshots as the shared background scanner
+    /// discovers files and directories under `root`.
+    pub fn query_paths_stream(
+        root: String,
+        query: String,
+        options: PathSearchOptions,
+    ) -> mpsc::UnboundedReceiver<Result<PathSearchStreamChunk, String>> {
+        paths::query_paths_stream(&PATH_POOL, root, query, options)
     }
 }
