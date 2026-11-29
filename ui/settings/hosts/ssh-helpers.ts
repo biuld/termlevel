@@ -218,6 +218,13 @@ export function statusHeadline(
   }
   if (!info) return { text: "Disconnected", tone: "muted-foreground" };
   if (info.state === "connected") {
+    if (info.daemonStale) {
+      const ver = info.daemonVersion ? `termleveld v${info.daemonVersion}` : "termleveld";
+      return {
+        text: `Connected · older ${ver} running (restart daemon to update)`,
+        tone: "git-modified",
+      };
+    }
     return {
       text: info.daemonVersion ? `Connected · termleveld v${info.daemonVersion}` : "Connected",
       tone: "git-added",

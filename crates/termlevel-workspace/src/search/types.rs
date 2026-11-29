@@ -75,6 +75,9 @@ pub struct PathSearchOptions {
     pub limit: u32,
     /// When true, matching directories are returned alongside files.
     pub include_dirs: bool,
+    /// Optional root-relative directory prefixes ordered by locality priority
+    /// (e.g. active terminal subdir, selected Git repo) for gentle tie-break boosting.
+    pub prefer_prefixes: Vec<String>,
 }
 
 /// One fuzzy-matched file or directory path.

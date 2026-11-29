@@ -330,3 +330,35 @@ The on-screen pointer shape over a result row and stationary OSC 22 shape change
 
 - Real multi-machine SSH latency, live disconnected-to-connected recovery against a remote `termleveld`, and real large-repository streaming feel with the `Stop` control.
 - Manual GUI acceptance of floating panel edge/corner drag feel across light and dark appearances, the 860 pt dual-pane preview transition, folder reveal scroll behavior in deep real trees, and Double Shift with Chinese IME. These remain open for manual GUI acceptance.
+
+## 2026-11-30 · Daemon staleness guard, two-phase shallow-first path search, locality boost and truncation reporting
+
+### State
+
+Uncommitted changes on `master` (macOS arm64, NSH 0.7.2).
+
+### Change
+
+- Added `build_id` (`DAEMON_BUILD_ID`) and `binary_mtime_ms` to `DaemonStatus` plus the `"file-search-v2"` daemon capability. Local `CoreClient` transparently restarts an idling stale `termleveld` when `session_count == 0`; when active sessions exist (or on remote SSH hosts), `daemonStale` surfaces a non-blocking warning in Search Everywhere and Settings → Hosts with an explicit local **Restart daemon** action (`Hosts.restartLocal`).
+- Upgraded `termlevel-workspace` search (`paths/mod.rs`, `walk.rs`, `git_ops/mod.rs`): enabled `.require_git(false)` so `.gitignore` rules apply outside Git repositories, switched path collection to a two-phase shallow-first walk (depth `1..=3` then `> 3`, up to 100,000 entries, 15 s complete / 5 s partial cache TTL), invalidated overlapping ancestor/descendant cached roots on mutating Git operations (`pull`, `checkout`, `create_branch --checkout`, `add_worktree`, `remove_worktree`), and added `prefer_prefixes` locality tie-breaking.
+- Updated Search UI (`SearchHeader`, `SearchFooter`, `aggregator`, `SearchWorkspace`, `open-files.ts`, `WorkspaceSearch`): exposed `dot` (hidden) and `git` (ignored) toggles with tooltips on both `Files` and `Text`, surfaced `pathResults.truncated` / `pathResults.timedOut` in the section header, footer and a scope-narrowing hint row, merged open editor tabs in scope into `Files` results immediately, and forwarded locality prefixes.
+
+### Commands
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | passed |
+| `./scripts/nsh check` | passed |
+| `cargo clippy --workspace --all-targets -- -D warnings` | passed (0 warnings) |
+| `unset TERMLEVEL_DAEMON_CHILD && cargo test -p termlevel-workspace -- search` | 23 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && cargo test --lib -- core_client::connect::tests` | 1 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && cargo test -p termleveld --test workspace` | 1 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/Search.test.tsx` | 14 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/RemoteHosts.test.tsx` | 4 passed, 0 failed |
+| `./scripts/nsh build` | passed (`App.tsx` bundled into `.nsh/out`) |
+| `cargo build -p termleveld` | passed |
+
+### Not covered
+
+- Real live-daemon auto-restart with `session_count == 0` vs. manual **Restart daemon** in Settings → Hosts with active PTY sessions in a packaged `.app`.
+- Real multi-repository workspace (`Projects`-scale) wall-clock benchmarks and manual GUI acceptance of `dot` / `git` tooltips and partial-scan hints.

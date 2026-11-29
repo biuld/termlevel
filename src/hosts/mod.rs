@@ -47,6 +47,7 @@ pub struct HostStatusInfo {
     pub state: String,
     pub daemon_version: Option<String>,
     pub daemon_pid: Option<u32>,
+    pub daemon_stale: Option<bool>,
     pub home_dir: Option<String>,
     pub session_count: u64,
     pub capabilities: Vec<String>,
@@ -69,6 +70,7 @@ impl From<HostStatusSnapshot> for HostStatusInfo {
             state: s.state,
             daemon_version: s.daemon_version,
             daemon_pid: s.daemon_pid,
+            daemon_stale: Some(s.daemon_stale),
             home_dir: s.home_dir,
             session_count: s.session_count,
             capabilities: s.capabilities,
@@ -240,6 +242,12 @@ impl Hosts {
     /// Closes a host's local transport tunnel without shutting down remote sessions.
     pub fn disconnect(id: String) -> Result<(), String> {
         registry::disconnect_host(&id)
+    }
+
+    /// Explicitly restarts the local `termleveld` daemon (closing active local sessions)
+    /// and reconnects so a newly built binary takes effect.
+    pub async fn restart_local() -> Result<HostStatusInfo, String> {
+        registry::restart_local_daemon().await.map(Into::into)
     }
 
     /// Tests a host specification with a temporary probe connection and returns daemon metadata.

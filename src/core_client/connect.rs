@@ -20,10 +20,27 @@ use std::{
     time::{Duration, Instant},
 };
 use termlevel_protocol::{
-    PROTOCOL_VERSION,
-    pb::{Empty, InputCommand},
+    DAEMON_BUILD_ID, PROTOCOL_VERSION,
+    pb::{DaemonStatus, Empty, InputCommand},
 };
 use tokio::sync::mpsc;
+
+fn is_daemon_stale(
+    status: &DaemonStatus,
+    is_local: bool,
+    expected_local_mtime: Option<u64>,
+) -> bool {
+    if status.build_id.as_deref() != Some(DAEMON_BUILD_ID) {
+        return true;
+    }
+    if is_local
+        && let (Some(expected), Some(running)) = (expected_local_mtime, status.binary_mtime_ms)
+        && expected != running
+    {
+        return true;
+    }
+    false
+}
 
 impl CoreClient {
     pub(crate) fn connect_now(&self) -> Result<(), String> {
@@ -109,7 +126,14 @@ impl CoreClient {
         let notices = self.notices.clone();
         let groups = self.groups.clone();
         let (conn, daemon_meta) = self.runtime().block_on(async move {
-            let (channel, isolated_stdin, proxy_guard, askpass) = match &target {
+            let is_local = matches!(target, HostTarget::Local);
+            let expected_local_mtime = if is_local && !transport::use_isolated_test_daemon() {
+                transport::local_cli_binary_mtime_ms()
+            } else {
+                None
+            };
+
+            let (mut channel, mut isolated_stdin, proxy_guard, askpass) = match &target {
                 HostTarget::Local => {
                     let (ch, stdin) = transport::connect()
                         .await
@@ -136,7 +160,7 @@ impl CoreClient {
             };
 
             let mut daemon = transport::daemon_client(channel.clone());
-            let status = match daemon.get_status(Empty {}).await {
+            let mut status = match daemon.get_status(Empty {}).await {
                 Ok(resp) => resp.into_inner(),
                 Err(e) => {
                     tokio::time::sleep(Duration::from_millis(80)).await;
@@ -165,9 +189,42 @@ impl CoreClient {
                 );
                 return Err(SshFailure::new("protocol_mismatch", msg.clone(), Some(msg)));
             }
+
+            // If an older local `termleveld` is idling with zero active PTY sessions and a
+            // fresh binary is available on disk, transparently restart it so updates apply
+            // without disrupting any live terminal process.
+            let mut daemon_stale = is_daemon_stale(&status, is_local, expected_local_mtime);
+            if daemon_stale
+                && is_local
+                && !transport::use_isolated_test_daemon()
+                && status.session_count == 0
+                && transport::find_cli_binary().is_some()
+            {
+                let _ = daemon.stop(Empty {}).await;
+                drop(daemon);
+                drop(channel);
+                transport::wait_local_socket_closed(Duration::from_secs(2)).await;
+                let (fresh_ch, fresh_stdin) = transport::connect()
+                    .await
+                    .map_err(|e| SshFailure::new("connection_failed", e.clone(), Some(e)))?;
+                channel = fresh_ch;
+                isolated_stdin = fresh_stdin;
+                let mut fresh_daemon = transport::daemon_client(channel.clone());
+                status = fresh_daemon
+                    .get_status(Empty {})
+                    .await
+                    .map_err(|e| {
+                        let msg = format!("reconnect termleveld: {}", e.message());
+                        SshFailure::new("connection_failed", msg.clone(), Some(msg))
+                    })?
+                    .into_inner();
+                daemon_stale = is_daemon_stale(&status, is_local, expected_local_mtime);
+            }
+
             let daemon_meta = DaemonMeta {
                 daemon_version: status.daemon_version,
                 daemon_pid: status.daemon_pid,
+                daemon_stale,
                 capabilities: status.capabilities,
                 hostname: status.hostname.filter(|h| !h.trim().is_empty()),
                 home_dir: status.home_dir.filter(|h| !h.trim().is_empty()),
@@ -265,5 +322,52 @@ impl CoreClient {
         })?;
         *self.meta.lock().unwrap() = Some(daemon_meta);
         Ok(conn)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_daemon_stale;
+    use termlevel_protocol::{DAEMON_BUILD_ID, PROTOCOL_VERSION, pb::DaemonStatus};
+
+    fn status(build_id: Option<&str>, binary_mtime_ms: Option<u64>) -> DaemonStatus {
+        DaemonStatus {
+            protocol_version: PROTOCOL_VERSION,
+            daemon_version: "0.1.0".into(),
+            daemon_pid: 1,
+            session_count: 0,
+            scrollback: 10_000,
+            capabilities: Vec::new(),
+            hostname: None,
+            home_dir: None,
+            build_id: build_id.map(str::to_owned),
+            binary_mtime_ms,
+        }
+    }
+
+    #[test]
+    fn stale_check_detects_missing_or_mismatched_build_and_local_mtime() {
+        assert!(is_daemon_stale(&status(None, None), true, None));
+        assert!(is_daemon_stale(
+            &status(Some("0.1.0+old"), None),
+            true,
+            None
+        ));
+        assert!(!is_daemon_stale(
+            &status(Some(DAEMON_BUILD_ID), Some(1000)),
+            true,
+            Some(1000)
+        ));
+        assert!(is_daemon_stale(
+            &status(Some(DAEMON_BUILD_ID), Some(1000)),
+            true,
+            Some(2000)
+        ));
+        // Remote daemons ignore local binary mtime differences.
+        assert!(!is_daemon_stale(
+            &status(Some(DAEMON_BUILD_ID), Some(1000)),
+            false,
+            Some(2000)
+        ));
     }
 }

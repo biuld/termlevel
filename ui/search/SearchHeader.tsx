@@ -1,7 +1,7 @@
 import { token, View, type InputRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Menu } from "nsh/desktop";
-import { IconButton } from "../shared/controls";
+import { Hint, IconButton } from "../shared/controls";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { SearchDirectoryScope, SearchHostOption, SearchHostState, SearchOptions, SearchScopeTab } from "./types";
@@ -44,7 +44,7 @@ export function SearchHeader(props: {
   const showDirScope = () => (props.scope === "all" || props.scope === "files" || props.scope === "text")
     && props.dirScopes.length > 0;
   const showTextOptions = () => props.scope === "text" && props.hasFileSearch;
-  const showPathOptions = () => props.scope === "files" && props.hasFileSearch;
+  const showVisibilityOptions = () => (props.scope === "files" || props.scope === "text") && props.hasFileSearch;
   const showGlobRow = () => props.mode === "tab" && showTextOptions();
 
   function openScopeMenu() {
@@ -77,6 +77,7 @@ export function SearchHeader(props: {
     active: () => boolean; label: string; testID: string; onPress: () => void; text: string;
   }) {
     return <Button testID={toggleProps.testID} accessibilityLabel={toggleProps.label}
+      tooltip={<Hint>{toggleProps.label}</Hint>}
       selected={toggleProps.active()} onPress={toggleProps.onPress}
       class="h-(--height-control) min-w-(--height-control) items-center justify-center rounded-(--radius-control) px-1.5 hover:bg-control-hover"
       classList={{ "bg-control-selected": toggleProps.active() }}>
@@ -152,9 +153,9 @@ export function SearchHeader(props: {
         <OptionToggle active={() => props.options.wholeWord} label="Match whole word" testID="search-whole-word"
           onPress={() => props.onToggleOption("wholeWord")} text="ab" />
       </If>
-      <If when={showPathOptions()}>
+      <If when={showVisibilityOptions()}>
         <OptionToggle active={() => props.options.includeHidden} label="Include hidden files" testID="search-hidden"
-          onPress={() => props.onToggleOption("includeHidden")} text=".*" />
+          onPress={() => props.onToggleOption("includeHidden")} text="dot" />
         <OptionToggle active={() => props.options.includeIgnored} label="Include ignored files" testID="search-ignored"
           onPress={() => props.onToggleOption("includeIgnored")} text="git" />
       </If>

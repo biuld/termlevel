@@ -32,16 +32,18 @@ test("search opens from the title bar and a result opens Files at its line", asy
   }
 });
 
-test("the Text tab exposes case toggle and updates content results", async () => {
+test("the Text tab exposes case, hidden, and ignored toggles and updates content results", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
   try {
     await openSearch(app);
     await app.type("id:search-files-query", "needle");
     await app.waitFor("text:2 matches in 2 files · termlevel");
-    // All tab keeps filter toggles uncluttered; Text tab exposes Aa / .* / ab.
+    // All tab keeps filter toggles uncluttered; Text tab exposes Aa / .* / ab / dot / git.
     expect(app.shows("id:search-case")).toBe(false);
     await app.press("id:search-scope-text");
     await app.waitFor("id:search-case");
+    expect(app.shows("id:search-hidden")).toBe(true);
+    expect(app.shows("id:search-ignored")).toBe(true);
     await app.press("id:search-case");
     await app.waitFor("text:1 match in 1 file · termlevel");
   } finally {
@@ -243,6 +245,39 @@ test("widening floating panel past 860pt shows preview and remembers size in ses
     await app.waitUntil(() => !app.shows("id:search-panel"));
     await openSearch(app);
     await app.waitFor("id:search-preview-pane");
+  } finally {
+    app.dispose();
+  }
+});
+
+test("truncated Files path scan surfaces partial status and still finds open editor files", async () => {
+  const app = await open("./fixtures/SearchApp.tsx", options);
+  try {
+    // Open src/main.ts in Editor first so it is in openTabs.
+    await openSearch(app);
+    await app.type("id:search-files-query", "main");
+    await app.waitFor("id:search-path-0");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:files-editor");
+
+    // Switch to Files tab and trigger a truncated path scan with no hits.
+    await openSearch(app);
+    await app.press("id:search-scope-files");
+    await app.type("id:search-files-query", "truncated-case");
+    await app.waitFor("text:0 · partial scan");
+    await app.waitFor("text:Path scan limited · termlevel");
+    expect(app.texts().some((text) => text.includes("100,000 items"))).toBe(true);
+
+    // Even when disk path scan is truncated and returns empty, the already-open
+    // editor file `src/main.ts` is still surfaced immediately in Files results.
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:search-panel"));
+    await openSearch(app);
+    await app.press("id:search-scope-files");
+    await app.type("id:search-files-query", "main.ts");
+    await app.waitFor("id:search-path-0");
+    await app.waitFor("text:1 · partial scan");
+    expect(app.texts()).toContain("main.ts");
   } finally {
     app.dispose();
   }

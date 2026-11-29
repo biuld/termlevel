@@ -1,0 +1,199 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use super::super::{PathSearchOptions, Search, SearchOptions};
+use super::invalidate_cache;
+
+static TEMP: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        let n = TEMP.fetch_add(1, Ordering::Relaxed);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("termlevel-paths-{nanos}-{n}"));
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn gitignore_applies_outside_git_repository() {
+    let dir = TempDir::new();
+    // Intentionally no `.git` directory.
+    fs::create_dir_all(dir.path().join("ignored")).unwrap();
+    fs::create_dir_all(dir.path().join("visible")).unwrap();
+    fs::write(dir.path().join(".gitignore"), "ignored/\n").unwrap();
+    fs::write(dir.path().join("ignored/secret.ts"), "needle\n").unwrap();
+    fs::write(dir.path().join("visible/secret.ts"), "needle\n").unwrap();
+
+    let root = dir.path().to_string_lossy().into_owned();
+    let default_paths = crate::runtime::runtime()
+        .block_on(Search::query_paths(
+            root.clone(),
+            "secret".into(),
+            PathSearchOptions::default(),
+        ))
+        .unwrap();
+    let paths: Vec<&str> = default_paths
+        .matches
+        .iter()
+        .map(|m| m.path.as_str())
+        .collect();
+    assert_eq!(paths, vec!["visible/secret.ts"]);
+
+    let ignored_paths = crate::runtime::runtime()
+        .block_on(Search::query_paths(
+            root.clone(),
+            "secret".into(),
+            PathSearchOptions {
+                include_ignored: true,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    assert_eq!(ignored_paths.matches.len(), 2);
+
+    let default_text = crate::runtime::runtime()
+        .block_on(Search::query(
+            root,
+            "needle".into(),
+            SearchOptions::default(),
+        ))
+        .unwrap();
+    let text_paths: Vec<&str> = default_text
+        .matches
+        .iter()
+        .map(|m| m.path.as_str())
+        .collect();
+    assert_eq!(text_paths, vec!["visible/secret.ts"]);
+}
+
+#[test]
+fn locality_prefer_prefixes_breaks_same_tier_ties_without_overriding_higher_tier() {
+    let dir = TempDir::new();
+    fs::create_dir_all(dir.path().join("alpha")).unwrap();
+    fs::create_dir_all(dir.path().join("beta")).unwrap();
+    fs::write(dir.path().join("alpha/README.md"), "").unwrap();
+    fs::write(dir.path().join("beta/README.md"), "").unwrap();
+    fs::write(dir.path().join("beta/readme-notes.md"), "").unwrap();
+
+    let root = dir.path().to_string_lossy().into_owned();
+    let tied = crate::runtime::runtime()
+        .block_on(Search::query_paths(
+            root.clone(),
+            "README.md".into(),
+            PathSearchOptions {
+                prefer_prefixes: vec!["beta".into()],
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    let tied_paths: Vec<&str> = tied.matches.iter().map(|m| m.path.as_str()).collect();
+    assert_eq!(&tied_paths[..2], &["beta/README.md", "alpha/README.md"]);
+
+    // Higher tier (stem-exact README.md in alpha) still beats lower tier (prefix readme-notes.md in beta).
+    let tiered = crate::runtime::runtime()
+        .block_on(Search::query_paths(
+            root,
+            "readme".into(),
+            PathSearchOptions {
+                prefer_prefixes: vec!["beta".into()],
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    let tiered_paths: Vec<&str> = tiered.matches.iter().map(|m| m.path.as_str()).collect();
+    assert_eq!(
+        tiered_paths,
+        vec!["beta/README.md", "alpha/README.md", "beta/readme-notes.md"]
+    );
+}
+
+#[test]
+fn two_phase_walk_produces_no_duplicate_paths_across_shallow_and_deep_levels() {
+    let dir = TempDir::new();
+    fs::create_dir_all(dir.path().join("a/b/c/d/e")).unwrap();
+    fs::write(dir.path().join("target.md"), "").unwrap();
+    fs::write(dir.path().join("a/target.md"), "").unwrap();
+    fs::write(dir.path().join("a/b/target.md"), "").unwrap();
+    fs::write(dir.path().join("a/b/c/target.md"), "").unwrap();
+    fs::write(dir.path().join("a/b/c/d/e/target.md"), "").unwrap();
+
+    let root = dir.path().to_string_lossy().into_owned();
+    let res = crate::runtime::runtime()
+        .block_on(Search::query_paths(
+            root,
+            "target.md".into(),
+            PathSearchOptions {
+                include_dirs: true,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    let mut hit_paths: Vec<&str> = res.matches.iter().map(|m| m.path.as_str()).collect();
+    hit_paths.sort_unstable();
+    assert_eq!(
+        hit_paths,
+        vec![
+            "a/b/c/d/e/target.md",
+            "a/b/c/target.md",
+            "a/b/target.md",
+            "a/target.md",
+            "target.md",
+        ]
+    );
+}
+
+#[test]
+fn invalidate_cache_clears_ancestor_and_descendant_roots() {
+    let dir = TempDir::new();
+    let subrepo = dir.path().join("subrepo");
+    fs::create_dir_all(&subrepo).unwrap();
+    fs::write(subrepo.join("initial.rs"), "").unwrap();
+
+    let root = dir.path().to_string_lossy().into_owned();
+    let first = crate::runtime::runtime()
+        .block_on(Search::query_paths(
+            root.clone(),
+            "added.rs".into(),
+            PathSearchOptions::default(),
+        ))
+        .unwrap();
+    assert!(first.matches.is_empty());
+
+    // Create a file in the child repository and invalidate only the child path.
+    fs::write(subrepo.join("added.rs"), "").unwrap();
+    let canonical_sub = fs::canonicalize(&subrepo).unwrap();
+    invalidate_cache(Some(&canonical_sub));
+
+    let second = crate::runtime::runtime()
+        .block_on(Search::query_paths(
+            root,
+            "added.rs".into(),
+            PathSearchOptions::default(),
+        ))
+        .unwrap();
+    assert_eq!(
+        second.matches.first().map(|m| m.path.as_str()),
+        Some("subrepo/added.rs")
+    );
+}

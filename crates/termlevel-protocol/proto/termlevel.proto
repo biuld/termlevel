@@ -50,6 +50,8 @@ message DaemonStatus {
   repeated string capabilities = 6;
   optional string hostname = 7;
   optional string home_dir = 8;
+  optional string build_id = 9;
+  optional uint64 binary_mtime_ms = 10;
 }
 
 message ScrollbackValue {

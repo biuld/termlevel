@@ -22,6 +22,10 @@ export interface AggregateInput {
   pathHits: readonly PathMatch[];
   pathPending: boolean;
   pathError: string;
+  pathTruncated?: boolean;
+  pathTimedOut?: boolean;
+  pathScanned?: number;
+  hasNarrowerScope?: boolean;
   textHits: readonly SearchMatch[];
   textPending: boolean;
   textError: string;
@@ -93,16 +97,30 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
     return { rows: all, bestMatchId: null };
   }
 
+  const pathNote = (count: number) => {
+    if (input.pathError) return input.pathError;
+    if (input.pathPending) return count > 0 ? `${count} · Searching…` : "Searching…";
+    if (input.pathTimedOut) return `${count} · timed out`;
+    if (input.pathTruncated) return `${count} · partial scan`;
+    return String(count);
+  };
+
   if (input.scope === "files") {
     if (input.hasPathSearch) {
       const shown = input.pathHits;
-      if (shown.length > 0 || input.pathPending || input.pathError) {
-        const note = input.pathError || (input.pathPending ? "Searching…" : String(shown.length));
-        pushHeader("paths", `Files & folders · ${input.scopeLabel}`, note);
+      if (shown.length > 0 || input.pathPending || input.pathError || input.pathTruncated || input.pathTimedOut) {
+        pushHeader("paths", `Files & folders · ${input.scopeLabel}`, pathNote(shown.length));
       }
       for (let index = 0; index < shown.length; index++) {
         const match = shown[index];
         all.push({ kind: "path", id: `pathhit:${match.path}`, match, index });
+      }
+      if (!input.pathPending && (input.pathTimedOut || input.pathTruncated)) {
+        const scanned = input.pathScanned ? `${input.pathScanned.toLocaleString()} items` : "scan limit";
+        const tip = input.hasNarrowerScope
+          ? `Path scan stopped at ${scanned}. Narrow directory scope to search deeper.`
+          : `Path scan stopped at ${scanned}; deeper files may be omitted.`;
+        all.push({ kind: "hint", id: "hint:path-truncated", text: tip });
       }
     }
     return { rows: all, bestMatchId: null };
@@ -187,9 +205,8 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
       : qualifiedPaths;
     const shown = remainingPaths.slice(0, ALL_SECTION_LIMIT);
     const hasMore = remainingPaths.length > shown.length || input.pathHits.length > qualifiedPaths.length;
-    if (shown.length > 0 || input.pathPending || input.pathError) {
-      const note = input.pathError || (input.pathPending ? "Searching…" : String(input.pathHits.length));
-      pushHeader("paths", `Files & folders · ${input.scopeLabel}`, note, hasMore ? "files" : undefined, hasMore ? "View all" : undefined);
+    if (shown.length > 0 || input.pathPending || input.pathError || input.pathTruncated || input.pathTimedOut) {
+      pushHeader("paths", `Files & folders · ${input.scopeLabel}`, pathNote(input.pathHits.length), hasMore ? "files" : undefined, hasMore ? "View all" : undefined);
     }
     for (let i = 0; i < shown.length; i++) {
       const match = shown[i];

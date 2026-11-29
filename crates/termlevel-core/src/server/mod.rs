@@ -49,8 +49,16 @@ pub struct CoreHost {
     pub output_search: Arc<OutputSearcher>,
     pub session_events: broadcast::Sender<SessionEvent>,
     extra_capabilities: Vec<String>,
+    binary_mtime_ms: Option<u64>,
     stopping: AtomicBool,
     stop_notify: Arc<Notify>,
+}
+
+fn current_exe_mtime_ms() -> Option<u64> {
+    let exe = std::env::current_exe().ok()?;
+    let modified = std::fs::metadata(exe).ok()?.modified().ok()?;
+    let duration = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(duration.as_millis()).ok()
 }
 
 impl Default for CoreHost {
@@ -80,6 +88,7 @@ impl CoreHost {
             output_search: Arc::new(OutputSearcher::default()),
             session_events,
             extra_capabilities,
+            binary_mtime_ms: current_exe_mtime_ms(),
             stopping: AtomicBool::new(false),
             stop_notify: Arc::new(Notify::new()),
         }
@@ -87,6 +96,10 @@ impl CoreHost {
 
     pub(super) fn extra_capabilities(&self) -> &[String] {
         &self.extra_capabilities
+    }
+
+    pub(super) fn binary_mtime_ms(&self) -> Option<u64> {
+        self.binary_mtime_ms
     }
 
     pub fn request_stop(&self) {

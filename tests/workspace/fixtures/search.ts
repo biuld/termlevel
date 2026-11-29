@@ -55,6 +55,9 @@ export const searchFixture: SearchTransport = {
   },
   queryPaths: async (_root, query, options) => {
     const q = query.trim().toLowerCase();
+    if (q === "truncated-case" || q === "main.ts") {
+      return { matches: [], scanned: 100_000, truncated: true, timedOut: false };
+    }
     const candidates: Array<{ path: string; isDir: boolean }> = [
       { path: "src", isDir: true },
       { path: "src/main.ts", isDir: false },

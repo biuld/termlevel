@@ -19,6 +19,7 @@ export interface SearchHostOption {
   label: string;
   isLocal: boolean;
   state: SearchHostState;
+  daemonStale?: boolean;
   icon?: string;
   target?: string;
 }

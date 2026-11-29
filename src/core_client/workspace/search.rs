@@ -279,6 +279,7 @@ pub(crate) async fn query_paths(
                     include_ignored: options.include_ignored,
                     limit: options.limit.unwrap_or(0),
                     include_dirs: options.include_dirs.unwrap_or(false),
+                    prefer_prefixes: options.prefer_prefixes.unwrap_or_default(),
                 }),
             })
             .await

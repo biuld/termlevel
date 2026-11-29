@@ -76,6 +76,7 @@ pub struct PathSearchOptions {
     pub include_ignored: bool,
     pub limit: Option<u32>,
     pub include_dirs: Option<bool>,
+    pub prefer_prefixes: Option<Vec<String>>,
 }
 
 /// One fuzzy-matched file or directory path.

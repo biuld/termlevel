@@ -18,6 +18,7 @@ export interface HostRowItem {
   sessionCount: number;
   daemonVersion: string | null;
   daemonPid: number | null;
+  daemonStale?: boolean;
   error: string | null;
   connectStage: string | null;
 }
@@ -307,6 +308,7 @@ export function createHostStatusMonitor(options: {
         : localTabs,
       daemonVersion: localInfo?.daemonVersion ?? null,
       daemonPid: localInfo?.daemonPid ?? null,
+      daemonStale: !!localInfo?.daemonStale,
       error: localInfo?.error ?? null,
       connectStage: null,
     });
@@ -337,6 +339,7 @@ export function createHostStatusMonitor(options: {
           : 0,
         daemonVersion: info?.daemonVersion ?? null,
         daemonPid: info?.daemonPid ?? null,
+        daemonStale: !!info?.daemonStale,
         error: info?.error ?? null,
         connectStage: info?.connectStage ?? null,
       });

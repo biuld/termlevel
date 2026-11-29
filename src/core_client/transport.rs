@@ -148,7 +148,7 @@ pub(super) fn file_search_client(channel: Channel) -> FileSearchServiceClient<Ch
         .send_compressed(CompressionEncoding::Zstd)
 }
 
-fn use_isolated_test_daemon() -> bool {
+pub(super) fn use_isolated_test_daemon() -> bool {
     if env::var_os("TERMLEVEL_DAEMON_SOCKET").is_some_and(|v| !v.is_empty()) {
         return false;
     }
@@ -158,6 +158,28 @@ fn use_isolated_test_daemon() -> bool {
     // NSH test runner sets TERMLEVEL_SYNTHETIC_INPUT=1. Isolate each test host on
     // its own temporary socket so parallel test suites never touch user sessions.
     cfg!(debug_assertions) && env::var_os("TERMLEVEL_SYNTHETIC_INPUT").is_some()
+}
+
+pub(super) fn local_cli_binary_mtime_ms() -> Option<u64> {
+    let bin = find_cli_binary()?;
+    let modified = fs::metadata(bin).ok()?.modified().ok()?;
+    let duration = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(duration.as_millis()).ok()
+}
+
+pub(super) async fn wait_local_socket_closed(timeout: Duration) {
+    let socket = if use_isolated_test_daemon() {
+        isolated_test_socket_path()
+    } else {
+        default_socket_path()
+    };
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if UnixStream::connect(&socket).await.is_err() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 }
 
 fn isolated_test_socket_path() -> PathBuf {

@@ -59,6 +59,7 @@ pub(super) struct LiveSessionState {
 pub(crate) struct DaemonMeta {
     pub(crate) daemon_version: String,
     pub(crate) daemon_pid: u32,
+    pub(crate) daemon_stale: bool,
     pub(crate) capabilities: Vec<String>,
     pub(crate) hostname: Option<String>,
     pub(crate) home_dir: Option<String>,
@@ -254,6 +255,7 @@ impl CoreClient {
             state: state.into(),
             daemon_version: meta.as_ref().map(|m| m.daemon_version.clone()),
             daemon_pid: meta.as_ref().map(|m| m.daemon_pid),
+            daemon_stale: meta.as_ref().is_some_and(|m| m.daemon_stale),
             home_dir: meta.as_ref().and_then(|m| m.home_dir.clone()),
             session_count,
             capabilities: meta.map_or_else(Vec::new, |m| m.capabilities),
@@ -397,5 +399,23 @@ impl CoreClient {
 
     pub(crate) fn clear_handles(&self) {
         self.handles.lock().unwrap().clear();
+    }
+
+    /// Explicitly stops the local `termleveld` process and reconnects so a
+    /// freshly built binary takes over. Closes active local sessions.
+    pub(crate) fn restart_local_daemon(&self) -> Result<(), String> {
+        if !self.is_local() {
+            return Err("Only the local termleveld daemon can be restarted directly.".into());
+        }
+        if let Ok(ch) = self.live_channel() {
+            self.runtime().block_on(async move {
+                let _ = transport::daemon_client(ch)
+                    .stop(termlevel_protocol::pb::Empty {})
+                    .await;
+                transport::wait_local_socket_closed(Duration::from_secs(2)).await;
+            });
+        }
+        self.disconnect();
+        self.connect_now()
     }
 }

@@ -78,6 +78,7 @@ pub async fn run_foreground(socket: &Path, exit_on_stdin_eof: bool) -> Result<()
     let host = Arc::new(CoreHost::with_capabilities(vec![
         "workspace".into(),
         "link-probe".into(),
+        "file-search-v2".into(),
     ]));
     let workspace = Arc::new(WorkspaceHost::new());
     if exit_on_stdin_eof {

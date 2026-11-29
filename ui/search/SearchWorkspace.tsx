@@ -1,14 +1,14 @@
 import { cleanup, computed, effect, keymap, List, signal, Text, token, View, type InputRef, type ListRef } from "nsh";
-import { Button } from "nsh/base";
 import { Action, createScrollTooltipHandler, dismissTooltipsOnScroll } from "../shared/controls";
 import { errorMessage } from "../shared/format";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import { buildSearchRows } from "./aggregator";
+import { mergeOpenFilePathHits, parseGlobs, preferPrefixesForScope } from "./open-files";
 import { PREVIEW_WIDTH_THRESHOLD } from "./panel-size";
 import { createQueryLane, createStreamLane } from "./query-lane";
-import { FileResultRow, HintRow, OutputResultRow, PathResultRow, RecentFileRow, ResultSection, TerminalResultRow } from "./result-rows";
+import { SearchRowView } from "./result-rows";
 import type { Row } from "./rows";
 import { SearchFooter, formatSearchStatus } from "./SearchFooter";
 import { SearchHeader } from "./SearchHeader";
@@ -18,10 +18,6 @@ import type {
   SearchHostOption, SearchOptions, SearchPreviewTransport, SearchScopeTab,
   SearchTransport, TerminalHit,
 } from "./types";
-
-function parseGlobs(raw: string): string[] {
-  return raw.split(/[,\n]/).map((part) => part.trim()).filter(Boolean);
-}
 
 export interface SearchWorkspaceProps {
   mode: "floating" | "tab";
@@ -136,18 +132,22 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
       : [],
   );
 
+  const preferPrefixes = computed(() => preferPrefixesForScope(activeDirScope(), dirScopes()));
+
   // Lane 2: Files & Folders path search (80ms local / 120ms remote, single-flight cancelable).
   const pathLane = createQueryLane(() => {
     const text = query().trim();
     const transport = activeTransport();
     const root = activeDirScope()?.root ?? "";
     const flags = options();
+    const prefixes = preferPrefixes();
     if (!text || !filesTabActive() || !hasPathSearch() || !transport || !root) return;
     const reqOpts = {
       includeHidden: flags.includeHidden,
       includeIgnored: flags.includeIgnored,
       limit: props.mode === "tab" ? 150 : 50,
       includeDirs: true,
+      ...(prefixes.length ? { preferPrefixes: prefixes } : {}),
     };
     if (transport.queryPathsCancelable) {
       return () => transport.queryPathsCancelable!(root, text, reqOpts);
@@ -226,6 +226,9 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   const recentFiles = computed(() =>
     props.recentFilesForScope(activeHostId(), activeDirScope()),
   );
+  const mergedPathHits = computed(() =>
+    mergeOpenFilePathHits(query(), recentFiles(), pathLane.result()?.matches ?? []),
+  );
 
   const aggregated = computed(() => buildSearchRows({
     scope: scope(),
@@ -237,9 +240,13 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     textSkippedShort: textSkippedShort(),
     terminals: terminals(),
     recentFiles: recentFiles(),
-    pathHits: pathLane.result()?.matches ?? [],
+    pathHits: mergedPathHits(),
     pathPending: pathLane.pending(),
     pathError: pathLane.error(),
+    pathTruncated: !!pathLane.result()?.truncated,
+    pathTimedOut: !!pathLane.result()?.timedOut,
+    pathScanned: pathLane.result()?.scanned ?? 0,
+    hasNarrowerScope: preferPrefixes().length > 0,
     textHits: textLane.result()?.matches ?? [],
     textPending: textLane.pending(),
     textError: textLane.error(),
@@ -343,6 +350,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   const status = computed(() => formatSearchStatus({
     openError: openError(),
     hostDisconnected: hostDisconnected(),
+    daemonStale: !!activeHost()?.daemonStale,
     hostLabel: activeHost()?.label ?? "Remote host",
     scope: scope(),
     query: query(),
@@ -350,7 +358,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     hasFileSearch: hasFileSearch(),
     groupSuffix: groupSuffix(),
     terminalCount: terminals().length,
-    pathResults: pathLane.result(),
+    pathResults: pathLane.result() ? { ...pathLane.result()!, matches: mergedPathHits() } : (mergedPathHits().length ? { matches: mergedPathHits(), scanned: 0, truncated: false, timedOut: false } : null),
     pathPending: pathLane.pending(),
     pathError: pathLane.error(),
     textResults: textLane.result(),
@@ -362,53 +370,13 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     outputPartial: !!outputLane.result()?.partial,
   }));
 
-  const renderRow = (item: () => Row) => {
-    const active = () => selected() === item().id;
-    const activate = () => {
-      selected.set(item().id);
-      activateRow(item().id);
-    };
-    const header = () => { const r = item(); return r.kind === "header" ? r : undefined; };
-    const terminal = () => { const r = item(); return r.kind === "terminal" ? r : undefined; };
-    const recentFile = () => { const r = item(); return r.kind === "recent-file" ? r : undefined; };
-    const pathItem = () => { const r = item(); return r.kind === "path" ? r : undefined; };
-    const fileItem = () => { const r = item(); return r.kind === "file" ? r : undefined; };
-    const outputItem = () => { const r = item(); return r.kind === "output" ? r : undefined; };
-    const more = () => { const r = item(); return r.kind === "more" ? r : undefined; };
-    const hint = () => { const r = item(); return r.kind === "hint" ? r : undefined; };
-    return <>
-      <If when={header()}>{(value) =>
-        <ResultSection label={value().label} note={value().note}
-          filePath={value().id.startsWith("path:") ? value().id.slice(5) : undefined}
-          actionLabel={value().actionLabel}
-          onAction={value().actionScope ? () => chooseScope(value().actionScope!) : undefined} />
-      }</If>
-      <If when={terminal()}>{(value) =>
-        <TerminalResultRow hit={value().hit} active={active()} query={query()} badge={value().badge}
-          indicator={props.indicator} open={activate} />
-      }</If>
-      <If when={recentFile()}>{(value) =>
-        <RecentFileRow file={value().file} index={value().index} active={active()} open={activate} />
-      }</If>
-      <If when={pathItem()}>{(value) =>
-        <PathResultRow match={value().match} index={value().index} badge={value().badge} active={active()} open={activate} />
-      }</If>
-      <If when={fileItem()}>{(value) =>
-        <FileResultRow match={value().match} index={value().index} active={active()} grouped={value().grouped} open={activate} />
-      }</If>
-      <If when={outputItem()}>{(value) =>
-        <OutputResultRow hit={value().hit} terminal={value().terminal} active={active()} open={activate} />
-      }</If>
-      <If when={more()}>{(value) =>
-        <Button selected={active()} onPress={activate}
-          class="h-(--height-control) flex-row items-center rounded-(--radius-tab) px-3 hover:bg-control-hover"
-          classList={{ "bg-control-selected": active() }}>
-          <Type role="label">{value().label}</Type>
-        </Button>
-      }</If>
-      <If when={hint()}>{(value) => <HintRow text={value().text} />}</If>
-    </>;
-  };
+  const renderRow = (item: () => Row) => <SearchRowView
+    item={item}
+    selectedId={selected}
+    query={query}
+    indicator={props.indicator}
+    onActivate={(id) => { selected.set(id); activateRow(id); }}
+    onChooseScope={chooseScope} />;
 
   const rowHeight = token("height-search-row");
   const sectionHeight = token("height-control");

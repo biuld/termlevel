@@ -66,6 +66,7 @@ function buildBindings(props: {
         label: row.label,
         isLocal: row.kind === "local",
         state: row.state,
+        daemonStale: row.daemonStale,
         icon: row.icon,
         target: row.target,
       }));
@@ -198,7 +199,18 @@ function buildBindings(props: {
     const ordered = view.selected && view.openTabs.includes(view.selected)
       ? [view.selected, ...view.openTabs.filter((p) => p !== view.selected)]
       : [...view.openTabs];
-    return ordered.slice(0, 8).map((path) => ({ path, groupId }));
+    const group = store.group(groupId);
+    const prefix = group && scope?.root ? relativePrefix(group.cwd, scope.root) : "";
+    const out: RecentFileHit[] = [];
+    for (const rawPath of ordered) {
+      if (!prefix) {
+        out.push({ path: rawPath, groupId });
+      } else if (rawPath.startsWith(`${prefix}/`)) {
+        out.push({ path: rawPath.slice(prefix.length + 1), groupId });
+      }
+      if (out.length >= 24) break;
+    }
+    return out;
   };
 
   const transportForHost = (hostId: string): SearchTransport | undefined => {

@@ -300,6 +300,7 @@ async fn daemon_hosts_files_watch_search_git_and_cleans_up_on_disconnect() {
                 include_ignored: false,
                 limit: 10,
                 include_dirs: true,
+                prefer_prefixes: Vec::new(),
             }),
         })
         .await

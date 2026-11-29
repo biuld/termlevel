@@ -295,6 +295,7 @@ impl FileSearchService for FileSearchSvc {
                 include_ignored: opts.include_ignored,
                 limit: opts.limit,
                 include_dirs: opts.include_dirs,
+                prefer_prefixes: opts.prefer_prefixes,
             },
         )
         .await

@@ -1,7 +1,7 @@
 use super::CoreHost;
 use std::sync::Arc;
 use termlevel_protocol::{
-    PROTOCOL_VERSION,
+    DAEMON_BUILD_ID, PROTOCOL_VERSION,
     pb::{
         ClipboardPolicy, DaemonStatus, Empty, PingReply, PingRequest, ScrollbackValue,
         daemon_service_server::DaemonService,
@@ -47,6 +47,8 @@ impl DaemonService for DaemonSvc {
                     .to_string_lossy()
                     .into_owned(),
             ),
+            build_id: Some(DAEMON_BUILD_ID.into()),
+            binary_mtime_ms: self.0.binary_mtime_ms(),
         }))
     }
 

@@ -7,7 +7,8 @@ import { MaterialFileIcon } from "../shared/material-icons";
 import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../shared/TerminalStatusIcon";
 import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
-import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchRange, TerminalHit } from "./types";
+import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchRange, SearchScopeTab, TerminalHit } from "./types";
+import type { Row } from "./rows";
 
 export function ResultSection(props: {
   label: string;
@@ -254,4 +255,56 @@ export function HintRow(props: { text: string }) {
   return <View class="h-(--height-control) flex-row items-center px-3">
     <Type role="caption" tone="muted-foreground" lines={1}>{props.text}</Type>
   </View>;
+}
+
+export function SearchRowView(props: {
+  item: () => Row;
+  selectedId: () => string;
+  query: () => string;
+  indicator: WorkingIndicatorKind;
+  onActivate: (id: string) => void;
+  onChooseScope: (scope: SearchScopeTab) => void;
+}) {
+  const active = () => props.selectedId() === props.item().id;
+  const activate = () => props.onActivate(props.item().id);
+  const header = () => { const r = props.item(); return r.kind === "header" ? r : undefined; };
+  const terminal = () => { const r = props.item(); return r.kind === "terminal" ? r : undefined; };
+  const recentFile = () => { const r = props.item(); return r.kind === "recent-file" ? r : undefined; };
+  const pathItem = () => { const r = props.item(); return r.kind === "path" ? r : undefined; };
+  const fileItem = () => { const r = props.item(); return r.kind === "file" ? r : undefined; };
+  const outputItem = () => { const r = props.item(); return r.kind === "output" ? r : undefined; };
+  const more = () => { const r = props.item(); return r.kind === "more" ? r : undefined; };
+  const hint = () => { const r = props.item(); return r.kind === "hint" ? r : undefined; };
+  return <>
+    <If when={header()}>{(value) =>
+      <ResultSection label={value().label} note={value().note}
+        filePath={value().id.startsWith("path:") ? value().id.slice(5) : undefined}
+        actionLabel={value().actionLabel}
+        onAction={value().actionScope ? () => props.onChooseScope(value().actionScope!) : undefined} />
+    }</If>
+    <If when={terminal()}>{(value) =>
+      <TerminalResultRow hit={value().hit} active={active()} query={props.query()} badge={value().badge}
+        indicator={props.indicator} open={activate} />
+    }</If>
+    <If when={recentFile()}>{(value) =>
+      <RecentFileRow file={value().file} index={value().index} active={active()} open={activate} />
+    }</If>
+    <If when={pathItem()}>{(value) =>
+      <PathResultRow match={value().match} index={value().index} badge={value().badge} active={active()} open={activate} />
+    }</If>
+    <If when={fileItem()}>{(value) =>
+      <FileResultRow match={value().match} index={value().index} active={active()} grouped={value().grouped} open={activate} />
+    }</If>
+    <If when={outputItem()}>{(value) =>
+      <OutputResultRow hit={value().hit} terminal={value().terminal} active={active()} open={activate} />
+    }</If>
+    <If when={more()}>{(value) =>
+      <Button selected={active()} onPress={activate}
+        class="h-(--height-control) flex-row items-center rounded-(--radius-tab) px-3 hover:bg-control-hover"
+        classList={{ "bg-control-selected": active() }}>
+        <Type role="label">{value().label}</Type>
+      </Button>
+    }</If>
+    <If when={hint()}>{(value) => <HintRow text={value().text} />}</If>
+  </>;
 }

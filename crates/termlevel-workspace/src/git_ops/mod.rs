@@ -139,6 +139,7 @@ fn fetch_in(git: &Path, repo_root: &Path) -> Result<String, String> {
 
 fn pull_in(git: &Path, repo_root: &Path) -> Result<String, String> {
     run(git, repo_root, &["pull", "--ff-only"])?;
+    crate::search::paths::invalidate_cache(Some(repo_root));
     Ok("Pull complete (fast-forward only).".into())
 }
 
@@ -222,6 +223,7 @@ fn checkout_in(git: &Path, repo_root: &Path, branch: &str) -> Result<String, Str
     let local = format!("refs/heads/{branch}");
     if git::ref_exists(git, repo_root, &local)? {
         run(git, repo_root, &["checkout", branch, "--"])?;
+        crate::search::paths::invalidate_cache(Some(repo_root));
         return Ok(format!("Checked out {branch}."));
     }
     let remote = format!("refs/remotes/{branch}");
@@ -235,9 +237,11 @@ fn checkout_in(git: &Path, repo_root: &Path, branch: &str) -> Result<String, Str
     let local_ref = format!("refs/heads/{local_name}");
     if git::ref_exists(git, repo_root, &local_ref)? {
         run(git, repo_root, &["checkout", local_name, "--"])?;
+        crate::search::paths::invalidate_cache(Some(repo_root));
         Ok(format!("Checked out {local_name}."))
     } else {
         run(git, repo_root, &["checkout", "--track", branch])?;
+        crate::search::paths::invalidate_cache(Some(repo_root));
         Ok(format!("Checked out {local_name} from {branch}."))
     }
 }
@@ -254,6 +258,7 @@ fn create_branch_in(
     let start = resolve_start(git, repo_root, start)?;
     if checkout {
         run(git, repo_root, &["checkout", "-b", name, &start])?;
+        crate::search::paths::invalidate_cache(Some(repo_root));
         Ok(format!("Created and checked out {name}."))
     } else {
         run(git, repo_root, &["branch", name, &start])?;
@@ -315,6 +320,8 @@ fn add_worktree_in(
     }
     let path_text = path.to_string_lossy().into_owned();
     run(git, repo_root, &["worktree", "add", &path_text, branch])?;
+    crate::search::paths::invalidate_cache(Some(repo_root));
+    crate::search::paths::invalidate_cache(Some(&path));
     Ok(path_text)
 }
 
@@ -336,6 +343,8 @@ fn remove_worktree_in(git: &Path, repo_root: &Path, path: &str) -> Result<String
         return Err("Unlock the worktree before removing it.".into());
     }
     run(git, repo_root, &["worktree", "remove", &worktree.path])?;
+    crate::search::paths::invalidate_cache(Some(repo_root));
+    crate::search::paths::invalidate_cache(Some(Path::new(&worktree.path)));
     Ok(format!("Removed {}.", worktree.path))
 }
 

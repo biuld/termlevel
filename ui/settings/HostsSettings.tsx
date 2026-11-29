@@ -6,7 +6,6 @@ import { errorMessage } from "../shared/format";
 import {
   hostIconName,
   hostIconPalette,
-  LOCAL_HOST_ICON,
   nextDefaultHostIcon,
   resolveHostIconId,
   type HostIconId,
@@ -15,6 +14,7 @@ import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { RemoteHostConfig } from "../state";
 import { HostErrorCard } from "./hosts/HostErrorCard";
+import { LocalHostCard } from "./hosts/LocalHostCard";
 import {
   loadSshConfigSafe,
   makeHostId,
@@ -262,24 +262,14 @@ export function HostsSettings(props: {
     return sshConfigHosts().filter((entry) => !existing.has(entry.alias)).slice(0, 8);
   };
 
-  const localStatus = () => statusHeadline(statuses().get("local"), props.preview, false);
-
   return <View testID="hosts-settings" class="gap-4">
     <View class="gap-1">
       <Type role="body">Remote SSH hosts</Type>
       <Type role="caption">Connect to another machine over SSH using Termlevel.app or termleveld. Supports ~/.ssh/config, SSH keys, host fingerprint verification, and interactive password prompts.</Type>
     </View>
 
-    <View testID="host-row-local" class="gap-1 rounded-(--radius-tab) bg-chrome px-3 py-2.5">
-      <View class="flex-row items-center justify-between gap-2">
-        <View class="flex-row items-center gap-2">
-          <Icon name={LOCAL_HOST_ICON} size={14} color={token(props.preview ? "subtle-foreground" : "notification-success")} />
-          <Type role="body" class="font-medium">This Mac</Type>
-        </View>
-        <Type role="mono" tone="muted-foreground">local</Type>
-      </View>
-      <Type role="caption" tone={localStatus().tone}>{localStatus().text}</Type>
-    </View>
+    <LocalHostCard info={statuses().get("local")} preview={props.preview}
+      onRestarted={() => { refreshStatuses(); props.onHostChanged?.(); }} />
 
     <View class="gap-2">
       <View class="flex-row items-center justify-between gap-2">

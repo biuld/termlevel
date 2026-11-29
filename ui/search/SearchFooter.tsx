@@ -6,6 +6,7 @@ import type { PathSearchResults, SearchResults, SearchScopeTab } from "./types";
 export interface SearchStatusInput {
   openError: string;
   hostDisconnected: boolean;
+  daemonStale?: boolean;
   hostLabel: string;
   scope: SearchScopeTab;
   query: string;
@@ -29,18 +30,19 @@ export function formatSearchStatus(input: SearchStatusInput): string {
   if (input.openError) return input.openError;
   if (input.hostDisconnected) return `${input.hostLabel || "Remote host"} is disconnected.`;
   if (input.scope === "output" && !input.hasOutput) return "Terminal output is unavailable in preview.";
+  const staleSuffix = input.daemonStale ? " · Older termleveld running (restart in Settings → Hosts)" : "";
   if (!input.query.trim()) {
-    if (input.scope === "output") return "Search the buffer of open terminals on this host.";
-    if (input.scope === "terminals") return "Search open terminals on this host.";
+    if (input.scope === "output") return `Search the buffer of open terminals on this host.${staleSuffix}`;
+    if (input.scope === "terminals") return `Search open terminals on this host.${staleSuffix}`;
     if (input.scope === "files") {
-      return input.hasFileSearch ? `Search file and folder names.${input.groupSuffix}` : "Select a group to search files.";
+      return (input.hasFileSearch ? `Search file and folder names.${input.groupSuffix}` : "Select a group to search files.") + staleSuffix;
     }
     if (input.scope === "text") {
-      return input.hasFileSearch ? `Search file contents.${input.groupSuffix}` : "Select a group to search file contents.";
+      return (input.hasFileSearch ? `Search file contents.${input.groupSuffix}` : "Select a group to search file contents.") + staleSuffix;
     }
-    return input.hasFileSearch
+    return (input.hasFileSearch
       ? `Search terminals, files, text${input.hasOutput ? " and output" : ""}.${input.groupSuffix}`
-      : `Search terminals${input.hasOutput ? " and output" : ""}.`;
+      : `Search terminals${input.hasOutput ? " and output" : ""}.`) + staleSuffix;
   }
 
   const parts: string[] = [];
@@ -52,18 +54,20 @@ export function formatSearchStatus(input: SearchStatusInput): string {
     parts.push(`${textCount} ${textCount === 1 ? "match" : "matches"} in ${input.textResults.files} ${input.textResults.files === 1 ? "file" : "files"}`);
   }
   if (input.outputCount) parts.push(`${input.outputCount} output ${input.outputCount === 1 ? "match" : "matches"}`);
+  if (input.pathResults?.timedOut) parts.push("Path scan stopped at time limit");
+  else if (input.pathResults?.truncated) parts.push("Path scan limited");
   if (input.textPending) parts.push("Streaming…");
   else if (input.textResults?.timedOut) parts.push("Scan stopped at time limit");
   else if (input.textResults?.truncated) parts.push("Results limited");
   if (input.outputPartial) parts.push("Output scan limited");
-  if (parts.length) return parts.join(" · ") + input.groupSuffix;
+  if (parts.length) return parts.join(" · ") + input.groupSuffix + staleSuffix;
   if (input.textPending || input.pathPending || input.outputPending || input.textError || input.pathError || input.outputError) {
     return "";
   }
-  if (input.scope === "terminals") return "No terminals.";
-  if (input.scope === "output") return "No matches in terminal buffers.";
-  if ((input.scope === "files" || input.scope === "text") && !input.hasFileSearch) return "Select a group to search files.";
-  return `No matches.${input.groupSuffix}`;
+  if (input.scope === "terminals") return "No terminals." + staleSuffix;
+  if (input.scope === "output") return "No matches in terminal buffers." + staleSuffix;
+  if ((input.scope === "files" || input.scope === "text") && !input.hasFileSearch) return "Select a group to search files." + staleSuffix;
+  return `No matches.${input.groupSuffix}${staleSuffix}`;
 }
 
 export function SearchFooter(props: {

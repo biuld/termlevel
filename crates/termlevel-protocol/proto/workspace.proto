@@ -627,6 +627,7 @@ message FilePathSearchOptions {
   bool include_ignored = 2;
   uint32 limit = 3;
   bool include_dirs = 4;
+  repeated string prefer_prefixes = 5;
 }
 
 message FilePathSearchRequest {

@@ -119,6 +119,8 @@ pub(crate) fn search_streaming(
             .git_ignore(false)
             .git_global(false)
             .git_exclude(false);
+    } else {
+        walker.require_git(false);
     }
     if options.include_hidden {
         walker.filter_entry(|entry| entry.file_name() != OsStr::new(".git"));

@@ -19,6 +19,7 @@ pub(crate) struct HostStatusSnapshot {
     pub(crate) state: String,
     pub(crate) daemon_version: Option<String>,
     pub(crate) daemon_pid: Option<u32>,
+    pub(crate) daemon_stale: bool,
     pub(crate) home_dir: Option<String>,
     pub(crate) session_count: u64,
     pub(crate) capabilities: Vec<String>,
@@ -314,6 +315,26 @@ pub(crate) async fn connect_host(id: String) -> Result<HostStatusSnapshot, Strin
 
 pub(crate) async fn connect_host_silent(id: String) -> Result<HostStatusSnapshot, String> {
     connect_host_inner(id, false).await
+}
+
+pub(crate) async fn restart_local_daemon() -> Result<HostStatusSnapshot, String> {
+    let (spec, cli) = {
+        let state = registry().lock().unwrap_or_else(|e| e.into_inner());
+        let entry = state
+            .hosts
+            .get(LOCAL_HOST_ID)
+            .expect("local host always registered");
+        (entry.spec.clone(), entry.client.clone())
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    shared_runtime().spawn_blocking(move || {
+        let res = cli
+            .restart_local_daemon()
+            .map(|()| cli.status_snapshot(&spec));
+        let _ = tx.send(res);
+    });
+    rx.await
+        .map_err(|_| "Local daemon restart task cancelled.".to_owned())?
 }
 
 async fn connect_host_inner(id: String, interactive: bool) -> Result<HostStatusSnapshot, String> {
