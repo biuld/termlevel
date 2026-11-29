@@ -1,11 +1,13 @@
 import { batch, type Signal } from "nsh";
+import { canJoinGroup, resolveTabHostId } from "../../hosts";
 import { panes, updateNode, type TilingState } from "../tiling";
-import type { Tab } from "./types";
+import type { Tab, TabGroup } from "./types";
 
 export function swapTerminal(
   tabs: Signal<Tab[]>,
   layouts: Signal<Record<string, TilingState>>,
   workspaceKey: Signal<string>,
+  group: (id: string) => TabGroup | undefined,
   select: (id: string) => void,
 ) {
   return (currentId: string, replacementId: string) => {
@@ -14,6 +16,11 @@ export function swapTerminal(
     const activeLayout = layouts()[workspaceKey()];
     const currentPane = panes(activeLayout?.root ?? null).find(pane => pane.sessionId === currentId);
     if (!current || !replacement || !currentPane || panes(activeLayout.root).some(pane => pane.sessionId === replacementId)) return;
+    const currentGroup = current.groupId ? group(current.groupId) : undefined;
+    const replacementGroup = replacement.groupId ? group(replacement.groupId) : undefined;
+    const currentHost = resolveTabHostId(currentId, currentGroup);
+    const replacementHost = resolveTabHostId(replacementId, replacementGroup);
+    if (!canJoinGroup(currentHost, replacementGroup) || !canJoinGroup(replacementHost, currentGroup)) return;
 
     batch(() => {
       tabs.update(all => all.map(tab => {

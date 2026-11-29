@@ -1,4 +1,5 @@
 import { cleanup, signal, type GestureResponderEvent, type Signal, type ViewRef } from "nsh";
+import { canCombineHosts, canJoinGroup, resolveTabHostId } from "../../hosts";
 import type { Tab, Workspace } from "../state";
 import type { TabDropAction } from "../workspace-snapshot";
 
@@ -88,7 +89,9 @@ export function createSidebarDrag(options: {
   function targetFor(sourceId: string, slot: DragSlot, pageY: number, top: number, height: number, onTab: boolean): DropTarget | null {
     const source = store.tabStructural(sourceId);
     if (!source) return null;
+    const sourceHost = resolveTabHostId(sourceId, source.groupId ? store.group(source.groupId) : undefined);
     if (slot.kind === "header" && slot.id) {
+      if (!canJoinGroup(sourceHost, store.group(slot.id))) return null;
       const peers = members(slot.id).filter((t) => t.id !== sourceId && t.pinned === source.pinned);
       return { groupId: slot.id, pinned: source.pinned, beforeId: peers[0]?.id ?? null, headerId: slot.id, combineId: null };
     }
@@ -98,14 +101,18 @@ export function createSidebarDrag(options: {
     }
     const target = slot.id ? store.tabStructural(slot.id) : undefined;
     if (!target || target.id === sourceId) return null;
+    const targetGroup = target.groupId ? store.group(target.groupId) : undefined;
+    const targetHost = resolveTabHostId(target.id, targetGroup);
     const sameSection = source.groupId === target.groupId && source.pinned === target.pinned;
     const upper = pageY < top + height / 2;
     const middle = onTab && pageY >= top + height * 0.25 && pageY <= top + height * 0.75;
     if (middle && tabDropAction() === "split") {
+      if (!canJoinGroup(sourceHost, targetGroup)) return null;
       return { groupId: target.groupId, pinned: source.pinned, beforeId: null, headerId: null, combineId: target.id };
     }
     if (middle && (source.groupId !== target.groupId || !target.groupId)) {
       if (target.groupId) {
+        if (!canJoinGroup(sourceHost, targetGroup)) return null;
         const peers = members(target.groupId).filter((t) => t.pinned === source.pinned && t.id !== sourceId);
         const index = peers.findIndex((t) => t.id === target.id);
         return {
@@ -116,6 +123,7 @@ export function createSidebarDrag(options: {
           combineId: target.id,
         };
       }
+      if (!canCombineHosts(sourceHost, targetHost)) return null;
       return { groupId: null, pinned: source.pinned, beforeId: upper ? target.id : null, headerId: null, combineId: target.id };
     }
     if (!sameSection) return null;

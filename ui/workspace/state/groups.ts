@@ -1,4 +1,5 @@
 import { batch, type Signal } from "nsh";
+import { canCombineHosts, canJoinGroup, remoteHostId, resolveTabHostId } from "../../hosts";
 import { groupPalette, type GroupColor } from "../../shared/theme";
 import { panes, type Pane, type TilingState } from "../tiling";
 import { daemonGroupId, normalizeGroupColor, removeGroupFromDaemon, syncGroupToDaemon, syncSessionGroupToDaemon } from "./daemon-sync";
@@ -167,7 +168,10 @@ export function groupOperations(context: Context) {
     const current = tab(id);
     if (!current) return;
     if (destination.beforeId === id && destination.groupId === current.groupId && destination.pinned === current.pinned) return;
-    if (destination.groupId && !group(destination.groupId)) return;
+    const destinationGroup = destination.groupId ? group(destination.groupId) : undefined;
+    if (destination.groupId && !destinationGroup) return;
+    const sourceGroup = current.groupId ? group(current.groupId) : undefined;
+    if (!canJoinGroup(resolveTabHostId(id, sourceGroup), destinationGroup)) return;
     const pinned = destination.pinned;
     const groupId = destination.groupId;
     const from = tabs().findIndex((t) => t.id === id);
@@ -235,7 +239,13 @@ export function groupOperations(context: Context) {
     const source = tab(sourceId);
     const target = tab(targetId);
     if (!source || !target || sourceId === targetId || target.groupId) return null;
-    const groupId = `group-${nextSequence()}`;
+    const sourceHost = resolveTabHostId(sourceId, source.groupId ? group(source.groupId) : undefined);
+    const targetHost = resolveTabHostId(targetId, undefined);
+    if (!canCombineHosts(sourceHost, targetHost)) return null;
+    const remoteHost = remoteHostId(targetHost);
+    const seq = nextSequence();
+    const groupId = `group-${seq}`;
+    const remoteGroupId = remoteHost ? `group-${Date.now().toString(36)}-${seq}` : undefined;
     const ordered = (before ? [source, target] : [target, source]).map((item) => ({ ...item, groupId }));
     const next = tabs().filter((item) => item.id !== sourceId && item.id !== targetId);
     const targetIndex = tabs().findIndex((item) => item.id === targetId);
@@ -245,7 +255,14 @@ export function groupOperations(context: Context) {
     const color = nextGroupColor();
     const follow = activeId() === sourceId || activeId() === targetId;
     const shown = follow ? activeId()! : targetId;
-    const created: TabGroup = { id: groupId, title: groupName(cwd), cwd, color, collapsed: false };
+    const created: TabGroup = {
+      id: groupId,
+      title: groupName(cwd, remoteHost),
+      cwd,
+      color,
+      collapsed: false,
+      ...(remoteHost ? { hostId: remoteHost, remoteGroupId } : {}),
+    };
     batch(() => {
       groups.update((all) => [...all, created]);
       tabs.set(next);

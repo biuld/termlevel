@@ -15,9 +15,8 @@ import { StandaloneEditor } from "../files/StandaloneEditor";
 import { openFileAt } from "../files/open-at";
 import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
-import { createHostTransportRegistry, isRemoteHost, resolveTabHostId } from "../hosts";
+import { canJoinGroup, createHostTransportRegistry, isRemoteHost, isRemoteSession, resolveTabHostId } from "../hosts";
 import type { Workspace } from "./state";
-import { isRemoteSession } from "./state/daemon-sync";
 import type { HostStatusMonitor } from "./Sidebar/host-status";
 import type { Divider, Direction, Rect } from "./tiling";
 
@@ -52,7 +51,23 @@ export function TilingCanvas(props: {
   function menu(id: string) {
     store.select(id);
     const current = store.tab(id);
-    const remote = isRemoteSession(id, current?.groupId ? store.group(current.groupId) : undefined);
+    const currentGroup = current?.groupId ? store.group(current.groupId) : undefined;
+    const currentHost = resolveTabHostId(id, currentGroup);
+    const remote = isRemoteSession(id, currentGroup);
+    const movingSplit = store.inSplit(id);
+    const movedHosts = movingSplit
+      ? store.layoutSessions(current?.groupId ?? null).map((sid) => {
+        const member = store.tab(sid);
+        return resolveTabHostId(sid, member?.groupId ? store.group(member.groupId) : undefined);
+      })
+      : [currentHost];
+    const compatibleGroups = store.groups().filter((g) => movedHosts.every((host) => canJoinGroup(host, g)));
+    const swappableTabs = store.tabs().filter((tab) => {
+      if (store.paneForSession(tab.id)) return false;
+      const otherGroup = tab.groupId ? store.group(tab.groupId) : undefined;
+      const otherHost = resolveTabHostId(tab.id, otherGroup);
+      return canJoinGroup(currentHost, otherGroup) && canJoinGroup(otherHost, currentGroup);
+    });
     const existing = (direction: Direction) => store.tabs()
       .filter(tab => (tab.groupId ?? "") === store.workspaceKey())
       .map(tab => ({ label: tab.title, onSelect: () => store.splitTerminal(direction, tab.id) }));
@@ -68,8 +83,8 @@ export function TilingCanvas(props: {
       { label: "Swap with pane", disabled: store.paneList().length < 2, submenu: (["left", "right", "up", "down"] as const).map(direction => ({
         label: direction[0].toUpperCase() + direction.slice(1), shortcut: `mod+alt+shift+${direction}`, onSelect: () => store.focusDirection(direction, true),
       })) },
-      { label: "Swap with terminal", disabled: store.paneList().length < 2 || store.tabs().every(tab => store.paneForSession(tab.id)),
-        submenu: store.tabs().filter(tab => !store.paneForSession(tab.id)).map(tab => ({
+      { label: "Swap with terminal", disabled: store.paneList().length < 2 || swappableTabs.length === 0,
+        submenu: swappableTabs.map(tab => ({
           label: `${tab.title} · ${store.groupTitle(tab.groupId)}`,
           onSelect: () => store.swapTerminal(id, tab.id),
         })),
@@ -81,10 +96,10 @@ export function TilingCanvas(props: {
       { type: "separator" },
       { label: "Find in terminal…", shortcut: "mod+f", onSelect: () => props.finding.set(true) },
       { label: "Rename terminal…", onSelect: () => props.rename(id) },
-      { label: store.inSplit(id) ? "Move split to group" : "Move to group", submenu: [
-        { label: "No group", disabled: store.inSplit(id) && !store.tab(id)?.groupId, onSelect: () => store.moveTab(id, null) },
-        ...store.groups().map(g => ({
-          label: store.groupTitle(g.id), disabled: store.inSplit(id) && store.tab(id)?.groupId === g.id,
+      { label: movingSplit ? "Move split to group" : "Move to group", submenu: [
+        { label: "No group", disabled: movingSplit && !current?.groupId, onSelect: () => store.moveTab(id, null) },
+        ...compatibleGroups.map(g => ({
+          label: store.groupTitle(g.id), disabled: movingSplit && current?.groupId === g.id,
           onSelect: () => store.moveTab(id, g.id),
         })),
       ] },

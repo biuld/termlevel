@@ -3,7 +3,7 @@
  * from host-side operations supported over local and remote SSH daemons.
  */
 
-import { isRemoteHost, normalizeHostId } from "./identity";
+import { groupHostId, isRemoteHost, normalizeHostId } from "./identity";
 
 export interface HostCapabilities {
   readonly hostId: string;
@@ -26,4 +26,19 @@ export function hostCapabilities(hostId?: string | null): HostCapabilities {
     canOpenLocalEditor: !remote,
     canPickLocalFile: !remote,
   };
+}
+
+/** Whether a terminal belonging to `tabHostId` may be placed inside `destinationGroup`.
+ * Leaving a group (`destinationGroup` absent/null) is always allowed. */
+export function canJoinGroup(
+  tabHostId: string,
+  destinationGroup?: { hostId?: string } | null,
+): boolean {
+  if (!destinationGroup) return true;
+  return normalizeHostId(tabHostId) === groupHostId(destinationGroup);
+}
+
+/** Whether two terminals on `hostA` and `hostB` may be combined into a new group. */
+export function canCombineHosts(hostA: string, hostB: string): boolean {
+  return normalizeHostId(hostA) === normalizeHostId(hostB);
 }

@@ -400,7 +400,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     paneForSession, frameForSession,
     focusPane: tilingOps.focusPane, canSplit: tilingOps.canSplit, splitTerminal: tilingOps.splitTerminal, hidePane: tilingOps.hidePane,
     toggleZoom: tilingOps.toggleZoom, focusDirection: tilingOps.focusDirection, layoutSessions: tilingOps.layoutSessions,
-    placeSplit: tilingOps.placeSplit, inSplit, splitTabs: tilingOps.splitTabs, swapTerminal: swapTerminal(tabs, layouts, workspaceKey, select),
+    placeSplit: tilingOps.placeSplit, inSplit, splitTabs: tilingOps.splitTabs, swapTerminal: swapTerminal(tabs, layouts, workspaceKey, group, select),
     resizeSplit: tilingOps.resizeSplit, resizeDirection: tilingOps.resizeDirection, equalizeLayout: tilingOps.equalizeLayout,
     paneDrag: tilingOps.paneDrag, dropLayout: tilingOps.dropLayout, layoutMessage: tilingOps.layoutMessage, resizing: tilingOps.resizing,
     canvasOrigin: tilingOps.canvasOrigin, dropPreview: tilingOps.dropPreview, beginPaneDrag: tilingOps.beginPaneDrag,

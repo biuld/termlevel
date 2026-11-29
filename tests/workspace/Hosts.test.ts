@@ -5,6 +5,8 @@ import { nativeGit } from "../../ui/git/native-git";
 import type { GitTransport } from "../../ui/git/git-types";
 import {
   LOCAL_HOST_ID,
+  canCombineHosts,
+  canJoinGroup,
   createHostTransportRegistry,
   groupHostId,
   hostCapabilities,
@@ -136,5 +138,118 @@ describe("ui/hosts home directory and remote Git routing", () => {
     // Out-of-group remote Git file opens in StandaloneEditor qualified with prod-ssh.
     expect(openRepoFileInFiles(store, "README.md", "/srv/shared-lib")).toBe(true);
     expect(store.standaloneEditor().activePath).toBe("prod-ssh::/srv/shared-lib/README.md");
+  });
+});
+
+describe("same-host group boundaries", () => {
+  function multiHostTransport() {
+    let seq = 0;
+    return {
+      cwd: "/tmp",
+      open(cwd: string, hostId?: string) {
+        const raw = `s-${++seq}`;
+        const id = hostId && hostId !== "local" ? `${hostId}::${raw}` : raw;
+        return { id, title: `Terminal ${seq}`, cwd, state: "running" };
+      },
+      close() {},
+      list() { return []; },
+      shutdown() {},
+    };
+  }
+
+  test("canJoinGroup and canCombineHosts enforce identical host ownership", () => {
+    expect(canJoinGroup("local", null)).toBe(true);
+    expect(canJoinGroup("prod", undefined)).toBe(true);
+    expect(canJoinGroup("local", { hostId: undefined })).toBe(true);
+    expect(canJoinGroup("local", { hostId: "prod" })).toBe(false);
+    expect(canJoinGroup("prod", { hostId: "prod" })).toBe(true);
+    expect(canJoinGroup("prod", { hostId: "staging" })).toBe(false);
+
+    expect(canCombineHosts("local", "")).toBe(true);
+    expect(canCombineHosts("prod", "prod")).toBe(true);
+    expect(canCombineHosts("local", "prod")).toBe(false);
+    expect(canCombineHosts("prod", "staging")).toBe(false);
+  });
+
+  test("moveTab, placeTab, and combineTabs block cross-host group mixing and preserve remote host on combine", () => {
+    const store = createWorkspace(multiHostTransport());
+    const localGroup = store.addGroup("/tmp/local");
+    const prodGroupA = store.addGroup("/srv/a", "prod");
+    const prodGroupB = store.addGroup("/srv/b", "prod");
+    const stagingGroup = store.addGroup("/srv/s", "staging");
+
+    const localTab = store.tabs().find((t) => t.groupId === localGroup)!.id;
+    const prodTab = store.tabs().find((t) => t.groupId === prodGroupA)!.id;
+    const stagingTab = store.tabs().find((t) => t.groupId === stagingGroup)!.id;
+
+    // Cross-host moves are rejected.
+    store.moveTab(localTab, prodGroupA);
+    expect(store.tab(localTab)?.groupId).toBe(localGroup);
+    store.moveTab(prodTab, localGroup);
+    expect(store.tab(prodTab)?.groupId).toBe(prodGroupA);
+    store.moveTab(prodTab, stagingGroup);
+    expect(store.tab(prodTab)?.groupId).toBe(prodGroupA);
+
+    // Same-host move and ungrouping succeed.
+    store.moveTab(prodTab, prodGroupB);
+    expect(store.tab(prodTab)?.groupId).toBe(prodGroupB);
+    store.moveTab(prodTab, null);
+    expect(store.tab(prodTab)?.groupId).toBe(null);
+
+    // Ungrouped remote tab still cannot enter local or staging group.
+    store.placeTab(prodTab, { groupId: localGroup, pinned: false, beforeId: null });
+    expect(store.tab(prodTab)?.groupId).toBe(null);
+    store.placeTab(prodTab, { groupId: stagingGroup, pinned: false, beforeId: null });
+    expect(store.tab(prodTab)?.groupId).toBe(null);
+
+    // Cross-host combineTabs is rejected.
+    store.moveTab(localTab, null);
+    expect(store.combineTabs(localTab, prodTab, true)).toBe(null);
+    expect(store.combineTabs(stagingTab, prodTab, true)).toBe(null);
+
+    // Combining two ungrouped tabs on the same remote host creates a properly tagged remote group.
+    const secondProd = store.addTab(prodGroupB);
+    store.moveTab(secondProd, null);
+    const combined = store.combineTabs(secondProd, prodTab, true);
+    expect(combined).not.toBe(null);
+    const createdGroup = store.group(combined!);
+    expect(createdGroup?.hostId).toBe("prod");
+    expect(createdGroup?.remoteGroupId).toBeDefined();
+    expect(store.tab(prodTab)?.groupId).toBe(combined);
+    expect(store.tab(secondProd)?.groupId).toBe(combined);
+  });
+
+  test("placeSplit, dropLayout, splitTabs, and swapTerminal block cross-host group joins", () => {
+    const store = createWorkspace(multiHostTransport());
+    store.setCanvasSize({ width: 1400, height: 900 });
+    const localGroup = store.addGroup("/tmp/local");
+    const prodGroup = store.addGroup("/srv/app", "prod");
+    const prodTab = store.tabs().find((t) => t.groupId === prodGroup)!.id;
+
+    // Create a 2-pane split in localGroup.
+    const localTabA = store.tabs().find((t) => t.groupId === localGroup)!.id;
+    store.select(localTabA);
+    expect(store.splitTerminal("right")).toBe(true);
+    const localSplitSessions = store.layoutSessions(localGroup);
+    expect(localSplitSessions.length).toBe(2);
+
+    // Moving local split into remote group is rejected with a clear message.
+    store.placeSplit(localGroup, prodGroup);
+    expect(store.layoutSessions(localGroup).length).toBe(2);
+    expect(store.layoutMessage()).toContain("another host");
+
+    // Dragging remote tab onto local split canvas is rejected.
+    const localPaneId = store.paneList()[0].id;
+    expect(store.dropLayout(prodTab, localPaneId, "right", true)).toBe(false);
+    expect(store.tab(prodTab)?.groupId).toBe(prodGroup);
+
+    // Sidebar split-on-tab drop across hosts is rejected.
+    expect(store.splitTabs(prodTab, localTabA, true)).toBe(false);
+    expect(store.tab(prodTab)?.groupId).toBe(prodGroup);
+
+    // Swapping a local pane with a remote tab is rejected.
+    store.swapTerminal(localTabA, prodTab);
+    expect(store.tab(localTabA)?.groupId).toBe(localGroup);
+    expect(store.tab(prodTab)?.groupId).toBe(prodGroup);
   });
 });

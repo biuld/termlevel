@@ -11,7 +11,12 @@ export {
   sessionHostId,
   splitHostKey,
 } from "./identity";
-export { hostCapabilities, type HostCapabilities } from "./capabilities";
+export {
+  canCombineHosts,
+  canJoinGroup,
+  hostCapabilities,
+  type HostCapabilities,
+} from "./capabilities";
 export { hostHomeDir } from "./home";
 export {
   createHostTransportRegistry,

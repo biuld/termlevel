@@ -1,4 +1,5 @@
 import { batch, signal, token, type Signal } from "nsh";
+import { canJoinGroup, resolveTabHostId } from "../../hosts";
 import {
   dropPosition,
   equalize,
@@ -158,10 +159,16 @@ export function createTilingOps(deps: TilingDeps) {
     const fromKey = layoutKey(from);
     const toKey = layoutKey(to);
     if (fromKey === toKey) return;
-    if (to && !group(to)) return;
+    const destinationGroup = to ? group(to) : undefined;
+    if (to && !destinationGroup) return;
     const state = layoutOf(fromKey);
     const ids = panes(state.root).map((p) => p.sessionId);
     if (ids.length < 2) return;
+    const fromGroup = from ? group(from) : undefined;
+    if (destinationGroup && ids.some((sid) => !canJoinGroup(resolveTabHostId(sid, fromGroup), destinationGroup))) {
+      layoutMessage.set("Terminals from another host cannot join this group.");
+      return;
+    }
     if (panes(layoutOf(toKey).root).length >= 2) {
       layoutMessage.set("That group already has a split.");
       return;
@@ -261,8 +268,17 @@ export function createTilingOps(deps: TilingDeps) {
     const state = tiling();
     const target = paneList().find((p) => p.id === targetId);
     const source = paneForSession(sessionId);
-    if (!state.root || !target || !tab(sessionId) || source?.id === targetId || state.zoomed || constrained()) return false;
-    const joins = layoutKey(tab(sessionId)?.groupId) !== workspaceKey();
+    const sourceTab = tab(sessionId);
+    if (!state.root || !target || !sourceTab || source?.id === targetId || state.zoomed || constrained()) return false;
+    const joins = layoutKey(sourceTab.groupId) !== workspaceKey();
+    if (joins) {
+      const destinationGroup = workspaceKey() ? group(workspaceKey()) : undefined;
+      const sourceGroup = sourceTab.groupId ? group(sourceTab.groupId) : undefined;
+      if (!canJoinGroup(resolveTabHostId(sessionId, sourceGroup), destinationGroup)) {
+        if (commit) layoutMessage.set("Terminals from another host cannot join this group.");
+        return false;
+      }
+    }
     let root = state.root;
     let focus = target.id;
     if (position === "center") {
@@ -293,7 +309,7 @@ export function createTilingOps(deps: TilingDeps) {
   }
 
   const splitTabs = splitTabDrop({
-    tab, layoutOf, canvasSize, paneMinimum, gap: () => token("gap-pane"),
+    tab, group, layoutOf, canvasSize, paneMinimum, gap: () => token("gap-pane"),
     forgetSession, patchTab, patchGroup, setLayout, select,
     newIds: () => ({ pane: `pane-${nextLayoutId()}`, split: `split-${nextLayoutId()}` }),
     report: (message) => layoutMessage.set(message),
