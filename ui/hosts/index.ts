@@ -12,6 +12,7 @@ export {
   splitHostKey,
 } from "./identity";
 export { hostCapabilities, type HostCapabilities } from "./capabilities";
+export { hostHomeDir } from "./home";
 export {
   createHostTransportRegistry,
   type HostTransportDefaults,

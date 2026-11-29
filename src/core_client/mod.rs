@@ -60,6 +60,7 @@ pub(crate) struct DaemonMeta {
     pub(crate) daemon_pid: u32,
     pub(crate) capabilities: Vec<String>,
     pub(crate) hostname: Option<String>,
+    pub(crate) home_dir: Option<String>,
 }
 
 pub(super) struct Connection {
@@ -172,6 +173,14 @@ impl CoreClient {
             .and_then(|meta| meta.hostname.clone())
     }
 
+    pub(crate) fn home_dir(&self) -> Option<String> {
+        self.meta
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|meta| meta.home_dir.clone())
+    }
+
     pub(crate) fn runtime(&self) -> &'static Runtime {
         shared_runtime()
     }
@@ -244,6 +253,7 @@ impl CoreClient {
             state: state.into(),
             daemon_version: meta.as_ref().map(|m| m.daemon_version.clone()),
             daemon_pid: meta.as_ref().map(|m| m.daemon_pid),
+            home_dir: meta.as_ref().and_then(|m| m.home_dir.clone()),
             session_count,
             capabilities: meta.map_or_else(Vec::new, |m| m.capabilities),
             error: failure.as_ref().map(|f| f.summary.clone()),

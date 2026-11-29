@@ -47,6 +47,7 @@ pub struct HostStatusInfo {
     pub state: String,
     pub daemon_version: Option<String>,
     pub daemon_pid: Option<u32>,
+    pub home_dir: Option<String>,
     pub session_count: u64,
     pub capabilities: Vec<String>,
     pub error: Option<String>,
@@ -68,6 +69,7 @@ impl From<HostStatusSnapshot> for HostStatusInfo {
             state: s.state,
             daemon_version: s.daemon_version,
             daemon_pid: s.daemon_pid,
+            home_dir: s.home_dir,
             session_count: s.session_count,
             capabilities: s.capabilities,
             error: s.error,
@@ -217,6 +219,11 @@ impl Hosts {
     /// Returns the current connection status snapshot for one host ID.
     pub fn status(id: String) -> Result<HostStatusInfo, String> {
         registry::host_status(&id).map(Into::into)
+    }
+
+    /// Returns the cached home directory for `host_id` (`"local"` or connected remote host).
+    pub fn home_dir(host_id: Option<String>) -> Option<String> {
+        registry::host_home_dir(host_id.as_deref())
     }
 
     /// Explicitly establishes or verifies a host's daemon connection off the UI thread.

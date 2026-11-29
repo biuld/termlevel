@@ -156,7 +156,7 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
 
   function openWorktree(path: string) {
     if (props.preview) return;
-    store.addGroup(path);
+    store.addGroup(path, store.group(groupId())?.hostId);
   }
 
   function toggleWorktreeLock() {

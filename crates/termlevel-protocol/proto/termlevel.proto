@@ -49,6 +49,7 @@ message DaemonStatus {
   uint64 scrollback = 5;
   repeated string capabilities = 6;
   optional string hostname = 7;
+  optional string home_dir = 8;
 }
 
 message ScrollbackValue {

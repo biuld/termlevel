@@ -8,6 +8,7 @@ import {
   createHostTransportRegistry,
   groupHostId,
   hostCapabilities,
+  hostHomeDir,
   isRemoteGroup,
   isRemoteHost,
   isRemoteSession,
@@ -18,6 +19,8 @@ import {
   sessionHostId,
   splitHostKey,
 } from "../../ui/hosts";
+import { openChangeInFiles, openRepoFileInFiles } from "../../ui/git/open-in-files";
+import { createWorkspace } from "../../ui/workspace/state";
 
 describe("ui/hosts identity", () => {
   test("normalizes host IDs and distinguishes local vs remote", () => {
@@ -115,5 +118,23 @@ describe("ui/hosts transports", () => {
     const mockRegistry = createHostTransportRegistry({ files: mockFiles, git: mockGit });
     expect(mockRegistry.filesFor("box-a")).toBe(mockFiles);
     expect(mockRegistry.gitFor("box-a")).toBe(mockGit);
+  });
+});
+
+describe("ui/hosts home directory and remote Git routing", () => {
+  test("never substitutes local macOS home for an unknown remote host and routes remote out-of-group Git files with hostId", () => {
+    const localHome = hostHomeDir("local");
+    expect(localHome).toBeDefined();
+    expect(hostHomeDir("unknown-remote-host")).toBe(undefined);
+
+    const store = createWorkspace();
+    const remoteGroup = store.addGroup("/srv/app", "prod-ssh");
+    store.workspaceKey.set(remoteGroup);
+    expect(openChangeInFiles(store, "src/index.ts", "/srv/app")).toBe(true);
+    expect(store.files()[remoteGroup].selected).toBe("src/index.ts");
+
+    // Out-of-group remote Git file opens in StandaloneEditor qualified with prod-ssh.
+    expect(openRepoFileInFiles(store, "README.md", "/srv/shared-lib")).toBe(true);
+    expect(store.standaloneEditor().activePath).toBe("prod-ssh::/srv/shared-lib/README.md");
   });
 });

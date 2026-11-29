@@ -170,6 +170,7 @@ impl CoreClient {
                 daemon_pid: status.daemon_pid,
                 capabilities: status.capabilities,
                 hostname: status.hostname.filter(|h| !h.trim().is_empty()),
+                home_dir: status.home_dir.filter(|h| !h.trim().is_empty()),
             };
 
             // Sync global runtime policies (clipboard_read, scrollback) on every

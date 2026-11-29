@@ -1,5 +1,4 @@
-import { Runtime } from "termlevel/native";
-import { groupHostId } from "../hosts";
+import { groupHostId, hostHomeDir } from "../hosts";
 import { groupFilePath } from "../shared/format";
 import type { Workspace } from "../workspace/state";
 
@@ -8,7 +7,7 @@ export function openChangeInFiles(store: Workspace, gitPath: string, repoRoot: s
   const id = store.workspaceKey();
   const group = store.group(id);
   if (!group || !repoRoot) return false;
-  const relative = groupFilePath(repoRoot, group.cwd, gitPath, Runtime.home());
+  const relative = groupFilePath(repoRoot, group.cwd, gitPath, hostHomeDir(groupHostId(group)));
   if (!relative) return false;
   store.revealFileInGroup(id, relative);
   return true;

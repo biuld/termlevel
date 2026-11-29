@@ -41,7 +41,7 @@ export function groupOperations(context: Context) {
     const remoteHost = hostId && hostId !== "local" ? hostId : undefined;
     const remoteGroupId = remoteHost ? `group-${Date.now().toString(36)}-${seq}` : undefined;
     const created: TabGroup = {
-      id, title: groupName(directory), cwd: directory, color, collapsed: false,
+      id, title: groupName(directory, remoteHost), cwd: directory, color, collapsed: false,
       ...(remoteHost ? { hostId: remoteHost, remoteGroupId } : {}),
     };
     batch(() => {

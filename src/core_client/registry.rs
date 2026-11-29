@@ -19,6 +19,7 @@ pub(crate) struct HostStatusSnapshot {
     pub(crate) state: String,
     pub(crate) daemon_version: Option<String>,
     pub(crate) daemon_pid: Option<u32>,
+    pub(crate) home_dir: Option<String>,
     pub(crate) session_count: u64,
     pub(crate) capabilities: Vec<String>,
     pub(crate) error: Option<String>,
@@ -292,6 +293,19 @@ pub(crate) fn host_status(id: &str) -> Result<HostStatusSnapshot, String> {
         (entry.spec.clone(), entry.client.clone())
     };
     Ok(cli.status_snapshot(&spec))
+}
+
+pub(crate) fn host_home_dir(host_id: Option<&str>) -> Option<String> {
+    let key = normalize_host_id(host_id);
+    if key == LOCAL_HOST_ID {
+        return Some(
+            crate::sessions::home_directory()
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    let cli = host_client(Some(key)).ok()?;
+    cli.home_dir()
 }
 
 pub(crate) async fn connect_host(id: String) -> Result<HostStatusSnapshot, String> {

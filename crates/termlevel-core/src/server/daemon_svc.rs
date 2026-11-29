@@ -42,6 +42,11 @@ impl DaemonService for DaemonSvc {
             scrollback: mgr.scrollback() as u64,
             capabilities,
             hostname: current_hostname(),
+            home_dir: Some(
+                crate::sessions::home_directory()
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
         }))
     }
 

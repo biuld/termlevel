@@ -1,5 +1,5 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
-import { Runtime } from "termlevel/native";
+import { groupHostId, hostHomeDir } from "../hosts";
 import { pollWhileActive } from "../shared/async";
 import { errorMessage, groupFilePath } from "../shared/format";
 import type { Workspace } from "../workspace/state";
@@ -64,10 +64,11 @@ export function createChangesState(props: GitPanelProps) {
   const change = () => tree().changes.get(selected() ?? "");
   const openablePath = () => {
     const item = change();
-    const cwd = store.group(groupId())?.cwd;
+    const currentGroup = store.group(groupId());
+    const cwd = currentGroup?.cwd;
     const root = status()?.root;
     if (!item || !cwd || !root) return null;
-    return groupFilePath(root, cwd, item.path, Runtime.home());
+    return groupFilePath(root, cwd, item.path, hostHomeDir(groupHostId(currentGroup)));
   };
   const selectedKey = computed(() => {
     const item = tree().changes.get(selected() ?? "");

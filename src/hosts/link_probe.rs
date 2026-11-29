@@ -266,9 +266,11 @@ mod tests {
             .block_on(registry::connect_host(host_id.clone()))
             .expect("connect proxy host");
         assert!(status.capabilities.iter().any(|c| c == "link-probe"));
+        assert!(status.home_dir.is_some());
 
         let cli = registry::host_client(Some(&host_id)).expect("host client");
         assert!(cli.hostname().is_some());
+        assert_eq!(registry::host_home_dir(Some(&host_id)), status.home_dir);
 
         let cwd = root.to_string_lossy().into_owned();
         // Relative path probe + cache population.
