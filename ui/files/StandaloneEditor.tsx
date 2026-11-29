@@ -149,7 +149,11 @@ export function StandaloneEditor(props: {
       onRevealInFinder={props.files.revealAbsolute
         ? (path) => { void run("Could not reveal file", () => props.files.revealAbsolute!(path)); }
         : undefined}
-      onCopyPath={(path) => { void run("Could not copy path", async () => { await Clipboard.writeText(path); }); }} />
+      onCopyPath={(path) => { void run("Could not copy path", async () => { await Clipboard.writeText(path); }); }}
+      getPreviewScroll={(path) => store.session.previewScrollFor(STANDALONE_EDITOR_SCOPE, path)}
+      onPreviewScrollChange={(path, y) => store.session.setPreviewScroll(STANDALONE_EDITOR_SCOPE, path, y)}
+      getEditorScroll={(path) => store.session.editorScrollFor(STANDALONE_EDITOR_SCOPE, path)}
+      onEditorScrollChange={(path, offset) => store.session.setEditorScroll(STANDALONE_EDITOR_SCOPE, path, offset)} />
     <EditorStatusBar path={activePath} entry={activeEntry} testID="standalone-statusbar" />
     <LeaveDialog open={guard.confirmDiscard} pending={guard.pending}
       dirtyCount={() => buffers.dirtyPaths().length} testPrefix="standalone"

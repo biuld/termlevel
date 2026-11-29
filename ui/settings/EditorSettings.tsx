@@ -27,11 +27,11 @@ export function EditorSettings(props: { settings: SettingsStore }) {
         checked={s.showHiddenFiles()}
         onChange={(checked) => s.showHiddenFiles.set(checked)} />
       <SwitchRow
-        label="Auto-reveal active file"
-        detail="Automatically expand folders and scroll the Files tree to the active editor tab."
-        testID="setting-auto-reveal-active-file"
-        checked={s.autoRevealActiveFile()}
-        onChange={(checked) => s.autoRevealActiveFile.set(checked)} />
+        label="Auto-focus active file"
+        detail="Automatically expand folders and center the active editor tab in the Files tree."
+        testID="setting-auto-focus-active-file"
+        checked={s.autoFocusActiveFile()}
+        onChange={(checked) => s.autoFocusActiveFile.set(checked)} />
     </View>
 
     <View class="h-px bg-sidebar-border" />

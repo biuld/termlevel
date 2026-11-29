@@ -338,3 +338,48 @@ test("Markdown preview survives switching away to a terminal and live-reloads on
     await app.waitFor("id:files-editor");
   } finally { app.dispose(); }
 });
+
+test("Markdown preview remembers scroll position across Preview/Edit toggles, tab switches, and terminal switches", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    await app.press("id:file-long-md");
+    await app.waitFor("id:files-editor");
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-text-preview-scroll");
+
+    const topBefore = app.layout("id:file-text-preview")!.y;
+    await app.scroll("id:file-text-preview-scroll", 450);
+    await app.waitUntil(() => app.layout("id:file-text-preview")!.y < topBefore - 300);
+    const scrolledY = app.layout("id:file-text-preview")!.y;
+
+    // Switching to another tab and back preserves preview scroll position.
+    await app.press("id:file-notes-txt");
+    await app.waitFor("id:editor-tab-notes-txt");
+    await app.press("id:editor-tab-long-md");
+    await app.waitFor("id:file-text-preview");
+    await app.waitUntil(() => Math.abs(app.layout("id:file-text-preview")!.y - scrolledY) < 40);
+
+    // Toggling Edit -> Preview remounts FilePreview and restores the saved scroll offset.
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:files-editor");
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+    await app.waitUntil(() => Math.abs(app.layout("id:file-text-preview")!.y - scrolledY) < 40);
+
+    // Switching away to a terminal unmounts FilesWorkspace; returning restores the saved scroll offset.
+    await app.press("id:show-terminal");
+    await app.waitUntil(() => !app.shows("id:files-panel"));
+    await app.press("id:reopen-files");
+    await app.waitFor("id:file-text-preview");
+    await app.waitUntil(() => Math.abs(app.layout("id:file-text-preview")!.y - scrolledY) < 40);
+
+    // Closing the tab resets its remembered preview scroll state.
+    await app.press("id:editor-tab-close-long-md");
+    await app.waitUntil(() => !app.shows("id:editor-tab-long-md"));
+    await app.press("id:file-long-md");
+    await app.waitFor("id:files-editor");
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+    expect(Math.abs(app.layout("id:file-text-preview")!.y - topBefore)).toBeLessThan(10);
+  } finally { app.dispose(); }
+});

@@ -189,9 +189,6 @@ export function HistorySidebar(props: {
                 onPress={openWorktreeDialog} />
               <IconButton icon="trash" label="Delete branch" testID="history-delete-branch"
                 disabled={props.preview || busy() || !canDeleteBranch()} onPress={openDeleteDialog} />
-              <View class="flex-1" />
-              <IconButton icon="gitCommit" label="Open History graph" testID="history-open-graph"
-                onPress={props.onOpenHistoryTab} />
             </View>
           </If>
 

@@ -22,6 +22,7 @@
 | 2026-11-28 | Persisted History changed-files view mode and compact folders for deep trees |
 | 2026-11-28 | Removed legacy GitPanel, GitWorkspace, and HistoryPanel shells and migrated tests |
 | 2026-11-29 | History top filter bar and branch-manager sidebar separation |
+| 2026-11-29 | Open History entries, preserved preview/editor scroll state, and centered Auto-focus / Locate active file |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -393,3 +394,26 @@ Based on commits `568a260`, `fda15b7`, and `e665a73` on `master` (macOS arm64, R
 ### Unverified
 
 - Native macOS AppKit image/video rendering from a remote SSH `termleveld` host over a real LAN/WAN connection, 16 MiB media ceiling UX, and manual GUI acceptance remain unverified.
+
+## 2026-11-29 · Open History entries, preserved preview/editor scroll state, and centered Auto-focus / Locate active file
+
+Based on uncommitted changes on `a6a1beb`. Added direct **Open History** entries in the History sidebar header (`history-open-tab`, alongside Hide sidebar) and branch context menu (`Open history`, plus `Filter history by <name>` opening/activating the History tab if closed). Added per-scope, per-tab ephemeral preview and source-editor scroll offsets in `ui/state/session.ts` (`previewScrollFor`/`setPreviewScroll`, `editorScrollFor`/`setEditorScroll`, pruned when tabs close and cleared on `forgetScope`), wired through `ui/files/preview-scroll.ts` (`FilePreview`) and `ui/files/editor/MountedEditor.tsx` (`EditorDock`, `FilesPanel`, `StandaloneEditor`). Renamed the persisted global preference **Auto-reveal active file** to **Auto-focus active file** (`autoFocusActiveFile` in `Storage["settings"]` with backward-compatible parsing of legacy `autoRevealActiveFile`), fixed re-enabling auto-focus to immediately focus the active file, and updated `ui/files/FilesPanel/tree-reveal.ts` and `EditorSidebar.tsx` so both automatic focus and manual **Locate active file** / **Reveal in Files** center the target row vertically in the Files tree viewport (`ViewRef.reveal({ vertical: "center", animated: false })`, bringing virtualized rows into mount range first via `TreeRef.revealItem`).
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`1.1 MB js, 3.7 MB bytecode, 1291 assets`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/RevealInTree.test.tsx`: **1/1 passed** (auto-focus vertical centering on tab switch, manual **Locate active file** vertical centering, re-enabling auto-focus immediately centering the active file, hidden path gating, and **Reveal in Files**).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/Preview.test.tsx`: **11/11 passed** (including Markdown preview scroll offset preservation across tab switches, Preview/Edit toggles, Editor/Terminal remounts, and reset on tab close).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/UnifiedWorkspace.test.tsx`: **1/1 passed** (including closing the History tab and reopening via `history-open-tab`, branch context menu `Open history`, and `Filter history by main`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/DockLayout.test.ts`: **13/13 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/StandaloneEditor.test.tsx`: **3/3 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/Tree.test.tsx`: **7/7 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/ChangedFilesView.test.tsx`: **1/1 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/Snapshot.test.tsx`: **11/11 passed** (including `autoFocusActiveFile`, legacy `autoRevealActiveFile` migration, and `SessionStore` scroll offset persistence/pruning).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/History.test.tsx`: **9/9 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/EditorSettings.test.tsx` (unsandboxed for isolated daemon socket): **1/1 passed** (`setting-auto-focus-active-file` save & restore).
+
+### Unverified
+
+- Native macOS AppKit automation and manual GUI acceptance of smooth scroll restoration in large Markdown/HTML previews, source `Editor` scroll capture/restoration, centered Files tree scrolling on very large directories, and live macOS branch context menus remain unverified.

@@ -96,6 +96,32 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.waitFor("id:history-panel");
     await app.waitFor("id:editor-tab-history");
     await app.waitFor("id:history-tab-pane");
+    await app.waitFor("id:history-open-tab");
+
+    // Closing the History tab while staying in History mode can reopen it directly
+    // from the sidebar header button, branch context menu "Open history", or "Filter history by <branch>".
+    await app.press("id:editor-tab-close--history");
+    await app.waitUntil(() => !app.shows("id:editor-tab-history"));
+    await app.press("id:history-open-tab");
+    await app.waitFor("id:editor-tab-history");
+    await app.waitFor("id:history-tab-pane");
+
+    await app.press("id:editor-tab-close--history");
+    await app.waitUntil(() => !app.shows("id:editor-tab-history"));
+    await app.waitFor("id:history-branch-refs-heads-main");
+    await app.rightClick("id:history-branch-refs-heads-main");
+    await app.chooseMenuItem("Open history");
+    await app.waitFor("id:editor-tab-history");
+    await app.waitFor("id:history-tab-pane");
+
+    await app.press("id:editor-tab-close--history");
+    await app.waitUntil(() => !app.shows("id:editor-tab-history"));
+    await app.rightClick("id:history-branch-refs-heads-main");
+    await app.chooseMenuItem("Filter history by main");
+    await app.waitFor("id:editor-tab-history");
+    await app.waitFor("id:history-filter-branch >> text:main");
+    await app.press("id:history-filter-clear");
+
     await app.press("id:history-tab-worktrees");
     await app.waitFor("id:history-worktree-list");
     await app.press("id:history-tab-branches");

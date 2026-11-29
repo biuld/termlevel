@@ -9,8 +9,14 @@ function fileText(value: string): FileText {
   return { text: value, binary: false, truncated: false, lossy: false, bytes: value.length, modifiedMs: 1 };
 }
 
-const fillerDirs = Array.from({ length: 28 }, (_, index) => ({
+const upperDirs = Array.from({ length: 24 }, (_, index) => ({
   name: `dir-${String(index + 1).padStart(2, "0")}`,
+  kind: "directory" as const,
+  hidden: false,
+}));
+
+const lowerDirs = Array.from({ length: 24 }, (_, index) => ({
+  name: `dir-${String(index + 25).padStart(2, "0")}`,
   kind: "directory" as const,
   hidden: false,
 }));
@@ -20,7 +26,9 @@ const listings: Record<string, DirectoryListing> = {
     entries: [
       { name: ".hidden", kind: "directory", hidden: true },
       { name: "a", kind: "directory", hidden: false },
-      ...fillerDirs,
+      ...upperDirs,
+      { name: "m", kind: "directory", hidden: false },
+      ...lowerDirs,
       { name: "z", kind: "directory", hidden: false },
       { name: "root.ts", kind: "file", hidden: false },
     ],
@@ -41,6 +49,10 @@ const listings: Record<string, DirectoryListing> = {
     ],
     truncated: false,
   },
+  m: {
+    entries: [{ name: "mid.ts", kind: "file", hidden: false }],
+    truncated: false,
+  },
   z: {
     entries: [{ name: "last.ts", kind: "file", hidden: false }],
     truncated: false,
@@ -53,6 +65,7 @@ mount(() => {
   workspace.openFilesTab("termlevel", "root.ts");
   workspace.openFilesTab("termlevel", "a/b/deep.ts");
   workspace.openFilesTab("termlevel", ".hidden/secret.ts");
+  workspace.openFilesTab("termlevel", "m/mid.ts");
   workspace.openFilesTab("termlevel", "z/last.ts");
   // Start on root.ts with all folders collapsed.
   workspace.patchFiles("termlevel", { selected: "root.ts", expanded: [] });
@@ -72,13 +85,13 @@ mount(() => {
 
   return <View testID="reveal-fixture" class="absolute inset-0 flex-col">
     <View class="h-10 shrink-0 flex-row items-center gap-2 px-2">
-      <Button testID="toggle-auto-reveal" class="h-8 px-2"
-        onPress={() => workspace.settings.autoRevealActiveFile.update((v) => !v)}>Toggle auto</Button>
+      <Button testID="toggle-auto-focus" class="h-8 px-2"
+        onPress={() => workspace.settings.autoFocusActiveFile.update((v) => !v)}>Toggle auto</Button>
       <Button testID="collapse-all" class="h-8 px-2"
         onPress={() => workspace.patchFiles("termlevel", { expanded: [] })}>Collapse all</Button>
       <Button testID="mode-changes" class="h-8 px-2"
         onPress={() => workspace.setFilesMode("termlevel", "changes")}>Mode changes</Button>
-      <Type testID="auto-state" role="caption">{workspace.settings.autoRevealActiveFile() ? "auto:on" : "auto:off"}</Type>
+      <Type testID="auto-state" role="caption">{workspace.settings.autoFocusActiveFile() ? "auto:on" : "auto:off"}</Type>
       <Type testID="expanded-state" role="caption">{(state()?.expanded ?? []).join(",")}</Type>
       <Type testID="hidden-state" role="caption">{workspace.settings.showHiddenFiles() ? "hidden:on" : "hidden:off"}</Type>
     </View>

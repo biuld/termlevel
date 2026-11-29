@@ -70,9 +70,16 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
           disabled: !canCheckoutThis,
           onSelect: () => checkoutBranch(b.fullName),
         }] : []),
+        ...(props.onOpenHistoryTab ? [{
+          label: "Open history",
+          onSelect: () => props.onOpenHistoryTab?.(),
+        }] : []),
         {
           label: `Filter history by ${b.name}`,
-          onSelect: () => setHistoryScope(b.fullName),
+          onSelect: () => {
+            setHistoryScope(b.fullName);
+            props.onOpenHistoryTab?.();
+          },
         },
         { type: "separator" as const },
         {

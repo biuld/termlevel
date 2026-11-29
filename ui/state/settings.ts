@@ -49,7 +49,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   const showSessionCountInMenuBar = signal(initial?.showSessionCountInMenuBar ?? true);
   const keepSessionsOnQuit = signal(initial?.keepSessionsOnQuit ?? true);
   const showHiddenFiles = signal(initial?.showHiddenFiles === true);
-  const autoRevealActiveFile = signal(initial?.autoRevealActiveFile !== false);
+  const autoFocusActiveFile = signal(initial?.autoFocusActiveFile !== false);
   const diffLayout = signal<DiffLayout>(initial?.diffLayout === "split" ? "split" : "unified");
   const changedFilesView = signal<ChangedFilesView>(initial?.changedFilesView === "list" ? "list" : "tree");
 
@@ -119,7 +119,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       showSessionCountInMenuBar: showSessionCountInMenuBar(),
       keepSessionsOnQuit: keepSessionsOnQuit(),
       showHiddenFiles: showHiddenFiles(),
-      autoRevealActiveFile: autoRevealActiveFile(),
+      autoFocusActiveFile: autoFocusActiveFile(),
       diffLayout: diffLayout(),
       changedFilesView: changedFilesView(),
       openLinkEditor: openLinkEditor(),
@@ -147,7 +147,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     showSessionCountInMenuBar,
     keepSessionsOnQuit,
     showHiddenFiles,
-    autoRevealActiveFile,
+    autoFocusActiveFile,
     diffLayout,
     changedFilesView,
     openLinkEditor,

@@ -1,10 +1,9 @@
-import { batch, cleanup, Clipboard, computed, effect, signal, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
+import { batch, cleanup, Clipboard, computed, effect, signal, untracked, View, type GestureResponderEvent, type Signal, type ViewRef } from "nsh";
 import type { DockAreaLayout, TreeRef } from "nsh/base";
-import { Menu } from "nsh/desktop";
 import type { FilesLeave, FilesReveal } from "../../workspace/state/files";
 import type { EditorCommandTarget, Workspace } from "../../workspace/state";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
-import type { SessionStore } from "../../state/session";
+import type { EditorScrollOffset, SessionStore } from "../../state/session";
 import { Action, AppDialog, DialogActions, IconButton } from "../../shared/controls";
 import { createTrailingDebounce } from "../../shared/async";
 import { errorMessage, pathDirname } from "../../shared/format";
@@ -20,6 +19,7 @@ import {
   EditorDock, EditorStatusBar, HISTORY_TAB, isVirtualTab, LeaveDialog,
 } from "../editor";
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
+import { openFilesTreeContextMenu } from "./context-menu";
 import { createDirectoryTreeController } from "./directory-tree";
 import { EditorSidebar } from "./EditorSidebar";
 import { createFileOpController, FileOpDialogs } from "./FileOpDialogs";
@@ -34,7 +34,7 @@ export function FilesPanel(props: {
   root: string;
   showHidden: boolean;
   treeOpen: boolean;
-  autoReveal?: boolean;
+  autoFocus?: boolean;
   panelMode?: EditorPanelMode;
   expanded: string[];
   openTabs: string[];
@@ -67,6 +67,9 @@ export function FilesPanel(props: {
   const confirmTrash = signal(false);
   const trashPath = signal<string | null>(null);
   const treeRef = signal<TreeRef | null>(null);
+  const treeRowRefs = new Map<string, ViewRef>();
+  const localPreviewScrolls = new Map<string, number>();
+  const localEditorScrolls = new Map<string, EditorScrollOffset>();
   const session = props.session ?? props.workspace?.session;
   const sessionScope = () => props.groupId ?? props.root;
   const localTreeWidth = signal(260);
@@ -180,7 +183,7 @@ export function FilesPanel(props: {
 
   const treeReveal = createTreeRevealController({
     scopeKey,
-    autoReveal: () => props.autoReveal ?? props.workspace?.settings.autoRevealActiveFile() ?? true,
+    autoFocus: () => props.autoFocus ?? props.workspace?.settings.autoFocusActiveFile() ?? true,
     treeVisible: () => props.treeOpen && mode() === "files" && !!props.transport && !treeCtrl.rootError(),
     activeFilePath: tabOrder.activeFilePath,
     revealNonce: () => props.reveal?.nonce,
@@ -189,6 +192,7 @@ export function FilesPanel(props: {
     tree: treeCtrl.tree,
     hasListing: treeCtrl.hasListing,
     treeRef,
+    getRowRef: (path) => treeRowRefs.get(path),
     onShowTree: () => {
       if (!props.treeOpen) props.onTreeOpen(true);
       if (mode() !== "files") props.onPanelMode?.("files");
@@ -349,30 +353,12 @@ export function FilesPanel(props: {
 
   function menu(path: string, at?: { x: number; y: number }) {
     if (!props.transport) return;
-    const remote = isRemote();
-    const item = treeCtrl.tree().entries.get(path);
-    const isDir = item?.kind === "directory";
-    const targetDir = isDir ? path : pathDirname(path);
-    const hasMutate = !!(props.transport.createFile || props.transport.createDir || props.transport.rename);
-    void Menu.popup([
-      ...(props.transport.createFile ? [{ label: "New file…", onSelect: () => fileOps.open({ kind: "new-file", target: targetDir, isDir: false }) }] : []),
-      ...(props.transport.createDir ? [{ label: "New folder…", onSelect: () => fileOps.open({ kind: "new-folder", target: targetDir, isDir: true }) }] : []),
-      ...(props.transport.rename ? [{ label: "Rename…", onSelect: () => fileOps.open({ kind: "rename", target: path, isDir }) }] : []),
-      ...(hasMutate ? [{ type: "separator" as const }] : []),
-      ...(!remote ? [
-        { label: "Reveal in Finder", onSelect: () => revealInFinder(path) },
-        { label: "Open with default app", onSelect: () => openWithDefaultApp(path) },
-      ] : []),
-      { label: "Open terminal here", onSelect: () => { void run("Could not open terminal", async () => props.onOpenTerminal(await props.transport!.terminalDirectory(props.root, path))); } },
-      { label: "Copy path", onSelect: () => copyPath(path) },
-      ...(!remote ? [
-        { type: "separator" as const },
-        { label: "Move to Trash", destructive: true, onSelect: () => { trashPath.set(path); confirmTrash.set(true); } },
-      ] : props.transport.deleteEntry ? [
-        { type: "separator" as const },
-        { label: "Delete…", destructive: true, onSelect: () => fileOps.open({ kind: "delete", target: path, isDir }) },
-      ] : []),
-    ], at);
+    openFilesTreeContextMenu({
+      path, at, root: props.root, transport: props.transport, item: treeCtrl.tree().entries.get(path),
+      fileOps, onRevealInFinder: revealInFinder, onOpenWithDefaultApp: openWithDefaultApp,
+      onOpenTerminal: props.onOpenTerminal, onCopyPath: copyPath,
+      onRequestTrash: (target) => { trashPath.set(target); confirmTrash.set(true); }, run,
+    });
   }
 
   let dragStart: { x: number; width: number } | null = null;
@@ -383,9 +369,26 @@ export function FilesPanel(props: {
   };
   const endResize = () => { dragStart = null; };
 
-  const selectMode = (next: EditorPanelMode) => {
-    props.onPanelMode?.(next);
-    if (next === "history" && props.git && gitBridge) gitBridge.openHistoryTab();
+  const getPreviewScroll = (path: string) => session ? session.previewScrollFor(sessionScope(), path) : (localPreviewScrolls.get(path) ?? 0);
+  const setPreviewScroll = (path: string, y: number) => {
+    if (session) session.setPreviewScroll(sessionScope(), path, y);
+    else if (y > 0) localPreviewScrolls.set(path, y);
+    else localPreviewScrolls.delete(path);
+  };
+  const getEditorScroll = (path: string) => session ? session.editorScrollFor(sessionScope(), path) : localEditorScrolls.get(path);
+  const setEditorScroll = (path: string, offset: EditorScrollOffset) => {
+    if (session) session.setEditorScroll(sessionScope(), path, offset);
+    else localEditorScrolls.set(path, offset);
+  };
+  const confirmMoveToTrash = () => {
+    const path = trashPath();
+    confirmTrash.set(false);
+    if (!path || !props.transport) return;
+    void run("Could not move to Trash", async () => {
+      await props.transport!.trash(props.root, path);
+      if (props.openTabs.includes(path)) { buffers.discard(path); props.onCloseTab(path); }
+      treeCtrl.reloadDirectory(pathDirname(path));
+    });
   };
 
   return <View testID="files-panel" class="h-full min-h-0 flex-col">
@@ -406,9 +409,21 @@ export function FilesPanel(props: {
           ignoredPaths={treeCtrl.ignoredPaths()}
           hasGitChanges={treeCtrl.gitMarks().files.size > 0 || !!gitBridge?.hasGitChanges()}
           onHide={() => props.onTreeOpen(false)}
-          onSelectMode={selectMode}
+          onSelectMode={(next) => { props.onPanelMode?.(next); if (next === "history" && props.git && gitBridge) gitBridge.openHistoryTab(); }}
           onLocateActiveFile={locateActiveFile}
-          onTreeRef={(ref) => treeRef.set(ref)}
+          onOpenHistoryTab={gitBridge?.openHistoryTab}
+          onTreeRef={(ref) => {
+            if (!ref) treeRowRefs.clear();
+            treeRef.set(ref);
+          }}
+          onRowRef={(id, ref, prev) => {
+            if (ref) {
+              treeRowRefs.set(id, ref);
+              treeReveal.notifyRowMounted(id, ref);
+            } else if (treeRowRefs.get(id) === prev) {
+              treeRowRefs.delete(id);
+            }
+          }}
           onExpanded={(paths) => {
             treeReveal.cancelPending();
             props.onExpanded(paths);
@@ -456,7 +471,11 @@ export function FilesPanel(props: {
           onOpenWithDefaultApp={props.transport && !isRemote() ? openWithDefaultApp : undefined}
           onRevealInFiles={props.transport ? revealInFiles : undefined}
           onRevealInFinder={props.transport && !isRemote() ? revealInFinder : undefined}
-          onCopyPath={props.transport ? copyPath : undefined} />
+          onCopyPath={props.transport ? copyPath : undefined}
+          getPreviewScroll={getPreviewScroll}
+          onPreviewScrollChange={setPreviewScroll}
+          getEditorScroll={getEditorScroll}
+          onEditorScrollChange={setEditorScroll} />
         <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} git={selectedGit}
           custom={() => gitBridge?.statusFor(tabOrder.activeTabId()) ?? null} />
       </View>
@@ -470,20 +489,7 @@ export function FilesPanel(props: {
       dismiss={() => confirmTrash.set(false)}>
       <DialogActions>
         <Action onPress={() => confirmTrash.set(false)}>Cancel</Action>
-        <Action testID="files-trash" destructive onPress={() => {
-          const path = trashPath();
-          confirmTrash.set(false);
-          if (!path || !props.transport) return;
-          void run("Could not move to Trash", async () => {
-            await props.transport!.trash(props.root, path);
-            if (props.openTabs.includes(path)) {
-              buffers.discard(path);
-              props.onCloseTab(path);
-            }
-            const parent = pathDirname(path);
-            treeCtrl.reloadDirectory(parent);
-          });
-        }}>Move to Trash</Action>
+        <Action testID="files-trash" destructive onPress={confirmMoveToTrash}>Move to Trash</Action>
       </DialogActions>
     </AppDialog>
     <FileOpDialogs ctrl={fileOps} />

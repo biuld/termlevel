@@ -20,8 +20,8 @@ test("editor settings are saved and restored through the Editor page", async () 
     await app.waitFor("id:setting-show-hidden-files");
     await app.press("id:setting-show-hidden-files");
     await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).showHiddenFiles === true);
-    await app.press("id:setting-auto-reveal-active-file");
-    await app.waitUntil(() => JSON.parse(app.storage().settings).autoRevealActiveFile === false);
+    await app.press("id:setting-auto-focus-active-file");
+    await app.waitUntil(() => JSON.parse(app.storage().settings).autoFocusActiveFile === false);
     await app.press("id:setting-diff-layout-split");
     await app.waitUntil(() => JSON.parse(app.storage().settings).diffLayout === "split");
     await app.press("id:setting-changed-files-list");
@@ -39,7 +39,7 @@ test("editor settings are saved and restored through the Editor page", async () 
     await restored.waitFor("id:setting-show-hidden-files");
     const doc = JSON.parse(savedSettings);
     expect(doc.showHiddenFiles).toBe(true);
-    expect(doc.autoRevealActiveFile).toBe(false);
+    expect(doc.autoFocusActiveFile).toBe(false);
     expect(doc.diffLayout).toBe("split");
     expect(doc.changedFilesView).toBe("list");
   } finally { restored.dispose(); }

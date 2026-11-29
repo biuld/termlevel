@@ -1,4 +1,4 @@
-import { cleanup, computed, token, View, type GestureResponderEvent, type JSX } from "nsh";
+import { cleanup, computed, token, View, type GestureResponderEvent, type JSX, type ViewRef } from "nsh";
 import { Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import { IconButton } from "../../shared/controls";
@@ -30,7 +30,9 @@ export function EditorSidebar(props: {
   onHide: () => void;
   onSelectMode: (mode: EditorPanelMode) => void;
   onLocateActiveFile: () => void;
+  onOpenHistoryTab?: () => void;
   onTreeRef?: (ref: TreeRef | null) => void;
+  onRowRef?: (id: string, ref: ViewRef | null, prev?: ViewRef | null) => void;
   onExpanded: (paths: string[]) => void;
   onLoadDirectory: (directory: string) => void;
   onChooseFile: (id: string) => void;
@@ -67,7 +69,19 @@ export function EditorSidebar(props: {
         : "foreground";
     const iconOpacity = ignored ? 0.55 : undefined;
     const guides = Array.from({ length: entry.depth }, (_, idx) => idx);
-    return <View testID={marker ? undefined : `file-${slug}`}
+    let rowEl: ViewRef | null = null;
+    if (!marker) {
+      cleanup(() => {
+        if (rowEl) props.onRowRef?.(entry.id, null, rowEl);
+        rowEl = null;
+      });
+    }
+    return <View
+      ref={!marker ? (el) => {
+        rowEl = el;
+        props.onRowRef?.(entry.id, el, el);
+      } : undefined}
+      testID={marker ? undefined : `file-${slug}`}
       class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
       style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}
       onContextMenu={(event) => { if (!marker) props.onContextMenu(entry.id, event.pagePosition); }}>
@@ -122,6 +136,10 @@ export function EditorSidebar(props: {
       <If when={props.mode === "files"}>
         <IconButton icon="locate" label="Locate active file" testID="files-locate" tooltipPlacement="bottom"
           disabled={!props.activeFilePath} onPress={props.onLocateActiveFile} />
+      </If>
+      <If when={props.mode === "history" && props.hasGit && props.hasGitBridge && !!props.onOpenHistoryTab}>
+        <IconButton icon="history" label="Open History" testID="history-open-tab" tooltipPlacement="bottom"
+          onPress={props.onOpenHistoryTab!} />
       </If>
       <IconButton icon="sidebar" label="Hide sidebar" testID="files-toggle-tree" tooltipPlacement="bottom" onPress={props.onHide} />
     </View>

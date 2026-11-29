@@ -56,8 +56,8 @@ export interface SettingsSnapshot {
   keepSessionsOnQuit: boolean;
   /** Show dotfiles and hidden folders in the Files tree. */
   showHiddenFiles: boolean;
-  /** Automatically expand folders and scroll the Files tree to the active editor tab. */
-  autoRevealActiveFile: boolean;
+  /** Automatically expand folders and center the active editor tab in the Files tree. */
+  autoFocusActiveFile: boolean;
   /** Preferred diff layout for working-tree and commit diffs. */
   diffLayout: DiffLayout;
   /** Preferred layout for History commit changed files (tree or flat list). */
@@ -168,7 +168,9 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     showSessionCountInMenuBar: document.showSessionCountInMenuBar !== false,
     keepSessionsOnQuit: document.keepSessionsOnQuit !== false,
     showHiddenFiles: document.showHiddenFiles === true,
-    autoRevealActiveFile: document.autoRevealActiveFile !== false,
+    autoFocusActiveFile: document.autoFocusActiveFile !== undefined
+      ? document.autoFocusActiveFile !== false
+      : document.autoRevealActiveFile !== false,
     diffLayout: document.diffLayout === "split" ? "split" : "unified",
     changedFilesView: document.changedFilesView === "list" ? "list" : "tree",
     openLinkEditor: typeof document.openLinkEditor === "string" && (linkEditors as readonly string[]).includes(document.openLinkEditor)

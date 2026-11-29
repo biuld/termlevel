@@ -5,8 +5,14 @@ import type { FileText, FilesTransport } from "../../../ui/files/types";
 import { Type } from "../../../ui/shared/type";
 import { createWorkspace } from "../../../ui/workspace/state";
 
+const longMarkdown = Array.from(
+  { length: 40 },
+  (_, index) => `## Section ${index + 1}\n\nParagraph content for section ${index + 1} with enough lines to make the preview scroll smoothly.\n`,
+).join("\n");
+
 const text = new Map<string, string>([
   ["readme.md", "hello"],
+  ["long.md", longMarkdown],
   ["notes.txt", "notes"],
   ["page.html", "<h1>Page title</h1>"],
   ["drawing.svg", "<svg></svg>"],
@@ -39,6 +45,7 @@ mount(() => {
       ? { entries: [
         { name: "notes.txt", kind: "file", hidden: false },
         { name: "readme.md", kind: "file", hidden: false },
+        { name: "long.md", kind: "file", hidden: false },
         { name: "photo.png", kind: "file", hidden: false },
         { name: "page.html", kind: "file", hidden: false },
         { name: "drawing.svg", kind: "file", hidden: false },

@@ -19,6 +19,7 @@ import {
   toRenderedMermaid,
   type MermaidRenderer,
 } from "./preview-mermaid";
+import { createPreviewScrollState } from "./preview-scroll";
 
 export type PreviewKind = "image" | "video" | "audio" | "markdown" | "html" | "mermaid" | "text";
 
@@ -40,6 +41,8 @@ export function FilePreview(props: {
   active?: boolean;
   url: string;
   text: string;
+  getScrollY?: () => number;
+  onScrollChange?: (y: number) => void;
   resolvePreviewUrl?: (path: string) => Promise<string> | undefined;
   renderMermaid?: MermaidRenderer;
   onOpenTab?: (path: string) => void;
@@ -64,10 +67,25 @@ export function FilePreview(props: {
   let alive = true;
   cleanup(() => { alive = false; generation++; mermaidGen++; standaloneGen++; });
 
+  const textScroll = createPreviewScrollState({
+    getScrollY: () => props.getScrollY?.() ?? 0,
+    onScrollChange: props.onScrollChange,
+    active: () => props.active ?? true,
+    onScrollTooltip: createScrollTooltipHandler(),
+    onDismissTooltips: dismissTooltipsOnScroll,
+  });
+
   const renderMermaidSvg: MermaidRenderer = (source, dark) =>
     props.renderMermaid ? props.renderMermaid(source, dark) : Mermaid.renderSvg(source, dark);
 
-  effect(() => { props.url; props.kind; props.filePath; error.set(""); loaded.set(false); lightboxIndex.set(null); fallbackImage.set(null); });
+  effect(() => {
+    props.url; props.kind; props.filePath;
+    error.set("");
+    loaded.set(false);
+    lightboxIndex.set(null);
+    fallbackImage.set(null);
+    textScroll.resetForDocument();
+  });
 
   const parsedDocument = computed<TextViewDocument | null>(() => {
     if (props.kind === "markdown") return TextView.parse(props.text);
@@ -416,10 +434,16 @@ export function FilePreview(props: {
     </If>
     <If when={!error() && (props.kind === "markdown" || props.kind === "html")}>
       <Scroll testID="file-text-preview-scroll" class="min-h-0 flex-1" contentClass="items-center" scrollbar={true}
-        onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}>
+        ref={textScroll.attachRef}
+        contentOffset={textScroll.initialContentOffset()}
+        onWheel={textScroll.onWheel}
+        onScrollDragStart={textScroll.onScrollDragStart}
+        onScroll={textScroll.onScroll}
+        onScrollEnd={({ offset }) => textScroll.onScrollEnd(offset)}>
         <TextView testID="file-text-preview" class="w-full max-w-(--width-markdown-preview) px-6 py-6" selectable={true}
           document={document()}
           renderCustom={renderCustomBlock}
+          onLayout={({ bounds }) => textScroll.onContentLayout(bounds.size.height)}
           onImagePress={({ image }) => openLightbox(image)} />
       </Scroll>
       <ImageLightbox

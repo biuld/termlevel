@@ -1,16 +1,17 @@
-import { cleanup, computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type ViewRef } from "nsh";
-import { DockArea, Editor, type DockAreaLayout, type DockTab, type EditorRef } from "nsh/base";
+import { computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type ViewRef } from "nsh";
+import { DockArea, type DockAreaLayout, type DockTab } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { Action, Hint, IconButton, splitHandleClass } from "../../shared/controls";
-import { monoFont } from "../../shared/fonts";
 import { slugifyId } from "../../shared/format";
 import { Icon, type IconName } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
+import type { EditorScrollOffset } from "../../state/session";
 import { FilePreview, previewKind } from "../FilePreview";
 import type { BufferEntry, BufferStore } from "./buffer-store";
 import { closeGroup, groupsOf, orderPinnedPanels, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topRightGroup } from "./dock-layout";
 import { EditorFindBar, type EditorFindState } from "./EditorFindBar";
+import { MountedEditor } from "./MountedEditor";
 import { isVirtualTab } from "./tabs";
 
 export interface CustomTabInfo {
@@ -55,6 +56,10 @@ export interface EditorDockProps {
   onRevealInFiles?: (path: string) => void;
   onRevealInFinder?: (path: string) => void;
   onCopyPath?: (path: string) => void;
+  getPreviewScroll?: (path: string) => number;
+  onPreviewScrollChange?: (path: string, y: number) => void;
+  getEditorScroll?: (path: string) => EditorScrollOffset | undefined;
+  onEditorScrollChange?: (path: string, offset: EditorScrollOffset) => void;
 }
 
 function canTogglePreview(path: string, entry: BufferEntry | undefined): boolean {
@@ -72,50 +77,6 @@ function TabCloseMark(props: { dirty: boolean; pinned: boolean; active: boolean;
   }>
     <View testID={`editor-tab-dirty-${props.slug}`} class="h-2 w-2 rounded-full bg-notification-warning" />
   </If>;
-}
-
-/**
- * Wraps the native `Editor` so its `EditorRef` is cleared immediately on
- * unmount (e.g. toggling Preview mode or loading), preventing stale refs in
- * `EditorFindBar` and jump-to-line reveal effects.
- */
-function MountedEditor(props: {
-  id: string;
-  entry: BufferEntry;
-  testID: string;
-  isActive: () => boolean;
-  find: EditorFindState;
-  onSelect: () => void;
-}) {
-  const target = props.entry;
-  let mounted: EditorRef | null = null;
-  cleanup(() => {
-    if (mounted && untracked(target.editor) === mounted) {
-      target.editor.set(null);
-    }
-    mounted = null;
-  });
-
-  return <Editor testID={props.testID}
-    class="min-h-0 flex-1" defaultValue={untracked(target.text)} language={props.id}
-    ref={(ref) => {
-      mounted = ref;
-      target.editor.set(ref);
-    }}
-    readOnly={false} autoFocus={false} fontFamily={monoFont()} fontSize={token("text-body")}
-    lineHeight={token("leading-body") + 4} decorations={target.lineMarks()} gutterDecorationsWidth={4}
-    search={props.isActive() ? props.find.search() : null}
-    onFocus={() => { if (!props.isActive()) props.onSelect(); }}
-    onChange={({ value }) => target.syncFromEditor(value)}
-    onSelectionChange={({ selections }) => {
-      const primary = selections[selections.length - 1];
-      if (primary) target.cursor.set({ line: primary.head.line + 1, column: primary.head.column + 1 });
-    }}
-    onSearchChange={({ result }) => { if (props.isActive()) props.find.result.set(result); }}
-    onFindWithSelection={({ query }) => {
-      props.onSelect();
-      props.find.openWith(query);
-    }} />;
 }
 
 /** Shared multi-tab + split-pane editor workspace built on NSH `DockArea`. */
@@ -394,6 +355,8 @@ export function EditorDock(props: EditorDockProps) {
             ? `data:image/svg+xml,${encodeURIComponent(entry()!.text())}`
             : entry()!.previewUrl()}
           text={entry()!.text()}
+          getScrollY={props.getPreviewScroll ? () => props.getPreviewScroll!(id) : undefined}
+          onScrollChange={props.onPreviewScrollChange ? (y) => props.onPreviewScrollChange!(id, y) : undefined}
           resolvePreviewUrl={props.buffers.resolvePreviewUrl}
           onOpenTab={props.onOpenTab}
           openWith={props.onOpenWithDefaultApp ? openExternal : undefined} />
@@ -402,6 +365,8 @@ export function EditorDock(props: EditorDockProps) {
         <MountedEditor id={id} entry={entry()!}
           testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
           isActive={isActive} find={props.find}
+          getScroll={props.getEditorScroll ? () => props.getEditorScroll!(id) : undefined}
+          onScrollChange={props.onEditorScrollChange ? (offset) => props.onEditorScrollChange!(id, offset) : undefined}
           onSelect={() => props.onSelectTab(id)} />
       </If>
       <If when={isActive() && !!entry() && !entry()!.readOnly() && !entry()!.previewMode()}>

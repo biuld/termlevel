@@ -288,6 +288,7 @@ export type HistoryProps = {
   refreshTick?: () => number;
   rescan?: () => void;
   onCommitChosen?: (oid: string) => void;
+  onOpenHistoryTab?: () => void;
   workspace: Workspace;
   git: GitTransport;
   preview: boolean;

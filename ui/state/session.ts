@@ -6,6 +6,11 @@ export const STANDALONE_EDITOR_SCOPE = "\0standalone";
 
 export type PinnedDiffMode = "head" | "unstaged" | "staged";
 
+export interface EditorScrollOffset {
+  x: number;
+  y: number;
+}
+
 export interface TabOrderState {
   ordered: readonly string[];
   activeVirtual: string | null;
@@ -41,6 +46,8 @@ export function createSessionStore() {
   const dockLayouts = new Map<string, DockAreaLayout>();
   const tabOrders = new Map<string, TabOrderState>();
   const lastPanelModes = new Map<string, string>();
+  const previewScrollOffsets = new Map<string, Map<string, number>>();
+  const editorScrollOffsets = new Map<string, Map<string, EditorScrollOffset>>();
 
   function prefsFor(scope: string): DockPreferences {
     return dockPreferences()[scope] ?? DEFAULT_DOCK_PREFERENCES;
@@ -64,10 +71,28 @@ export function createSessionStore() {
     previewModes.update((all) => ({ ...all, [scope]: { ...(all[scope] ?? {}), [path]: enabled } }));
   }
 
+  function pruneScrollMaps(scope: string, keep: ReadonlySet<string>) {
+    const previewMap = previewScrollOffsets.get(scope);
+    if (previewMap) {
+      for (const path of [...previewMap.keys()]) {
+        if (!keep.has(path)) previewMap.delete(path);
+      }
+      if (previewMap.size === 0) previewScrollOffsets.delete(scope);
+    }
+    const editorMap = editorScrollOffsets.get(scope);
+    if (editorMap) {
+      for (const path of [...editorMap.keys()]) {
+        if (!keep.has(path)) editorMap.delete(path);
+      }
+      if (editorMap.size === 0) editorScrollOffsets.delete(scope);
+    }
+  }
+
   function prunePreviewModes(scope: string, openTabs: readonly string[]) {
+    const keep = new Set(openTabs);
+    pruneScrollMaps(scope, keep);
     const existing = previewModes()[scope];
     if (!existing) return;
-    const keep = new Set(openTabs);
     let changed = false;
     const next: Record<string, boolean> = {};
     for (const [path, enabled] of Object.entries(existing)) {
@@ -81,6 +106,49 @@ export function createSessionStore() {
       else delete copy[scope];
       return copy;
     });
+  }
+
+  function previewScrollFor(scope: string, path: string): number {
+    return previewScrollOffsets.get(scope)?.get(path) ?? 0;
+  }
+
+  function setPreviewScroll(scope: string, path: string, y: number) {
+    const clamped = Number.isFinite(y) ? Math.max(0, y) : 0;
+    let map = previewScrollOffsets.get(scope);
+    if (clamped <= 0) {
+      if (map) {
+        map.delete(path);
+        if (map.size === 0) previewScrollOffsets.delete(scope);
+      }
+      return;
+    }
+    if (!map) {
+      map = new Map<string, number>();
+      previewScrollOffsets.set(scope, map);
+    }
+    map.set(path, clamped);
+  }
+
+  function editorScrollFor(scope: string, path: string): EditorScrollOffset | undefined {
+    return editorScrollOffsets.get(scope)?.get(path);
+  }
+
+  function setEditorScroll(scope: string, path: string, offset: EditorScrollOffset) {
+    const x = Number.isFinite(offset.x) ? Math.max(0, offset.x) : 0;
+    const y = Number.isFinite(offset.y) ? Math.max(0, offset.y) : 0;
+    let map = editorScrollOffsets.get(scope);
+    if (x <= 0 && y <= 0) {
+      if (map) {
+        map.delete(path);
+        if (map.size === 0) editorScrollOffsets.delete(scope);
+      }
+      return;
+    }
+    if (!map) {
+      map = new Map<string, EditorScrollOffset>();
+      editorScrollOffsets.set(scope, map);
+    }
+    map.set(path, { x, y });
   }
 
   function dockLayoutFor(scope: string): DockAreaLayout | undefined {
@@ -194,6 +262,8 @@ export function createSessionStore() {
     dockLayouts.delete(scope);
     tabOrders.delete(scope);
     lastPanelModes.delete(scope);
+    previewScrollOffsets.delete(scope);
+    editorScrollOffsets.delete(scope);
     previewModes.update((all) => {
       if (!(scope in all)) return all;
       const copy = { ...all };
@@ -220,6 +290,10 @@ export function createSessionStore() {
     previewModesFor,
     setPreviewMode,
     prunePreviewModes,
+    previewScrollFor,
+    setPreviewScroll,
+    editorScrollFor,
+    setEditorScroll,
     pinnedTabsFor,
     togglePinnedTab,
     prunePinnedTabs,

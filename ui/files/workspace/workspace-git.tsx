@@ -158,6 +158,7 @@ export function createWorkspaceGitBridge(input: {
         rescan: ctx.rescan,
         notify: input.notify,
         onCommitChosen: () => setInspectorOpen(true),
+        onOpenHistoryTab: openHistoryTab,
       });
       historyCtrl.set(history);
       cleanup(() => {

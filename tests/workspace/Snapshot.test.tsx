@@ -283,9 +283,15 @@ test("standalone settings snapshot parses, round-trips, and migrates legacy work
   expect(migrated.openLinkEditor).toBe("zed");
   expect(migrated.showInMenuBar).toBe(false);
   expect(migrated.showHiddenFiles).toBe(false);
-  expect(migrated.autoRevealActiveFile).toBe(true);
+  expect(migrated.autoFocusActiveFile).toBe(true);
   expect(migrated.diffLayout).toBe("unified");
   expect(migrated.changedFilesView).toBe("tree");
+
+  const migratedLegacyReveal = parseSettingsSnapshot(JSON.stringify({
+    version: 1,
+    autoRevealActiveFile: false,
+  }));
+  expect(migratedLegacyReveal?.autoFocusActiveFile).toBe(false);
 
   const migratedLegacyHidden = migrateLegacySettings(JSON.stringify({
     version: 1,
@@ -298,12 +304,12 @@ test("standalone settings snapshot parses, round-trips, and migrates legacy work
   const customSettings = parseSettingsSnapshot(serializeSettingsSnapshot({
     ...migrated,
     showHiddenFiles: true,
-    autoRevealActiveFile: false,
+    autoFocusActiveFile: false,
     diffLayout: "split",
     changedFilesView: "list",
   }));
   expect(customSettings?.showHiddenFiles).toBe(true);
-  expect(customSettings?.autoRevealActiveFile).toBe(false);
+  expect(customSettings?.autoFocusActiveFile).toBe(false);
   expect(customSettings?.diffLayout).toBe("split");
   expect(customSettings?.changedFilesView).toBe("list");
 
@@ -318,6 +324,10 @@ test("SessionStore isolates per-scope preview overrides and split dock layouts",
   session.setPreviewMode("g1", "readme.md", true);
   session.setPreviewMode("g1", "notes.md", true);
   session.setPreviewMode("g2", "doc.md", true);
+  session.setPreviewScroll("g1", "readme.md", 320);
+  session.setPreviewScroll("g1", "notes.md", 140);
+  session.setEditorScroll("g1", "readme.md", { x: 12, y: 240 });
+  session.setEditorScroll("g1", "notes.md", { x: 0, y: 80 });
   session.setDockLayout("g1", {
     center: {
       type: "split",
@@ -330,13 +340,20 @@ test("SessionStore isolates per-scope preview overrides and split dock layouts",
   });
 
   expect(session.previewModesFor("g1")).toEqual({ "readme.md": true, "notes.md": true });
+  expect(session.previewScrollFor("g1", "readme.md")).toBe(320);
+  expect(session.editorScrollFor("g1", "readme.md")).toEqual({ x: 12, y: 240 });
   expect(session.dockLayoutFor("g1")?.center.type).toBe("split");
 
   session.prunePreviewModes("g1", ["readme.md"]);
   expect(session.previewModesFor("g1")).toEqual({ "readme.md": true });
+  expect(session.previewScrollFor("g1", "readme.md")).toBe(320);
+  expect(session.previewScrollFor("g1", "notes.md")).toBe(0);
+  expect(session.editorScrollFor("g1", "notes.md")).toBe(undefined);
 
   session.forgetScope("g1");
   expect(session.previewModesFor("g1")).toBe(undefined);
+  expect(session.previewScrollFor("g1", "readme.md")).toBe(0);
+  expect(session.editorScrollFor("g1", "readme.md")).toBe(undefined);
   expect(session.dockLayoutFor("g1")).toBe(undefined);
   expect(session.previewModesFor("g2")).toEqual({ "doc.md": true });
 });
