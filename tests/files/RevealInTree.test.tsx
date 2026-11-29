@@ -122,5 +122,13 @@ test("auto-focus expands nested folders on tab switch, centers deep rows in the 
     await app.chooseMenuItem("Reveal in Files");
     await app.waitFor("id:files-locate");
     await app.waitFor("id:file-a-b-deep-ts");
+
+    // Verify top row is never pushed down by a blank gap after revealing near-top rows from a deep scroll.
+    const topPane = app.layout("id:files-tree-pane")!;
+    const firstRow = app.layout("id:file-a")!;
+    expect(firstRow).not.toBeNull();
+    const treeBodyTop = topPane.y + 36;
+    expect(firstRow.y).toBeGreaterThanOrEqual(treeBodyTop);
+    expect(firstRow.y).toBeLessThanOrEqual(treeBodyTop + 32);
   } finally { app.dispose(); }
 });

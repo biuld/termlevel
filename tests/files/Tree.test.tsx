@@ -3,6 +3,7 @@ import { buildFileTree, hasTreeItem, isMarker, rememberExpanded } from "../../ui
 import type { DirectoryListing } from "../../ui/files/types";
 import { buildBranchTree } from "../../ui/git/branch-tree";
 import { buildPathTree } from "../../ui/git/changes-tree";
+import { clampOffsetAfterShrink, flattenTree } from "../../ui/shared/VirtualTree";
 
 const root: DirectoryListing = {
   entries: [
@@ -143,4 +144,57 @@ test("buildBranchTree groups slash-prefixed branches into nested folders with co
   expect(tree.items[1].children![0].children![0].children!.map((item) => item.label)).toEqual(["ui"]);
   expect(tree.folders).toContain("folder:local:feature/auth");
   expect(tree.folders).toContain("folder:remote:origin");
+});
+
+test("flattenTree respects expansion and reuses unchanged row objects", () => {
+  const items = [
+    {
+      id: "a",
+      label: "a",
+      children: [
+        { id: "a/1.ts", label: "1.ts" },
+        { id: "a/2.ts", label: "2.ts" },
+      ],
+    },
+    { id: "b", label: "b" },
+  ];
+  const collapsed = flattenTree(items, []);
+  expect(collapsed.rows.map((r) => [r.entry.id, r.entry.depth, r.entry.folder, r.expanded])).toEqual([
+    ["a", 0, true, false],
+    ["b", 0, false, false],
+  ]);
+  expect(collapsed.ancestorsById.get("a/2.ts")).toEqual(["a"]);
+
+  const prevMap = new Map(collapsed.rows.map((r) => [r.entry.id, r]));
+  const expanded = flattenTree(items, ["a"], prevMap);
+  expect(expanded.rows.map((r) => [r.entry.id, r.entry.depth, r.parentId])).toEqual([
+    ["a", 0, null],
+    ["a/1.ts", 1, "a"],
+    ["a/2.ts", 1, "a"],
+    ["b", 0, null],
+  ]);
+  // Unchanged leaf row object `b` is reused across flattens.
+  expect(expanded.rows[3]).toBe(collapsed.rows[1]);
+});
+
+test("clampOffsetAfterShrink prevents negative scroll offsets when rows above the viewport collapse", () => {
+  const bigFolder = {
+    id: "big",
+    label: "big",
+    children: Array.from({ length: 30 }, (_, i) => ({ id: `big/f-${i}.ts`, label: `f-${i}.ts` })),
+  };
+  const rest = Array.from({ length: 30 }, (_, i) => ({ id: `tail-${i}.ts`, label: `tail-${i}.ts` }));
+  const items = [bigFolder, ...rest];
+
+  const before = flattenTree(items, ["big"]);
+  const after = flattenTree(items, []);
+
+  // Scrolled into `big` (y=360) so `tail-0.ts` sits near the bottom of the 500 pt viewport (fromTop ≈ 388).
+  // Collapsing `big` moves `tail-0.ts` to index 1, which would project to 28 - 388 = -360 without clamping.
+  const clamped = clampOffsetAfterShrink(before.rows, after.indexById, after.rows.length, 360, 500, 24, 4);
+  expect(clamped).toBe(0);
+
+  // When scrolled far below `big` (y=1000), `tail-10.ts` stays well above top so normal anchoring stays untouched.
+  const untouched = clampOffsetAfterShrink(before.rows, after.indexById, after.rows.length, 1000, 500, 24, 4);
+  expect(untouched).toBeNull();
 });

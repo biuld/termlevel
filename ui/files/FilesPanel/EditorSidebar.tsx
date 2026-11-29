@@ -1,11 +1,12 @@
-import { cleanup, computed, token, View, type GestureResponderEvent, type JSX, type ViewRef } from "nsh";
-import { Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
+import { computed, token, View, type GestureResponderEvent, type JSX } from "nsh";
+import type { TreeEntry } from "nsh/base";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import { IconButton } from "../../shared/controls";
 import { gitToneToken, slugifyId, type GitTreeTone } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
+import { VirtualTree, type VirtualTreeRef } from "../../shared/VirtualTree";
 import { fileGitTone, isPathIgnored, type GitOverlay } from "../git-status";
 import { isMarker, rememberExpanded, rowTitle, type FileTree } from "../tree";
 
@@ -31,8 +32,7 @@ export function EditorSidebar(props: {
   onSelectMode: (mode: EditorPanelMode) => void;
   onLocateActiveFile: () => void;
   onOpenHistoryTab?: () => void;
-  onTreeRef?: (ref: TreeRef | null) => void;
-  onRowRef?: (id: string, ref: ViewRef | null, prev?: ViewRef | null) => void;
+  onTreeRef?: (ref: VirtualTreeRef | null) => void;
   onExpanded: (paths: string[]) => void;
   onLoadDirectory: (directory: string) => void;
   onChooseFile: (id: string) => void;
@@ -69,18 +69,7 @@ export function EditorSidebar(props: {
         : "foreground";
     const iconOpacity = ignored ? 0.55 : undefined;
     const guides = Array.from({ length: entry.depth }, (_, idx) => idx);
-    let rowEl: ViewRef | null = null;
-    if (!marker) {
-      cleanup(() => {
-        if (rowEl) props.onRowRef?.(entry.id, null, rowEl);
-        rowEl = null;
-      });
-    }
     return <View
-      ref={!marker ? (el) => {
-        rowEl = el;
-        props.onRowRef?.(entry.id, el, el);
-      } : undefined}
       testID={marker ? undefined : `file-${slug}`}
       class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
       style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}
@@ -156,15 +145,17 @@ export function EditorSidebar(props: {
         </View>
       </If>
       <If when={props.hasTransport && !props.rootError}>
-        <MountedTree items={props.tree().items} expanded={props.expanded} selected={props.activeFilePath}
+        <VirtualTree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Files"
+          ref={props.onTreeRef}
+          items={props.tree().items} expanded={props.expanded} selected={props.activeFilePath}
+          itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
           renderItem={renderItem}
-          onTreeRef={props.onTreeRef}
-          onExpandedChange={(next) => {
+          onExpandedChange={({ expanded: next }) => {
             const capped = rememberExpanded(props.expanded, next);
             props.onExpanded(capped);
             for (const id of capped) props.onLoadDirectory(id);
           }}
-          onSelectedChange={props.onChooseFile} />
+          onSelectedChange={({ selected }) => props.onChooseFile(selected)} />
       </If>
     </If>
 
@@ -201,34 +192,4 @@ export function EditorSidebar(props: {
       <View class="h-full w-0.5 bg-transparent group-hover:bg-sidebar-border group-active:bg-ring" />
     </View>
   </View>;
-}
-
-/**
- * Wraps NSH `Tree` so `TreeRef` clears immediately on unmount (switching modes
- * or hiding the sidebar), preventing stale refs during pending reveals.
- */
-function MountedTree(props: {
-  items: TreeItem[];
-  expanded: string[];
-  selected: string | null;
-  renderItem: (entry: TreeEntry) => JSX.Element;
-  onTreeRef?: (ref: TreeRef | null) => void;
-  onExpandedChange: (expanded: string[]) => void;
-  onSelectedChange: (id: string) => void;
-}) {
-  let mounted: TreeRef | null = null;
-  cleanup(() => {
-    if (mounted) props.onTreeRef?.(null);
-    mounted = null;
-  });
-  return <Tree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Files"
-    ref={(ref) => {
-      mounted = ref;
-      props.onTreeRef?.(ref);
-    }}
-    items={props.items} expanded={props.expanded} selected={props.selected}
-    itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
-    renderItem={props.renderItem}
-    onExpandedChange={({ expanded }) => props.onExpandedChange(expanded)}
-    onSelectedChange={({ selected }) => props.onSelectedChange(selected)} />;
 }

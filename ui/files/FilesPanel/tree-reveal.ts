@@ -1,6 +1,6 @@
-import { batch, cleanup, effect, signal, untracked, type ViewRef } from "nsh";
-import type { TreeRef } from "nsh/base";
+import { batch, cleanup, effect, signal, untracked } from "nsh";
 import { parentDirectories } from "../../shared/format";
+import type { VirtualTreeRef } from "../../shared/VirtualTree";
 import { hasTreeItem, isMarker, rememberExpanded, type FileTree } from "../tree";
 
 interface PendingTreeReveal {
@@ -17,7 +17,7 @@ function hasHiddenSegment(path: string): boolean {
  * Coordinates automatic (Auto-focus active file) and manual locate/reveal of
  * the active file in the lazy-loaded Files tree: expands missing ancestor
  * folders, waits until their listings populate the tree, and centers the target
- * row vertically in the tree viewport.
+ * row vertically via `VirtualTreeRef.revealItem`.
  */
 export function createTreeRevealController(input: {
   scopeKey: () => string;
@@ -29,22 +29,19 @@ export function createTreeRevealController(input: {
   showHidden: () => boolean;
   tree: () => FileTree;
   hasListing: (directory: string) => boolean;
-  treeRef: () => TreeRef | null;
-  getRowRef: (path: string) => ViewRef | undefined;
+  treeRef: () => VirtualTreeRef | null;
   onShowTree: () => void;
   onExpanded: (paths: string[]) => void;
   onShowHidden: (value: boolean) => void;
   onLoadDirectory: (directory: string) => void;
 }) {
   const pending = signal<PendingTreeReveal | null>(null);
-  let pendingCenter: { path: string; nonce: number } | null = null;
-  let lastCenterNonce = 0;
   let nextNonce = 0;
   let chosenInTree: string | null = null;
   let lastScope = "";
   let lastAutoKey = "";
   let alive = true;
-  cleanup(() => { alive = false; pendingCenter = null; });
+  cleanup(() => { alive = false; });
 
   function requestReveal(path: string, options: { manual: boolean }) {
     if (!path || isMarker(path)) return;
@@ -75,26 +72,7 @@ export function createTreeRevealController(input: {
   }
 
   function cancelPending() {
-    pendingCenter = null;
     if (untracked(pending)) pending.set(null);
-  }
-
-  function centerRow(row: ViewRef, nonce: number) {
-    lastCenterNonce = nonce;
-    row.reveal({ vertical: "center", animated: false });
-  }
-
-  function notifyRowMounted(path: string, row: ViewRef) {
-    const target = pendingCenter;
-    if (!target || target.path !== path) return;
-    pendingCenter = null;
-    const targetNonce = target.nonce;
-    lastCenterNonce = targetNonce;
-    queueMicrotask(() => {
-      if (!alive || lastCenterNonce !== targetNonce) return;
-      if (input.getRowRef(path) !== row) return;
-      row.reveal({ vertical: "center", animated: false });
-    });
   }
 
   // Track only navigation/visibility transitions so manually collapsing folders
@@ -109,15 +87,11 @@ export function createTreeRevealController(input: {
       if (scope !== lastScope) {
         lastScope = scope;
         pending.set(null);
-        pendingCenter = null;
         chosenInTree = null;
         lastAutoKey = "";
       }
       if (!visible || !active) {
-        if (!visible) {
-          lastAutoKey = "";
-          pendingCenter = null;
-        }
+        if (!visible) lastAutoKey = "";
         return;
       }
       if (!auto) {
@@ -154,15 +128,7 @@ export function createTreeRevealController(input: {
         if (!currentRef || currentRef !== ref) return;
         const newer = untracked(pending);
         if (newer && newer.nonce !== targetNonce) return;
-        const existingRow = input.getRowRef(request.path);
-        if (existingRow) {
-          pendingCenter = null;
-          centerRow(existingRow, targetNonce);
-        } else {
-          pendingCenter = { path: request.path, nonce: targetNonce };
-          lastCenterNonce = targetNonce;
-          currentRef.revealItem(request.path);
-        }
+        currentRef.revealItem(request.path, { viewPosition: 0.5, animated: false });
         if (request.focus) currentRef.focus();
       });
       return;
@@ -177,6 +143,5 @@ export function createTreeRevealController(input: {
     revealManual,
     noteChosenInTree,
     cancelPending,
-    notifyRowMounted,
   };
 }

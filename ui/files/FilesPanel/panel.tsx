@@ -1,5 +1,5 @@
-import { batch, cleanup, Clipboard, computed, effect, signal, untracked, View, type GestureResponderEvent, type Signal, type ViewRef } from "nsh";
-import type { DockAreaLayout, TreeRef } from "nsh/base";
+import { batch, cleanup, Clipboard, computed, effect, signal, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
+import type { DockAreaLayout } from "nsh/base";
 import type { FilesLeave, FilesReveal } from "../../workspace/state/files";
 import type { EditorCommandTarget, Workspace } from "../../workspace/state";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
@@ -8,6 +8,7 @@ import { Action, AppDialog, DialogActions, IconButton } from "../../shared/contr
 import { createTrailingDebounce } from "../../shared/async";
 import { errorMessage, pathDirname } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
+import type { VirtualTreeRef } from "../../shared/VirtualTree";
 import type { AsyncWatchHandle } from "../../shared/watch";
 import type { GitTransport } from "../../git/git-types";
 import { watchGitHunks } from "../git-hunks";
@@ -66,8 +67,7 @@ export function FilesPanel(props: {
 }) {
   const confirmTrash = signal(false);
   const trashPath = signal<string | null>(null);
-  const treeRef = signal<TreeRef | null>(null);
-  const treeRowRefs = new Map<string, ViewRef>();
+  const treeRef = signal<VirtualTreeRef | null>(null);
   const localPreviewScrolls = new Map<string, number>();
   const localEditorScrolls = new Map<string, EditorScrollOffset>();
   const session = props.session ?? props.workspace?.session;
@@ -192,7 +192,6 @@ export function FilesPanel(props: {
     tree: treeCtrl.tree,
     hasListing: treeCtrl.hasListing,
     treeRef,
-    getRowRef: (path) => treeRowRefs.get(path),
     onShowTree: () => {
       if (!props.treeOpen) props.onTreeOpen(true);
       if (mode() !== "files") props.onPanelMode?.("files");
@@ -412,18 +411,7 @@ export function FilesPanel(props: {
           onSelectMode={(next) => { props.onPanelMode?.(next); if (next === "history" && props.git && gitBridge) gitBridge.openHistoryTab(); }}
           onLocateActiveFile={locateActiveFile}
           onOpenHistoryTab={gitBridge?.openHistoryTab}
-          onTreeRef={(ref) => {
-            if (!ref) treeRowRefs.clear();
-            treeRef.set(ref);
-          }}
-          onRowRef={(id, ref, prev) => {
-            if (ref) {
-              treeRowRefs.set(id, ref);
-              treeReveal.notifyRowMounted(id, ref);
-            } else if (treeRowRefs.get(id) === prev) {
-              treeRowRefs.delete(id);
-            }
-          }}
+          onTreeRef={(ref) => treeRef.set(ref)}
           onExpanded={(paths) => {
             treeReveal.cancelPending();
             props.onExpanded(paths);

@@ -1,8 +1,9 @@
 import { Scroll, token, View } from "nsh";
-import { Button, Tree } from "nsh/base";
+import { Button } from "nsh/base";
 import { IconButton } from "../../shared/controls";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
+import { VirtualTree } from "../../shared/VirtualTree";
 import { pathName, RefHint } from "../../git/HistoryPanel/common";
 import { createHistoryActions } from "../../git/HistoryPanel/actions";
 import { createHistoryData } from "../../git/HistoryPanel/data";
@@ -172,7 +173,7 @@ export function HistorySidebar(props: {
           </View>
 
           <If when={railTab() === "branches"}>
-            <Tree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Branches and tags"
+            <VirtualTree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Branches and tags"
               items={branchItems()} expanded={expanded()} selected={selectedBranch() ? `branch:${selectedBranch()}` : null}
               itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
               renderItem={renderBranchItem}

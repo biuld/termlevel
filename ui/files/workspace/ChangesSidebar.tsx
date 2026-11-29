@@ -1,11 +1,12 @@
 import { computed, Text, token, View } from "nsh";
-import { Button, Tree, type TreeEntry } from "nsh/base";
+import { Button, type TreeEntry } from "nsh/base";
 import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { gitStatusColor, pathBasename, slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
+import { VirtualTree } from "../../shared/VirtualTree";
 import type { createChangesState } from "../../git/changes-state";
 import { RepositoryPicker } from "../../git/RepositoryPicker";
 import type { Workspace } from "../../workspace/state";
@@ -44,14 +45,7 @@ export function ChangesSidebar(props: {
     }
     const item = () => state.tree().changes.get(entry.id);
     return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-      style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}
-      onPress={(event) => {
-        const current = item();
-        if (!current) return;
-        state.select(entry.id);
-        props.onSelectChange(current.path);
-        if (event.clickCount >= 2) props.onOpenSource(current.path);
-      }}>
+      style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}>
       <View style={{ width: 10 }} />
       <MaterialFileIcon path={item()?.path ?? entry.label} size={15} />
       <Type role="body" class="min-w-0 flex-1" lines={1} overflow="ellipsis">{entry.label}</Type>
@@ -150,7 +144,7 @@ export function ChangesSidebar(props: {
           </View>
         </If>
         <If when={!s.failure() && !!s.status()?.repo && !s.clean()}>
-          <Tree class="min-h-0 flex-1" listClass="py-1"
+          <VirtualTree class="min-h-0 flex-1" listClass="py-1"
             accessibilityLabel="Changed files"
             items={s.tree().items} expanded={s.expanded()} selected={s.selected()}
             itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"

@@ -1,10 +1,11 @@
 import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
-import { Tree, type TreeEntry } from "nsh/base";
+import type { TreeEntry } from "nsh/base";
 import { monoFont } from "../../shared/fonts";
 import { pathBasename, pathDirname, slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
+import { VirtualTree } from "../../shared/VirtualTree";
 import type { ChangedFilesView } from "../../state";
 import { buildPathTree } from "../changes-tree";
 import type { GitCommitDetail, GitCommitFile } from "../git-types";
@@ -189,7 +190,7 @@ export function CommitChangedFiles(props: {
         <Type role="mono">{`${item().files.length}`}</Type>
       </View>
       <If when={item().files.length > 0 && viewMode() === "tree"}>
-        <Tree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Changed files"
+        <VirtualTree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Changed files"
           items={fileTree().items} expanded={expanded()}
           selected={props.selectedFile() ? `file:${props.selectedFile()}` : null}
           itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"

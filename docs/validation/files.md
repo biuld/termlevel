@@ -417,3 +417,28 @@ Based on uncommitted changes on `a6a1beb`. Added direct **Open History** entries
 ### Unverified
 
 - Native macOS AppKit automation and manual GUI acceptance of smooth scroll restoration in large Markdown/HTML previews, source `Editor` scroll capture/restoration, centered Files tree scrolling on very large directories, and live macOS branch context menus remain unverified.
+
+## 2026-11-30 · Shared VirtualTree on own-viewport List to eliminate negative top overscroll
+
+Based on uncommitted changes on `f2953c2` (macOS arm64, NSH 0.7.2). Added `ui/shared/VirtualTree.tsx` (`VirtualTree`, `flattenTree`, `clampOffsetAfterShrink`) built on NSH's own-viewport `List` with exact `height-tree-row` (24 pt) estimation, native `scrollToIndex({ viewPosition: 0.5 })` vertical centering, keyboard navigation, and shrink-offset clamping when rows above the viewport collapse. Migrated all four sidebar trees (`EditorSidebar`, `ChangesSidebar`, `HistorySidebar`, `CommitChangedFiles`) off `nsh/base` `Tree` (which uses `viewport="parent"` with a hardcoded 50 pt estimate and can emit unclamped negative `ScrollBy` offsets that stick above row 0 on macOS `Scroll` in `Phase::Idle`), and simplified `ui/files/FilesPanel/tree-reveal.ts` and `ui/files/FilesPanel/panel.tsx` to remove `ViewRef.reveal()` and row-ref bookkeeping. Updated `docs/architecture/files.md` and added unit and layout regression coverage in `tests/files/Tree.test.tsx` and `tests/files/RevealInTree.test.tsx`.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`1.2 MB js, 3.8 MB bytecode, 1291 assets`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/Tree.test.tsx`: **9/9 passed** (including `flattenTree` row reuse and `clampOffsetAfterShrink` negative-offset prevention).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/RevealInTree.test.tsx`: **1/1 passed** (including top-row placement check with no blank gap after deep reveal and collapse).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/ChangedFilesView.test.tsx`: **1/1 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/UnifiedWorkspace.test.tsx`: **1/1 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/History.test.tsx`: **9/9 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/MultiTab.test.tsx`: **3/3 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/FileOps.test.tsx`: **1/1 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/GitMark.test.tsx`: **1/1 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/GitStatus.test.tsx`: **7/7 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/Actions.test.tsx`: **3/3 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/OpenAt.test.tsx`: **8/8 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/MaterialIcons.test.tsx`: **4/4 passed**.
+
+### Unverified
+
+- Native macOS AppKit automation and manual GUI acceptance of rapid folder collapse/expand and deep active-file reveals in large real repositories remain unverified.
