@@ -204,14 +204,6 @@ export function Sidebar(props: {
 
   const hasUngroupedTabs = () =>
     ungroupedSplits().length >= 2 || ungroupedPinned().length > 0 || ungroupedUnpinned().length > 0;
-  const hasLocalStandalone = () =>
-    selectedHost().kind === "local"
-    && ((store.standaloneEditor().open && store.standaloneEditor().openTabs.length > 0)
-      || !!store.searchTabs()[""]?.open);
-  const showHomeGroup = () =>
-    hasUngroupedTabs()
-    || hasLocalStandalone()
-    || (selectedHost().kind === "local" && store.workspaceKey() === "");
 
   const appendLine = () => {
     const target = drag.drop();
@@ -252,7 +244,7 @@ export function Sidebar(props: {
   }
 
   const isEmptyRemoteHost = () =>
-    selectedHost().kind === "ssh" && !showHomeGroup() && visibleGroups().length === 0;
+    selectedHost().kind === "ssh" && !hasUngroupedTabs() && visibleGroups().length === 0;
 
   return <View ref={(ref) => drag.setPanel(ref)} class="h-full">
     <If when={props.expanded()}>
@@ -264,44 +256,29 @@ export function Sidebar(props: {
 
     <Scroll class="min-h-0 flex-1" scrollbar={false}
       onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}>
-      <View class="relative">
-        <If when={showHomeGroup()}>
-          <HomeGroupRow
-            host={selectedHost}
-            store={store}
-            drag={drag}
-            expanded={props.expanded}
-            indicator={props.indicator}
-            tabDropAction={props.tabDropAction}
-            renameTab={actions.renameTab}
-            members={members}
-            splitSessions={ungroupedSplits}
-            pinnedIds={ungroupedPinned}
-            unpinnedIds={ungroupedUnpinned}
-            appendLine={appendLine}
-            monitor={hostMonitor}
-          />
-        </If>
-        <If when={!showHomeGroup() && props.expanded()}>
-          <View
-            ref={(ref) => drag.register(`ungrouped:${selectedHost().id}`, ref ? { ref, kind: "ungrouped", id: null, hostId: selectedHost().id } : null)}
-            testID={selectedHost().kind === "local" ? "ungrouped-drop" : `ungrouped-drop-${selectedHost().id}`}
-            class="absolute inset-x-2 top-0 h-1"
-            style={{ pointerEvents: "none" }}
-          />
-          <If when={appendLine()}>
-            <View testID="drop-line" accessibilityLabel="Insert terminal" class="mx-3 h-0.5 bg-primary" />
-          </If>
-        </If>
+      <HomeGroupRow
+        host={selectedHost}
+        store={store}
+        drag={drag}
+        expanded={props.expanded}
+        indicator={props.indicator}
+        tabDropAction={props.tabDropAction}
+        renameTab={actions.renameTab}
+        members={members}
+        splitSessions={ungroupedSplits}
+        pinnedIds={ungroupedPinned}
+        unpinnedIds={ungroupedUnpinned}
+        appendLine={appendLine}
+        monitor={hostMonitor}
+      />
 
-        <Each of={visibleGroups()}>{(id) =>
-          <GroupRow id={id()} store={store} drag={drag} groupEditor={props.groupEditor}
-            position={props.position} expanded={props.expanded} indicator={props.indicator}
-            tabDropAction={props.tabDropAction} renameTab={actions.renameTab}
-            closeGroup={actions.closeGroup} members={members} splitSessions={splitSessions}
-            hostMonitor={hostMonitor} />
-        }</Each>
-      </View>
+      <Each of={visibleGroups()}>{(id) =>
+        <GroupRow id={id()} store={store} drag={drag} groupEditor={props.groupEditor}
+          position={props.position} expanded={props.expanded} indicator={props.indicator}
+          tabDropAction={props.tabDropAction} renameTab={actions.renameTab}
+          closeGroup={actions.closeGroup} members={members} splitSessions={splitSessions}
+          hostMonitor={hostMonitor} />
+      }</Each>
 
       <If when={props.expanded() && isEmptyRemoteHost()}>
         <View testID={`sidebar-host-empty-${selectedHost().id}`} class="mx-2 my-2 gap-1.5 rounded-(--radius-control) px-2 py-2">

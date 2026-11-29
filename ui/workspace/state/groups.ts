@@ -26,9 +26,9 @@ type Context = {
 
 export function groupOperations(context: Context) {
   const { transport, groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence, tab, group, addTab, attachSession, closeTabs, detachTabs, layoutOf, layoutKey, layoutSessions, placeSplit, select, forgetSession, patchGroup, nextPane, setLayout, forgetFiles } = context;
-  /** A palette color not already on a group, or any color once all nine are used. */
+  /** A palette color not already on a group (reserving gray for `~` first), or any color once all are used. */
   function nextGroupColor(): GroupColor {
-    const used = new Set(groups().map((item) => item.color));
+    const used = new Set<GroupColor>(["gray", ...groups().map((item) => item.color)]);
     const open = groupPalette.filter((item) => !used.has(item.id));
     const pool = open.length > 0 ? open : [...groupPalette];
     return pool[Math.floor(Math.random() * pool.length)].id;

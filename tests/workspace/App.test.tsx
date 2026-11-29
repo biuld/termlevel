@@ -2,20 +2,22 @@ import { expect, open, test } from "nsh/test";
 
 const options = { platform: "macos" as const, width: 1200, height: 780, colorScheme: "dark" as const, modules: { "termlevel/native": { "Runtime.previewMode": true } } };
 
-test("the default ~ group shows when occupied, hides when empty in another group, and spawns from host menu", async () => {
+test("the default ~ group stays visible when empty and switches context", async () => {
   const app = await open("./fixtures/PreviewApp.tsx", options);
   expect(app.shows("id:workspace-ungrouped >> text:~")).toBe(true);
   await app.press("id:tab-home");
   await app.keyboard.press("mod+w");
   await app.press("id:tab-prototype");
-  expect(app.shows("id:workspace-ungrouped")).toBe(false);
+  expect(app.shows("id:workspace-ungrouped >> text:~")).toBe(true);
   await app.press("id:titlebar-editor");
   await app.waitFor("id:files-view");
   await app.press("id:editor-mode-changes");
-  await app.rightClick("id:sidebar-host-local");
-  await app.chooseMenuItem("New terminal in ~");
+  await app.press("id:toggle-sidebar");
+  await app.press("id:workspace-ungrouped");
+  await app.waitFor("id:empty-state");
+  await app.press("id:titlebar-new-terminal");
   await app.waitFor("id:terminal-tab-1");
-  expect(app.shows("id:workspace-ungrouped >> text:~")).toBe(true);
+  await app.press("id:toggle-sidebar");
   await app.press("id:group-termlevel");
   expect(app.shows("id:tab-tab-1")).toBe(true);
   await app.press("id:group-termlevel");

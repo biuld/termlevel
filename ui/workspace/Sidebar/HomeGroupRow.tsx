@@ -123,6 +123,7 @@ export function HomeGroupRow(props: {
       return;
     }
     if (ids.length > 0) collapsed.update((v) => !v);
+    else openMenu();
   }
 
   function openMenu(position?: { x: number; y: number }) {
