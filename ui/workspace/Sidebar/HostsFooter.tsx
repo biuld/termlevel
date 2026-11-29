@@ -21,6 +21,7 @@ interface HostRowItem {
   daemonVersion: string | null;
   daemonPid: number | null;
   error: string | null;
+  connectStage: string | null;
 }
 
 const HOST_POLL_MS = 3000;
@@ -31,10 +32,15 @@ function hostIdFromTab(tabId: string, groupHostId?: string): string {
   return groupHostId && groupHostId !== "local" ? groupHostId : "local";
 }
 
-function stateLabel(state: HostVisualState): string {
+function stateLabel(state: HostVisualState, stage?: string | null): string {
   switch (state) {
     case "connected": return "Connected";
-    case "connecting": return "Connecting…";
+    case "connecting":
+      return stage === "auth"
+        ? "Waiting for authentication…"
+        : stage === "daemon"
+          ? "Starting remote termleveld…"
+          : "Connecting…";
     case "error": return "Error";
     default: return "Disconnected";
   }
@@ -169,12 +175,13 @@ export function HostsFooter(props: {
       daemonVersion: localInfo?.daemonVersion ?? null,
       daemonPid: localInfo?.daemonPid ?? null,
       error: localInfo?.error ?? null,
+      connectStage: null,
     });
 
     for (const host of configured) {
       const info = live.get(host.id);
       const remoteTabs = tabCounts.get(host.id) ?? 0;
-      const isBusy = busy.has(host.id);
+      const isBusy = busy.has(host.id) || info?.state === "connecting";
       const state: HostVisualState = isBusy
         ? "connecting"
         : props.preview
@@ -198,6 +205,7 @@ export function HostsFooter(props: {
         daemonVersion: info?.daemonVersion ?? null,
         daemonPid: info?.daemonPid ?? null,
         error: info?.error ?? null,
+        connectStage: info?.connectStage ?? null,
       });
     }
 
@@ -325,14 +333,14 @@ export function HostsFooter(props: {
       onContextMenu={(event) => openHostMenu(item(), event.pagePosition)}
       tooltip={<DetailHint
         title={item().label}
-        meta={stateLabel(item().state)}
+        meta={stateLabel(item().state, item().connectStage)}
         metaTone={metaStyle().tone}
         metaDot={metaStyle().dot}
         metaDotHollow={metaStyle().hollow}
         path={item().target}
         detail={hostDetail(item(), props.preview)}
         detailTone={item().state === "error" ? "destructive" : undefined}
-        detailLines={item().state === "error" ? 2 : 1}
+        detailLines={item().state === "error" ? 3 : 1}
       />}
       class="group h-(--height-tree-row) flex-row items-center gap-2 rounded-(--radius-tab) px-2 hover:bg-tab-hover"
     >
@@ -411,13 +419,26 @@ export function HostsFooter(props: {
       <View class="px-1 pt-1.5 pb-1.5">
         <View class="h-[22px] flex-row items-center justify-between px-2">
           <Type role="label" tone="muted-foreground">HOSTS</Type>
-          <If when={hasRemote()}>
-            <Type testID="sidebar-hosts-summary" role="caption"
-              tone={hasError() ? "destructive" : "subtle-foreground"}
-              class="tabular-nums">
-              {`${connectedCount()}/${rows().length}`}
-            </Type>
-          </If>
+          <View class="flex-row items-center gap-1">
+            <If when={hasRemote()}>
+              <Type testID="sidebar-hosts-summary" role="caption"
+                tone={hasError() ? "destructive" : "subtle-foreground"}
+                class="tabular-nums">
+                {`${connectedCount()}/${rows().length}`}
+              </Type>
+            </If>
+            <If when={!!props.onManageHosts}>
+              <Button
+                testID="sidebar-hosts-manage"
+                accessibilityLabel="Manage SSH hosts"
+                tooltip={<Hint>Manage SSH hosts</Hint>}
+                onPress={() => props.onManageHosts?.()}
+                class="h-4 w-4 items-center justify-center rounded-(--radius-control) hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-sidebar-ring"
+              >
+                <Icon name="plus" size={11} color={token("subtle-foreground")} />
+              </Button>
+            </If>
+          </View>
         </View>
         <If when={rows().length > 4}>
           <Scroll class="max-h-[104px]" scrollbar={false}

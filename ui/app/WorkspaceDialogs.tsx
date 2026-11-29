@@ -1,6 +1,6 @@
 import { Scroll, Text, token, type Signal, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
-import { Runtime } from "termlevel/native";
+import { Runtime, type SshAuthPrompt } from "termlevel/native";
 import type { NotificationCenter } from "../notifications/notifications";
 import { NotificationPanel } from "../notifications/NotificationPanel";
 import type { SearchTransport } from "../search/types";
@@ -12,6 +12,7 @@ import { Icon } from "../shared/icons";
 import type { SettingsStore } from "../state";
 import { GroupPathDialog } from "../workspace/GroupPathDialog";
 import type { Workspace } from "../workspace/state";
+import { SshAuthDialog } from "./SshAuthDialog";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
 export type NameEditor = { title: string; value: string; save: (value: string) => void };
@@ -38,6 +39,8 @@ export function WorkspaceDialogs(props: {
   searchOpen: Signal<boolean>;
   settingsOpen: Signal<boolean>;
   settingsPage?: Signal<SettingsPage>;
+  sshAuthPrompt?: Signal<SshAuthPrompt | null>;
+  respondSshAuthPrompt?: (id: string, accepted: boolean, response: string | null) => void;
   systemNotificationStatus: Signal<string>;
   toggleSystemNotifications: (on: boolean) => void;
   system: SystemSettingsModel;
@@ -148,5 +151,9 @@ export function WorkspaceDialogs(props: {
       setSystemNotifications={props.toggleSystemNotifications}
       system={props.system} sessionCount={() => store.tabs().length}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
+
+    <If when={!!props.sshAuthPrompt && !!props.respondSshAuthPrompt}>
+      <SshAuthDialog prompt={props.sshAuthPrompt!()} onRespond={props.respondSshAuthPrompt!} />
+    </If>
   </>;
 }

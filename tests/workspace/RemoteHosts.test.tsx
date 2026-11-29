@@ -36,6 +36,8 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
     await app.waitFor("id:host-form");
     await app.type("id:host-label-input", "Mac Studio");
     await app.type("id:host-target-input", "alice@192.168.1.20");
+    await app.press("id:host-advanced-toggle");
+    await app.waitFor("id:host-advanced-fields");
     await app.type("id:host-port-input", "99999");
     await app.press("id:host-save");
     await app.waitFor("id:host-form-error");
@@ -45,6 +47,8 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
     await app.waitFor("id:host-form");
     await app.type("id:host-label-input", "Mac Studio");
     await app.type("id:host-target-input", "alice@192.168.1.20");
+    await app.press("id:host-advanced-toggle");
+    await app.waitFor("id:host-advanced-fields");
     await app.type("id:host-port-input", "2222");
     await app.type("id:host-bin-input", "/opt/homebrew/bin/termleveld");
     await app.press("id:host-save");
@@ -308,5 +312,130 @@ test("Search Everywhere distinguishes remote host labels in terminals, output, a
     await app.waitFor("id:search-panel >> text:cargo");
     expect(app.shows("id:search-panel >> text:zsh")).toBe(false);
     expect(app.shows("text:1 terminal · api · Mac Studio")).toBe(true);
+  } finally { app.dispose(); }
+});
+
+test("SSH host UX supports ~/.ssh/config import, pasted ssh commands, interactive SshAuthDialog, and structured errors", async () => {
+  type Prompt = {
+    id: string;
+    hostId: string;
+    hostLabel: string;
+    target: string;
+    kind: string;
+    prompt: string;
+    fingerprint: string | null;
+    keyType: string | null;
+    keyPath: string | null;
+    attempt: number;
+  };
+  const promptQueue: Prompt[] = [];
+  const replies: Array<{ id: string; accepted: boolean; response: string | null }> = [];
+  const liveHosts = new Map<string, Record<string, unknown>>([
+    ["local", {
+      id: "local", label: "This Mac", kind: "local", target: "local",
+      state: "connected", daemonVersion: "0.1.0", daemonPid: 1, sessionCount: 0,
+      capabilities: ["workspace"], error: null, errorCode: null, errorDetail: null, connectStage: null,
+    }],
+  ]);
+
+  const app = await open("./fixtures/RestoreFixture.tsx", {
+    ...options,
+    modules: {
+      "termlevel/native": {
+        "Runtime.previewMode": false,
+        "Hosts.list": () => Array.from(liveHosts.values()),
+        "Hosts.upsert": (spec: { id: string; label: string; target: string }) => {
+          liveHosts.set(spec.id, {
+            id: spec.id, label: spec.label, kind: "ssh", target: spec.target,
+            state: "disconnected", daemonVersion: null, daemonPid: null, sessionCount: 0,
+            capabilities: [], error: null, errorCode: null, errorDetail: null, connectStage: null,
+          });
+        },
+        "Hosts.remove": (id: string) => { liveHosts.delete(id); },
+        "Hosts.discoverSshConfig": () => [
+          { alias: "mbp-lan", hostname: "macbookpro.lan", user: "alice", port: null },
+        ],
+        "Hosts.pendingAuthPrompt": () => promptQueue[0] ?? null,
+        "Hosts.respondAuthPrompt": (id: string, accepted: boolean, response: string | null) => {
+          replies.push({ id, accepted, response });
+          if (promptQueue[0]?.id === id) promptQueue.shift();
+          return true;
+        },
+        "Hosts.probe": async (spec: { id: string; label: string; target: string }) => ({
+          id: spec.id, label: spec.label, kind: "ssh", target: spec.target,
+          state: "error", daemonVersion: null, daemonPid: null, sessionCount: 0,
+          capabilities: [],
+          error: `SSH connected to ${spec.target}, but termleveld was not found.`,
+          errorCode: "daemon_not_found",
+          errorDetail: "Searched PATH, /Applications/Termlevel.app, ~/Applications/Termlevel.app.",
+          connectStage: null,
+        }),
+        "Hosts.connect": async (id: string) => {
+          const entry = liveHosts.get(id)!;
+          entry.state = "connected";
+          entry.daemonVersion = "0.2.0";
+          entry.daemonPid = 99;
+          entry.error = null;
+          entry.errorCode = null;
+          return { ...entry };
+        },
+      },
+    },
+  });
+
+  try {
+    // Open Settings -> Hosts via the sidebar HOSTS quick-manage button.
+    await app.press("id:sidebar-hosts-manage");
+    await app.waitFor("id:hosts-settings");
+    await app.press("id:add-ssh-host");
+    await app.waitFor("id:ssh-config-suggestions");
+
+    // Pick a ~/.ssh/config alias and verify probe renders structured daemon_not_found error.
+    await app.press("id:ssh-config-pick-mbp-lan");
+    await app.press("id:host-test");
+    await app.waitFor("text:Set binary path");
+    await app.press("text:Set binary path");
+    await app.waitFor("id:host-advanced-fields");
+    await app.press("id:host-cancel");
+
+    // Paste a full `ssh -p 2222 user@host` command and save + connect.
+    await app.press("id:add-ssh-host");
+    await app.waitFor("id:host-form");
+    await app.type("id:host-target-input", "ssh -p 2222 alice@macbookpro.lan");
+    await app.press("id:host-save-connect");
+    await app.waitFor("id:host-row-macbookpro-lan");
+    expect(app.shows("text:ssh alice@macbookpro.lan:2222")).toBe(true);
+
+    // Trigger host_key followed by password prompt via SshAuthDialog.
+    promptQueue.push(
+      {
+        id: "p-hostkey", hostId: "macbookpro-lan", hostLabel: "macbookpro.lan",
+        target: "alice@macbookpro.lan:2222", kind: "host_key",
+        prompt: "Are you sure you want to continue connecting (yes/no/[fingerprint])?",
+        fingerprint: "SHA256:testfingerprint123", keyType: "ED25519", keyPath: null, attempt: 1,
+      },
+      {
+        id: "p-pass", hostId: "macbookpro-lan", hostLabel: "macbookpro.lan",
+        target: "alice@macbookpro.lan:2222", kind: "password",
+        prompt: "(alice@macbookpro.lan) Password:",
+        fingerprint: null, keyType: null, keyPath: null, attempt: 2,
+      },
+    );
+
+    await app.waitFor("id:ssh-auth-dialog");
+    await app.waitFor("id:ssh-auth-fingerprint");
+    expect(app.shows("text:SHA256:testfingerprint123")).toBe(true);
+    await app.press("id:ssh-auth-confirm");
+
+    await app.waitFor("id:ssh-auth-input");
+    expect(app.shows("id:ssh-auth-retry-note")).toBe(true);
+    await app.type("id:ssh-auth-input", "hunter2");
+    await app.press("id:ssh-auth-submit");
+    await app.waitUntil(() => !app.shows("id:ssh-auth-dialog"));
+
+    expect(replies).toEqual([
+      { id: "p-hostkey", accepted: true, response: "yes" },
+      { id: "p-pass", accepted: true, response: "hunter2" },
+    ]);
   } finally { app.dispose(); }
 });

@@ -1,7 +1,7 @@
-import { effect, setColorScheme, signal, token, View, type ViewRef } from "nsh";
+import { cleanup, effect, setColorScheme, signal, token, View, type ViewRef } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { currentWindow, Menu, titleBar } from "nsh/desktop";
-import { ModifierGestures, Runtime, Sessions } from "termlevel/native";
+import { Hosts, ModifierGestures, Runtime, Sessions, type SshAuthPrompt } from "termlevel/native";
 import { nativeFileTransport } from "../files/native-files";
 import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
@@ -127,11 +127,57 @@ export function WorkspaceApp(props: {
   const closingGroup = signal<string | null>(null);
   const choosingPath = signal(false);
   const pathError = signal("");
+  const sshAuthPrompt = signal<SshAuthPrompt | null>(null);
   const version = Runtime.version();
+
+  function applySshAuthPrompt(next: SshAuthPrompt | null | undefined) {
+    const prev = sshAuthPrompt();
+    if ((next?.id ?? null) !== (prev?.id ?? null)) {
+      sshAuthPrompt.set(next ?? null);
+    }
+  }
+  function pollSshAuthPrompt() {
+    if (preview) return;
+    try {
+      const fn = (Hosts as unknown as {
+        pendingAuthPrompt?: () => SshAuthPrompt | null | Promise<SshAuthPrompt | null>;
+      }).pendingAuthPrompt;
+      if (typeof fn !== "function") return;
+      const result = fn();
+      if (result && typeof (result as Promise<SshAuthPrompt | null>).then === "function") {
+        void (result as Promise<SshAuthPrompt | null>).then(
+          (resolved) => applySshAuthPrompt(resolved),
+          () => { /* ignore in mocked headless runs */ },
+        );
+      } else {
+        applySshAuthPrompt(result as SshAuthPrompt | null);
+      }
+    } catch {
+      // Ignore in mocked headless runs without askpass bindings.
+    }
+  }
+  if (!preview) {
+    pollSshAuthPrompt();
+    const authTimer = setInterval(pollSshAuthPrompt, 120);
+    cleanup(() => clearInterval(authTimer));
+  }
+  function respondSshAuthPrompt(id: string, accepted: boolean, response: string | null) {
+    try {
+      const fn = (Hosts as unknown as {
+        respondAuthPrompt?: (promptId: string, ok: boolean, value: string | null) => boolean;
+      }).respondAuthPrompt;
+      fn?.(id, accepted, response);
+    } catch {
+      // Ignore in mocked headless runs.
+    }
+    sshAuthPrompt.set(null);
+    pollSshAuthPrompt();
+  }
 
   const hasModalOpen = () =>
     editingGroup() !== null || editor() !== null || searching() || settingsOpen()
-    || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen();
+    || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen()
+    || sshAuthPrompt() !== null;
 
   effect(() => {
     const blocked = hasModalOpen() || store.canvasBlocked();
@@ -366,6 +412,7 @@ export function WorkspaceApp(props: {
       searching={searching} query={query} closingGroup={closingGroup}
       choosingPath={choosingPath} pathError={pathError} notifying={notifying}
       searchOpen={searchOpen} settingsOpen={settingsOpen} settingsPage={settingsPage}
+      sshAuthPrompt={sshAuthPrompt} respondSshAuthPrompt={respondSshAuthPrompt}
       systemNotificationStatus={systemNotificationStatus}
       toggleSystemNotifications={toggleSystemNotifications} system={system} />
 

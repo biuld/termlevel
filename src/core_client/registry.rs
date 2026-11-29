@@ -70,7 +70,11 @@ fn registry() -> &'static Mutex<RegistryState> {
             remote_bin: "termleveld".into(),
             socket: None,
         };
-        let local_client = Arc::new(CoreClient::new(LOCAL_HOST_ID.into(), HostTarget::Local));
+        let local_client = Arc::new(CoreClient::new(
+            LOCAL_HOST_ID.into(),
+            "This Mac".into(),
+            HostTarget::Local,
+        ));
         let mut hosts = HashMap::new();
         hosts.insert(
             LOCAL_HOST_ID.into(),
@@ -172,7 +176,7 @@ fn validate_spec(spec: &HostSpecRecord) -> Result<HostTarget, String> {
         return Err(format!("Unsupported host kind '{}'. Use 'ssh'.", spec.kind));
     }
     let target = spec.to_target()?;
-    let _ = super::stdio::build_proxy_argv(&target)?;
+    let _ = super::stdio::build_proxy_argv(&target, true)?;
     Ok(target)
 }
 
@@ -186,14 +190,15 @@ pub(crate) fn upsert_host(spec: HostSpecRecord) -> Result<(), String> {
             && existing.spec.remote_bin == spec.remote_bin
             && existing.spec.socket == spec.socket;
         existing.spec = spec.clone();
+        existing.client.set_label(spec.label.clone());
         if !same_target {
             existing.client.disconnect();
-            existing.client = Arc::new(CoreClient::new(spec.id, target));
+            existing.client = Arc::new(CoreClient::new(spec.id, spec.label, target));
         }
         return Ok(());
     }
     let id = spec.id.clone();
-    let client = Arc::new(CoreClient::new(id.clone(), target));
+    let client = Arc::new(CoreClient::new(id.clone(), spec.label.clone(), target));
     state.order.push(id.clone());
     state.hosts.insert(id, HostEntry { spec, client });
     Ok(())
@@ -289,13 +294,29 @@ pub(crate) async fn test_host(spec: HostSpecRecord) -> Result<HostStatusSnapshot
     let target = validate_spec(&spec)?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     shared_runtime().spawn_blocking(move || {
-        let probe = Arc::new(CoreClient::new(spec.id.clone(), target));
+        let probe = Arc::new(CoreClient::new(spec.id.clone(), spec.label.clone(), target));
         let res = probe.connect_now().map(|()| probe.status_snapshot(&spec));
         probe.disconnect();
         let _ = tx.send(res);
     });
     rx.await
         .map_err(|_| "Host test task cancelled.".to_owned())?
+}
+
+/// Probes a host specification and returns a full status snapshot (either
+/// `"connected"` or `"error"` with structured `error_code` / `error_detail`).
+pub(crate) async fn probe_host(spec: HostSpecRecord) -> Result<HostStatusSnapshot, String> {
+    let target = validate_spec(&spec)?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    shared_runtime().spawn_blocking(move || {
+        let probe = Arc::new(CoreClient::new(spec.id.clone(), spec.label.clone(), target));
+        let _ = probe.connect_now();
+        let snap = probe.status_snapshot(&spec);
+        probe.disconnect();
+        let _ = tx.send(snap);
+    });
+    rx.await
+        .map_err(|_| "Host probe task cancelled.".to_owned())
 }
 
 #[cfg(test)]
@@ -310,6 +331,7 @@ pub(crate) fn register_test_command_host(id: &str, program: String, args: Vec<St
         socket: None,
     };
     let client = Arc::new(CoreClient::new(
+        id.into(),
         id.into(),
         HostTarget::Command { program, args },
     ));

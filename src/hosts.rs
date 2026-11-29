@@ -1,9 +1,12 @@
 //! NSH `Hosts` module managing local and remote `termleveld` daemon connections
-//! over SSH (`termleveld proxy` stdio tunnel).
+//! over SSH (`termleveld proxy` stdio tunnel), interactive `SSH_ASKPASS`
+//! prompts, and `~/.ssh/config` host discovery.
 
 use crate::core_client::{
     HostStatusSnapshot,
+    askpass::{self, SshAuthPromptInfo},
     registry::{self, HostSpecRecord},
+    ssh_config::{self, SshConfigHost},
 };
 use nsh_core::prelude::*;
 
@@ -18,7 +21,7 @@ pub struct HostSpec {
     pub target: String,
     /// Optional SSH port (`1..=65535`).
     pub port: Option<u32>,
-    /// Optional path to `termleveld` on the remote host (default `"termleveld"`).
+    /// Optional path to `termleveld` (or `Termlevel.app`) on the remote host.
     pub remote_bin: Option<String>,
     /// Optional explicit daemon Unix socket path on the remote host.
     pub socket: Option<String>,
@@ -31,13 +34,19 @@ pub struct HostStatusInfo {
     pub label: String,
     pub kind: String,
     pub target: String,
-    /// `"connected"`, `"disconnected"`, or `"error"`.
+    /// `"connected"`, `"connecting"`, `"disconnected"`, or `"error"`.
     pub state: String,
     pub daemon_version: Option<String>,
     pub daemon_pid: Option<u32>,
     pub session_count: u64,
     pub capabilities: Vec<String>,
     pub error: Option<String>,
+    /// Machine-readable error category (`"auth_failed"`, `"daemon_not_found"`, etc.).
+    pub error_code: Option<String>,
+    /// Raw diagnostic stderr detail when available.
+    pub error_detail: Option<String>,
+    /// Active connection phase (`"ssh"`, `"auth"`, or `"daemon"`).
+    pub connect_stage: Option<String>,
 }
 
 impl From<HostStatusSnapshot> for HostStatusInfo {
@@ -53,6 +62,62 @@ impl From<HostStatusSnapshot> for HostStatusInfo {
             session_count: s.session_count,
             capabilities: s.capabilities,
             error: s.error,
+            error_code: s.error_code,
+            error_detail: s.error_detail,
+            connect_stage: s.connect_stage,
+        }
+    }
+}
+
+/// Pending interactive SSH authentication or host-key prompt.
+#[derive(Clone, Debug, PartialEq, Eq, JsObject)]
+pub struct SshAuthPrompt {
+    pub id: String,
+    pub host_id: String,
+    pub host_label: String,
+    pub target: String,
+    /// `"host_key"`, `"password"`, `"passphrase"`, `"confirm"`, `"generic"`, or `"info"`.
+    pub kind: String,
+    pub prompt: String,
+    pub fingerprint: Option<String>,
+    pub key_type: Option<String>,
+    pub key_path: Option<String>,
+    pub attempt: u32,
+}
+
+impl From<SshAuthPromptInfo> for SshAuthPrompt {
+    fn from(p: SshAuthPromptInfo) -> Self {
+        Self {
+            id: p.id,
+            host_id: p.host_id,
+            host_label: p.host_label,
+            target: p.target,
+            kind: p.kind,
+            prompt: p.prompt,
+            fingerprint: p.fingerprint,
+            key_type: p.key_type,
+            key_path: p.key_path,
+            attempt: p.attempt,
+        }
+    }
+}
+
+/// Concrete host alias discovered from `~/.ssh/config`.
+#[derive(Clone, Debug, PartialEq, Eq, JsObject)]
+pub struct SshConfigEntry {
+    pub alias: String,
+    pub hostname: Option<String>,
+    pub user: Option<String>,
+    pub port: Option<u32>,
+}
+
+impl From<SshConfigHost> for SshConfigEntry {
+    fn from(h: SshConfigHost) -> Self {
+        Self {
+            alias: h.alias,
+            hostname: h.hostname,
+            user: h.user,
+            port: h.port.map(u32::from),
         }
     }
 }
@@ -132,5 +197,29 @@ impl Hosts {
     pub async fn test(spec: HostSpec) -> Result<HostStatusInfo, String> {
         let record = to_record(spec)?;
         registry::test_host(record).await.map(Into::into)
+    }
+
+    /// Probes a host specification and returns a structured status snapshot even on failure.
+    pub async fn probe(spec: HostSpec) -> Result<HostStatusInfo, String> {
+        let record = to_record(spec)?;
+        registry::probe_host(record).await.map(Into::into)
+    }
+
+    /// Returns the oldest pending interactive SSH prompt, if any.
+    pub fn pending_auth_prompt() -> Option<SshAuthPrompt> {
+        askpass::pending_prompt().map(Into::into)
+    }
+
+    /// Submits or cancels a pending interactive SSH prompt by ID.
+    pub fn respond_auth_prompt(id: String, accepted: bool, response: Option<String>) -> bool {
+        askpass::respond(&id, accepted, response)
+    }
+
+    /// Discovers concrete host aliases from `~/.ssh/config`.
+    pub fn discover_ssh_config() -> Vec<SshConfigEntry> {
+        ssh_config::discover_ssh_config_hosts()
+            .into_iter()
+            .map(Into::into)
+            .collect()
     }
 }

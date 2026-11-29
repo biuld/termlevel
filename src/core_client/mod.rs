@@ -1,10 +1,13 @@
 //! Async `tokio` + `tonic` gRPC client to `termleveld` (local Unix domain socket
 //! or remote SSH `termleveld proxy` stdio tunnel).
 
+pub(crate) mod askpass;
 pub(crate) mod convert;
 pub(crate) mod handle;
 pub(crate) mod registry;
 mod rpc;
+pub(crate) mod ssh_config;
+pub(crate) mod ssh_error;
 pub(crate) mod stdio;
 mod streams;
 #[cfg(test)]
@@ -13,6 +16,8 @@ mod transport;
 pub(crate) mod workspace;
 
 use crate::notifications::Notice;
+use askpass::AskpassSession;
+use ssh_error::SshFailure;
 use std::{
     collections::{HashMap, HashSet},
     process::ChildStdin,
@@ -57,6 +62,9 @@ pub(crate) struct HostStatusSnapshot {
     pub(crate) session_count: u64,
     pub(crate) capabilities: Vec<String>,
     pub(crate) error: Option<String>,
+    pub(crate) error_code: Option<String>,
+    pub(crate) error_detail: Option<String>,
+    pub(crate) connect_stage: Option<String>,
 }
 
 pub(super) struct NotificationCache {
@@ -109,29 +117,45 @@ const RECONNECT_BACKOFF: Duration = Duration::from_secs(2);
 
 pub(crate) struct CoreClient {
     host_id: String,
+    host_label: Mutex<String>,
     target: HostTarget,
     conn: Mutex<Option<Arc<Connection>>>,
     meta: Mutex<Option<DaemonMeta>>,
-    last_failure: Mutex<Option<(Instant, String)>>,
+    connect_stage: Arc<Mutex<Option<String>>>,
+    last_failure: Mutex<Option<(Instant, SshFailure)>>,
     handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
     pub(super) live_sessions: Arc<Mutex<HashSet<String>>>,
     images: Arc<Mutex<HashMap<ImageKey, Arc<Pixels>>>>,
     pub(super) notices: Arc<NotificationCache>,
 }
 
+struct StageGuard(Arc<Mutex<Option<String>>>);
+
+impl Drop for StageGuard {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
 impl CoreClient {
-    pub(super) fn new(host_id: String, target: HostTarget) -> Self {
+    pub(super) fn new(host_id: String, host_label: String, target: HostTarget) -> Self {
         Self {
             host_id,
+            host_label: Mutex::new(host_label),
             target,
             conn: Mutex::new(None),
             meta: Mutex::new(None),
+            connect_stage: Arc::new(Mutex::new(None)),
             last_failure: Mutex::new(None),
             handles: Arc::new(Mutex::new(HashMap::new())),
             live_sessions: Arc::new(Mutex::new(HashSet::new())),
             images: Arc::new(Mutex::new(HashMap::new())),
             notices: Arc::new(NotificationCache::default()),
         }
+    }
+
+    pub(super) fn set_label(&self, label: String) {
+        *self.host_label.lock().unwrap_or_else(|e| e.into_inner()) = label;
     }
 
     pub(crate) fn host_id(&self) -> &str {
@@ -166,7 +190,12 @@ impl CoreClient {
     pub(crate) fn status_snapshot(&self, spec: &registry::HostSpecRecord) -> HostStatusSnapshot {
         let connected = self.is_connected();
         let meta = self.meta.lock().unwrap().clone();
-        let error = if connected {
+        let connect_stage = if connected {
+            None
+        } else {
+            self.connect_stage.lock().unwrap().clone()
+        };
+        let failure = if connected || connect_stage.is_some() {
             None
         } else {
             self.last_failure
@@ -177,7 +206,9 @@ impl CoreClient {
         };
         let state = if connected {
             "connected"
-        } else if error.is_some() {
+        } else if connect_stage.is_some() {
+            "connecting"
+        } else if failure.is_some() {
             "error"
         } else {
             "disconnected"
@@ -197,7 +228,10 @@ impl CoreClient {
             daemon_pid: meta.as_ref().map(|m| m.daemon_pid),
             session_count,
             capabilities: meta.map_or_else(Vec::new, |m| m.capabilities),
-            error,
+            error: failure.as_ref().map(|f| f.summary.clone()),
+            error_code: failure.as_ref().map(|f| f.code.clone()),
+            error_detail: failure.and_then(|f| f.detail),
+            connect_stage,
         }
     }
 
@@ -215,7 +249,7 @@ impl CoreClient {
         if let Some((at, err)) = self.last_failure.lock().unwrap().as_ref()
             && at.elapsed() < RECONNECT_BACKOFF
         {
-            return Err(err.clone());
+            return Err(err.summary.clone());
         }
         match self.establish_connection() {
             Ok(fresh) => {
@@ -224,8 +258,9 @@ impl CoreClient {
                 Ok(fresh)
             }
             Err(err) => {
-                *self.last_failure.lock().unwrap() = Some((Instant::now(), err.clone()));
-                Err(err)
+                let msg = err.summary.clone();
+                *self.last_failure.lock().unwrap() = Some((Instant::now(), err));
+                Err(msg)
             }
         }
     }
@@ -270,45 +305,70 @@ impl CoreClient {
         }
     }
 
-    fn establish_connection(&self) -> Result<Arc<Connection>, String> {
+    fn establish_connection(&self) -> Result<Arc<Connection>, SshFailure> {
         let target = self.target.clone();
+        let host_id = self.host_id.clone();
+        let host_label = self
+            .host_label
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let stage_slot = self.connect_stage.clone();
+        let _stage_guard = StageGuard(stage_slot.clone());
+        if matches!(target, HostTarget::Ssh { .. }) {
+            *stage_slot.lock().unwrap() = Some("ssh".into());
+        }
         let handles = self.handles.clone();
         let live_sessions = self.live_sessions.clone();
         let notices = self.notices.clone();
-        let meta_slot = self.meta.lock().unwrap().clone();
-        let _ = meta_slot;
         let (conn, daemon_meta) = self.runtime().block_on(async move {
-            let (channel, isolated_stdin, proxy_guard) = match &target {
+            let (channel, isolated_stdin, proxy_guard, askpass) = match &target {
                 HostTarget::Local => {
-                    let (ch, stdin) = transport::connect().await?;
-                    (ch, stdin, None)
+                    let (ch, stdin) = transport::connect()
+                        .await
+                        .map_err(|e| SshFailure::new("connection_failed", e.clone(), Some(e)))?;
+                    (ch, stdin, None, None)
                 }
                 _ => {
-                    let (ch, guard) = stdio::connect_target(&target).await?;
-                    (ch, None, Some(guard))
+                    let stage_for_prompt = stage_slot.clone();
+                    let on_prompt: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+                        *stage_for_prompt.lock().unwrap() = Some("auth".into());
+                    });
+                    let (ch, guard, askpass) =
+                        stdio::connect_target(&target, &host_id, &host_label, Some(on_prompt))
+                            .await?;
+                    (ch, None, Some(guard), askpass)
                 }
             };
 
             let mut daemon = transport::daemon_client(channel.clone());
-            let status = daemon
-                .get_status(Empty {})
-                .await
-                .map_err(|e| {
-                    let extra = proxy_guard
+            let status = match daemon.get_status(Empty {}).await {
+                Ok(resp) => resp.into_inner(),
+                Err(e) => {
+                    tokio::time::sleep(Duration::from_millis(80)).await;
+                    let stderr = proxy_guard
                         .as_ref()
                         .map(ProxyGuard::stderr_summary)
-                        .filter(|s| !s.is_empty());
-                    match extra {
-                        Some(stderr) => format!("daemon status check failed: {stderr}"),
-                        None => format!("daemon status check failed: {}", e.message()),
-                    }
-                })?
-                .into_inner();
+                        .unwrap_or_default();
+                    let cancelled = askpass.as_ref().is_some_and(AskpassSession::was_cancelled);
+                    return Err(ssh_error::classify(
+                        &stderr,
+                        e.message(),
+                        cancelled,
+                        &target.display_target(),
+                    ));
+                }
+            };
+            drop(askpass);
+            if matches!(target, HostTarget::Ssh { .. }) {
+                *stage_slot.lock().unwrap() = Some("daemon".into());
+            }
             if status.protocol_version != PROTOCOL_VERSION {
-                return Err(format!(
+                let msg = format!(
                     "Protocol version mismatch: client expects v{PROTOCOL_VERSION}, remote termleveld is v{} ({}).",
                     status.protocol_version, status.daemon_version
-                ));
+                );
+                return Err(SshFailure::new("protocol_mismatch", msg.clone(), Some(msg)));
             }
             let daemon_meta = DaemonMeta {
                 daemon_version: status.daemon_version,
@@ -353,7 +413,7 @@ impl CoreClient {
                 tasks.push(task);
             }
 
-            Ok::<_, String>((
+            Ok::<_, SshFailure>((
                 Arc::new(Connection {
                     channel,
                     workspace_client_id,

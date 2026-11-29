@@ -1,5 +1,6 @@
 //! `termleveld` CLI: gRPC terminal multiplexer daemon, stdio proxy, and session management.
 
+mod askpass;
 mod client;
 mod daemon;
 
@@ -30,7 +31,18 @@ Commands:
 }
 
 fn main() -> ExitCode {
-    match run() {
+    let raw_args: Vec<String> = env::args().skip(1).collect();
+    if let Some(result) = askpass::maybe_run_from_env(&raw_args) {
+        return match result {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(error) => {
+                eprintln!("termleveld: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    match run(raw_args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("termleveld: {error}");
@@ -39,8 +51,8 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<(), String> {
-    let mut args = env::args().skip(1);
+fn run(raw_args: Vec<String>) -> Result<(), String> {
+    let mut args = raw_args.into_iter();
     let Some(command) = args.next() else {
         print!("{}", usage());
         return Ok(());
@@ -55,6 +67,10 @@ fn run() -> Result<(), String> {
             println!("termleveld {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
+        "askpass" => match askpass::run_subcommand(&rest)? {
+            true => Ok(()),
+            false => Err("authentication cancelled".into()),
+        },
         "daemon" => cmd_daemon(&rest),
         "proxy" => cmd_proxy(&rest),
         "ls" | "list" => cmd_ls(&rest),
