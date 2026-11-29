@@ -7,16 +7,30 @@ import { MaterialFileIcon } from "../shared/material-icons";
 import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../shared/TerminalStatusIcon";
 import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
-import type { OutputMatch, PathMatch, SearchMatch, SearchRange, TerminalHit } from "./types";
+import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchRange, TerminalHit } from "./types";
 
-export function ResultSection(props: { label: string; note: string; filePath?: string }) {
+export function ResultSection(props: {
+  label: string;
+  note: string;
+  filePath?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
   return <View class="h-(--height-control) flex-row items-center gap-2 px-3">
     <If when={!!props.filePath}>
       <MaterialFileIcon path={props.filePath!} size={14} />
     </If>
     <Type role="label" class="min-w-0 shrink font-semibold" lines={1} overflow="ellipsis-middle">{props.label}</Type>
     <View class="h-px flex-1 bg-border" />
-    <Type role="caption" class="max-w-[65%]" lines={1}>{props.note}</Type>
+    <If when={!!props.note}>
+      <Type role="caption" class="max-w-[55%] shrink-0" lines={1}>{props.note}</Type>
+    </If>
+    <If when={!!props.actionLabel && !!props.onAction}>
+      <Button onPress={() => props.onAction?.()}
+        class="h-5 shrink-0 items-center justify-center rounded-(--radius-control) px-1.5 hover:bg-control-hover">
+        <Type role="caption" tone="foreground">{props.actionLabel}</Type>
+      </Button>
+    </If>
   </View>;
 }
 
@@ -44,8 +58,18 @@ function ResultIconTile(props: { children: JSX.Element }) {
   </View>;
 }
 
+function RowTag(props: { label: string; accent?: boolean }) {
+  return <View class="shrink-0 rounded-(--radius-control) border px-1.5 py-0.5"
+    classList={{
+      "border-search-selection-border bg-search-scope-selected": !!props.accent,
+      "border-border bg-search-icon-tile": !props.accent,
+    }}>
+    <Type role="caption" tone={props.accent ? "foreground" : "muted-foreground"}>{props.label}</Type>
+  </View>;
+}
+
 export function TerminalResultRow(props: {
-  hit: TerminalHit; active: boolean; query: string; indicator: WorkingIndicatorKind; open: () => void;
+  hit: TerminalHit; active: boolean; query: string; badge?: string; indicator: WorkingIndicatorKind; open: () => void;
 }) {
   const status = () => props.hit.status;
   const progress = () => status()?.progress;
@@ -76,12 +100,15 @@ export function TerminalResultRow(props: {
         neutralColor={token("search-icon")} indicator={props.indicator} />
     </ResultIconTile>
     <View class="min-w-0 flex-1 flex-col gap-0.5">
-      <Type role="body" class="font-semibold" lines={1}>{markField(props.hit.title, props.query)}</Type>
+      <View class="min-w-0 flex-row items-center gap-1.5">
+        <Type role="body" class="min-w-0 shrink font-semibold" lines={1}>{markField(props.hit.title, props.query)}</Type>
+        <If when={!!props.badge}><RowTag label={props.badge!} accent /></If>
+      </View>
       <Type role="caption" lines={1} overflow="ellipsis-middle">
         {markField(activity() ? `${groupContext()} · ${props.hit.cwd}` : props.hit.cwd, props.query)}
       </Type>
     </View>
-    <View class="min-w-0 flex-col items-end gap-0.5" style={{ width: "34%", maxWidth: 180 }}>
+    <View class="min-w-0 flex-col items-end gap-0.5" style={{ width: "32%", maxWidth: 165 }}>
       <Text class="w-full text-right text-(length:--text-caption) font-semibold"
         style={{ fontFamily: interfaceFont(), lineHeight: token("leading-caption"), numberOfLines: 1, color: activityColor() }}>
         {activity() || markField(groupContext(), props.query)}
@@ -93,7 +120,7 @@ export function TerminalResultRow(props: {
   </ResultButton>;
 }
 
-function highlight(text: string, ranges: SearchRange[]) {
+export function highlightRanges(text: string, ranges: SearchRange[]) {
   const parts: JSX.Element[] = [];
   let at = 0;
   for (const range of ranges) {
@@ -112,21 +139,21 @@ function highlight(text: string, ranges: SearchRange[]) {
 function markField(text: string, query: string) {
   const needle = query.trim();
   if (!needle) return text;
-  const escaped = Array.from(needle, char => "\\^$.*+?()[]{}|".includes(char) ? "\\" + char : char).join("");
-  const ranges = Array.from(text.matchAll(new RegExp(escaped, "giu")), hit => ({
+  const escaped = Array.from(needle, (char) => "\\^$.*+?()[]{}|".includes(char) ? "\\" + char : char).join("");
+  const ranges = Array.from(text.matchAll(new RegExp(escaped, "giu")), (hit) => ({
     start: hit.index, end: hit.index + hit[0].length,
   }));
-  return highlight(text, ranges);
+  return highlightRanges(text, ranges);
 }
 
 function matchingExcerpt(text: string, ranges: SearchRange[]) {
   let start = Math.max(0, (ranges[0]?.start ?? 0) - 24);
-  if (!start) return highlight(text, ranges);
+  if (!start) return highlightRanges(text, ranges);
   const unit = text.charCodeAt(start);
   if (unit >= 0xdc00 && unit <= 0xdfff) start--;
   const head = start >= 24 && !text.startsWith("…") ? Array.from(text).slice(0, 12).join("") : "";
   const prefix = `${head}…`;
-  return highlight(prefix + text.slice(start), ranges.map(range => ({
+  return highlightRanges(prefix + text.slice(start), ranges.map((range) => ({
     start: range.start + prefix.length - start, end: range.end + prefix.length - start,
   })));
 }
@@ -142,10 +169,10 @@ function ContentResult(props: {
     </ResultIconTile>
     <View class="min-w-0 flex-1 flex-col gap-0.5">
       <Type role="body" family="mono" lines={1}>{matchingExcerpt(props.text, props.ranges)}</Type>
-      <If when={props.source}>
+      <If when={props.source || props.detail}>
         <View class="min-w-0 flex-row items-center gap-1">
-          <Type role="caption" class="min-w-0 shrink" lines={1}>{props.source}</Type>
-          <If when={props.detail}><Type role="caption" class="min-w-0 flex-1" lines={1} overflow="ellipsis-middle">· {props.detail}</Type></If>
+          <If when={!!props.source}><Type role="caption" class="min-w-0 shrink" lines={1}>{props.source}</Type></If>
+          <If when={!!props.detail}><Type role="caption" class="min-w-0 flex-1" lines={1} overflow="ellipsis-middle">{props.source ? `· ${props.detail}` : props.detail}</Type></If>
         </View>
       </If>
     </View>
@@ -168,7 +195,7 @@ export function FileResultRow(props: { match: SearchMatch; index: number; groupe
     })).filter(({ start, end }) => end > 0 && start < props.match.text.trim().length)} />;
 }
 
-export function PathResultRow(props: { match: PathMatch; index: number; active: boolean; open: () => void }) {
+export function PathResultRow(props: { match: PathMatch; index: number; badge?: string; active: boolean; open: () => void }) {
   const cut = () => props.match.path.lastIndexOf("/");
   const nameStart = () => cut() + 1;
   const name = () => props.match.path.slice(nameStart());
@@ -180,14 +207,38 @@ export function PathResultRow(props: { match: PathMatch; index: number; active: 
     .map(({ start, end }) => ({ start, end: Math.min(end, Math.max(0, cut())) }))
     .filter(({ start, end }) => end > start);
   return <ResultButton testID={`search-path-${props.index}`} open={props.open} active={props.active}
-    label={props.match.path}>
+    label={props.match.isDir ? `${props.match.path}/ (Folder)` : props.match.path}>
     <ResultIconTile>
-      <MaterialFileIcon path={props.match.path} size={16} />
+      <MaterialFileIcon path={props.match.path} folder={props.match.isDir} size={16} />
     </ResultIconTile>
     <View class="min-w-0 flex-1 flex-col gap-0.5">
-      <Type role="body" class="font-semibold" lines={1}>{highlight(name(), nameRanges())}</Type>
+      <View class="min-w-0 flex-row items-center gap-1.5">
+        <Type role="body" class="min-w-0 shrink font-semibold" lines={1}>
+          {highlightRanges(props.match.isDir ? `${name()}/` : name(), nameRanges())}
+        </Type>
+        <If when={!!props.badge}><RowTag label={props.badge!} accent /></If>
+      </View>
       <If when={!!directory()}>
-        <Type role="caption" lines={1} overflow="ellipsis-middle">{highlight(directory(), dirRanges())}</Type>
+        <Type role="caption" lines={1} overflow="ellipsis-middle">{highlightRanges(directory(), dirRanges())}</Type>
+      </If>
+    </View>
+    <If when={props.match.isDir}><RowTag label="Folder" /></If>
+  </ResultButton>;
+}
+
+export function RecentFileRow(props: { file: RecentFileHit; index: number; active: boolean; open: () => void }) {
+  const cut = () => props.file.path.lastIndexOf("/");
+  const name = () => props.file.path.slice(cut() + 1);
+  const directory = () => props.file.path.slice(0, Math.max(0, cut()));
+  return <ResultButton testID={`search-recent-file-${props.index}`} open={props.open} active={props.active}
+    label={props.file.path}>
+    <ResultIconTile>
+      <MaterialFileIcon path={props.file.path} size={16} />
+    </ResultIconTile>
+    <View class="min-w-0 flex-1 flex-col gap-0.5">
+      <Type role="body" class="font-semibold" lines={1}>{name()}</Type>
+      <If when={!!directory()}>
+        <Type role="caption" lines={1} overflow="ellipsis-middle">{directory()}</Type>
       </If>
     </View>
   </ResultButton>;
@@ -197,4 +248,10 @@ export function OutputResultRow(props: { hit: OutputMatch; terminal: TerminalHit
   const detail = () => props.terminal.host ? `${props.terminal.group} · ${props.terminal.host}` : props.terminal.group;
   return <ContentResult testID={`search-output-${props.hit.id}`} icon="output" active={props.active} open={props.open}
     source={props.terminal.title} detail={detail()} text={props.hit.text} ranges={props.hit.ranges} />;
+}
+
+export function HintRow(props: { text: string }) {
+  return <View class="h-(--height-control) flex-row items-center px-3">
+    <Type role="caption" tone="muted-foreground" lines={1}>{props.text}</Type>
+  </View>;
 }

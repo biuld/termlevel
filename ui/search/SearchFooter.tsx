@@ -1,0 +1,110 @@
+import { Text, token, View } from "nsh";
+import { Button } from "nsh/base";
+import { Type } from "../shared/type";
+import type { PathSearchResults, SearchResults, SearchScopeTab } from "./types";
+
+export interface SearchStatusInput {
+  openError: string;
+  hostDisconnected: boolean;
+  hostLabel: string;
+  scope: SearchScopeTab;
+  query: string;
+  hasOutput: boolean;
+  hasFileSearch: boolean;
+  groupSuffix: string;
+  terminalCount: number;
+  pathResults: PathSearchResults | null;
+  pathPending: boolean;
+  pathError: string;
+  textResults: SearchResults | null;
+  textPending: boolean;
+  textError: string;
+  outputCount: number;
+  outputPending: boolean;
+  outputError: string;
+  outputPartial: boolean;
+}
+
+export function formatSearchStatus(input: SearchStatusInput): string {
+  if (input.openError) return input.openError;
+  if (input.hostDisconnected) return `${input.hostLabel || "Remote host"} is disconnected.`;
+  if (input.scope === "output" && !input.hasOutput) return "Terminal output is unavailable in preview.";
+  if (!input.query.trim()) {
+    if (input.scope === "output") return "Search the buffer of open terminals on this host.";
+    if (input.scope === "terminals") return "Search open terminals on this host.";
+    if (input.scope === "files") {
+      return input.hasFileSearch ? `Search file and folder names.${input.groupSuffix}` : "Select a group to search files.";
+    }
+    if (input.scope === "text") {
+      return input.hasFileSearch ? `Search file contents.${input.groupSuffix}` : "Select a group to search file contents.";
+    }
+    return input.hasFileSearch
+      ? `Search terminals, files, text${input.hasOutput ? " and output" : ""}.${input.groupSuffix}`
+      : `Search terminals${input.hasOutput ? " and output" : ""}.`;
+  }
+
+  const parts: string[] = [];
+  const pathCount = input.pathResults?.matches.length ?? 0;
+  const textCount = input.textResults?.matches.length ?? 0;
+  if (input.terminalCount) parts.push(`${input.terminalCount} ${input.terminalCount === 1 ? "terminal" : "terminals"}`);
+  if (pathCount) parts.push(`${pathCount} ${pathCount === 1 ? "path" : "paths"}`);
+  if (textCount && input.textResults) {
+    parts.push(`${textCount} ${textCount === 1 ? "match" : "matches"} in ${input.textResults.files} ${input.textResults.files === 1 ? "file" : "files"}`);
+  }
+  if (input.outputCount) parts.push(`${input.outputCount} output ${input.outputCount === 1 ? "match" : "matches"}`);
+  if (input.textPending) parts.push("Streaming…");
+  else if (input.textResults?.timedOut) parts.push("Scan stopped at time limit");
+  else if (input.textResults?.truncated) parts.push("Results limited");
+  if (input.outputPartial) parts.push("Output scan limited");
+  if (parts.length) return parts.join(" · ") + input.groupSuffix;
+  if (input.textPending || input.pathPending || input.outputPending || input.textError || input.pathError || input.outputError) {
+    return "";
+  }
+  if (input.scope === "terminals") return "No terminals.";
+  if (input.scope === "output") return "No matches in terminal buffers.";
+  if ((input.scope === "files" || input.scope === "text") && !input.hasFileSearch) return "Select a group to search files.";
+  return `No matches.${input.groupSuffix}`;
+}
+
+export function SearchFooter(props: {
+  mode: "floating" | "tab";
+  status: string;
+  showStatus: boolean;
+  isError: boolean;
+  streaming: boolean;
+  onStop: () => void;
+  width: number;
+  canOpenInTab: boolean;
+}) {
+  return <View class="h-(--height-toolbar) shrink-0 flex-row items-center gap-2.5 border-t border-border bg-search-surface px-3">
+    <Text testID="search-status" class="min-w-0 flex-1 text-(length:--text-caption)"
+      style={{ numberOfLines: 1, color: token(props.isError ? "destructive" : "muted-foreground") }}>
+      {props.showStatus ? props.status : ""}
+    </Text>
+    <If when={props.streaming}>
+      <Button testID="search-stop" onPress={props.onStop}
+        class="h-6 shrink-0 items-center justify-center rounded-(--radius-control) border border-border bg-search-icon-tile px-2 hover:bg-control-hover">
+        <Type role="caption" tone="foreground">Stop</Type>
+      </Button>
+    </If>
+    <If when={props.width >= 480}>
+      <Shortcut keys="↑ ↓" label="Navigate" />
+      <Shortcut keys="↵" label="Open" />
+      <If when={props.mode === "floating" && props.canOpenInTab}>
+        <Shortcut keys="⌘↵" label="Tab" />
+      </If>
+      <If when={props.mode === "floating"}>
+        <Shortcut keys="Esc" label="Close" />
+      </If>
+    </If>
+  </View>;
+}
+
+function Shortcut(props: { keys: string; label: string }) {
+  return <View class="shrink-0 flex-row items-center gap-1">
+    <View class="rounded-(--radius-control) border border-search-icon-border bg-search-icon-tile px-1 py-0.5">
+      <Type role="caption" tone="foreground">{props.keys}</Type>
+    </View>
+    <Type role="caption">{props.label}</Type>
+  </View>;
+}

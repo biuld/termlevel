@@ -1,6 +1,7 @@
 import { Scroll, Text, token, type Signal, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Runtime, type SshAuthPrompt } from "termlevel/native";
+import type { FilesTransport } from "../files/types";
 import type { NotificationCenter } from "../notifications/notifications";
 import { NotificationPanel } from "../notifications/NotificationPanel";
 import type { SearchTransport } from "../search/types";
@@ -11,6 +12,7 @@ import { errorMessage, pathBasename } from "../shared/format";
 import { Icon } from "../shared/icons";
 import type { SettingsStore } from "../state";
 import { GroupPathDialog } from "../workspace/GroupPathDialog";
+import type { HostStatusMonitor } from "../workspace/Sidebar/host-status";
 import type { Workspace } from "../workspace/state";
 import { daemonGroupId, groupHostId, isRemoteGroup } from "../workspace/state/daemon-sync";
 import { SshAuthDialog } from "./SshAuthDialog";
@@ -24,6 +26,8 @@ export function WorkspaceDialogs(props: {
   preview: boolean;
   version: string;
   search?: SearchTransport;
+  files?: FilesTransport;
+  hostMonitor?: HostStatusMonitor;
   notifications: NotificationCenter;
   notificationAnchor: () => ViewRef | undefined;
   windowHeight: Signal<number>;
@@ -166,6 +170,7 @@ export function WorkspaceDialogs(props: {
 
     <If when={props.searchOpen()}>
       <WorkspaceSearch store={store} preview={props.preview} files={props.search}
+        filesTransport={props.files} hostMonitor={props.hostMonitor}
         windowHeight={props.windowHeight()} windowWidth={props.windowWidth()} indicator={props.settings.workingIndicator()}
         close={() => props.searchOpen.set(false)} report={notifications.report} />
     </If>

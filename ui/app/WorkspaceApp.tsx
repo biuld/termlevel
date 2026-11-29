@@ -27,6 +27,7 @@ import { installMenusAndKeys } from "./menus-and-keys";
 import { installPersistenceSync } from "./persistence-sync";
 import { createSystemIntegration } from "./system-integration";
 import { WorkspaceDialogs, type NameEditor } from "./WorkspaceDialogs";
+import { WorkspaceSearchTab } from "./WorkspaceSearch";
 
 export function WorkspaceApp(props: {
   shell?: string;
@@ -278,11 +279,13 @@ export function WorkspaceApp(props: {
   });
   const editorTitle = () => pathBasename(store.standaloneEditor().activePath ?? "") || "Editor";
   effect(() => win.set({
-    title: store.editorShowing()
-      ? `${editorTitle()} — Editor — Termlevel`
-      : store.filesShowing()
-        ? `Editor — ${titleGroup()} — Termlevel`
-        : `${store.activeTab()?.title ?? "Termlevel"} — Termlevel`,
+    title: store.searchShowing()
+      ? `Search — ${titleGroup()} — Termlevel`
+      : store.editorShowing()
+        ? `${editorTitle()} — Editor — Termlevel`
+        : store.filesShowing()
+          ? `Editor — ${titleGroup()} — Termlevel`
+          : `${store.activeTab()?.title ?? "Termlevel"} — Termlevel`,
   }));
 
   function edit(title: string, value: string, save: (value: string) => void) {
@@ -372,7 +375,7 @@ export function WorkspaceApp(props: {
         <View desktop={{ windowDrag: false }}><SidebarToggle /></View>
       </If>
       <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
-        <Type role="label">{store.editorShowing() ? `Editor · ${editorTitle()}` : store.filesShowing() ? `Editor · ${titleGroup()}` : "Termlevel"}</Type>
+        <Type role="label">{store.searchShowing() ? `Search · ${titleGroup()}` : store.editorShowing() ? `Editor · ${editorTitle()}` : store.filesShowing() ? `Editor · ${titleGroup()}` : "Termlevel"}</Type>
       </View>
       <View testID="global-actions" desktop={{ windowDrag: false }} class="ml-auto flex-row items-center gap-0.5">
         <IconButton icon="plus" tooltipPlacement="bottom" label={store.workspaceKey() ? `New terminal in ${store.groupTitle(store.workspaceKey())}` : "New ungrouped terminal"} testID="titlebar-new-terminal" onPress={actions.newTerminal} />
@@ -415,7 +418,8 @@ export function WorkspaceApp(props: {
             paddingRight: sidebarOnRight() ? token("gap-pane") / 2 : 0,
           }}>
             <TilingCanvas workspace={store} preview={preview} rename={actions.renameTab} newGroup={actions.newGroup}
-              git={git} files={files} hostMonitor={hostMonitor} previewSurface={props.previewSurface} notify={notifications.publish} finding={finding} findQuery={findQuery} />
+              git={git} files={files} hostMonitor={hostMonitor} previewSurface={props.previewSurface} notify={notifications.publish} finding={finding} findQuery={findQuery}
+              renderSearchTab={(groupKey) => <WorkspaceSearchTab store={store} groupKey={groupKey} preview={preview} search={props.search} files={files} hostMonitor={hostMonitor} indicator={settings.workingIndicator()} report={notifications.report} />} />
           </View>
         </ResizablePanel>
       </ResizablePanelGroup>
@@ -468,6 +472,7 @@ export function WorkspaceApp(props: {
     </View>
 
     <WorkspaceDialogs store={store} settings={settings} preview={preview} version={version} search={props.search}
+      files={files} hostMonitor={hostMonitor}
       notifications={notifications} notificationAnchor={() => notificationAnchor}
       windowHeight={windowHeight} windowWidth={windowWidth}
       editor={editor} draft={draft} saveEditor={saveEditor}

@@ -1,4 +1,4 @@
-import { cleanup, token, View, type GestureResponderEvent, type Signal, type ViewRef } from "nsh";
+import { cleanup, token, View, type GestureResponderEvent, type JSX, type Signal, type ViewRef } from "nsh";
 import { Menu } from "nsh/desktop";
 import { ResizeKeys, Runtime, TerminalMetrics } from "termlevel/native";
 import { monoFont } from "../shared/fonts";
@@ -33,6 +33,7 @@ export function TilingCanvas(props: {
   notify: NotifyFn;
   finding: Signal<boolean>;
   findQuery: Signal<string>;
+  renderSearchTab?: (groupKey: string) => JSX.Element;
 }) {
   const store = props.workspace;
   let canvas: ViewRef | undefined;
@@ -289,9 +290,14 @@ export function TilingCanvas(props: {
         <If when={!props.files}><View class="flex-1 items-center justify-center"><Type role="body" tone="muted-foreground">Editor is unavailable in preview.</Type></View></If>
       </View>
     </If>
-    <If when={store.filesShowing() && !store.editorShowing()}>
+    <If when={store.filesShowing() && !store.editorShowing() && !store.searchShowing()}>
       <View testID="files-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
         <FilesWorkspace workspace={store} preview={props.preview} files={props.files} git={props.git} notify={props.notify} />
+      </View>
+    </If>
+    <If when={store.searchShowing() && !!props.renderSearchTab}>
+      <View testID="search-tab-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-popover">
+        {props.renderSearchTab?.(store.workspaceKey())}
       </View>
     </If>
   </View>;

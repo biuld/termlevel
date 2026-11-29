@@ -153,6 +153,26 @@ export function Sidebar(props: {
             </If>
           </View>
         </If>
+        <If when={!!store.searchTabs()[""]?.open}>
+          <View class="group relative my-0.5 h-(--height-tab) flex-row items-center rounded-(--radius-tab) hover:bg-tab-hover"
+            classList={{ "mx-1": props.expanded(), "w-(--height-tab) self-center": !props.expanded(), "bg-tab-selected hover:bg-tab-selected": store.workspaceKey() === "" && store.searchShowing() }}>
+            <Button testID="ungrouped-search-tab" role="tab" selected={store.workspaceKey() === "" && store.searchShowing()}
+              accessibilityLabel="Search in Ungrouped"
+              onPress={() => store.showSearchTab("")}
+              tooltip={<Hint>Search · Ungrouped</Hint>}
+              class="h-full min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
+              style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 7 : 0 }}>
+              <Icon name="search" size={token("size-sidebar-icon")} color={token(store.workspaceKey() === "" && store.searchShowing() ? "icon-active" : "icon")} />
+              <If when={props.expanded()}><Text class="min-w-0 flex-1 text-(length:--text-body) text-sidebar-foreground">Search</Text></If>
+            </Button>
+            <If when={props.expanded()}>
+              <View class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                style={{ opacity: store.workspaceKey() === "" && store.searchShowing() ? 1 : undefined }}>
+                <IconButton icon="close" label="Close Search" testID="close-ungrouped-search" onPress={() => store.closeSearchTab("")} />
+              </View>
+            </If>
+          </View>
+        </If>
         <If when={splitSessions(null).length >= 2 && (props.expanded() || splitSessions(null).includes(store.activeId() ?? ""))}>
           <SplitCard groupId={null} store={store} drag={drag} expanded={props.expanded}
             indicator={props.indicator} tabDropAction={props.tabDropAction}

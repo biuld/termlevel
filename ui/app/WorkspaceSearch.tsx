@@ -1,85 +1,393 @@
 import { OutputSearch } from "termlevel/native";
-import { revealInFiles } from "../files/open-at";
-import { createNativeSearch, nativeSearch } from "../search/native-search";
+import { createNativeFileTransport, nativeFileTransport } from "../files/native-files";
+import { revealDirectoryInFiles, revealInFiles } from "../files/open-at";
+import type { FilesTransport } from "../files/types";
+import { createNativeSearch, createSearchPreviewTransport, nativeSearch } from "../search/native-search";
 import { SearchPanel } from "../search/SearchPanel";
-import type { OutputTransport, SearchTransport, TerminalHit } from "../search/types";
+import { SearchWorkspace } from "../search/SearchWorkspace";
+import type {
+  OutputTransport, RecentFileHit, SearchDirectoryScope, SearchHandoffState,
+  SearchHostOption, SearchPreviewTransport, SearchTransport, TerminalHit,
+} from "../search/types";
+import { pathBasename } from "../shared/format";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import type { HostStatusMonitor } from "../workspace/Sidebar/host-status";
 import type { Workspace } from "../workspace/state";
+import { groupHostId, sessionHostId } from "../workspace/state/daemon-sync";
+
+function trimTrailingSlash(p: string): string {
+  return p.length > 1 ? p.replace(/\/+$/, "") : p;
+}
+
+function relativePrefix(groupRoot: string, subRoot: string): string {
+  const g = trimTrailingSlash(groupRoot);
+  const s = trimTrailingSlash(subRoot);
+  if (g === s) return "";
+  if (s.startsWith(`${g}/`)) return s.slice(g.length + 1);
+  return "";
+}
+
+function joinRelative(prefix: string, path: string): string {
+  const clean = path.replace(/^\/+/, "");
+  return prefix ? `${prefix}/${clean}` : clean;
+}
+
+function buildBindings(props: {
+  store: Workspace;
+  preview: boolean;
+  search?: SearchTransport;
+  files?: FilesTransport;
+  hostMonitor?: HostStatusMonitor;
+  report: (title: string, message: string) => void;
+  close?: () => void;
+}) {
+  const { store } = props;
+  const searchCache = new Map<string, SearchTransport>();
+  const previewCache = new Map<string, SearchPreviewTransport>();
+
+  const hostLabelForId = (hostId?: string): string | undefined => {
+    if (!hostId || hostId === "local") return undefined;
+    return props.hostMonitor?.rowById(hostId)?.label
+      ?? store.settings.hosts().find((host) => host.id === hostId)?.label
+      ?? hostId;
+  };
+
+  const tabHostId = (tabId: string, groupId: string | null): string => {
+    const fromId = sessionHostId(tabId);
+    if (fromId !== "local") return fromId;
+    return groupId ? groupHostId(store.group(groupId)) : "local";
+  };
+
+  const hosts = (): SearchHostOption[] => {
+    const monitored = props.hostMonitor?.rows();
+    if (monitored && monitored.length > 0) {
+      return monitored.map((row) => ({
+        id: row.id,
+        label: row.label,
+        isLocal: row.kind === "local",
+        state: row.state,
+        icon: row.icon,
+        target: row.target,
+      }));
+    }
+    const configured = store.settings.hosts();
+    return [
+      { id: "local", label: "This Mac", isLocal: true, state: "connected" },
+      ...configured.map((host) => ({
+        id: host.id,
+        label: host.label,
+        isLocal: false,
+        state: "connected" as const,
+        target: host.target,
+      })),
+    ];
+  };
+
+  const initialHostId = (): string => {
+    const key = store.workspaceKey();
+    if (key) return groupHostId(store.group(key));
+    const active = store.activeTab();
+    if (active) return tabHostId(active.id, active.groupId);
+    return "local";
+  };
+
+  const describeTerminal = (id: string): TerminalHit | undefined => {
+    const tab = store.tab(id);
+    if (!tab) return;
+    const hid = tabHostId(id, tab.groupId);
+    const groupObj = tab.groupId ? store.group(tab.groupId) : undefined;
+    return {
+      id,
+      title: tab.title,
+      group: store.groupTitle(tab.groupId),
+      cwd: tab.liveCwd ?? tab.cwd,
+      host: hostLabelForId(hid),
+      hostId: hid,
+      groupColor: tab.groupId ? groupObj?.color ?? "purple" : undefined,
+      status: tab.status,
+      pinned: tab.pinned,
+    };
+  };
+
+  // Freeze terminal scan order for stable output and list navigation.
+  const allSessionIds = () => [...new Set([...store.recentTerminals(), ...store.tabs().map((tab) => tab.id)])];
+
+  const sessionIdsForHost = (hostId: string) =>
+    allSessionIds().filter((id) => {
+      const tab = store.tabStructural(id);
+      return tab ? tabHostId(id, tab.groupId) === hostId : false;
+    });
+
+  const searchTerminalsForHost = (hostId: string, query: string): TerminalHit[] => {
+    const needle = query.trim().toLowerCase();
+    const hits = sessionIdsForHost(hostId).flatMap((id) => describeTerminal(id) ?? []);
+    if (!needle) return hits.slice(0, 8);
+    return hits
+      .filter((hit) => [hit.title, hit.cwd, hit.group, hit.host ?? ""].some((field) => field.toLowerCase().includes(needle)))
+      .sort((a, b) => Number(b.title.toLowerCase() === needle) - Number(a.title.toLowerCase() === needle))
+      .slice(0, 20);
+  };
+
+  const dirScopesForHost = (hostId: string): SearchDirectoryScope[] => {
+    const scopes: SearchDirectoryScope[] = [];
+    const hostGroups = store.groups().filter((g) => groupHostId(g) === hostId);
+    const currentKey = store.workspaceKey();
+    hostGroups.sort((a, b) => Number(b.id === currentKey) - Number(a.id === currentKey));
+
+    const primary = hostGroups[0];
+    if (primary) {
+      scopes.push({
+        id: `group:${primary.id}`,
+        kind: "group",
+        label: store.groupTitle(primary.id),
+        detail: "Group root",
+        root: primary.cwd,
+        groupId: primary.id,
+      });
+
+      const primaryRoot = trimTrailingSlash(primary.cwd);
+      const repoRoot = store.repositoryPreference(primary.id).selectedRoot ?? undefined;
+      if (repoRoot && trimTrailingSlash(repoRoot) !== primaryRoot && trimTrailingSlash(repoRoot).startsWith(`${primaryRoot}/`)) {
+        scopes.push({
+          id: `repo:${primary.id}:${repoRoot}`,
+          kind: "repo",
+          label: `Repo: ${pathBasename(repoRoot)}`,
+          detail: relativePrefix(primary.cwd, repoRoot),
+          root: repoRoot,
+          groupId: primary.id,
+        });
+      }
+
+      const activeTab = store.activeTab();
+      const activeCwd = activeTab && activeTab.groupId === primary.id
+        ? (activeTab.liveCwd ?? activeTab.cwd)
+        : undefined;
+      if (activeCwd) {
+        const cleanCwd = trimTrailingSlash(activeCwd);
+        if (cleanCwd !== primaryRoot && cleanCwd !== trimTrailingSlash(repoRoot ?? "") && cleanCwd.startsWith(`${primaryRoot}/`)) {
+          scopes.push({
+            id: `cwd:${primary.id}:${cleanCwd}`,
+            kind: "terminal-cwd",
+            label: `Dir: ${pathBasename(cleanCwd)}`,
+            detail: relativePrefix(primary.cwd, cleanCwd),
+            root: cleanCwd,
+            groupId: primary.id,
+          });
+        }
+      }
+
+      for (const other of hostGroups.slice(1)) {
+        scopes.push({
+          id: `group:${other.id}`,
+          kind: "group",
+          label: store.groupTitle(other.id),
+          detail: "Group root",
+          root: other.cwd,
+          groupId: other.id,
+        });
+      }
+    }
+    return scopes;
+  };
+
+  const recentFilesForScope = (_hostId: string, scope: SearchDirectoryScope | undefined): RecentFileHit[] => {
+    const groupId = scope?.groupId;
+    if (!groupId) return [];
+    const view = store.files()[groupId];
+    if (!view || view.openTabs.length === 0) return [];
+    const ordered = view.selected && view.openTabs.includes(view.selected)
+      ? [view.selected, ...view.openTabs.filter((p) => p !== view.selected)]
+      : [...view.openTabs];
+    return ordered.slice(0, 8).map((path) => ({ path, groupId }));
+  };
+
+  const transportForHost = (hostId: string): SearchTransport | undefined => {
+    if (props.search) return props.search;
+    if (props.preview) return undefined;
+    if (!hostId || hostId === "local") return nativeSearch;
+    let cached = searchCache.get(hostId);
+    if (!cached) {
+      cached = createNativeSearch(hostId);
+      searchCache.set(hostId, cached);
+    }
+    return cached;
+  };
+
+  const previewForHost = (hostId: string): SearchPreviewTransport | undefined => {
+    let cached = previewCache.get(hostId);
+    if (cached) return cached;
+    let filesTransport = props.files;
+    if (filesTransport === nativeFileTransport && hostId && hostId !== "local") {
+      filesTransport = createNativeFileTransport(hostId);
+    }
+    if (!filesTransport) return undefined;
+    cached = createSearchPreviewTransport(filesTransport);
+    previewCache.set(hostId, cached);
+    return cached;
+  };
+
+  const outputForHost = (hostId: string): OutputTransport | undefined => {
+    if (props.preview) return undefined;
+    const cancelHostFn = (OutputSearch as unknown as { cancelHost?: (hid: string | null) => void }).cancelHost;
+    return {
+      query: (query) => {
+        const ids = sessionIdsForHost(hostId);
+        if (ids.length === 0) return Promise.resolve({ matches: [], partial: false });
+        return OutputSearch.query(ids, query);
+      },
+      cancel: () => {
+        if (typeof cancelHostFn === "function") cancelHostFn(hostId === "local" ? null : hostId);
+        else OutputSearch.cancel();
+      },
+      open: async (hit) => {
+        if (!store.tab(hit.sessionId)) throw new Error("This terminal is closed.");
+        await OutputSearch.reveal(hit.sessionId, hit.id);
+      },
+    };
+  };
+
+  const onOpenTerminal = (id: string) => {
+    if (!store.tab(id)) return;
+    store.select(id);
+    props.close?.();
+  };
+
+  const onOpenFile = (_hostId: string, scope: SearchDirectoryScope | undefined, path: string, line: number, column: number) => {
+    const groupId = scope?.groupId;
+    const group = groupId ? store.group(groupId) : undefined;
+    if (groupId && group) {
+      const prefix = scope?.root ? relativePrefix(group.cwd, scope.root) : "";
+      const rel = joinRelative(prefix, path);
+      if (revealInFiles(store, groupId, rel, line, column)) {
+        props.close?.();
+        return;
+      }
+    }
+    props.report("Could not open search result", "Select a group to open files in Editor.");
+  };
+
+  const onOpenDir = (_hostId: string, scope: SearchDirectoryScope | undefined, path: string) => {
+    const groupId = scope?.groupId;
+    const group = groupId ? store.group(groupId) : undefined;
+    if (groupId && group) {
+      const prefix = scope?.root ? relativePrefix(group.cwd, scope.root) : "";
+      const rel = joinRelative(prefix, path);
+      if (revealDirectoryInFiles(store, groupId, rel)) {
+        props.close?.();
+        return;
+      }
+    }
+    props.report("Could not reveal folder", "Select a group to reveal folders in Editor.");
+  };
+
+  const onConnectHost = (hostId: string) => {
+    void props.hostMonitor?.connectHostById(hostId);
+  };
+
+  return {
+    hosts,
+    initialHostId,
+    describeTerminal,
+    searchTerminalsForHost,
+    dirScopesForHost,
+    recentFilesForScope,
+    transportForHost,
+    previewForHost,
+    outputForHost,
+    onOpenTerminal,
+    onOpenFile,
+    onOpenDir,
+    onConnectHost,
+  };
+}
 
 export function WorkspaceSearch(props: {
   store: Workspace;
   preview: boolean;
   files?: SearchTransport;
+  filesTransport?: FilesTransport;
+  hostMonitor?: HostStatusMonitor;
   windowHeight: number;
   windowWidth: number;
   indicator: WorkingIndicatorKind;
   close: () => void;
   report: (title: string, message: string) => void;
 }) {
-  const store = props.store;
-  // Freeze scan order for this panel. OSC metadata updates do not restart a query.
-  const sessionIds = [...new Set([...store.recentTerminals(), ...store.tabs().map(tab => tab.id)])];
-  const hostLabelForId = (hostId?: string): string | undefined => {
-    if (!hostId || hostId === "local") return undefined;
-    return store.settings.hosts().find((host) => host.id === hostId)?.label ?? hostId;
-  };
-  const terminalHostId = (tabId: string, groupHostId?: string): string | undefined => {
-    const sep = tabId.indexOf("::");
-    if (sep > 0) return tabId.slice(0, sep);
-    return groupHostId && groupHostId !== "local" ? groupHostId : undefined;
-  };
-  const describeTerminal = (id: string): TerminalHit | undefined => {
-    const tab = store.tab(id);
-    if (!tab) return;
-    const groupObj = tab.groupId ? store.group(tab.groupId) : undefined;
-    return {
-      id, title: tab.title, group: store.groupTitle(tab.groupId), cwd: tab.liveCwd ?? tab.cwd,
-      host: hostLabelForId(terminalHostId(id, groupObj?.hostId)),
-      groupColor: tab.groupId ? groupObj?.color ?? "purple" : undefined,
-      status: tab.status, pinned: tab.pinned,
-    };
-  };
-  const terminals = (query: string) => {
-    const needle = query.trim().toLowerCase();
-    const hits = sessionIds.flatMap(id => describeTerminal(id) ?? []);
-    if (!needle) return hits.slice(0, 8);
-    return hits.filter(hit => [hit.title, hit.cwd, hit.group, hit.host ?? ""].some(field => field.toLowerCase().includes(needle)))
-      .sort((a, b) => Number(b.title.toLowerCase() === needle) - Number(a.title.toLowerCase() === needle))
-      .slice(0, 20);
-  };
-  const openTerminal = (id: string) => {
-    if (!store.tab(id)) return;
-    store.select(id);
+  const bindings = buildBindings({
+    store: props.store,
+    preview: props.preview,
+    search: props.files,
+    files: props.filesTransport,
+    hostMonitor: props.hostMonitor,
+    report: props.report,
+    close: props.close,
+  });
+
+  const handleOpenInTab = (handoff: SearchHandoffState, targetGroupId?: string) => {
+    const anchorKey = targetGroupId ?? props.store.workspaceKey();
     props.close();
+    props.store.openSearchTab(anchorKey, handoff);
   };
-  const output: OutputTransport | undefined = props.preview ? undefined : {
-    query: (query) => OutputSearch.query(sessionIds, query),
-    cancel: OutputSearch.cancel,
-    open: async (hit) => {
-      if (!store.tab(hit.sessionId)) throw new Error("This terminal is closed.");
-      await OutputSearch.reveal(hit.sessionId, hit.id);
-    },
-  };
-  const group = () => store.workspaceKey();
-  const groupHostId = () => store.group(group())?.hostId;
-  const searchTransport = () => {
-    if (props.files) return props.files;
-    if (props.preview) return undefined;
-    const hid = groupHostId();
-    return hid && hid !== "local" ? createNativeSearch(hid) : nativeSearch;
-  };
-  return <SearchPanel groupId={group()}
-    root={store.group(group())?.cwd ?? ""} groupTitle={store.groupTitle(group() || null)}
-    hostLabel={hostLabelForId(groupHostId())}
-    transport={searchTransport()}
-    output={output} describeTerminal={describeTerminal}
-    windowHeight={props.windowHeight} windowWidth={props.windowWidth}
-    searchTerminals={terminals} openTerminal={openTerminal} indicator={props.indicator}
-    close={props.close} openResult={(path, line, column) => {
-      if (!group() || !revealInFiles(store, group(), path, line, column)) {
-        props.report("Could not open search result", "Select a group to open files in Files.");
-        return;
-      }
-      props.close();
-    }} />;
+
+  return <SearchPanel
+    hosts={bindings.hosts()}
+    initialHostId={bindings.initialHostId()}
+    dirScopesForHost={bindings.dirScopesForHost}
+    recentFilesForScope={bindings.recentFilesForScope}
+    transportForHost={bindings.transportForHost}
+    previewForHost={bindings.previewForHost}
+    outputForHost={bindings.outputForHost}
+    searchTerminalsForHost={bindings.searchTerminalsForHost}
+    describeTerminal={bindings.describeTerminal}
+    windowHeight={props.windowHeight}
+    windowWidth={props.windowWidth}
+    indicator={props.indicator}
+    onConnectHost={bindings.onConnectHost}
+    openTerminal={bindings.onOpenTerminal}
+    onOpenFile={bindings.onOpenFile}
+    onOpenDir={bindings.onOpenDir}
+    onOpenInTab={handleOpenInTab}
+    close={props.close} />;
+}
+
+/** Tab-level Search workbench mounted inside the main workspace canvas. */
+export function WorkspaceSearchTab(props: {
+  store: Workspace;
+  groupKey: string;
+  preview: boolean;
+  search?: SearchTransport;
+  files?: FilesTransport;
+  hostMonitor?: HostStatusMonitor;
+  indicator: WorkingIndicatorKind;
+  report: (title: string, message: string) => void;
+}) {
+  const bindings = buildBindings({
+    store: props.store,
+    preview: props.preview,
+    search: props.search,
+    files: props.files,
+    hostMonitor: props.hostMonitor,
+    report: props.report,
+  });
+  const tabState = () => props.store.searchTabs()[props.groupKey];
+
+  return <SearchWorkspace
+    mode="tab"
+    hosts={bindings.hosts()}
+    initialHostId={tabState()?.handoff?.hostId ?? bindings.initialHostId()}
+    initialState={tabState()?.handoff ?? null}
+    dirScopesForHost={bindings.dirScopesForHost}
+    recentFilesForScope={bindings.recentFilesForScope}
+    transportForHost={bindings.transportForHost}
+    previewForHost={bindings.previewForHost}
+    outputForHost={bindings.outputForHost}
+    searchTerminals={bindings.searchTerminalsForHost}
+    describeTerminal={bindings.describeTerminal}
+    indicator={props.indicator}
+    onConnectHost={bindings.onConnectHost}
+    onOpenTerminal={bindings.onOpenTerminal}
+    onOpenFile={bindings.onOpenFile}
+    onOpenDir={bindings.onOpenDir}
+    onStateChange={(handoff) => props.store.updateSearchTab(props.groupKey, handoff)}
+    onClose={() => props.store.closeSearchTab(props.groupKey)} />;
 }
