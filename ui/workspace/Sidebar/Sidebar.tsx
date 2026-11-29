@@ -1,5 +1,6 @@
 import { computed, effect, keymap, Scroll, Text, token, View, type Signal } from "nsh";
 import { Button } from "nsh/base";
+import { splitHostKey } from "../../hosts";
 import { createScrollTooltipHandler, dismissTooltipsOnScroll, Hint, IconButton } from "../../shared/controls";
 import { pathBasename } from "../../shared/format";
 import { Icon } from "../../shared/icons";
@@ -126,17 +127,17 @@ export function Sidebar(props: {
           <View class="group relative my-0.5 h-(--height-tab) flex-row items-center rounded-(--radius-tab) hover:bg-tab-hover"
             classList={{ "mx-1": props.expanded(), "w-(--height-tab) self-center": !props.expanded(), "bg-tab-selected hover:bg-tab-selected": store.editorShowing() }}>
             <Button testID="standalone-editor-tab" role="tab" selected={store.editorShowing()}
-              accessibilityLabel={`Editor ${pathBasename(store.standaloneEditor().activePath ?? "")}`}
+              accessibilityLabel={`Editor ${pathBasename(splitHostKey(store.standaloneEditor().activePath ?? "").raw)}`}
               onPress={store.showEditor}
               tooltip={<Hint>{store.standaloneEditor().openTabs.length > 1
                 ? `Editor · ${store.standaloneEditor().openTabs.length} open files`
-                : `Editor · ${store.standaloneEditor().activePath ?? ""}`}</Hint>}
+                : `Editor · ${splitHostKey(store.standaloneEditor().activePath ?? "").raw}`}</Hint>}
               class="h-full min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
               style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 7 : 0 }}>
               <Icon name="file" size={token("size-sidebar-icon")} color={token(store.editorShowing() ? "icon-active" : "icon")} />
               <If when={props.expanded()}>
                 <Text class="min-w-0 flex-1 text-(length:--text-body) text-sidebar-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
-                  {pathBasename(store.standaloneEditor().activePath ?? "")}
+                  {pathBasename(splitHostKey(store.standaloneEditor().activePath ?? "").raw)}
                 </Text>
                 <If when={store.standaloneEditor().openTabs.length > 1}>
                   <Text testID="standalone-editor-count" class="shrink-0 rounded-(--radius-control) bg-muted px-1 text-(length:--text-caption) text-muted-foreground tabular-nums">

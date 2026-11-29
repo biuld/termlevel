@@ -103,7 +103,7 @@ export function createViewActions(deps: {
     return opened;
   }
 
-  function openEditorFile(path: string, line?: number, column?: number): boolean {
+  function openEditorFile(path: string, line?: number, column?: number, hostId?: string): boolean {
     if (!path) return false;
     let opened = false;
     leaveActiveEditor({ kind: "standalone" }, () => {
@@ -111,7 +111,7 @@ export function createViewActions(deps: {
         const key = workspaceKey();
         if (key) fileViews.hide(key);
         searchTabs.hide("");
-        if (!standalone.openFile(path, line, column)) return;
+        if (!standalone.openFile(path, line, column, hostId)) return;
         opened = true;
         workspaceKey.set("");
       });

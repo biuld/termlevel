@@ -1,4 +1,11 @@
 import { cleanup, Clipboard, computed, effect, View } from "nsh";
+import {
+  createHostTransportRegistry,
+  hostCapabilities,
+  qualifyHostKey,
+  splitHostKey,
+  type HostTransportRegistry,
+} from "../hosts";
 import { IconButton } from "../shared/controls";
 import { errorMessage } from "../shared/format";
 import type { AsyncWatchHandle } from "../shared/watch";
@@ -15,15 +22,28 @@ import {
   LeaveDialog,
 } from "./editor";
 
-/** Folder-less multi-tab editor for terminal links, out-of-group files, and file picker opens. */
+/** Folder-less multi-tab editor for terminal links, out-of-group files, and file picker opens across hosts. */
 export function StandaloneEditor(props: {
   workspace: Workspace;
   files: FilesTransport;
+  transports?: HostTransportRegistry;
+  hostLabel?: (hostId: string) => string | undefined;
   notify: (level: "info" | "error", title: string, body: string) => void;
 }) {
   const store = props.workspace;
+  const transports = props.transports ?? createHostTransportRegistry({ files: props.files });
   const openTabs = () => store.standaloneEditor().openTabs;
   const activePath = () => store.standaloneEditor().activePath;
+
+  const transportFor = (key: string): FilesTransport => {
+    const { hostId } = splitHostKey(key);
+    return transports.filesFor(hostId) ?? props.files;
+  };
+
+  const resolveHostLabel = (hostId: string): string | undefined =>
+    props.hostLabel?.(hostId)
+    ?? store.settings.hosts().find((host) => host.id === hostId)?.label
+    ?? hostId;
 
   const buffers = createBufferStore({
     scopeKey: () => "standalone",
@@ -35,33 +55,61 @@ export function StandaloneEditor(props: {
     initialPreviewMode: (path) => store.standalonePreviewModes()[path],
     onPreviewModeChange: store.setStandalonePreviewMode,
     io: () => ({
-      read: (path) => {
-        if (!props.files.readAbsolute) return Promise.reject(new Error("Standalone editing is unavailable."));
-        return props.files.readAbsolute(path);
+      read: (key) => {
+        const { raw } = splitHostKey(key);
+        const transport = transportFor(key);
+        if (!transport.readAbsolute) return Promise.reject(new Error("Standalone editing is unavailable."));
+        return transport.readAbsolute(raw);
       },
-      save: (path, text, modifiedMs, bytes) => {
-        if (!props.files.saveAbsolute) return Promise.reject(new Error("Standalone editing is unavailable."));
-        return props.files.saveAbsolute(path, text, modifiedMs, bytes);
+      save: (key, text, modifiedMs, bytes) => {
+        const { raw } = splitHostKey(key);
+        const transport = transportFor(key);
+        if (!transport.saveAbsolute) return Promise.reject(new Error("Standalone editing is unavailable."));
+        return transport.saveAbsolute(raw, text, modifiedMs, bytes);
       },
-      previewUrl: props.files.previewUrlAbsolute
-        ? (path) => props.files.previewUrlAbsolute!(path)
-        : undefined,
+      previewUrl: (key) => {
+        const { raw } = splitHostKey(key);
+        const transport = transportFor(key);
+        if (!transport.previewUrlAbsolute) return Promise.reject(new Error("Preview is unavailable."));
+        return transport.previewUrlAbsolute(raw);
+      },
     }),
   });
 
-  let fileWatch: AsyncWatchHandle | null = null;
+  // Maintain one open-file watch stream per active host represented in openTabs.
+  const watches = new Map<string, AsyncWatchHandle>();
+  const activeHosts = computed(() => {
+    const hosts = new Set<string>();
+    for (const key of openTabs()) hosts.add(splitHostKey(key).hostId);
+    return [...hosts].sort();
+  });
   effect(() => {
-    const handle = startOpenFileWatch({
-      transport: props.files,
-      root: () => "",
-      paths: openTabs,
-      onChanged: buffers.invalidatePaths,
-    });
-    fileWatch = handle;
-    cleanup(() => {
-      if (fileWatch === handle) fileWatch = null;
-      handle.stop();
-    });
+    const hosts = activeHosts();
+    const keep = new Set(hosts);
+    for (const [hostId, handle] of [...watches.entries()]) {
+      if (!keep.has(hostId)) {
+        handle.stop();
+        watches.delete(hostId);
+      }
+    }
+    for (const hostId of hosts) {
+      if (watches.has(hostId)) continue;
+      const transport = transports.filesFor(hostId) ?? props.files;
+      const handle = startOpenFileWatch({
+        transport,
+        root: () => "",
+        paths: () => openTabs()
+          .map(splitHostKey)
+          .filter((item) => item.hostId === hostId)
+          .map((item) => item.raw),
+        onChanged: (rawPaths) => buffers.invalidatePaths(rawPaths.map((p) => qualifyHostKey(hostId, p))),
+      });
+      watches.set(hostId, handle);
+    }
+  });
+  cleanup(() => {
+    for (const handle of watches.values()) handle.stop();
+    watches.clear();
   });
 
   const activeEntry = computed(() => buffers.entry(activePath()));
@@ -94,7 +142,7 @@ export function StandaloneEditor(props: {
       else store.closeEditor();
     },
     refresh: () => {
-      fileWatch?.ensureAlive();
+      for (const handle of watches.values()) handle.ensureAlive();
       buffers.invalidateAll();
     },
   });
@@ -118,6 +166,8 @@ export function StandaloneEditor(props: {
     });
   };
 
+  const canUseLocalAction = (key: string) => hostCapabilities(splitHostKey(key).hostId).canRevealInFinder;
+
   return <View testID="standalone-editor-panel" class="h-full min-h-0 flex-col">
     <EditorDock
       scopeKey={() => STANDALONE_EDITOR_SCOPE}
@@ -132,6 +182,7 @@ export function StandaloneEditor(props: {
       testPrefix="standalone"
       editorTestID="standalone-editor"
       emptyText="No file open."
+      hostLabel={resolveHostLabel}
       trailingActions={() => <>
         <If when={!!props.files.pickFile}>
           <IconButton icon="plus" label="Open file…" testID="standalone-open-file" onPress={pickAdditionalFile} />
@@ -144,17 +195,32 @@ export function StandaloneEditor(props: {
       onRequestCloseTab={guard.requestCloseTab}
       onRequestCloseTabs={guard.requestCloseTabs}
       onOpenWithDefaultApp={props.files.openWithDefaultAppAbsolute
-        ? (path) => { void run("Could not open file", () => props.files.openWithDefaultAppAbsolute!(path)); }
+        ? (key) => {
+          const { raw } = splitHostKey(key);
+          const transport = transportFor(key);
+          if (!canUseLocalAction(key) || !transport.openWithDefaultAppAbsolute) return;
+          void run("Could not open file", () => transport.openWithDefaultAppAbsolute!(raw));
+        }
         : undefined}
+      canOpenWithDefaultApp={(key) => canUseLocalAction(key) && !!transportFor(key).openWithDefaultAppAbsolute}
       onRevealInFinder={props.files.revealAbsolute
-        ? (path) => { void run("Could not reveal file", () => props.files.revealAbsolute!(path)); }
+        ? (key) => {
+          const { raw } = splitHostKey(key);
+          const transport = transportFor(key);
+          if (!canUseLocalAction(key) || !transport.revealAbsolute) return;
+          void run("Could not reveal file", () => transport.revealAbsolute!(raw));
+        }
         : undefined}
-      onCopyPath={(path) => { void run("Could not copy path", async () => { await Clipboard.writeText(path); }); }}
+      canRevealInFinder={(key) => canUseLocalAction(key) && !!transportFor(key).revealAbsolute}
+      onCopyPath={(key) => {
+        const { raw } = splitHostKey(key);
+        void run("Could not copy path", async () => { await Clipboard.writeText(raw); });
+      }}
       getPreviewScroll={(path) => store.session.previewScrollFor(STANDALONE_EDITOR_SCOPE, path)}
       onPreviewScrollChange={(path, y) => store.session.setPreviewScroll(STANDALONE_EDITOR_SCOPE, path, y)}
       getEditorScroll={(path) => store.session.editorScrollFor(STANDALONE_EDITOR_SCOPE, path)}
       onEditorScrollChange={(path, offset) => store.session.setEditorScroll(STANDALONE_EDITOR_SCOPE, path, offset)} />
-    <EditorStatusBar path={activePath} entry={activeEntry} testID="standalone-statusbar" />
+    <EditorStatusBar path={activePath} entry={activeEntry} hostLabel={resolveHostLabel} testID="standalone-statusbar" />
     <LeaveDialog open={guard.confirmDiscard} pending={guard.pending}
       dirtyCount={() => buffers.dirtyPaths().length} testPrefix="standalone"
       onKeepEditing={guard.keepEditing} onDiscard={guard.discardAndContinue}

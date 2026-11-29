@@ -1,4 +1,5 @@
 import { signal, type Signal } from "nsh";
+import { qualifyHostKey, splitHostKey } from "../../hosts";
 import { STANDALONE_EDITOR_SCOPE, type SessionStore } from "../../state/session";
 import { addCappedTab } from "./files";
 
@@ -62,18 +63,19 @@ export function createStandaloneEditor(session: SessionStore) {
     dirtyPaths,
     leave,
     reveal,
-    openFile(path: string, line?: number, column?: number): boolean {
+    openFile(path: string, line?: number, column?: number, hostId?: string): boolean {
       if (!path) return false;
+      const key = hostId !== undefined ? qualifyHostKey(hostId, splitHostKey(path).raw) : path;
       const current = state();
-      const openTabs = addCappedTab(current.openTabs, path, dirtyPaths(), MAX_STANDALONE_TABS);
+      const openTabs = addCappedTab(current.openTabs, key, dirtyPaths(), MAX_STANDALONE_TABS);
       state.set({
         open: true,
         showing: true,
         openTabs,
-        activePath: path,
+        activePath: key,
       });
       prunePreviewModes(openTabs);
-      reveal.set({ path, line, column, nonce: ++revealNonce });
+      reveal.set({ path: key, line, column, nonce: ++revealNonce });
       return true;
     },
     selectTab(path: string) {

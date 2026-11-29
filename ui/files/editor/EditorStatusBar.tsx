@@ -1,4 +1,5 @@
 import { computed, Text, token, View } from "nsh";
+import { isRemoteHost, splitHostKey } from "../../hosts";
 import { monoFont } from "../../shared/fonts";
 import { gitScopeLabel, gitStatusColor } from "../../shared/format";
 import { Type } from "../../shared/type";
@@ -19,10 +20,18 @@ export function EditorStatusBar(props: {
   entry: () => BufferEntry | undefined;
   git?: () => PathGit | undefined;
   custom?: () => CustomStatusInfo | null;
+  hostLabel?: (hostId: string) => string | undefined;
   testID?: string;
 }) {
   const custom = computed(() => props.custom?.() ?? null);
   const path = () => props.path();
+  const parsed = computed(() => {
+    const value = path();
+    if (!value) return null;
+    const { hostId, raw } = splitHostKey(value);
+    const host = isRemoteHost(hostId) ? (props.hostLabel?.(hostId) ?? hostId) : undefined;
+    return { raw, host };
+  });
   const entry = () => props.entry();
   const git = () => props.git?.();
   const language = computed(() => languageLabel(path()));
@@ -56,9 +65,12 @@ export function EditorStatusBar(props: {
     </If>
     <If when={!custom()}>
       <View class="min-w-0 flex-1 flex-row items-center gap-2">
+        <If when={!!parsed()?.host}>
+          <Type testID="editor-status-host" role="caption" tone="foreground" lines={1}>{parsed()!.host!}</Type>
+        </If>
         <Type testID="editor-status-path" role="caption" family="mono" tone="muted-foreground"
           class="min-w-0 shrink" lines={1} overflow="ellipsis-middle">
-          {path() ?? "No file open"}
+          {parsed()?.raw ?? "No file open"}
         </Type>
         <If when={!!git()}>
           <Text testID="files-git-status" style={{

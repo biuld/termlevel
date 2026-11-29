@@ -1,4 +1,5 @@
 import type { FileLink } from "termlevel/native";
+import { normalizeHostId, resolveTabHostId } from "../hosts";
 import type { Workspace } from "../workspace/state";
 import type { FilesTransport } from "./types";
 
@@ -28,27 +29,33 @@ export function revealDirectoryInFiles(
 }
 
 /**
- * Open a terminal file link in Termlevel's editor: inside the group's Files
- * view when the path lives under the group directory, or in the standalone
- * folder-less editor for any other path or ungrouped session.
+ * Open a terminal file or directory link in Termlevel's editor: inside the
+ * group's Files view when the path lives under the group directory, or in the
+ * host-aware standalone folder-less editor for files outside the group or in
+ * ungrouped sessions.
  */
 export async function openFileAt(
   store: Workspace,
   files: FilesTransport | undefined,
   sessionId: string,
   link: FileLink,
+  explicitHostId?: string,
 ): Promise<boolean> {
   if (!files) return false;
   const groupId = store.tab(sessionId)?.groupId ?? store.workspaceKey();
   const group = groupId ? store.group(groupId) : undefined;
+  const hostId = normalizeHostId(explicitHostId ?? resolveTabHostId(sessionId, group));
   if (groupId && group && files.relative) {
     try {
       const relative = await files.relative(group.cwd, link.path);
+      if (link.directory) {
+        return store.revealDirectoryInGroup(groupId, relative);
+      }
       return store.revealFileInGroup(groupId, relative, link.line ?? undefined, link.column ?? undefined);
     } catch {
-      // Fall through to the folder-less standalone editor.
+      // Fall through for out-of-group targets.
     }
   }
-  if (!files.readAbsolute) return false;
-  return store.openEditorFile(link.path, link.line ?? undefined, link.column ?? undefined);
+  if (link.directory || !files.readAbsolute) return false;
+  return store.openEditorFile(link.path, link.line ?? undefined, link.column ?? undefined, hostId);
 }

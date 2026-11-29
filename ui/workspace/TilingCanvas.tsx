@@ -192,7 +192,7 @@ export function TilingCanvas(props: {
           <IconButton icon="more" label="Terminal actions" testID={focused() ? "terminal-actions" : `terminal-actions-${id}`} onPress={() => menu(id)} />
         </View>
       </View>
-      <View class="relative min-h-0 flex-1"><TerminalSurface id={id} workspace={store} preview={props.preview} hostMonitor={props.hostMonitor} openFileInFiles={(link) => openFileAt(store, filesForLink(), id, link)} notify={props.notify} previewSurface={props.previewSurface} finding={props.finding} findQuery={props.findQuery} /></View>
+      <View class="relative min-h-0 flex-1"><TerminalSurface id={id} workspace={store} preview={props.preview} hostMonitor={props.hostMonitor} openFileInFiles={(link) => openFileAt(store, filesForLink(), id, link, hostId())} notify={props.notify} previewSurface={props.previewSurface} finding={props.finding} findQuery={props.findQuery} /></View>
       <If when={focused() && store.paneList().length > 1}>
         <View testID="focused-pane-ring" class="absolute inset-0 rounded-(--radius-panel) border border-ring" style={{ pointerEvents: "none" }} />
       </If>
@@ -281,7 +281,9 @@ export function TilingCanvas(props: {
     <If when={store.editorShowing()}>
       <View testID="editor-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
         <If when={props.files}>{(files) =>
-          <StandaloneEditor workspace={store} files={files()} notify={props.notify} />
+          <StandaloneEditor workspace={store} files={files()} transports={transports}
+            hostLabel={(hid) => props.hostMonitor?.rowById(hid)?.label ?? store.settings.hosts().find((h) => h.id === hid)?.label ?? hid}
+            notify={props.notify} />
         }</If>
         <If when={!props.files}><View class="flex-1 items-center justify-center"><Type role="body" tone="muted-foreground">Editor is unavailable in preview.</Type></View></If>
       </View>

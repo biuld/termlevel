@@ -6,6 +6,7 @@ import { nativeFileTransport } from "../files/native-files";
 import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
 import { nativeGit } from "../git/native-git";
+import { splitHostKey } from "../hosts";
 import { createNotificationCenter } from "../notifications/notifications";
 import type { SearchTransport } from "../search/types";
 import type { SettingsPage } from "../settings/SettingsDialog";
@@ -262,7 +263,7 @@ export function WorkspaceApp(props: {
     title: "Termlevel", titleBar: { style: "hidden", height: token("height-titlebar") },
     minSize: { width: 640, height: 420 },
   });
-  const editorTitle = () => pathBasename(store.standaloneEditor().activePath ?? "") || "Editor";
+  const editorTitle = () => pathBasename(splitHostKey(store.standaloneEditor().activePath ?? "").raw) || "Editor";
   effect(() => win.set({
     title: store.searchShowing()
       ? `Search — ${titleGroup()} — Termlevel`

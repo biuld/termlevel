@@ -1,6 +1,7 @@
 import { computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type ViewRef } from "nsh";
 import { DockArea, type DockAreaLayout, type DockTab } from "nsh/base";
 import { Menu } from "nsh/desktop";
+import { isRemoteHost, qualifyHostKey, splitHostKey } from "../../hosts";
 import { Action, Hint, IconButton, splitHandleClass } from "../../shared/controls";
 import { slugifyId } from "../../shared/format";
 import { Icon, type IconName } from "../../shared/icons";
@@ -53,8 +54,11 @@ export interface EditorDockProps {
   onRequestCloseTabs?: (ids: string[]) => void;
   onRequestCloseOthers?: (keepId: string) => void;
   onOpenWithDefaultApp?: (path: string) => void;
+  canOpenWithDefaultApp?: (path: string) => boolean;
   onRevealInFiles?: (path: string) => void;
   onRevealInFinder?: (path: string) => void;
+  canRevealInFinder?: (path: string) => boolean;
+  hostLabel?: (hostId: string) => string | undefined;
   onCopyPath?: (path: string) => void;
   getPreviewScroll?: (path: string) => number;
   onPreviewScrollChange?: (path: string, y: number) => void;
@@ -64,7 +68,8 @@ export interface EditorDockProps {
 
 function canTogglePreview(path: string, entry: BufferEntry | undefined): boolean {
   if (!entry || entry.readOnly()) return false;
-  return ["markdown", "html", "mermaid"].includes(previewKind(path)) || path.toLowerCase().endsWith(".svg");
+  const raw = splitHostKey(path).raw;
+  return ["markdown", "html", "mermaid"].includes(previewKind(raw)) || raw.toLowerCase().endsWith(".svg");
 }
 
 function TabCloseMark(props: { dirty: boolean; pinned: boolean; active: boolean; slug: string }) {
@@ -94,7 +99,7 @@ export function EditorDock(props: EditorDockProps) {
     props.onLayoutPersist?.(next);
   };
 
-  const fileLabels = computed(() => tabDisplayNames(props.openTabs().filter((id) => !isVirtualTab(id))));
+  const fileLabels = computed(() => tabDisplayNames(props.openTabs().filter((id) => !isVirtualTab(id)), props.hostLabel));
   const multiGroup = computed(() => groupsOf(layout().center).filter((g) => g.panels.length > 0).length > 1);
   const topRight = computed(() => topRightGroup(layout().center));
 
@@ -185,8 +190,12 @@ export function EditorDock(props: EditorDockProps) {
       ...(!virtual ? [
         { type: "separator" as const },
         ...(props.onRevealInFiles ? [{ label: "Reveal in Files", onSelect: () => props.onRevealInFiles!(id) }] : []),
-        ...(props.onRevealInFinder ? [{ label: "Reveal in Finder", onSelect: () => props.onRevealInFinder!(id) }] : []),
-        ...(props.onOpenWithDefaultApp ? [{ label: "Open with default app", onSelect: () => props.onOpenWithDefaultApp!(id) }] : []),
+        ...(props.onRevealInFinder && (props.canRevealInFinder?.(id) ?? true)
+          ? [{ label: "Reveal in Finder", onSelect: () => props.onRevealInFinder!(id) }]
+          : []),
+        ...(props.onOpenWithDefaultApp && (props.canOpenWithDefaultApp?.(id) ?? true)
+          ? [{ label: "Open with default app", onSelect: () => props.onOpenWithDefaultApp!(id) }]
+          : []),
         ...(props.onCopyPath ? [{ label: "Copy path", onSelect: () => props.onCopyPath!(id) }] : []),
         { label: "Reload from disk", disabled: !!entry?.dirty(), onSelect: () => props.buffers.reload(id) },
       ] : []),
@@ -203,8 +212,10 @@ export function EditorDock(props: EditorDockProps) {
     });
     const info = computed<CustomTabInfo>(() => {
       if (virtual) return props.customTab?.describe(id) ?? { title: "Tab" };
-      const label = fileLabels().get(id) ?? { title: id };
-      return { title: label.title, detail: label.detail, tooltip: id, filePath: id };
+      const { hostId, raw } = splitHostKey(id);
+      const label = fileLabels().get(id) ?? { title: raw };
+      const tooltip = isRemoteHost(hostId) ? `${props.hostLabel?.(hostId) ?? hostId}: ${raw}` : raw;
+      return { title: label.title, detail: label.detail, tooltip, filePath: raw };
     });
     const isActive = computed(() => props.activePath() === id);
     const isPinned = computed(() => pinnedSet().has(id));
@@ -317,9 +328,11 @@ export function EditorDock(props: EditorDockProps) {
         {props.customTab?.renderPanel(id)}
       </View>;
     }
+    const { hostId: tabHostId, raw: rawPath } = splitHostKey(id);
     const slug = slugifyId(id);
     const entry = computed(() => props.buffers.entry(id));
     const isActive = () => props.activePath() === id;
+    const allowOpenWith = () => !!props.onOpenWithDefaultApp && (props.canOpenWithDefaultApp?.(id) ?? true);
     const openExternal = () => props.onOpenWithDefaultApp?.(id);
     const paneWidth = signal(0);
     effect(() => { entry()?.ensureLoaded(); });
@@ -337,29 +350,33 @@ export function EditorDock(props: EditorDockProps) {
       <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !!entry()!.fileNote()}>
         <View class="flex-1 items-center justify-center gap-2 px-6">
           <Type role="body" tone="muted-foreground" class="text-center">
-            {!props.onOpenWithDefaultApp && entry()!.fileNote() === "This file is binary. Open it with the default app."
+            {!allowOpenWith() && entry()!.fileNote() === "This file is binary. Open it with the default app."
               ? "This binary file cannot be edited on a remote host."
               : entry()!.fileNote()}
           </Type>
-          <If when={!!props.onOpenWithDefaultApp}>
+          <If when={allowOpenWith()}>
             <Action testID={isActive() ? `${props.testPrefix}-open-with` : `${props.testPrefix}-open-with-${slug}`}
               onPress={openExternal}>Open with default app</Action>
           </If>
         </View>
       </If>
       <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && entry()!.previewMode()}>
-        <FilePreview kind={previewKind(id)}
-          filePath={id}
+        <FilePreview kind={previewKind(rawPath)}
+          filePath={rawPath}
           active={isActive()}
-          url={id.toLowerCase().endsWith(".svg") && !entry()!.readOnly() && (entry()!.dirty() || !entry()!.previewUrl() || entry()!.diskVersion() > 1)
+          url={rawPath.toLowerCase().endsWith(".svg") && !entry()!.readOnly() && (entry()!.dirty() || !entry()!.previewUrl() || entry()!.diskVersion() > 1)
             ? `data:image/svg+xml,${encodeURIComponent(entry()!.text())}`
             : entry()!.previewUrl()}
           text={entry()!.text()}
           getScrollY={props.getPreviewScroll ? () => props.getPreviewScroll!(id) : undefined}
           onScrollChange={props.onPreviewScrollChange ? (y) => props.onPreviewScrollChange!(id, y) : undefined}
-          resolvePreviewUrl={props.buffers.resolvePreviewUrl}
-          onOpenTab={props.onOpenTab}
-          openWith={props.onOpenWithDefaultApp ? openExternal : undefined} />
+          resolvePreviewUrl={props.buffers.resolvePreviewUrl
+            ? (target) => props.buffers.resolvePreviewUrl!(qualifyHostKey(tabHostId, target))
+            : undefined}
+          onOpenTab={props.onOpenTab
+            ? (target) => props.onOpenTab!(qualifyHostKey(tabHostId, target))
+            : undefined}
+          openWith={allowOpenWith() ? openExternal : undefined} />
       </If>
       <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
         <MountedEditor id={id} entry={entry()!}
@@ -418,7 +435,7 @@ export function EditorDock(props: EditorDockProps) {
           const title = virtual
             ? custom?.title ?? "Tab"
             : fileLabels().get(tab.panel)?.title ?? tab.panel;
-          const filePath = virtual ? custom?.filePath : tab.panel;
+          const filePath = virtual ? custom?.filePath : splitHostKey(tab.panel).raw;
           return <View class="h-(--height-toolbar) flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-popover px-3 opacity-90">
             <If when={!!filePath}>
               <MaterialFileIcon path={filePath!} size={14} />

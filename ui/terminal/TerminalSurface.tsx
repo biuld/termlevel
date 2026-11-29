@@ -110,11 +110,12 @@ export function TerminalSurface(props: {
   const openFileLink = async (link: FileLink) => {
     if (!caps().canOpenLocalEditor) {
       if (link.directory) {
-        props.notify?.("info", "Remote folder", "Local Finder is unavailable for remote SSH hosts.");
+        if (await props.openFileInFiles?.(link)) return;
+        props.notify?.("info", "Remote folder", "This folder is outside the active group and local Finder is unavailable for remote SSH hosts.");
         return;
       }
       if (await props.openFileInFiles?.(link)) return;
-      props.notify?.("error", "Could not open remote file", "The file is outside this group or could not be opened in Editor.");
+      props.notify?.("error", "Could not open remote file", "The file could not be opened in Editor.");
       return;
     }
     if (link.directory) {

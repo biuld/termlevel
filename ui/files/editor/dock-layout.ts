@@ -1,4 +1,5 @@
 import type { DockAreaLayout, DockNode } from "nsh/base";
+import { isRemoteHost, splitHostKey } from "../../hosts";
 import { pathBasename, pathDirname } from "../../shared/format";
 
 export type DockTabsNode = Extract<DockNode, { type: "tabs" }>;
@@ -214,25 +215,33 @@ export function topRightGroup(node: DockNode): DockTabsNode | undefined {
   return undefined;
 }
 
-/** Labels for open tabs, adding minimal parent folder context when basenames collide. */
-export function tabDisplayNames(paths: readonly string[]): Map<string, { title: string; detail?: string }> {
+/** Labels for open tabs, adding minimal parent folder or host context when basenames collide. */
+export function tabDisplayNames(
+  paths: readonly string[],
+  hostLabel?: (hostId: string) => string | undefined,
+): Map<string, { title: string; detail?: string }> {
   const byBase = new Map<string, string[]>();
   for (const path of paths) {
-    const base = pathBasename(path, path);
+    const raw = splitHostKey(path).raw;
+    const base = pathBasename(raw, raw);
     const list = byBase.get(base);
     if (list) list.push(path);
     else byBase.set(base, [path]);
   }
   const labels = new Map<string, { title: string; detail?: string }>();
   for (const path of paths) {
-    const title = pathBasename(path, path);
+    const { hostId, raw } = splitHostKey(path);
+    const title = pathBasename(raw, raw);
+    const remoteTag = isRemoteHost(hostId) ? (hostLabel?.(hostId) ?? hostId) : undefined;
     const siblings = byBase.get(title) ?? [];
     if (siblings.length <= 1) {
-      labels.set(path, { title });
+      labels.set(path, remoteTag ? { title, detail: remoteTag } : { title });
     } else {
-      const parent = pathDirname(path);
+      const parent = pathDirname(raw);
       const tail = parent ? pathBasename(parent, parent) : "";
-      labels.set(path, { title, detail: tail || parent || undefined });
+      const folder = tail || parent || "";
+      const detail = remoteTag && folder ? `${remoteTag} · ${folder}` : remoteTag || folder || undefined;
+      labels.set(path, { title, detail });
     }
   }
   return labels;
@@ -251,7 +260,7 @@ const LANGUAGES: Record<string, string> = {
 /** Human-readable language label for the editor status bar. */
 export function languageLabel(path: string | null): string {
   if (!path) return "";
-  const base = pathBasename(path).toLowerCase();
+  const base = pathBasename(splitHostKey(path).raw).toLowerCase();
   if (base === "dockerfile") return "Dockerfile";
   if (base === "makefile") return "Makefile";
   const dot = base.lastIndexOf(".");

@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { FileLink } from "termlevel/native";
+import { languageLabel, tabDisplayNames } from "../../ui/files/editor/dock-layout";
 import { openFileAt, revealInFiles } from "../../ui/files/open-at";
 import type { FilesTransport } from "../../ui/files/types";
 import { createWorkspace } from "../../ui/workspace/state";
@@ -102,4 +103,58 @@ test("a search result reveals a relative path without a transport", () => {
   expect(reveal?.line).toBe(7);
   expect(reveal?.column).toBe(2);
   expect(revealInFiles(store, "", "src/main.ts")).toBe(false);
+});
+
+test("remote file links open in group Files when inside, or in host-qualified StandaloneEditor when outside", async () => {
+  const store = createWorkspace();
+  const groupId = store.addGroup("/srv/app", "prod-ssh");
+  const sessionId = store.addTab(groupId, true, "/srv/app");
+  const remoteRelative = async (_root: string, absolute: string) => {
+    if (!absolute.startsWith("/srv/app/")) throw new Error("outside");
+    return absolute.slice("/srv/app/".length);
+  };
+
+  // In-group remote file reveals in group Files.
+  expect(await openFileAt(store, transport(remoteRelative, true), sessionId, fileLink("/srv/app/src/index.ts"), "prod-ssh")).toBe(true);
+  expect(store.files()[groupId].showing).toBe(true);
+  expect(store.files()[groupId].selected).toBe("src/index.ts");
+
+  // In-group remote directory reveals and expands in group Files tree.
+  expect(await openFileAt(
+    store,
+    transport(remoteRelative, true),
+    sessionId,
+    { path: "/srv/app/src/routes", line: null, column: null, directory: true, action: "open" },
+    "prod-ssh",
+  )).toBe(true);
+  expect(store.files()[groupId].expanded).toContain("src");
+  expect(store.files()[groupId].expanded).toContain("src/routes");
+
+  // Out-of-group remote file opens in StandaloneEditor with a host-qualified tab key.
+  expect(await openFileAt(store, transport(remoteRelative, true), sessionId, fileLink("/etc/nginx/nginx.conf"), "prod-ssh")).toBe(true);
+  expect(store.editorShowing()).toBe(true);
+  expect(store.standaloneEditor().activePath).toBe("prod-ssh::/etc/nginx/nginx.conf");
+  expect(store.standaloneEditor().openTabs).toEqual(["prod-ssh::/etc/nginx/nginx.conf"]);
+  expect(store.standaloneRevealState()?.path).toBe("prod-ssh::/etc/nginx/nginx.conf");
+
+  // Out-of-group remote directory returns false instead of opening an editor tab.
+  expect(await openFileAt(
+    store,
+    transport(remoteRelative, true),
+    sessionId,
+    { path: "/etc/nginx", line: null, column: null, directory: true, action: "open" },
+    "prod-ssh",
+  )).toBe(false);
+});
+
+test("dock display names and language labels handle host-qualified standalone keys cleanly", () => {
+  expect(languageLabel("prod-ssh::/home/dev/main.rs")).toBe("Rust");
+  expect(languageLabel("prod-ssh::/home/dev/Dockerfile")).toBe("Dockerfile");
+  const labels = tabDisplayNames(
+    ["/tmp/main.rs", "prod-ssh::/home/dev/main.rs", "prod-ssh::/etc/hosts"],
+    (hid) => (hid === "prod-ssh" ? "Prod" : hid),
+  );
+  expect(labels.get("/tmp/main.rs")).toEqual({ title: "main.rs", detail: "tmp" });
+  expect(labels.get("prod-ssh::/home/dev/main.rs")).toEqual({ title: "main.rs", detail: "Prod · dev" });
+  expect(labels.get("prod-ssh::/etc/hosts")).toEqual({ title: "hosts", detail: "Prod" });
 });
