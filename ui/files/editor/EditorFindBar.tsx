@@ -4,6 +4,10 @@ import { Action, IconButton } from "../../shared/controls";
 import { FloatingFindBar } from "../../shared/FindBar";
 import { interfaceFont, monoFont } from "../../shared/fonts";
 
+export interface PreviewFindTarget {
+  step(delta: 1 | -1): void;
+}
+
 export interface EditorFindState {
   open: Signal<boolean>;
   focusNonce: Signal<number>;
@@ -89,22 +93,26 @@ const editorFindTestIDs = {
   close: "editor-find-close",
 };
 
-/** Floating Find & Replace overlay scoped to the active editable pane. */
+/** Floating Find & Replace overlay scoped to the active editor or searchable document preview pane. */
 export function EditorFindBar(props: {
   state: EditorFindState;
   editor: () => EditorRef | null;
+  previewTarget?: () => PreviewFindTarget | null;
   readOnly: () => boolean;
   paneWidth: () => number;
 }) {
   const find = props.state;
   const inputRef = signal<InputRef | null>(null);
-  let lastEditor: EditorRef | null = null;
+  let lastSource: EditorRef | PreviewFindTarget | null = null;
+
+  const activeSource = () => props.editor() ?? props.previewTarget?.() ?? null;
+  const isPreviewMode = () => !props.editor() && !!props.previewTarget?.();
 
   effect(() => {
-    const current = props.editor();
-    if (current !== lastEditor) {
-      lastEditor = current;
-      find.result.set({ count: 0, current: null });
+    const current = activeSource();
+    if (current !== lastSource) {
+      lastSource = current;
+      if (!props.previewTarget?.()) find.result.set({ count: 0, current: null });
     }
   });
 
@@ -115,7 +123,7 @@ export function EditorFindBar(props: {
     find.focusNonce();
     const input = inputRef();
     if (!isOpen) return;
-    if (input && untracked(props.editor) && find.consumeFocus()) {
+    if (input && untracked(activeSource) && find.consumeFocus()) {
       input.focus();
     }
   });
@@ -128,25 +136,32 @@ export function EditorFindBar(props: {
   };
 
   const step = (direction: "findNext" | "findPrevious") => {
-    props.editor()?.run(direction);
+    const ed = props.editor();
+    if (ed) {
+      ed.run(direction);
+      return;
+    }
+    props.previewTarget?.()?.step(direction === "findNext" ? 1 : -1);
   };
 
-  return <If when={find.open() && !!props.editor()}>
+  return <If when={find.open() && !!activeSource()}>
     <FloatingFindBar
       paneWidth={props.paneWidth()}
       maxWidth={token("width-editor-find")}
       query={find.query()}
-      placeholder="Find in file"
-      accessibilityLabel="Find in file"
+      placeholder={isPreviewMode() ? "Find in preview" : "Find in file"}
+      accessibilityLabel={isPreviewMode() ? "Find in preview" : "Find in file"}
       countText={countText()}
       noMatches={!!find.query() && find.result().count === 0}
       canNavigate={find.result().count > 0}
       inputRef={(ref) => inputRef.set(ref)}
       testIDs={editorFindTestIDs}
-      leading={<IconButton icon={find.showReplace() ? "down" : "chevron"}
-        label={find.showReplace() ? "Hide replace" : "Show replace"}
-        testID="editor-find-toggle-replace"
-        onPress={() => find.showReplace.update((v) => !v)} />}
+      leading={!isPreviewMode()
+        ? <IconButton icon={find.showReplace() ? "down" : "chevron"}
+          label={find.showReplace() ? "Hide replace" : "Show replace"}
+          testID="editor-find-toggle-replace"
+          onPress={() => find.showReplace.update((v) => !v)} />
+        : null}
       options={<>
         <OptionToggle label="Match case" caption="Aa" testID="editor-find-case"
           pressed={find.caseSensitive()} onChange={(v) => find.caseSensitive.set(v)} />
@@ -155,7 +170,7 @@ export function EditorFindBar(props: {
         <OptionToggle label="Regular expression" caption=".*" testID="editor-find-regex"
           pressed={find.regex()} onChange={(v) => find.regex.set(v)} />
       </>}
-      extraRow={find.showReplace()
+      extraRow={!isPreviewMode() && find.showReplace()
         ? <View class="flex-row items-center gap-1">
           <View class="w-(--height-control) shrink-0" />
           <Input testID="editor-replace-input"

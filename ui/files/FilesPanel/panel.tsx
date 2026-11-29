@@ -1,19 +1,16 @@
 import { batch, cleanup, Clipboard, computed, effect, signal, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
-import type { DockAreaLayout } from "nsh/base";
-import type { FilesLeave, FilesReveal } from "../../workspace/state/files";
-import type { EditorCommandTarget, Workspace } from "../../workspace/state";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
-import type { EditorScrollOffset, SessionStore } from "../../state/session";
+import type { EditorScrollOffset } from "../../state/session";
 import { Action, AppDialog, DialogActions, IconButton } from "../../shared/controls";
 import { createTrailingDebounce } from "../../shared/async";
 import { errorMessage, pathDirname } from "../../shared/format";
-import type { NotifyFn } from "../../shared/notify";
 import type { VirtualTreeRef } from "../../shared/VirtualTree";
 import type { AsyncWatchHandle } from "../../shared/watch";
-import type { GitTransport } from "../../git/git-types";
 import { watchGitHunks } from "../git-hunks";
+import { previewKind } from "../FilePreview";
+import { isSearchablePreviewKind } from "../preview-find";
+import { createPendingAnchorTracker, openGroupMarkdownFileLink } from "../preview-link-nav";
 import { isMarker } from "../tree";
-import type { FilesTransport } from "../types";
 import { startOpenFileWatch } from "../watch";
 import {
   createBufferStore, createEditorFind, createEditorLeaveGuard,
@@ -24,47 +21,11 @@ import { openFilesTreeContextMenu } from "./context-menu";
 import { createDirectoryTreeController } from "./directory-tree";
 import { EditorSidebar } from "./EditorSidebar";
 import { createFileOpController, FileOpDialogs } from "./FileOpDialogs";
+import type { FilesPanelProps } from "./index";
 import { createEditorTabOrder } from "./tab-order";
 import { createTreeRevealController } from "./tree-reveal";
 
-export function FilesPanel(props: {
-  workspace?: Workspace;
-  session?: SessionStore;
-  groupId?: string;
-  preview?: boolean;
-  root: string;
-  showHidden: boolean;
-  treeOpen: boolean;
-  autoFocus?: boolean;
-  panelMode?: EditorPanelMode;
-  expanded: string[];
-  openTabs: string[];
-  selected: string | null;
-  previewModes?: Readonly<Record<string, boolean>>;
-  onPreviewModeChange?: (path: string, enabled: boolean) => void;
-  dockLayout?: () => DockAreaLayout | undefined;
-  onDockLayoutChange?: (layout: DockAreaLayout) => void;
-  reveal?: FilesReveal | null;
-  onRevealed?: () => void;
-  transport?: FilesTransport;
-  git?: GitTransport;
-  notify: NotifyFn;
-  onShowHidden: (value: boolean) => void;
-  onTreeOpen: (value: boolean) => void;
-  onPanelMode?: (mode: EditorPanelMode) => void;
-  onExpanded: (paths: string[]) => void;
-  onOpenTab: (path: string) => void;
-  onSelectTab: (path: string | null) => void;
-  onCloseTab: (path: string) => void;
-  onReorderTabs: (paths: string[]) => void;
-  onCloseFiles: () => void;
-  onOpenTerminal: (cwd: string) => void;
-  filesUnsaved: Signal<boolean>;
-  filesDirtyPaths?: Signal<ReadonlySet<string>>;
-  filesLeave: Signal<FilesLeave | null>;
-  releaseFiles: () => void;
-  registerEditorTarget?: (target: EditorCommandTarget) => () => void;
-}) {
+export function FilesPanel(props: FilesPanelProps) {
   const confirmTrash = signal(false);
   const trashPath = signal<string | null>(null);
   const treeRef = signal<VirtualTreeRef | null>(null);
@@ -144,6 +105,7 @@ export function FilesPanel(props: {
 
   const activeEntry = computed(() => buffers.entry(tabOrder.activeFilePath()));
   const find = createEditorFind();
+  const pendingAnchors = createPendingAnchorTracker();
 
   gitBridge = props.workspace
     ? createWorkspaceGitBridge({
@@ -258,7 +220,9 @@ export function FilesPanel(props: {
         }
         const current = activeEntry();
         if (current && !current.loading() && !current.fileNote() && !current.readOnly()) {
-          if (current.previewMode()) current.previewMode.set(false);
+          if (current.previewMode() && !isSearchablePreviewKind(previewKind(current.path))) {
+            current.previewMode.set(false);
+          }
           find.openWith();
         }
       },
@@ -449,10 +413,29 @@ export function FilesPanel(props: {
             ? <IconButton icon="sidebar" label="Show sidebar" testID="files-toggle-tree" tooltipPlacement="bottom" onPress={() => props.onTreeOpen(true)} />
             : null}
           onSelectTab={tabOrder.selectTab}
-          onOpenTab={(path) => {
-            tabOrder.clearActiveVirtual();
-            props.onOpenTab(path);
-          }}
+          onOpenTab={(path) => { tabOrder.clearActiveVirtual(); props.onOpenTab(path); }}
+          linkSchemes={props.workspace ? () => props.workspace!.linkSchemes() : undefined}
+          pendingAnchors={pendingAnchors}
+          onLinkNotice={props.notify}
+          onOpenMarkdownFileLink={(request) => openGroupMarkdownFileLink({
+            request, root: props.root, transport: props.transport, buffers, anchors: pendingAnchors, notify: props.notify,
+            openTab: (path) => { tabOrder.clearActiveVirtual(); props.onOpenTab(path); },
+            revealFile: props.workspace && props.groupId
+              ? (path, line, col) => props.workspace!.revealFileInGroup(props.groupId!, path, line, col)
+              : undefined,
+            revealDirectory: (path) => {
+              if (path && props.workspace && props.groupId) props.workspace.revealDirectoryInGroup(props.groupId, path);
+              else if (path) treeReveal.revealManual(path);
+              else if (!props.treeOpen) props.onTreeOpen(true);
+            },
+            setPreviewMode: props.onPreviewModeChange,
+            openStandaloneFile: props.workspace
+              ? (path, line, col, preview) => {
+                if (preview) props.workspace!.setStandalonePreviewMode(path, true);
+                return props.workspace!.openEditorFile(path, line, col);
+              }
+              : undefined,
+          })}
           onReorderTabs={tabOrder.reorderTabs}
           onRequestCloseTab={guard.requestCloseTab}
           onRequestCloseTabs={guard.requestCloseTabs}

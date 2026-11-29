@@ -109,6 +109,14 @@ impl Rules {
             .as_ref()
             .is_none_or(|schemes| schemes.iter().any(|allowed| allowed == scheme))
     }
+
+    pub(crate) fn allows_scheme_list(raw: Option<&str>, scheme: &str) -> bool {
+        let Some(allowed) = raw.and_then(normalize_schemes) else {
+            return true;
+        };
+        let lower = scheme.to_ascii_lowercase();
+        allowed.iter().any(|item| item == &lower)
+    }
 }
 
 pub(super) fn is_valid_scheme(scheme: &str) -> bool {

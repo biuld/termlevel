@@ -5,7 +5,7 @@ mod file_drop;
 mod gestures;
 mod input;
 mod keys;
-mod link;
+pub(crate) mod link;
 mod paint;
 pub(crate) mod platform;
 mod presentation;

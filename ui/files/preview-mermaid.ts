@@ -1,3 +1,4 @@
+import { cleanup, colorScheme, effect, signal, untracked } from "nsh";
 import type { TextViewBlock, TextViewDocument } from "nsh/base";
 
 export type MermaidRenderer = (source: string, dark: boolean) => Promise<string>;
@@ -259,4 +260,60 @@ export function rewriteMermaidBlocks(
   });
   if (blocks === document.blocks && !footnotesChanged) return document;
   return { ...document, blocks, footnotes };
+}
+
+/** Renders standalone `.mmd` / `.mermaid` source to an SVG data URI with live edit debouncing. */
+export function createStandaloneMermaidState(input: {
+  active: () => boolean;
+  filePath: () => string;
+  source: () => string;
+  renderSvg: MermaidRenderer;
+}) {
+  const uri = signal("");
+  const error = signal("");
+  let scope = "";
+  let generation = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let alive = true;
+  cleanup(() => {
+    alive = false;
+    generation++;
+    if (timer) clearTimeout(timer);
+  });
+
+  effect(() => {
+    const active = input.active();
+    const source = input.source();
+    const dark = colorScheme() === "dark";
+    const nextScope = `${input.filePath()}\0${dark ? "dark" : "light"}`;
+    const tokenId = ++generation;
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (!active) {
+      scope = "";
+      untracked(() => {
+        if (uri()) uri.set("");
+        if (error()) error.set("");
+      });
+      return;
+    }
+    const immediate = nextScope !== scope || !untracked(uri);
+    scope = nextScope;
+    const run = () => {
+      timer = null;
+      untracked(() => { error.set(""); });
+      void input.renderSvg(source, dark).then((svg) => {
+        if (!alive || tokenId !== generation) return;
+        uri.set(toRenderedMermaid(svg).uri);
+        error.set("");
+      }).catch((err: unknown) => {
+        if (!alive || tokenId !== generation) return;
+        uri.set("");
+        error.set(err instanceof Error ? err.message : String(err || "Could not render Mermaid diagram."));
+      });
+    };
+    if (immediate) run();
+    else timer = setTimeout(run, 120);
+  });
+
+  return { uri, error };
 }

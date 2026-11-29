@@ -106,6 +106,28 @@ pub(super) async fn open_url(url: String) -> bool {
     nsh_core::element::open_url(url).await
 }
 
+/// Validates an external URL against NSH's safe-URL floor and the shared
+/// `Settings → Links` allowed-scheme list.
+pub(crate) fn check_external_url(uri: &str, allowed_schemes: Option<&str>) -> Result<(), String> {
+    let uri = uri.trim();
+    if uri.is_empty() {
+        return Err("The URL is empty.".into());
+    }
+    let parsed = Url::parse(uri).map_err(|_| "The URL is not valid.".to_owned())?;
+    if parsed.scheme().eq_ignore_ascii_case("file") {
+        return Err("File URLs cannot be opened as external links.".into());
+    }
+    nsh_core::open_url::check_url(uri)
+        .map_err(|_| format!("The '{}' URL scheme cannot be opened.", parsed.scheme()))?;
+    if !Rules::allows_scheme_list(allowed_schemes, parsed.scheme()) {
+        return Err(format!(
+            "The '{}' scheme is not allowed in Settings → Links.",
+            parsed.scheme()
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn format_file_target(path: &Path, line: Option<u32>, column: Option<u32>) -> String {
     let mut text = path.display().to_string();
     if let Some(line) = line {

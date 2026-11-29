@@ -23,6 +23,8 @@
 | 2026-11-28 | Removed legacy GitPanel, GitWorkspace, and HistoryPanel shells and migrated tests |
 | 2026-11-29 | History top filter bar and branch-manager sidebar separation |
 | 2026-11-29 | Open History entries, preserved preview/editor scroll state, and centered Auto-focus / Locate active file |
+| 2026-11-30 | Markdown and HTML preview link navigation (anchors, local files and external URLs) |
+| 2026-11-30 | In-place find inside Markdown and HTML previews |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -442,3 +444,44 @@ Based on uncommitted changes on `f2953c2` (macOS arm64, NSH 0.7.2). Added `ui/sh
 ### Unverified
 
 - Native macOS AppKit automation and manual GUI acceptance of rapid folder collapse/expand and deep active-file reveals in large real repositories remain unverified.
+
+## 2026-11-30 · Markdown and HTML preview link navigation (anchors, local files and external URLs)
+
+Based on uncommitted changes on `bb5aa34` (macOS arm64, NSH 0.7.2). Exposed `Runtime.open_url` in `src/runtime.rs` reusing `src/session_view/link`'s `check_external_url` (`nsh_core::open_url::check_url`, `Settings → Links` allowed URL schemes, and `TERMLEVEL_PREVIEW=1` suppression). Added `ui/files/preview-links.ts` (link classification, `file://` URI decoding, `#L<n>`/`:line[:col]` parsing, group-root confinement, and `injectDocumentAnchors` for headings and footnotes) and `ui/files/preview-link-nav.ts` (anchor scrolling via zero-size `MarkdownAnchor` markers and `measure()`-based `ScrollRef.scrollTo`, cross-document preview-preserving navigation with pending `#anchor` scroll, line-number source reveal, directory tree reveal, and `stat` target validation), wired across `FilePreview`, `EditorDock`, `FilesPanel`, and `StandaloneEditor`.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`1.2 MB js, 3.9 MB bytecode, 1291 assets`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/PreviewLinks.test.tsx`: **3/3 passed** (link classification, heading/footnote anchor injection and normalization, in-document `#anchor` and `#` scrolling, `Runtime.openUrl` allowed-scheme enforcement, group-escape and missing-file blocking, cross-document Markdown `#anchor` preview navigation, and `#L3` source line jump).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/Preview.test.tsx`: **11/11 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/PreviewImages.test.ts`: **5/5 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/StandaloneEditor.test.tsx`: **4/4 passed** (including relative Markdown `#anchor` link opening in Preview mode).
+- `cargo test -p termlevel-native --lib runtime`: **4/4 passed** (including `external_url_validation_reuses_link_scheme_policy`).
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `git diff --check`: passed; all modified source files remain under 500 lines.
+
+### Unverified
+
+- Native macOS AppKit GUI acceptance of opening external URLs in the real browser, smooth scrolling to anchors in long documents with Mermaid/images, and remote SSH `StandaloneEditor` relative Markdown links remain unverified.
+
+## 2026-11-30 · In-place find inside Markdown and HTML previews
+
+Based on uncommitted changes on `bb5aa34` (macOS arm64, NSH 0.7.2). Added `search-match-active` to `theme.json` (light `#f5c45199`, dark `#fad07559`), created `ui/files/preview-find.ts` (`compilePreviewFindRegex`, `countDocumentMatches`, `highlightDocumentMatches`, `createPreviewFindController`) and `MarkdownFindMatch` in `ui/files/MarkdownMedia.tsx`, extracted `createStandaloneMermaidState` to `ui/files/preview-mermaid.ts`, and updated `EditorFindBar`, `EditorDock`, `FilePreview`, `FilesPanel`, and `StandaloneEditor` so pressing `⌘F` or clicking the Find toolbar icon in Markdown/HTML preview searches directly inside the rendered `TextView` without switching back to source mode—preserving shared `EditorFindState` (`query`, `Aa`, `W`, `.*`), highlighting all matches and the active match, omitting Replace controls while in preview, and scrolling directly to the active match with a 56 pt top margin below the floating find bar.
+
+### Commands
+
+- `./scripts/nsh build`: passed (`1.2 MB js, 4.0 MB bytecode, 1291 assets`, regenerated `.nsh/types` with `search-match-active`).
+- `./scripts/nsh check`: passed.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/PreviewFind.test.tsx`: **3/3 passed** (cross-inline formatting, `Aa`/`W`/regex/invalid-regex/code-block/footnote highlighting, in-place search & scroll-to-match & wrap-around navigation in group Files Markdown preview without switching to source, hiding on image tabs, and in-place Markdown preview search in `StandaloneEditor`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/Preview.test.tsx`: **11/11 passed** (including FindBar persistence across Edit ↔ Preview toggle with Replace controls hidden in preview).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/PreviewLinks.test.tsx`: **3/3 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/PreviewImages.test.ts`: **5/5 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/StandaloneEditor.test.tsx`: **4/4 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/MultiTab.test.tsx`: **3/3 passed**.
+- `git diff --check`: passed; all modified source files remain under 500 lines.
+
+### Unverified
+
+- Native macOS AppKit visual acceptance of `search-match` / `search-match-active` highlight contrast in Light and Dark themes, live `⌘F` focus handoff, and scroll positioning inside documents mixing Mermaid cards, figures, and code blocks remains unverified.

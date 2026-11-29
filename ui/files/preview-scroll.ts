@@ -1,4 +1,4 @@
-import { cleanup, effect, untracked, type ScrollEvent, type ScrollRef } from "nsh";
+import { cleanup, effect, untracked, type ScrollEvent, type ScrollRef, type ViewRef } from "nsh";
 
 /**
  * Tracks and restores a scrollable file preview's vertical scroll offset across
@@ -12,11 +12,12 @@ export function createPreviewScrollState(input: {
   onDismissTooltips: () => void;
 }) {
   let scrollRef: ScrollRef | undefined;
+  let contentRef: ViewRef | undefined;
   let pendingRestoreY: number | null = null;
   let userScrolled = false;
   let lastObservedY = 0;
   let alive = true;
-  cleanup(() => { alive = false; scrollRef = undefined; });
+  cleanup(() => { alive = false; scrollRef = undefined; contentRef = undefined; });
 
   const readSavedY = (): number => {
     const value = input.getScrollY();
@@ -65,6 +66,50 @@ export function createPreviewScrollState(input: {
       if (pendingRestoreY !== null && !userScrolled) {
         queueMicrotask(applyPendingRestore);
       }
+    },
+    attachContentRef(ref: ViewRef) {
+      contentRef = ref;
+    },
+    scrollToTop(animated = false) {
+      if (!alive || !scrollRef) return;
+      userScrolled = true;
+      pendingRestoreY = null;
+      scrollRef.scrollTo({ y: 0, animated });
+      lastObservedY = 0;
+      input.onScrollChange?.(0);
+    },
+    async scrollToAnchor(target: ViewRef, animated = false, topMargin = 16): Promise<boolean> {
+      if (!alive || !scrollRef) return false;
+      userScrolled = true;
+      pendingRestoreY = null;
+      try {
+        const [contentMetrics, scrollMetrics, targetMetrics] = await Promise.all([
+          contentRef?.measure() ?? Promise.resolve(null),
+          scrollRef.measure(),
+          target.measure(),
+        ]);
+        if (!alive || !scrollRef) return false;
+        if (targetMetrics && contentMetrics) {
+          const nextY = Math.max(0, targetMetrics.pagePosition.y - contentMetrics.pagePosition.y - topMargin);
+          scrollRef.scrollTo({ y: nextY, animated });
+          lastObservedY = nextY;
+          input.onScrollChange?.(nextY);
+          return true;
+        }
+        if (targetMetrics && scrollMetrics) {
+          const delta = targetMetrics.pagePosition.y - scrollMetrics.pagePosition.y;
+          const nextY = Math.max(0, lastObservedY + delta - topMargin);
+          scrollRef.scrollTo({ y: nextY, animated });
+          lastObservedY = nextY;
+          input.onScrollChange?.(nextY);
+          return true;
+        }
+        return false;
+      } catch {
+        // Fall through to native reveal below.
+      }
+      target.reveal({ vertical: "start", animated });
+      return true;
     },
     onContentLayout(height: number) {
       if (height > 0 && pendingRestoreY !== null && !userScrolled) {

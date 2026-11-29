@@ -74,3 +74,17 @@ test("the standalone editor preserves Markdown preview across terminal switches 
     expect(app.shows("id:file-text-preview")).toBe(true);
   } finally { app.dispose(); }
 });
+
+test("the standalone editor opens relative Markdown links with anchors in Preview mode", async () => {
+  const app = await open("./fixtures/StandaloneEditorFixture.tsx", options);
+  try {
+    await app.waitFor("id:standalone-editor");
+    await app.press("id:standalone-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+    await app.press("text:Guide");
+    await app.waitFor("id:editor-tab--tmp-guide-md");
+    await app.waitFor("id:file-text-preview");
+    expect(app.texts()).toContain("/tmp/guide.md");
+    expect(app.texts()).toContain("Reached details.");
+  } finally { app.dispose(); }
+});

@@ -11,6 +11,9 @@ import { errorMessage } from "../shared/format";
 import type { AsyncWatchHandle } from "../shared/watch";
 import { STANDALONE_EDITOR_SCOPE } from "../state";
 import type { Workspace } from "../workspace/state";
+import { previewKind } from "./FilePreview";
+import { isSearchablePreviewKind } from "./preview-find";
+import { createPendingAnchorTracker, openStandaloneMarkdownFileLink } from "./preview-link-nav";
 import type { FilesTransport } from "./types";
 import { startOpenFileWatch } from "./watch";
 import {
@@ -114,6 +117,7 @@ export function StandaloneEditor(props: {
 
   const activeEntry = computed(() => buffers.entry(activePath()));
   const find = createEditorFind();
+  const pendingAnchors = createPendingAnchorTracker();
 
   const guard = createEditorLeaveGuard({
     buffers,
@@ -132,7 +136,10 @@ export function StandaloneEditor(props: {
     find: () => {
       const current = activeEntry();
       if (current && !current.loading() && !current.fileNote() && !current.readOnly()) {
-        if (current.previewMode()) current.previewMode.set(false);
+        const raw = splitHostKey(current.path).raw;
+        if (current.previewMode() && !isSearchablePreviewKind(previewKind(raw))) {
+          current.previewMode.set(false);
+        }
         find.openWith();
       }
     },
@@ -191,6 +198,19 @@ export function StandaloneEditor(props: {
       </>}
       onSelectTab={store.selectStandaloneTab}
       onOpenTab={store.openEditorFile}
+      linkSchemes={() => store.linkSchemes()}
+      pendingAnchors={pendingAnchors}
+      onLinkNotice={props.notify}
+      onOpenMarkdownFileLink={(request, hostId) => openStandaloneMarkdownFileLink({
+        request,
+        hostId,
+        transport: transports.filesFor(hostId) ?? props.files,
+        buffers,
+        anchors: pendingAnchors,
+        notify: props.notify,
+        setPreviewMode: store.setStandalonePreviewMode,
+        openFile: store.openEditorFile,
+      })}
       onReorderTabs={(paths) => store.setStandaloneTabs(paths, activePath())}
       onRequestCloseTab={guard.requestCloseTab}
       onRequestCloseTabs={guard.requestCloseTabs}

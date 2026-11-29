@@ -7,7 +7,8 @@ import { createWorkspace } from "../../../ui/workspace/state";
 mount(() => {
   const store = createWorkspace();
   const content = signal<Record<string, string>>({
-    "/tmp/notes.md": "# Hello\nLine two\n",
+    "/tmp/notes.md": "# Hello\nLine two\n\nSee [Guide](./guide.md#details)\n",
+    "/tmp/guide.md": "# Guide\n\n" + Array.from({ length: 24 }, (_, i) => `Paragraph ${i + 1}\n`).join("\n") + "\n## Details\n\nReached details.\n",
     "/etc/hosts": "127.0.0.1 localhost\n",
   });
   const pendingChanges: string[] = [];

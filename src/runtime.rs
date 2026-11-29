@@ -66,6 +66,17 @@ impl Runtime {
         nsh_core::element::open_path(path).await
     }
 
+    /// Open an external URL using the same safety checks and allowed-scheme
+    /// policy as terminal links (`Settings → Links`).
+    pub async fn open_url(url: String, schemes: Option<String>) -> Result<bool, String> {
+        let trimmed = url.trim().to_owned();
+        crate::session_view::link::check_external_url(&trimmed, schemes.as_deref())?;
+        if Self::preview_mode() {
+            return Ok(false);
+        }
+        Ok(nsh_core::element::open_url(trimmed).await)
+    }
+
     /// Open a file with the configured editor. `editor` is `system`, `zed`,
     /// `custom` or `files` (which falls back to the system handler here).
     /// `line` and `column` are 1-based terminal coordinates.
@@ -424,5 +435,18 @@ mod tests {
     #[test]
     fn an_empty_custom_command_is_an_error() {
         assert!(custom_editor_argv("  ", "/tmp/a.rs", "/tmp/a.rs", None, None).is_err());
+    }
+
+    #[test]
+    fn external_url_validation_reuses_link_scheme_policy() {
+        use crate::session_view::link::check_external_url;
+        assert!(check_external_url("https://example.com/docs", None).is_ok());
+        assert!(check_external_url("mailto:dev@example.com", None).is_ok());
+        assert!(check_external_url("javascript:alert(1)", None).is_err());
+        assert!(check_external_url("data:text/html,hi", None).is_err());
+        assert!(check_external_url("file:///tmp/readme.md", None).is_err());
+        assert!(check_external_url("https://example.com", Some("https, mailto")).is_ok());
+        assert!(check_external_url("http://example.com", Some("https, mailto")).is_err());
+        assert!(check_external_url("mailto:dev@example.com", Some("https, mailto")).is_ok());
     }
 }

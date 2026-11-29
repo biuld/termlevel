@@ -1,10 +1,12 @@
-import { batch, cleanup, colorScheme, computed, effect, Scroll, signal, untracked, Video, View } from "nsh";
+import { batch, cleanup, colorScheme, computed, effect, Scroll, signal, token, untracked, Video, View } from "nsh";
 import { TextView, type TextViewCustomNode, type TextViewDocument, type TextViewImage } from "nsh/base";
 import { Mermaid } from "termlevel/native";
 import { Action, createScrollTooltipHandler, dismissTooltipsOnScroll } from "../shared/controls";
 import { Type } from "../shared/type";
+import type { EditorFindState, PreviewFindTarget } from "./editor/EditorFindBar";
 import { ImageLightbox, ZoomableImageView, type LightboxImage } from "./ImageViewer";
-import { MarkdownFigure, MermaidCard, type MermaidBlockState } from "./MarkdownMedia";
+import { MarkdownAnchor, MarkdownFigure, MarkdownFindMatch, MermaidCard, type MermaidBlockState } from "./MarkdownMedia";
+import { createPreviewFindController, isSearchablePreviewKind } from "./preview-find";
 import { collectLightboxGallery } from "./preview-gallery";
 import {
   collectDocumentImages,
@@ -13,8 +15,11 @@ import {
   resolveDocumentImagePath,
   rewriteDocumentImages,
 } from "./preview-images";
+import { createPreviewAnchorRegistry, dispatchMarkdownLink } from "./preview-link-nav";
+import { injectDocumentAnchors, type MarkdownFileOpenRequest } from "./preview-links";
 import {
   collectMermaidBlocks,
+  createStandaloneMermaidState,
   promoteMermaidBlocks,
   toRenderedMermaid,
   type MermaidRenderer,
@@ -45,7 +50,15 @@ export function FilePreview(props: {
   onScrollChange?: (y: number) => void;
   resolvePreviewUrl?: (path: string) => Promise<string> | undefined;
   renderMermaid?: MermaidRenderer;
+  linkSchemes?: string;
+  pendingAnchor?: { anchor: string; nonce: number } | null;
+  onConsumePendingAnchor?: (nonce: number) => void;
   onOpenTab?: (path: string) => void;
+  onOpenFileLink?: (request: MarkdownFileOpenRequest) => void | Promise<void>;
+  onOpenExternalUrl?: (url: string) => void | Promise<void>;
+  onLinkNotice?: (level: "info" | "error", title: string, body: string) => void;
+  find?: EditorFindState;
+  onRegisterFindTarget?: (target: PreviewFindTarget | null) => void;
   openWith?: () => void;
 }) {
   const error = signal("");
@@ -53,8 +66,6 @@ export function FilePreview(props: {
   const resolvedImages = signal<ReadonlyMap<string, string>>(new Map());
   const failedImages = signal<ReadonlySet<string>>(new Set());
   const mermaidStates = signal<ReadonlyMap<string, MermaidBlockState>>(new Map());
-  const standaloneMermaidUri = signal("");
-  const standaloneMermaidError = signal("");
   const lightboxIndex = signal<number | null>(null);
   const fallbackImage = signal<LightboxImage | null>(null);
   let attemptedImages = new Set<string>();
@@ -63,9 +74,8 @@ export function FilePreview(props: {
   let mermaidScope = "";
   let generation = 0;
   let mermaidGen = 0;
-  let standaloneGen = 0;
   let alive = true;
-  cleanup(() => { alive = false; generation++; mermaidGen++; standaloneGen++; });
+  cleanup(() => { alive = false; generation++; mermaidGen++; });
 
   const textScroll = createPreviewScrollState({
     getScrollY: () => props.getScrollY?.() ?? 0,
@@ -74,6 +84,7 @@ export function FilePreview(props: {
     onScrollTooltip: createScrollTooltipHandler(),
     onDismissTooltips: dismissTooltipsOnScroll,
   });
+  const anchors = createPreviewAnchorRegistry(textScroll);
 
   const renderMermaidSvg: MermaidRenderer = (source, dark) =>
     props.renderMermaid ? props.renderMermaid(source, dark) : Mermaid.renderSvg(source, dark);
@@ -87,6 +98,12 @@ export function FilePreview(props: {
     textScroll.resetForDocument();
   });
 
+  effect(() => {
+    const req = props.pendingAnchor;
+    if (!req) { anchors.clearPending(); return; }
+    anchors.schedulePending(req.anchor, () => props.onConsumePendingAnchor?.(req.nonce));
+  });
+
   const parsedDocument = computed<TextViewDocument | null>(() => {
     if (props.kind === "markdown") return TextView.parse(props.text);
     if (props.kind === "html") return TextView.parseHtml(props.text);
@@ -96,7 +113,7 @@ export function FilePreview(props: {
   const promotedDocument = computed<TextViewDocument | null>(() => {
     const doc = parsedDocument();
     if (!doc) return null;
-    return promoteMermaidBlocks(promoteBlockImages(doc));
+    return injectDocumentAnchors(promoteMermaidBlocks(promoteBlockImages(doc)));
   });
 
   // Only inline images left after figure promotion need AST URL rewriting.
@@ -283,53 +300,33 @@ export function FilePreview(props: {
     }
   });
 
-  let standaloneScope = "";
-  let standaloneTimer: ReturnType<typeof setTimeout> | null = null;
-  cleanup(() => { if (standaloneTimer) clearTimeout(standaloneTimer); });
-
-  effect(() => {
-    const kind = props.kind;
-    const source = props.text;
-    const dark = colorScheme() === "dark";
-    const scope = `${props.filePath ?? ""}\0${dark ? "dark" : "light"}`;
-    const tokenId = ++standaloneGen;
-    if (standaloneTimer) {
-      clearTimeout(standaloneTimer);
-      standaloneTimer = null;
-    }
-    if (kind !== "mermaid") {
-      standaloneScope = "";
-      untracked(() => {
-        if (standaloneMermaidUri()) standaloneMermaidUri.set("");
-        if (standaloneMermaidError()) standaloneMermaidError.set("");
-      });
-      return;
-    }
-    const immediate = scope !== standaloneScope || !untracked(standaloneMermaidUri);
-    standaloneScope = scope;
-    const run = () => {
-      standaloneTimer = null;
-      untracked(() => { standaloneMermaidError.set(""); });
-      void renderMermaidSvg(source, dark).then((svg) => {
-        if (!alive || tokenId !== standaloneGen) return;
-        standaloneMermaidUri.set(toRenderedMermaid(svg).uri);
-        standaloneMermaidError.set("");
-      }).catch((err: unknown) => {
-        if (!alive || tokenId !== standaloneGen) return;
-        standaloneMermaidUri.set("");
-        standaloneMermaidError.set(err instanceof Error ? err.message : String(err || "Could not render Mermaid diagram."));
-      });
-    };
-    if (immediate) run();
-    else standaloneTimer = setTimeout(run, 120);
+  const standaloneMermaid = createStandaloneMermaidState({
+    active: () => props.kind === "mermaid",
+    filePath: () => props.filePath ?? "",
+    source: () => props.text,
+    renderSvg: renderMermaidSvg,
   });
 
   // Skip the AST rewrite pass altogether when every local image was already promoted to a figure.
-  const document = computed<TextViewDocument | null>(() => {
+  const baseDocument = computed<TextViewDocument | null>(() => {
     const doc = promotedDocument();
     if (!doc) return null;
     return hasInlineLocalImages() ? rewriteDocumentImages(doc, resolvedImages()) : doc;
   });
+
+  const previewFind = createPreviewFindController({
+    find: () => props.find,
+    active: () => props.active ?? true,
+    searchable: () => isSearchablePreviewKind(props.kind) && !error(),
+    baseDocument,
+    colors: () => {
+      colorScheme();
+      return { match: token("search-match"), active: token("search-match-active") };
+    },
+    onRegisterTarget: (target) => props.onRegisterFindTarget?.(target),
+    scrollToMatch: (ref) => textScroll.scrollToAnchor(ref, false, 56),
+  });
+  const document = previewFind.document;
 
   const documentImages = computed<LightboxImage[]>(() => {
     const doc = promotedDocument();
@@ -359,6 +356,16 @@ export function FilePreview(props: {
   }
 
   function renderCustomBlock(node: TextViewCustomNode) {
+    if (node.name === "anchor") {
+      const keys = (node.attributes?.keys ?? "").split("\n").filter(Boolean);
+      return <MarkdownAnchor keys={keys} onRegister={anchors.register} />;
+    }
+    if (node.name === "find-match") {
+      return <MarkdownFindMatch
+        matchKey={node.attributes?.key ?? ""}
+        onRegister={previewFind.registerMatchRef}
+        onLaidOut={previewFind.notifyMatchLaidOut} />;
+    }
     if (node.name === "figure") {
       const rawSrc = node.attributes?.rawSrc ?? "";
       const explicitWidth = node.attributes?.width ? Number(node.attributes.width) : undefined;
@@ -404,21 +411,21 @@ export function FilePreview(props: {
         onError={() => error.set("image")} />
     </If>
     <If when={!error() && props.kind === "mermaid"}>
-      <If when={!!standaloneMermaidError()}>
+      <If when={!!standaloneMermaid.error()}>
         <View class="flex-1 items-center justify-center gap-2 px-6">
           <Type testID="file-mermaid-error" role="body" tone="muted-foreground" class="text-center">
-            {standaloneMermaidError()}
+            {standaloneMermaid.error()}
           </Type>
         </View>
       </If>
-      <If when={!standaloneMermaidError() && !standaloneMermaidUri()}>
+      <If when={!standaloneMermaid.error() && !standaloneMermaid.uri()}>
         <View class="flex-1 items-center justify-center">
           <Type role="body" tone="muted-foreground">Rendering Mermaid diagram…</Type>
         </View>
       </If>
-      <If when={!standaloneMermaidError() && !!standaloneMermaidUri()}>
+      <If when={!standaloneMermaid.error() && !!standaloneMermaid.uri()}>
         <ZoomableImageView
-          src={standaloneMermaidUri()}
+          src={standaloneMermaid.uri()}
           imageTestID="file-mermaid-preview"
           testPrefix="file-image"
           accessibilityLabel="Mermaid preview loaded" />
@@ -441,9 +448,22 @@ export function FilePreview(props: {
         onScroll={textScroll.onScroll}
         onScrollEnd={({ offset }) => textScroll.onScrollEnd(offset)}>
         <TextView testID="file-text-preview" class="w-full max-w-(--width-markdown-preview) px-6 py-6" selectable={true}
+          ref={(ref) => textScroll.attachContentRef(ref.node)}
           document={document()}
           renderCustom={renderCustomBlock}
           onLayout={({ bounds }) => textScroll.onContentLayout(bounds.size.height)}
+          onLinkPress={({ url }) => {
+            void dispatchMarkdownLink({
+              rawUrl: url,
+              filePath: props.filePath ?? "",
+              linkSchemes: props.linkSchemes,
+              anchors,
+              onOpenExternalUrl: props.onOpenExternalUrl,
+              onOpenFileLink: props.onOpenFileLink,
+              onOpenTab: props.onOpenTab,
+              onLinkNotice: props.onLinkNotice,
+            });
+          }}
           onImagePress={({ image }) => openLightbox(image)} />
       </Scroll>
       <ImageLightbox

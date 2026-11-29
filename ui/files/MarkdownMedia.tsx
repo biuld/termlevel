@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, computed, effect, Image, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, Image, Scroll, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { IconButton } from "../shared/controls";
 import { monoFont } from "../shared/fonts";
@@ -6,6 +6,42 @@ import { pathBasename } from "../shared/format";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { RenderedMermaid } from "./preview-mermaid";
+
+/** Zero-size inline/block marker that registers its `ViewRef` for `#anchor` scrolling. */
+export function MarkdownAnchor(props: {
+  keys: readonly string[];
+  onRegister: (keys: readonly string[], ref: ViewRef) => () => void;
+}) {
+  let unregister: (() => void) | null = null;
+  cleanup(() => { unregister?.(); unregister = null; });
+  return <View
+    ref={(ref) => {
+      unregister?.();
+      unregister = props.onRegister(props.keys, ref);
+    }}
+    style={{ width: 0, height: 0, pointerEvents: "none" }} />;
+}
+
+/** Zero-size inline/block marker placed at the active preview find match so `Scroll` can jump to it. */
+export function MarkdownFindMatch(props: {
+  matchKey: string;
+  onRegister: (ref: ViewRef, matchKey: string) => () => void;
+  onLaidOut?: (ref: ViewRef, matchKey: string) => void;
+}) {
+  let node: ViewRef | null = null;
+  let unregister: (() => void) | null = null;
+  cleanup(() => { unregister?.(); unregister = null; node = null; });
+  return <View
+    ref={(ref) => {
+      node = ref;
+      unregister?.();
+      unregister = props.onRegister(ref, props.matchKey);
+    }}
+    onLayout={() => {
+      if (node) props.onLaidOut?.(node, props.matchKey);
+    }}
+    style={{ width: 0, height: 0, pointerEvents: "none" }} />;
+}
 
 export const FIGURE_MAX_HEIGHT = 560;
 export const MERMAID_MAX_HEIGHT = 480;

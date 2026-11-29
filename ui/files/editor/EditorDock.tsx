@@ -9,9 +9,12 @@ import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import type { EditorScrollOffset } from "../../state/session";
 import { FilePreview, previewKind } from "../FilePreview";
+import { isSearchablePreviewKind } from "../preview-find";
+import type { PendingAnchorTracker } from "../preview-link-nav";
+import type { MarkdownFileOpenRequest } from "../preview-links";
 import type { BufferEntry, BufferStore } from "./buffer-store";
 import { closeGroup, groupsOf, orderPinnedPanels, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topRightGroup } from "./dock-layout";
-import { EditorFindBar, type EditorFindState } from "./EditorFindBar";
+import { EditorFindBar, type EditorFindState, type PreviewFindTarget } from "./EditorFindBar";
 import { MountedEditor } from "./MountedEditor";
 import { isVirtualTab } from "./tabs";
 
@@ -49,6 +52,11 @@ export interface EditorDockProps {
   trailingActions?: () => JSX.Element | null;
   onSelectTab: (id: string) => void;
   onOpenTab?: (path: string) => void;
+  onOpenMarkdownFileLink?: (request: MarkdownFileOpenRequest, hostId: string) => void | Promise<void>;
+  onOpenExternalUrl?: (url: string) => void | Promise<void>;
+  onLinkNotice?: (level: "info" | "error", title: string, body: string) => void;
+  linkSchemes?: () => string;
+  pendingAnchors?: PendingAnchorTracker;
   onReorderTabs?: (ids: string[]) => void;
   onRequestCloseTab: (id: string) => void;
   onRequestCloseTabs?: (ids: string[]) => void;
@@ -306,7 +314,10 @@ export function EditorDock(props: EditorDockProps) {
             if (props.find.open()) {
               props.find.close();
             } else {
-              if (entry()?.previewMode()) entry()?.previewMode.set(false);
+              const raw = splitHostKey(id).raw;
+              if (entry()?.previewMode() && !isSearchablePreviewKind(previewKind(raw))) {
+                entry()?.previewMode.set(false);
+              }
               props.find.openWith();
             }
           }} />
@@ -335,6 +346,8 @@ export function EditorDock(props: EditorDockProps) {
     const allowOpenWith = () => !!props.onOpenWithDefaultApp && (props.canOpenWithDefaultApp?.(id) ?? true);
     const openExternal = () => props.onOpenWithDefaultApp?.(id);
     const paneWidth = signal(0);
+    const previewFindTarget = signal<PreviewFindTarget | null>(null);
+    const searchablePreview = () => isSearchablePreviewKind(previewKind(rawPath));
     effect(() => { entry()?.ensureLoaded(); });
 
     return <View class="relative h-full min-h-0 flex-col bg-terminal-background"
@@ -373,9 +386,19 @@ export function EditorDock(props: EditorDockProps) {
           resolvePreviewUrl={props.buffers.resolvePreviewUrl
             ? (target) => props.buffers.resolvePreviewUrl!(qualifyHostKey(tabHostId, target))
             : undefined}
+          linkSchemes={props.linkSchemes?.()}
+          pendingAnchor={props.pendingAnchors?.forPath(id) ?? null}
+          onConsumePendingAnchor={props.pendingAnchors ? (nonce) => props.pendingAnchors!.consume(id, nonce) : undefined}
           onOpenTab={props.onOpenTab
             ? (target) => props.onOpenTab!(qualifyHostKey(tabHostId, target))
             : undefined}
+          onOpenFileLink={props.onOpenMarkdownFileLink
+            ? (request) => props.onOpenMarkdownFileLink!(request, tabHostId)
+            : undefined}
+          onOpenExternalUrl={props.onOpenExternalUrl}
+          onLinkNotice={props.onLinkNotice}
+          find={props.find}
+          onRegisterFindTarget={(target) => previewFindTarget.set(target)}
           openWith={allowOpenWith() ? openExternal : undefined} />
       </If>
       <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
@@ -386,8 +409,10 @@ export function EditorDock(props: EditorDockProps) {
           onScrollChange={props.onEditorScrollChange ? (offset) => props.onEditorScrollChange!(id, offset) : undefined}
           onSelect={() => props.onSelectTab(id)} />
       </If>
-      <If when={isActive() && !!entry() && !entry()!.readOnly() && !entry()!.previewMode()}>
-        <EditorFindBar state={props.find} editor={() => entry()?.editor() ?? null}
+      <If when={isActive() && !!entry() && !entry()!.readOnly() && (!entry()!.previewMode() || searchablePreview())}>
+        <EditorFindBar state={props.find}
+          editor={() => entry()?.previewMode() ? null : (entry()?.editor() ?? null)}
+          previewTarget={() => (entry()?.previewMode() && searchablePreview()) ? previewFindTarget() : null}
           readOnly={() => !!entry()?.readOnly()} paneWidth={paneWidth} />
       </If>
     </View>;

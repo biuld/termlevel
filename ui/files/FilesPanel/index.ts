@@ -1,1 +1,50 @@
+import type { Signal } from "nsh";
+import type { DockAreaLayout } from "nsh/base";
+import type { GitTransport } from "../../git/git-types";
+import type { NotifyFn } from "../../shared/notify";
+import type { SessionStore } from "../../state/session";
+import type { EditorCommandTarget, Workspace } from "../../workspace/state";
+import type { FilesLeave, FilesReveal } from "../../workspace/state/files";
+import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
+import type { FilesTransport } from "../types";
+
+export interface FilesPanelProps {
+  workspace?: Workspace;
+  session?: SessionStore;
+  groupId?: string;
+  preview?: boolean;
+  root: string;
+  showHidden: boolean;
+  treeOpen: boolean;
+  autoFocus?: boolean;
+  panelMode?: EditorPanelMode;
+  expanded: string[];
+  openTabs: string[];
+  selected: string | null;
+  previewModes?: Readonly<Record<string, boolean>>;
+  onPreviewModeChange?: (path: string, enabled: boolean) => void;
+  dockLayout?: () => DockAreaLayout | undefined;
+  onDockLayoutChange?: (layout: DockAreaLayout) => void;
+  reveal?: FilesReveal | null;
+  onRevealed?: () => void;
+  transport?: FilesTransport;
+  git?: GitTransport;
+  notify: NotifyFn;
+  onShowHidden: (value: boolean) => void;
+  onTreeOpen: (value: boolean) => void;
+  onPanelMode?: (mode: EditorPanelMode) => void;
+  onExpanded: (paths: string[]) => void;
+  onOpenTab: (path: string) => void;
+  onSelectTab: (path: string | null) => void;
+  onCloseTab: (path: string) => void;
+  onReorderTabs: (paths: string[]) => void;
+  onCloseFiles: () => void;
+  onOpenTerminal: (cwd: string) => void;
+  filesUnsaved: Signal<boolean>;
+  filesDirtyPaths?: Signal<ReadonlySet<string>>;
+  filesLeave: Signal<FilesLeave | null>;
+  releaseFiles: () => void;
+  registerEditorTarget?: (target: EditorCommandTarget) => () => void;
+}
+
 export { FilesPanel } from "./panel";
