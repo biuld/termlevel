@@ -22,7 +22,6 @@ struct Inner {
     window: Window,
     demand: Demand,
     applied_seq: u64,
-    last_error: Option<String>,
     last_tick: Option<Instant>,
     selection_drag: Option<SelectionDrag>,
     #[cfg(debug_assertions)]
@@ -82,7 +81,6 @@ impl SurfaceController {
                 window,
                 demand: Demand::default(),
                 applied_seq: initial.seq,
-                last_error: None,
                 last_tick: None,
                 selection_drag: None,
                 #[cfg(debug_assertions)]
@@ -109,6 +107,19 @@ impl SurfaceController {
 
     pub(super) fn request_follow(&self) {
         self.inner.borrow_mut().demand.request_follow();
+    }
+
+    /// Re-subscribes the viewport stream after a host disconnect/reconnect.
+    pub(super) fn ensure_reattached(&self) -> bool {
+        let (origin, pinned) = {
+            let inner = self.inner.borrow();
+            (inner.window.origin, inner.window.pinned)
+        };
+        if self.viewport.ensure_subscribed(origin, pinned) {
+            self.inner.borrow_mut().demand.request_capture();
+            return true;
+        }
+        false
     }
 
     pub(super) fn tick_images(&self, elapsed_ms: u64) {
@@ -344,7 +355,7 @@ impl SurfaceController {
         let started = Instant::now();
         let previous = self.snap.get_untracked();
         match self.viewport.take_latest() {
-            Ok(Some(frame)) => {
+            Some(frame) => {
                 {
                     let mut inner = self.inner.borrow_mut();
                     inner.applied_seq = frame.seq;
@@ -395,16 +406,7 @@ impl SurfaceController {
                 }
                 (changed, true)
             }
-            Ok(None) => (false, false),
-            Err(error) => {
-                let mut inner = self.inner.borrow_mut();
-                if inner.last_error.as_ref() != Some(&error) {
-                    inner.last_error = Some(error.clone());
-                    drop(inner);
-                    self.session.fail(format!("Rendering terminal: {error}"));
-                }
-                (false, false)
-            }
+            None => (false, false),
         }
     }
 }

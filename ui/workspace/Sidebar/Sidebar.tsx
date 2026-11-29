@@ -9,7 +9,7 @@ import type { Tab, Workspace } from "../state";
 import type { SidebarPosition, TabDropAction } from "../workspace-snapshot";
 import { createSidebarDrag } from "./drag";
 import { GroupRow, SplitCard } from "./GroupRow";
-import { createHostStatusMonitor } from "./host-status";
+import { createHostStatusMonitor, type HostStatusMonitor } from "./host-status";
 import { HostsFooter } from "./HostsFooter";
 import { TabRow } from "./TabRow";
 
@@ -33,13 +33,14 @@ export function Sidebar(props: {
   indicator: () => WorkingIndicatorKind;
   tabDropAction: Signal<TabDropAction>;
   preview?: boolean;
+  hostMonitor?: HostStatusMonitor;
   hostRefreshTick?: () => number;
   notify?: (level: "info" | "success" | "error", title: string, body: string) => void;
 }) {
   const store = props.workspace;
   const actions = props.actions;
   const preview = props.preview ?? false;
-  const hostMonitor = createHostStatusMonitor({
+  const hostMonitor = props.hostMonitor ?? createHostStatusMonitor({
     store,
     preview,
     refreshTick: props.hostRefreshTick,
@@ -155,19 +156,20 @@ export function Sidebar(props: {
         <If when={splitSessions(null).length >= 2 && (props.expanded() || splitSessions(null).includes(store.activeId() ?? ""))}>
           <SplitCard groupId={null} store={store} drag={drag} expanded={props.expanded}
             indicator={props.indicator} tabDropAction={props.tabDropAction}
-            renameTab={actions.renameTab} members={members} splitSessions={splitSessions} />
+            renameTab={actions.renameTab} members={members} splitSessions={splitSessions}
+            hostMonitor={hostMonitor} />
         </If>
         <Each of={ungroupedPinned()}>{(id) =>
           <TabRow id={id()} store={store} drag={drag} expanded={props.expanded}
             indicator={props.indicator} tabDropAction={props.tabDropAction}
-            renameTab={actions.renameTab} members={members} />
+            renameTab={actions.renameTab} members={members} hostMonitor={hostMonitor} />
         }</Each>
         <View ref={(ref) => drag.register("ungrouped", ref ? { ref, kind: "ungrouped", id: null } : null)}
           testID="ungrouped-drop" class="mx-2 h-1" />
         <Each of={ungroupedUnpinned()}>{(id) =>
           <TabRow id={id()} store={store} drag={drag} expanded={props.expanded}
             indicator={props.indicator} tabDropAction={props.tabDropAction}
-            renameTab={actions.renameTab} members={members} />
+            renameTab={actions.renameTab} members={members} hostMonitor={hostMonitor} />
         }</Each>
         <If when={appendLine(null, false)}>
           <View testID="drop-line" accessibilityLabel="Insert terminal" class="mx-3 h-0.5 bg-primary" />

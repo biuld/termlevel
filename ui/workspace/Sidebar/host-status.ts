@@ -1,9 +1,10 @@
-import { cleanup, computed, effect, signal, token } from "nsh";
-import { Hosts, type HostStatusInfo } from "termlevel/native";
+import { cleanup, computed, effect, signal, token, untracked } from "nsh";
+import { Hosts, Sessions, type HostStatusInfo } from "termlevel/native";
 import { errorMessage } from "../../shared/format";
 import { hostIconName, LOCAL_HOST_ICON, resolveHostIconId } from "../../shared/host-icons";
 import type { IconName } from "../../shared/icons";
-import type { Workspace } from "../state";
+import type { DaemonGroupMeta, SessionListItem, Workspace } from "../state";
+import { groupHostId, sessionHostId } from "../state/daemon-sync";
 
 export type HostVisualState = "connected" | "disconnected" | "error" | "connecting";
 
@@ -82,11 +83,14 @@ export interface HostStatusMonitor {
   hasRemote: () => boolean;
   connectedCount: () => number;
   hasError: () => boolean;
+  refreshStatuses: () => void;
+  reconcileHost: (hostId: string) => Promise<void>;
   connectHost: (item: HostRowItem) => Promise<void>;
+  connectHostById: (hostId: string) => Promise<void>;
   disconnectHost: (item: HostRowItem) => void;
 }
 
-/** Polls native host connection status once per sidebar for both group badges and the HOSTS footer. */
+/** Polls native host status, auto-reattaches open remote tabs on reconnect, and supports silent startup connect. */
 export function createHostStatusMonitor(options: {
   store: Workspace;
   preview: boolean;
@@ -96,11 +100,89 @@ export function createHostStatusMonitor(options: {
   const { store, preview } = options;
   const statuses = signal<ReadonlyMap<string, HostStatusInfo>>(new Map());
   const busyIds = signal<ReadonlySet<string>>(new Set());
+  const prevStates = new Map<string, string>();
+  const reconciling = new Set<string>();
+  const manuallyDisconnected = new Set<string>();
+  const silentTried = new Set<string>();
+  const selectAutoTried = new Set<string>();
+  let disposed = false;
+  cleanup(() => { disposed = true; });
+
+  function remoteTabsForHost(hostId: string) {
+    return untracked(() => store.tabs()).filter((tab) => {
+      const fromId = sessionHostId(tab.id);
+      if (fromId !== "local") return fromId === hostId;
+      return tab.groupId ? groupHostId(untracked(() => store.group(tab.groupId!))) === hostId : false;
+    });
+  }
+
+  function hasPendingDisconnectedTabs(hostId: string): boolean {
+    return remoteTabsForHost(hostId).some((tab) => untracked(() => store.tabRuntime(tab.id).state) === "disconnected");
+  }
+
+  function hostsUsedByWorkspace(): Set<string> {
+    const used = new Set<string>();
+    for (const group of store.groups()) {
+      const hid = groupHostId(group);
+      if (hid !== "local") used.add(hid);
+    }
+    for (const tab of store.tabs()) {
+      const hid = sessionHostId(tab.id);
+      if (hid !== "local") used.add(hid);
+    }
+    return used;
+  }
+
+  async function reconcileHost(hostId: string) {
+    if (preview || !hostId || hostId === "local" || reconciling.has(hostId)) return;
+    const fn = (Sessions as unknown as {
+      listHostWorkspace?: (id: string) => Promise<{
+        hostId: string;
+        connected: boolean;
+        groups: DaemonGroupMeta[];
+        sessions: SessionListItem[];
+      }>;
+    }).listHostWorkspace;
+    if (typeof fn !== "function") return;
+    reconciling.add(hostId);
+    try {
+      const snap = await fn(hostId);
+      if (disposed || !snap?.connected) return;
+      store.reconcileHostSessions(
+        hostId,
+        Array.isArray(snap.groups) ? snap.groups : [],
+        Array.isArray(snap.sessions) ? snap.sessions : [],
+      );
+    } catch {
+      // Ignore mocked/unavailable workspace query failures in headless runs.
+    } finally {
+      reconciling.delete(hostId);
+    }
+  }
 
   function applyStatusList(list: HostStatusInfo[]) {
+    if (disposed) return;
     const next = new Map<string, HostStatusInfo>();
-    for (const item of list) next.set(item.id, item);
+    const toReconcile: string[] = [];
+    const toMarkDisconnected: string[] = [];
+    for (const item of list) {
+      next.set(item.id, item);
+      if (item.id === "local") continue;
+      const prev = prevStates.get(item.id);
+      prevStates.set(item.id, item.state);
+      if (item.state === "connected") {
+        manuallyDisconnected.delete(item.id);
+        selectAutoTried.delete(item.id);
+        if (prev !== "connected" || hasPendingDisconnectedTabs(item.id)) {
+          toReconcile.push(item.id);
+        }
+      } else if (prev === "connected" && (item.state === "disconnected" || item.state === "error")) {
+        toMarkDisconnected.push(item.id);
+      }
+    }
     statuses.set(next);
+    for (const hid of toMarkDisconnected) store.markHostDisconnected(hid);
+    for (const hid of toReconcile) void reconcileHost(hid);
   }
 
   function refreshStatuses() {
@@ -127,6 +209,40 @@ export function createHostStatusMonitor(options: {
     store.groups();
     options.refreshTick?.();
     refreshStatuses();
+  });
+
+  // Non-interactive background auto-connect on startup for remote hosts that
+  // already have open groups/tabs in the restored workspace.
+  effect(() => {
+    if (preview) return;
+    const configured = store.settings.hosts();
+    const used = hostsUsedByWorkspace();
+    const live = statuses();
+    const connectSilentFn = (Hosts as unknown as {
+      connectSilent?: (id: string) => Promise<HostStatusInfo>;
+    }).connectSilent;
+    if (typeof connectSilentFn !== "function") return;
+    for (const host of configured) {
+      if (!used.has(host.id) || silentTried.has(host.id) || manuallyDisconnected.has(host.id)) continue;
+      const current = live.get(host.id);
+      if (current && current.state !== "disconnected") continue;
+      silentTried.add(host.id);
+      void connectSilentFn(host.id).then(
+        (info) => {
+          if (disposed) return;
+          if (info && typeof info === "object" && "id" in info) {
+            applyStatusList([
+              ...Array.from(untracked(statuses).values()).filter((item) => item.id !== info.id),
+              info,
+            ]);
+          }
+          refreshStatuses();
+        },
+        () => {
+          // Stay quietly disconnected when password/host-key auth or network is needed.
+        },
+      );
+    }
   });
 
   if (!preview) {
@@ -232,33 +348,43 @@ export function createHostStatusMonitor(options: {
   const connectedCount = computed(() => rows().filter((r) => r.state === "connected").length);
   const hasError = computed(() => rows().some((r) => r.state === "error"));
 
-  async function connectHost(item: HostRowItem) {
-    if (preview || item.kind === "local" || busyIds().has(item.id)) return;
-    busyIds.update((prev) => new Set([...prev, item.id]));
+  async function connectHostById(hostId: string) {
+    if (preview || !hostId || hostId === "local" || busyIds().has(hostId)) return;
+    const item = rowsById().get(hostId);
+    const label = item?.label ?? hostId;
+    manuallyDisconnected.delete(hostId);
+    busyIds.update((prev) => new Set([...prev, hostId]));
     try {
-      const info = await Hosts.connect(item.id);
+      const info = await Hosts.connect(hostId);
       if (info && typeof info === "object" && "id" in info) {
-        statuses.update((prev) => {
-          const next = new Map(prev);
-          next.set(info.id, info);
-          return next;
-        });
+        applyStatusList([
+          ...Array.from(untracked(statuses).values()).filter((entry) => entry.id !== info.id),
+          info,
+        ]);
       }
       refreshStatuses();
+      await reconcileHost(hostId);
     } catch (error) {
       refreshStatuses();
-      options.notify?.("error", `Could not connect to ${item.label}`, errorMessage(error, "SSH connection failed."));
+      options.notify?.("error", `Could not connect to ${label}`, errorMessage(error, "SSH connection failed."));
     } finally {
       busyIds.update((prev) => {
         const next = new Set(prev);
-        next.delete(item.id);
+        next.delete(hostId);
         return next;
       });
     }
   }
 
+  async function connectHost(item: HostRowItem) {
+    if (item.kind === "local") return;
+    await connectHostById(item.id);
+  }
+
   function disconnectHost(item: HostRowItem) {
     if (preview || item.kind === "local" || busyIds().has(item.id)) return;
+    manuallyDisconnected.add(item.id);
+    store.markHostDisconnected(item.id);
     try {
       const result = Hosts.disconnect(item.id) as unknown;
       if (result && typeof (result as Promise<unknown>).then === "function") {
@@ -276,6 +402,34 @@ export function createHostStatusMonitor(options: {
     }
   }
 
+  // Trigger interactive connect once when the user actively switches to a
+  // disconnected remote tab (never on initial startup, and never immediately
+  // after an explicit user Disconnect).
+  let seenInitialActive = false;
+  let prevActiveTabId: string | null = null;
+  effect(() => {
+    const active = store.activeId();
+    if (!seenInitialActive) {
+      seenInitialActive = true;
+      prevActiveTabId = active;
+      return;
+    }
+    if (preview || !active || active === prevActiveTabId) {
+      prevActiveTabId = active;
+      return;
+    }
+    prevActiveTabId = active;
+    const tab = untracked(() => store.tabStructural(active));
+    if (!tab) return;
+    const hid = hostIdFromTab(tab.id, tab.groupId ? untracked(() => store.group(tab.groupId!))?.hostId : undefined);
+    if (hid === "local" || manuallyDisconnected.has(hid) || selectAutoTried.has(hid)) return;
+    const row = untracked(() => rowsById().get(hid));
+    if (row?.state === "disconnected") {
+      selectAutoTried.add(hid);
+      void connectHostById(hid);
+    }
+  });
+
   return {
     rows,
     rowById: (id) => rowsById().get(id),
@@ -283,7 +437,10 @@ export function createHostStatusMonitor(options: {
     hasRemote,
     connectedCount,
     hasError,
+    refreshStatuses,
+    reconcileHost,
     connectHost,
+    connectHostById,
     disconnectHost,
   };
 }

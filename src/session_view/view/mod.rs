@@ -31,6 +31,7 @@ struct DisplayState {
     menu_gesture: Cell<bool>,
     observed_revision: Cell<u64>,
     observed_epoch: Cell<u64>,
+    last_grid: Cell<Option<(TerminalSize, u32, u32)>>,
     reset: Cell<Instant>,
     started: Instant,
 }
@@ -133,6 +134,7 @@ impl Display {
                 menu_gesture: Cell::default(),
                 observed_revision: Cell::new(0),
                 observed_epoch: Cell::new(0),
+                last_grid: Cell::new(None),
                 reset: Cell::new(now),
                 started: now,
             }),
@@ -155,7 +157,21 @@ impl Display {
         self.local.cmd_hover.set(false);
     }
 
+    fn sync_reattached(&self) {
+        if !self.surface.ensure_reattached() {
+            return;
+        }
+        self.session.set_colors(
+            self.props.default_foreground.get_untracked().as_deref(),
+            self.props.default_background.get_untracked().as_deref(),
+        );
+        if let Some((size, cw, lh)) = self.local.last_grid.get() {
+            self.session.resize_grid(size, cw, lh);
+        }
+    }
+
     fn update_surface(&self, now: Instant) -> bool {
+        self.sync_reattached();
         let rules = self.rules.get_untracked();
         let hovered_at = self
             .hover
@@ -268,7 +284,6 @@ impl Display {
             }
         });
         let layout = self.clone();
-        let previous = Cell::new(None);
         effect(move || {
             let viewport = layout.viewport.get();
             let (cw, lh) = (layout.cell_width.get().0, props.line_height.get().0);
@@ -280,7 +295,7 @@ impl Display {
                 (viewport.height.0 / lh).floor().clamp(1.0, u16::MAX as f32) as u16,
             );
             let key = (size, cw.round().max(1.0) as u32, lh.round().max(1.0) as u32);
-            if previous.replace(Some(key)) != Some(key) {
+            if layout.local.last_grid.replace(Some(key)) != Some(key) {
                 layout.cancel_drag();
                 layout.clear_link_hover();
                 layout.session.resize_grid(size, key.1, key.2);

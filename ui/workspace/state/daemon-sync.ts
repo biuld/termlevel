@@ -104,14 +104,16 @@ export function syncInitialWorkspaceToDaemon(
   tabs: Tab[],
 ) {
   if (!transport) return;
+  const hostReady = (hostId: string) => hostId === "local" || (transport.isHostConnected ? transport.isHostConnected(hostId) : true);
   const groupById = new Map(groups.map((g) => [g.id, g]));
   for (const group of groups) {
+    if (!hostReady(groupHostId(group))) continue;
     syncGroupToDaemon(transport, group);
   }
   for (const tab of tabs) {
     if (!tab.groupId) continue;
     const group = groupById.get(tab.groupId);
-    if (group && groupHostId(group) === sessionHostId(tab.id)) {
+    if (group && groupHostId(group) === sessionHostId(tab.id) && hostReady(groupHostId(group))) {
       syncSessionGroupToDaemon(transport, tab.id, group);
     }
   }

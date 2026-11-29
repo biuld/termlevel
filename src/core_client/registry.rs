@@ -289,6 +289,14 @@ pub(crate) fn host_status(id: &str) -> Result<HostStatusSnapshot, String> {
 }
 
 pub(crate) async fn connect_host(id: String) -> Result<HostStatusSnapshot, String> {
+    connect_host_inner(id, true).await
+}
+
+pub(crate) async fn connect_host_silent(id: String) -> Result<HostStatusSnapshot, String> {
+    connect_host_inner(id, false).await
+}
+
+async fn connect_host_inner(id: String, interactive: bool) -> Result<HostStatusSnapshot, String> {
     let key = normalize_host_id(Some(&id)).to_owned();
     let (spec, cli) = {
         let state = registry().lock().unwrap_or_else(|e| e.into_inner());
@@ -300,7 +308,12 @@ pub(crate) async fn connect_host(id: String) -> Result<HostStatusSnapshot, Strin
     };
     let (tx, rx) = tokio::sync::oneshot::channel();
     shared_runtime().spawn_blocking(move || {
-        let res = cli.connect_now().map(|()| cli.status_snapshot(&spec));
+        let attempt = if interactive {
+            cli.connect_now()
+        } else {
+            cli.connect_silent()
+        };
+        let res = attempt.map(|()| cli.status_snapshot(&spec));
         let _ = tx.send(res);
     });
     rx.await

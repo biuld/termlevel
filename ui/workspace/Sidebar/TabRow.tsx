@@ -1,14 +1,15 @@
 import { computed, reduceMotion, Text, token, View, type Signal } from "nsh";
 import { Button, Progress } from "nsh/base";
 import { DetailHint, IconButton } from "../../shared/controls";
-import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../../shared/TerminalStatusIcon";
+import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon, type RemoteConnectionState } from "../../shared/TerminalStatusIcon";
 import { Type } from "../../shared/type";
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
 import { openSidebarTabMenu } from "../sidebar-tab-menu";
 import type { Tab, Workspace } from "../state";
-import { isRemoteSession } from "../state/daemon-sync";
+import { groupHostId, isRemoteSession, sessionHostId } from "../state/daemon-sync";
 import type { TabDropAction } from "../workspace-snapshot";
 import type { SidebarDrag } from "./drag";
+import type { HostStatusMonitor } from "./host-status";
 
 export function TabRow(props: {
   id: string;
@@ -19,6 +20,7 @@ export function TabRow(props: {
   tabDropAction: Signal<TabDropAction>;
   renameTab: (id: string) => void;
   members: (groupId: string | null) => Tab[];
+  hostMonitor?: HostStatusMonitor;
 }) {
   const { id, store, drag } = props;
   const tab = () => store.tabStructural(id);
@@ -44,16 +46,41 @@ export function TabRow(props: {
     const groupId = tab()?.groupId;
     return isRemoteSession(id, groupId ? store.group(groupId) : undefined);
   };
+  const tabHostId = () => {
+    const fromId = sessionHostId(id);
+    if (fromId !== "local") return fromId;
+    const groupId = tab()?.groupId;
+    return groupId ? groupHostId(store.group(groupId)) : "local";
+  };
+  const hostRow = () => {
+    const hid = tabHostId();
+    return hid !== "local" ? props.hostMonitor?.rowById(hid) : undefined;
+  };
+  const connectionState = (): RemoteConnectionState | undefined => {
+    if (!remote()) return undefined;
+    if (rt().state === "missing") return "missing";
+    const hState = hostRow()?.state;
+    if (hState === "connecting") return "connecting";
+    if (hState === "disconnected" || hState === "error" || rt().state === "disconnected") return "disconnected";
+    return undefined;
+  };
   const tabGroupColor = () => {
     const groupId = tab()?.groupId;
     return groupId ? store.group(groupId)?.color ?? "purple" : undefined;
   };
   const status = () => rt().status;
-  const progress = () => status()?.progress;
+  const progress = () => connectionState() ? undefined : status()?.progress;
   const lineIndeterminate = () => progress()?.indeterminate ?? false;
   const animateLine = () => !!progress()?.animate && !reduceMotion();
-  const agent = () => idleTerminalAgent(status());
-  const summary = () => [tab()?.title ?? "Terminal", agent() ? "Idle" : status()?.label, progress()?.label].filter(Boolean).join(", ");
+  const agent = () => connectionState() ? null : idleTerminalAgent(status());
+  const connLabel = () => {
+    const conn = connectionState();
+    if (conn === "connecting") return "Connecting…";
+    if (conn === "disconnected") return "Host disconnected";
+    if (conn === "missing") return "Session ended on remote host";
+    return undefined;
+  };
+  const summary = () => [tab()?.title ?? "Terminal", connLabel() ?? (agent() ? "Idle" : status()?.label), progress()?.label].filter(Boolean).join(", ");
   const iconName = () => {
     const name = rt().iconName;
     return name && name !== tab()?.title ? name : undefined;
@@ -147,7 +174,7 @@ export function TabRow(props: {
       <View class="flex-col items-center">
         <TerminalStatusIcon testID={`tab-status-${id}`} status={status()} group={tabGroupColor()}
           size={token("size-sidebar-icon")}
-          pinned={tab()?.pinned} active={active()} indicator={props.indicator()} />
+          pinned={tab()?.pinned} active={active()} connectionState={connectionState()} indicator={props.indicator()} />
         <If when={shownInLayout()}>
           <View accessibilityLabel={layoutLabel()} class="absolute -right-2 top-0 h-1.5 w-1.5 rounded-full bg-icon"
             style={{ pointerEvents: "none" }} />
@@ -157,7 +184,14 @@ export function TabRow(props: {
       <If when={props.expanded()}>
         <View class="min-w-0 flex-1 flex-col justify-center">
           <Text class="min-w-0 text-(length:--text-body)"
-            style={{ numberOfLines: 1, color: token(active() ? "tab-selected-foreground" : "sidebar-foreground") }}>{tab()?.title}</Text>
+            style={{
+              numberOfLines: 1,
+              color: token(active()
+                ? "tab-selected-foreground"
+                : connectionState() === "disconnected" || connectionState() === "missing"
+                  ? "muted-foreground"
+                  : "sidebar-foreground"),
+            }}>{tab()?.title}</Text>
           <ProgressLine compact={false} />
         </View>
       </If>

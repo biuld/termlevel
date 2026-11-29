@@ -56,9 +56,25 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
       const existing = live.find((session) => session.id === saved.id);
       const groupId = saved.groupId && groupIds.has(saved.groupId) ? saved.groupId : null;
       const targetGroup = groupId ? groupById.get(groupId) : undefined;
-      const hostId = targetGroup?.hostId;
+      const rawHostId = targetGroup?.hostId
+        ?? (sessionHostId(saved.id) !== "local" ? sessionHostId(saved.id) : undefined);
+      const isRemote = !!rawHostId && rawHostId !== "local";
       const dGroupId = targetGroup ? daemonGroupId(targetGroup) : undefined;
-      const session = existing ?? (transport ? openRestored(transport, saved.cwd, hostId, dGroupId) : undefined);
+      if (!existing && isRemote && transport?.isHostConnected) {
+        const connected = transport.isHostConnected(rawHostId);
+        remap.set(saved.id, saved.id);
+        initialTabs.push({
+          id: saved.id,
+          title: saved.title,
+          cwd: saved.cwd,
+          groupId,
+          pinned: saved.pinned,
+          customTitle: saved.customTitle,
+          state: connected ? "missing" : "disconnected",
+        });
+        continue;
+      }
+      const session = existing ?? (transport ? openRestored(transport, saved.cwd, rawHostId, dGroupId) : undefined);
       const id = session?.id ?? saved.id;
       remap.set(saved.id, id);
       initialTabs.push({

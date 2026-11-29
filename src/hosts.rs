@@ -188,6 +188,12 @@ impl Hosts {
         registry::connect_host(id).await.map(Into::into)
     }
 
+    /// Attempts a non-interactive background SSH connect (`BatchMode=yes`) without
+    /// prompting for credentials or recording an error state on failure.
+    pub async fn connect_silent(id: String) -> Result<HostStatusInfo, String> {
+        registry::connect_host_silent(id).await.map(Into::into)
+    }
+
     /// Closes a host's local transport tunnel without shutting down remote sessions.
     pub fn disconnect(id: String) -> Result<(), String> {
         registry::disconnect_host(&id)

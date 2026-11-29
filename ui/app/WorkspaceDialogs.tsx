@@ -45,6 +45,7 @@ export function WorkspaceDialogs(props: {
   systemNotificationStatus: Signal<string>;
   toggleSystemNotifications: (on: boolean) => void;
   system: SystemSettingsModel;
+  onHostChanged?: () => void;
 }) {
   const { store, notifications } = props;
   const searchResults = () => {
@@ -134,6 +135,7 @@ export function WorkspaceDialogs(props: {
       onChoose={(cwd, hostId) => { props.choosingPath.set(false); store.addGroup(cwd, hostId); }}
       onAttachGroup={(hostId, group, sessions) => { props.choosingPath.set(false); store.attachRemoteGroup(hostId, group, sessions); }}
       onAttachSession={(session) => { props.choosingPath.set(false); store.attachSession(session, null, true); }}
+      onHostChanged={props.onHostChanged}
       onBrowse={() => {
         const start = store.activeTab()?.liveCwd ?? store.activeTab()?.cwd ?? "";
         void Runtime.pickFolder(start).then((picked) => {
@@ -175,6 +177,7 @@ export function WorkspaceDialogs(props: {
       systemNotificationStatus={props.systemNotificationStatus}
       setSystemNotifications={props.toggleSystemNotifications}
       system={props.system} sessionCount={() => store.tabs().length}
+      onHostChanged={props.onHostChanged}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
 
     <If when={!!props.sshAuthPrompt && !!props.respondSshAuthPrompt}>

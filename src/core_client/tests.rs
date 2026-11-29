@@ -253,3 +253,126 @@ fn status_and_list_never_block_while_remote_connect_is_in_flight() {
     let _ = worker.join();
     let _ = registry::remove_host(&host_id);
 }
+
+#[test]
+fn remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect() {
+    let Some(daemon_bin) = transport::find_cli_binary() else {
+        panic!("termleveld binary not found; build it with `cargo build -p termleveld` first");
+    };
+
+    let tmp = std::env::temp_dir().join(format!("tl-reattach-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).expect("create temp dir");
+    let sock = tmp.join("r.sock");
+
+    let mut daemon = Command::new(&daemon_bin)
+        .args(["daemon", "--foreground", "--exit-on-stdin-eof", "--socket"])
+        .arg(&sock)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn remote termleveld");
+    let _daemon_stdin = daemon.stdin.take();
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if UnixStream::connect(&sock).is_ok() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    assert!(UnixStream::connect(&sock).is_ok());
+
+    let host_id = format!("test-reattach-{}", std::process::id());
+    registry::register_test_command_host(
+        &host_id,
+        daemon_bin.to_string_lossy().into_owned(),
+        vec![
+            "proxy".into(),
+            "--socket".into(),
+            sock.to_string_lossy().into_owned(),
+        ],
+    );
+
+    let status = shared_runtime()
+        .block_on(registry::connect_host(host_id.clone()))
+        .expect("initial connect");
+    assert_eq!(status.state, "connected");
+
+    let cli = registry::host_client(Some(&host_id)).expect("host client");
+    let epoch_before = cli.connect_epoch();
+    let opened = cli
+        .open_session(
+            tmp.to_string_lossy().into_owned(),
+            None,
+            None,
+            Some("/bin/sh".into()),
+            None,
+            None,
+        )
+        .expect("open remote session");
+    let (_, raw_id) = split_session_id(&opened.id);
+    let handle = cli.get_handle(raw_id).expect("get handle");
+    let (viewport, initial) = handle.subscribe_viewport().expect("subscribe viewport");
+    let mut last_seq = initial.seq;
+
+    handle.text_input("echo BEFORE_DISC\n");
+    let wait_for_text = |needle: &str, seq: &mut u64| -> bool {
+        let until = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < until {
+            if let Some(frame) = viewport.take_latest() {
+                assert!(frame.seq > *seq, "viewport seq must stay monotonic");
+                *seq = frame.seq;
+                if frame.snap.text.contains(needle) {
+                    return true;
+                }
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        false
+    };
+    assert!(wait_for_text("BEFORE_DISC", &mut last_seq));
+
+    // Disconnect tunnel: remote daemon session stays alive, UI calls never block,
+    // and existing handle is not marked failed.
+    registry::disconnect_host(&host_id).expect("disconnect host");
+    assert!(!cli.is_connected());
+    assert!(cli.live_channel().is_err());
+    assert!(cli.get_handle(raw_id).is_err());
+    assert!(!viewport.ensure_subscribed(0, true));
+
+    // Reconnect silently and verify handle metadata + viewport resubscribe seamlessly.
+    let reconnected = shared_runtime()
+        .block_on(registry::connect_host_silent(host_id.clone()))
+        .expect("reconnect silently");
+    assert_eq!(reconnected.state, "connected");
+    assert!(cli.connect_epoch() > epoch_before);
+    assert!(handle.is_session_live());
+    assert_eq!(handle.info().state, "running");
+    assert!(viewport.ensure_subscribed(0, true));
+
+    handle.text_input("echo AFTER_RECONN\n");
+    assert!(wait_for_text("AFTER_RECONN", &mut last_seq));
+
+    // Silent connect failure must leave host cleanly disconnected rather than error.
+    let fail_id = format!("test-silent-fail-{}", std::process::id());
+    registry::register_test_command_host(&fail_id, "/usr/bin/false".into(), vec![]);
+    assert!(
+        shared_runtime()
+            .block_on(registry::connect_host_silent(fail_id.clone()))
+            .is_err()
+    );
+    assert_eq!(
+        registry::host_status(&fail_id).expect("status").state,
+        "disconnected"
+    );
+    let _ = registry::remove_host(&fail_id);
+
+    cli.close_session(raw_id.to_owned());
+    registry::disconnect_host(&host_id).expect("final disconnect");
+    let _ = registry::remove_host(&host_id);
+    drop(_daemon_stdin);
+    let _ = daemon.wait();
+    let _ = fs::remove_dir_all(&tmp);
+}

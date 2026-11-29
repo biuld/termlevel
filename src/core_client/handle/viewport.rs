@@ -10,7 +10,7 @@ use crate::{
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -45,19 +45,26 @@ pub(crate) struct ViewportFrame {
 
 struct SharedState {
     seq: AtomicU64,
+    next_frame_seq: AtomicU64,
+    closed: AtomicBool,
     latest: Mutex<Option<ViewportFrame>>,
-    error: Mutex<Option<String>>,
+}
+
+struct ActiveStream {
+    cmd_tx: mpsc::UnboundedSender<ViewportCommand>,
+    task: JoinHandle<()>,
+    conn_epoch: u64,
 }
 
 pub(crate) struct ViewportSubscription {
-    cmd_tx: mpsc::UnboundedSender<ViewportCommand>,
+    session: Arc<SessionHandle>,
     shared: Arc<SharedState>,
-    task: JoinHandle<()>,
+    active: Mutex<ActiveStream>,
 }
 
 impl Drop for ViewportSubscription {
     fn drop(&mut self) {
-        self.task.abort();
+        self.active.lock().unwrap().task.abort();
     }
 }
 
@@ -66,18 +73,12 @@ impl ViewportSubscription {
         self.shared.seq.load(Ordering::Acquire) > applied_seq
     }
 
-    pub(crate) fn take_latest(&self) -> Result<Option<ViewportFrame>, String> {
-        if let Some(frame) = self.shared.latest.lock().unwrap().take() {
-            return Ok(Some(frame));
-        }
-        if let Some(err) = self.shared.error.lock().unwrap().take() {
-            return Err(err);
-        }
-        Ok(None)
+    pub(crate) fn take_latest(&self) -> Option<ViewportFrame> {
+        self.shared.latest.lock().unwrap().take()
     }
 
     pub(crate) fn seek(&self, origin: usize, pinned: bool, user: bool) {
-        let _ = self.cmd_tx.send(ViewportCommand {
+        let _ = self.active.lock().unwrap().cmd_tx.send(ViewportCommand {
             payload: Some(Payload::Seek(ViewportSeek {
                 origin: origin as u64,
                 pinned,
@@ -87,9 +88,51 @@ impl ViewportSubscription {
     }
 
     pub(crate) fn tick_images(&self, elapsed_ms: u64) {
-        let _ = self.cmd_tx.send(ViewportCommand {
+        let _ = self.active.lock().unwrap().cmd_tx.send(ViewportCommand {
             payload: Some(Payload::TickImagesMs(elapsed_ms)),
         });
+    }
+
+    /// Re-subscribes `WatchViewport` non-blockingly when the owning host has
+    /// reconnected (new `connect_epoch` or previously closed stream) and the
+    /// session is still live on that daemon. Returns `true` when resubscribed.
+    pub(crate) fn ensure_subscribed(&self, origin: usize, pinned: bool) -> bool {
+        if !self.session.is_host_connected() {
+            return false;
+        }
+        let epoch = self.session.host_connect_epoch();
+        let mut active = self.active.lock().unwrap();
+        let closed = self.shared.closed.load(Ordering::Acquire);
+        if !closed && active.conn_epoch == epoch {
+            return false;
+        }
+        if !self.session.is_session_live() {
+            return false;
+        }
+        let Ok(channel) = self.session.client.live_channel() else {
+            return false;
+        };
+        active.task.abort();
+        self.shared.closed.store(false, Ordering::Release);
+
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<ViewportCommand>();
+        let _ = cmd_tx.send(ViewportCommand {
+            payload: Some(Payload::Subscribe(ViewportSubscribe {
+                session_id: self.session.id.clone(),
+                origin: origin as u64,
+                pinned,
+            })),
+        });
+        let handle = self.session.clone();
+        let ack_tx = cmd_tx.clone();
+        let bg_shared = self.shared.clone();
+        let task = self.session.client.runtime().spawn(async move {
+            run_viewport_loop(handle, channel, cmd_rx, ack_tx, bg_shared, None).await;
+        });
+        active.cmd_tx = cmd_tx;
+        active.task = task;
+        active.conn_epoch = epoch;
+        true
     }
 }
 
@@ -97,7 +140,8 @@ impl SessionHandle {
     pub(crate) fn subscribe_viewport(
         self: &Arc<Self>,
     ) -> Result<(ViewportSubscription, ViewportFrame), String> {
-        let channel = self.client.channel()?;
+        let channel = self.client.live_channel()?;
+        let conn_epoch = self.host_connect_epoch();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<ViewportCommand>();
         let _ = cmd_tx.send(ViewportCommand {
             payload: Some(Payload::Subscribe(ViewportSubscribe {
@@ -109,8 +153,9 @@ impl SessionHandle {
 
         let shared = Arc::new(SharedState {
             seq: AtomicU64::new(0),
+            next_frame_seq: AtomicU64::new(0),
+            closed: AtomicBool::new(false),
             latest: Mutex::new(None),
-            error: Mutex::new(None),
         });
         let (init_tx, init_rx) = oneshot::channel::<Result<ViewportFrame, String>>();
 
@@ -118,7 +163,7 @@ impl SessionHandle {
         let ack_tx = cmd_tx.clone();
         let bg_shared = shared.clone();
         let task = self.client.runtime().spawn(async move {
-            run_viewport_loop(handle, channel, cmd_rx, ack_tx, bg_shared, init_tx).await;
+            run_viewport_loop(handle, channel, cmd_rx, ack_tx, bg_shared, Some(init_tx)).await;
         });
 
         let initial = self.client.runtime().block_on(async move {
@@ -132,9 +177,13 @@ impl SessionHandle {
         match initial {
             Ok(frame) => Ok((
                 ViewportSubscription {
-                    cmd_tx,
+                    session: self.clone(),
                     shared,
-                    task,
+                    active: Mutex::new(ActiveStream {
+                        cmd_tx,
+                        task,
+                        conn_epoch,
+                    }),
                 },
                 frame,
             )),
@@ -152,20 +201,17 @@ async fn run_viewport_loop(
     cmd_rx: mpsc::UnboundedReceiver<ViewportCommand>,
     ack_tx: mpsc::UnboundedSender<ViewportCommand>,
     shared: Arc<SharedState>,
-    init_tx: oneshot::Sender<Result<ViewportFrame, String>>,
+    mut init_tx: Option<oneshot::Sender<Result<ViewportFrame, String>>>,
 ) {
-    let mut init_tx = Some(init_tx);
     let resp = match viewport_client(channel.clone())
         .watch_viewport(UnboundedReceiverStream::new(cmd_rx))
         .await
     {
         Ok(r) => r,
         Err(status) => {
-            let err = status.message().to_owned();
+            shared.closed.store(true, Ordering::Release);
             if let Some(tx) = init_tx.take() {
-                let _ = tx.send(Err(err));
-            } else {
-                *shared.error.lock().unwrap() = Some(err);
+                let _ = tx.send(Err(status.message().to_owned()));
             }
             return;
         }
@@ -177,17 +223,16 @@ async fn run_viewport_loop(
         let update = match item {
             Ok(u) => u,
             Err(status) => {
-                let err = status.message().to_owned();
+                shared.closed.store(true, Ordering::Release);
                 if let Some(tx) = init_tx.take() {
-                    let _ = tx.send(Err(err));
-                } else {
-                    *shared.error.lock().unwrap() = Some(err);
+                    let _ = tx.send(Err(status.message().to_owned()));
                 }
                 return;
             }
         };
 
-        let frame = decode_frame(
+        let server_seq = update.seq;
+        let mut frame = decode_frame(
             &session.client,
             &channel,
             &session.id,
@@ -202,20 +247,24 @@ async fn run_viewport_loop(
             .mouse_enabled
             .store(frame.mouse_enabled_flag, Ordering::Release);
 
-        // Immediately send credit ACK so the server can pipeline the next dirty frame.
-        let seq = frame.frame.seq;
+        // Immediately send credit ACK using the server's stream sequence number.
         let _ = ack_tx.send(ViewportCommand {
-            payload: Some(Payload::AckSeq(seq)),
+            payload: Some(Payload::AckSeq(server_seq)),
         });
 
+        // Client-side monotonic frame sequence stays increasing across reconnects.
+        let client_seq = shared.next_frame_seq.fetch_add(1, Ordering::AcqRel) + 1;
+        frame.frame.seq = client_seq;
+
         if let Some(tx) = init_tx.take() {
-            shared.seq.store(seq, Ordering::Release);
+            shared.seq.store(client_seq, Ordering::Release);
             let _ = tx.send(Ok(frame.frame));
         } else {
             *shared.latest.lock().unwrap() = Some(frame.frame);
-            shared.seq.store(seq, Ordering::Release);
+            shared.seq.store(client_seq, Ordering::Release);
         }
     }
+    shared.closed.store(true, Ordering::Release);
 }
 
 struct DecodedFrame {

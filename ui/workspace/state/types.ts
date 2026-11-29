@@ -67,6 +67,7 @@ export interface SessionTransport {
   open(cwd: string, hostId?: string, groupId?: string): SessionListItem;
   close(id: string): void;
   detach?(id: string): void;
+  isHostConnected?(hostId: string): boolean;
   listGroups?(hostId?: string): DaemonGroupMeta[];
   upsertGroup?(hostId: string | undefined, group: DaemonGroupMeta): void;
   removeGroup?(hostId: string | undefined, groupId: string): void;

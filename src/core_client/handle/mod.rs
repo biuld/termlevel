@@ -20,8 +20,8 @@ use std::{
     },
 };
 use termlevel_protocol::pb::{
-    self, DragDropRequest, Empty, FailSessionRequest, InputCommand, KeyInput, MouseEventRepeat,
-    MouseInput, MouseReportsRequest, PasteCommand, PasteKind, ResizeCommand, SearchQueryRequest,
+    self, DragDropRequest, Empty, InputCommand, KeyInput, MouseEventRepeat, MouseInput,
+    MouseReportsRequest, PasteCommand, PasteKind, ResizeCommand, SearchQueryRequest,
     SearchUnicodeBatchRequest, SelectionExtend, SelectionStart, SessionEvent, SessionId,
     SessionInfo as PbSessionInfo, SetColorsCommand, TerminalSize as PbSize,
     input_command::Payload as InputPayload,
@@ -77,12 +77,31 @@ impl SessionHandle {
             .store(event.revision.max(prev + 1), Ordering::Release);
     }
 
+    pub(crate) fn apply_info(&self, info: PbSessionInfo) {
+        let mut converted: SessionInfo = info.into();
+        converted.id = qualify_session_id(self.client.host_id(), &self.id);
+        *self.info.lock().unwrap() = converted;
+        self.revision.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub(crate) fn is_host_connected(&self) -> bool {
+        self.client.is_connected()
+    }
+
+    pub(crate) fn host_connect_epoch(&self) -> u64 {
+        self.client.connect_epoch()
+    }
+
+    pub(crate) fn is_session_live(&self) -> bool {
+        self.client.is_session_live(&self.id)
+    }
+
     pub(crate) fn info(&self) -> SessionInfo {
         self.info.lock().unwrap().clone()
     }
 
     pub(crate) fn refresh_info(&self) -> Result<SessionInfo, String> {
-        let ch = self.client.channel()?;
+        let ch = self.client.live_channel()?;
         let session_id = self.id.clone();
         let mut info: SessionInfo = self.client.runtime().block_on(async move {
             session_client(ch)
@@ -214,7 +233,7 @@ impl SessionHandle {
                 held: self.render_held(),
             };
         }
-        let Ok(ch) = self.client.channel() else {
+        let Ok(ch) = self.client.live_channel() else {
             return MouseReport::NotReporting {
                 held: self.render_held(),
             };
@@ -263,7 +282,7 @@ impl SessionHandle {
     }
 
     pub(crate) fn drag_drop(&self, uris: &[String]) -> bool {
-        let Ok(ch) = self.client.channel() else {
+        let Ok(ch) = self.client.live_channel() else {
             return false;
         };
         let req = DragDropRequest {
@@ -279,7 +298,7 @@ impl SessionHandle {
     }
 
     pub(crate) fn selection_text(&self) -> Option<String> {
-        let ch = self.client.channel().ok()?;
+        let ch = self.client.live_channel().ok()?;
         let session_id = self.id.clone();
         self.client.runtime().block_on(async move {
             session_client(ch)
@@ -290,22 +309,8 @@ impl SessionHandle {
         })
     }
 
-    pub(crate) fn fail(&self, error: String) {
-        let Ok(ch) = self.client.channel() else {
-            return;
-        };
-        let req = FailSessionRequest {
-            session_id: self.id.clone(),
-            error,
-        };
-        let _ = self
-            .client
-            .runtime()
-            .block_on(async move { debug_session_client(ch).fail_session(req).await });
-    }
-
     pub(crate) fn clear_search(&self) {
-        let Ok(ch) = self.client.channel() else {
+        let Ok(ch) = self.client.live_channel() else {
             return;
         };
         let session_id = self.id.clone();
@@ -317,7 +322,7 @@ impl SessionHandle {
     }
 
     pub(crate) fn clear_output_focus(&self) {
-        let Ok(ch) = self.client.channel() else {
+        let Ok(ch) = self.client.live_channel() else {
             return;
         };
         let session_id = self.id.clone();
@@ -329,7 +334,7 @@ impl SessionHandle {
     }
 
     pub(crate) fn search_ascii_step(&self, query: &str) -> Result<Option<Vec<SearchHit>>, String> {
-        let ch = self.client.channel()?;
+        let ch = self.client.live_channel()?;
         let req = SearchQueryRequest {
             session_id: self.id.clone(),
             query: query.to_owned(),
@@ -350,7 +355,7 @@ impl SessionHandle {
         start_row: usize,
         limit_rows: usize,
     ) -> Result<(Vec<SearchHit>, usize, usize), String> {
-        let ch = self.client.channel()?;
+        let ch = self.client.live_channel()?;
         let req = SearchUnicodeBatchRequest {
             session_id: self.id.clone(),
             query: query.to_owned(),
@@ -373,7 +378,7 @@ impl SessionHandle {
 
     #[cfg(debug_assertions)]
     pub(crate) fn debug_modes(&self) -> Option<(u8, bool)> {
-        let ch = self.client.channel().ok()?;
+        let ch = self.client.live_channel().ok()?;
         let session_id = self.id.clone();
         self.client.runtime().block_on(async move {
             debug_session_client(ch)
@@ -389,7 +394,7 @@ impl SessionHandle {
 
     #[cfg(debug_assertions)]
     pub(crate) fn input_probe(&self) -> (u64, u64, u64) {
-        let Ok(ch) = self.client.channel() else {
+        let Ok(ch) = self.client.live_channel() else {
             return (0, 0, 0);
         };
         let session_id = self.id.clone();

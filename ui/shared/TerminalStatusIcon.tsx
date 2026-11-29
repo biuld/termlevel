@@ -46,22 +46,32 @@ export function terminalStatusColor(state?: string, group?: GroupColor, neutral 
   }
 }
 
+export type RemoteConnectionState = "disconnected" | "connecting" | "missing";
+
 export function TerminalStatusIcon(props: {
   status?: TerminalStatusInfo;
   group?: GroupColor;
   indicator: WorkingIndicatorKind;
   pinned?: boolean;
   active?: boolean;
+  connectionState?: RemoteConnectionState;
   neutralColor?: string;
   testID?: string;
   size?: number;
 }) {
+  const conn = () => props.connectionState;
   const state = () => props.status?.state;
-  const working = () => state() === "working";
-  const agent = () => idleTerminalAgent(props.status);
+  const working = () => !conn() && state() === "working";
+  const agent = () => !conn() ? idleTerminalAgent(props.status) : null;
   const app = () => props.status?.agentApp ?? "";
-  const color = () => terminalStatusColor(state(), props.group, props.neutralColor ?? token(props.active ? "icon-active" : "icon"));
+  const color = () => {
+    if (conn() === "connecting") return token("primary");
+    if (conn() === "disconnected" || conn() === "missing") return token("subtle-foreground");
+    return terminalStatusColor(state(), props.group, props.neutralColor ?? token(props.active ? "icon-active" : "icon"));
+  };
   const icon = (): IconName => {
+    if (conn() === "disconnected" || conn() === "connecting") return "plug";
+    if (conn() === "missing") return "alert";
     switch (state()) {
       case "done": return "check";
       case "blocked": return "alert";
@@ -69,8 +79,9 @@ export function TerminalStatusIcon(props: {
       default: return props.pinned ? "pin" : "terminal";
     }
   };
+  const statusTag = () => conn() ?? (working() ? "working" : agent() ? app() : icon());
   return <View testID={props.testID}
-    accessibilityLabel={`status-icon:${working() ? "working" : agent() ? app() : icon()}`}>
+    accessibilityLabel={`status-icon:${statusTag()}`}>
     <If when={working()}><WorkingIndicator kind={props.indicator} size={props.size} color={color()} /></If>
     <If when={!!agent()}><AgentIcon app={app()} size={props.size ?? 15} /></If>
     <If when={!working() && !agent()}><Icon name={icon()} size={props.size ?? 13} color={color()} /></If>

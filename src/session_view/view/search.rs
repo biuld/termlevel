@@ -131,9 +131,8 @@ impl Search {
             match self.session.search_ascii_step(&query) {
                 Ok(Some(hits)) => self.publish(hits),
                 Ok(None) => {}
-                Err(error) => {
+                Err(_) => {
                     self.publish(Vec::new());
-                    self.session.fail(format!("Searching terminal: {error}"));
                 }
             }
             return;
@@ -163,11 +162,10 @@ impl Search {
                     self.publish(hits);
                 }
             }
-            Err(error) => {
+            Err(_) => {
                 pending.take();
                 drop(pending);
                 self.publish(Vec::new());
-                self.session.fail(format!("Searching terminal: {error}"));
             }
         }
     }

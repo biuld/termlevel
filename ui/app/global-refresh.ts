@@ -3,6 +3,7 @@ import { Hosts, Sessions, type HostStatusInfo } from "termlevel/native";
 import type { NotificationCenter } from "../notifications/notifications";
 import { errorMessage } from "../shared/format";
 import type { Workspace } from "../workspace/state";
+import type { HostStatusMonitor } from "../workspace/Sidebar/host-status";
 
 export const GLOBAL_REFRESH_COOLDOWN_MS = 1_000;
 
@@ -125,10 +126,11 @@ export function createGlobalRefresh(options: {
   store: Workspace;
   preview: boolean;
   notifications: NotificationCenter;
+  hostMonitor?: HostStatusMonitor;
   onHostsRefresh: () => void;
   cooldownMs?: number;
 }) {
-  const { store, preview, notifications, onHostsRefresh } = options;
+  const { store, preview, notifications, hostMonitor, onHostsRefresh } = options;
   const refreshing = signal(false);
 
   const gate = createRefreshGate({
@@ -140,15 +142,21 @@ export function createGlobalRefresh(options: {
         const hosts = await listHostsSafe();
         const entry = hosts.find((item) => item.id === targetHost);
         if (entry && (entry.state === "disconnected" || entry.state === "error")) {
-          try {
-            await Hosts.connect(targetHost);
-          } catch (error) {
-            notifications.publish(
-              "error",
-              `Could not reconnect to ${entry.label}`,
-              errorMessage(error, "Daemon connection failed."),
-            );
+          if (hostMonitor && targetHost !== "local") {
+            await hostMonitor.connectHostById(targetHost);
+          } else {
+            try {
+              await Hosts.connect(targetHost);
+            } catch (error) {
+              notifications.publish(
+                "error",
+                `Could not reconnect to ${entry.label}`,
+                errorMessage(error, "Daemon connection failed."),
+              );
+            }
           }
+        } else if (hostMonitor && targetHost !== "local") {
+          await hostMonitor.reconcileHost(targetHost);
         }
         onHostsRefresh();
         notifications.refresh();

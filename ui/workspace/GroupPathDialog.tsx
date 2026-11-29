@@ -43,6 +43,7 @@ export function GroupPathDialog(props: {
   onChoose: (cwd: string, hostId?: string) => void;
   onAttachGroup?: (hostId: string, group: DaemonGroupMeta, sessions: SessionListItem[]) => void;
   onAttachSession?: (session: SessionListItem) => void;
+  onHostChanged?: () => void;
   onBrowse: () => void;
 }) {
   const selectedHost = signal<string>("local");
@@ -172,6 +173,7 @@ export function GroupPathDialog(props: {
     connecting.set(true);
     try {
       await Hosts.connect(hostId);
+      props.onHostChanged?.();
       fetchHostWorkspace(hostId);
     } catch (err) {
       hostWorkspace.update((prev) => ({

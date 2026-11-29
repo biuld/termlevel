@@ -13,6 +13,7 @@ import { createRuntimeRegistry, extractRuntime, splitTabPatch, type TabRuntime }
 import { createTilingOps } from "./tiling-ops";
 import { buildWorkspaceSnapshot } from "./snapshot";
 import { daemonGroupId, syncGroupToDaemon, syncInitialWorkspaceToDaemon, tabFromSession } from "./daemon-sync";
+import { remoteSyncOperations } from "./remote-sync";
 import type { DaemonGroupMeta, SessionListItem, SessionTransport, Tab, TabGroup, WorkspaceOptions } from "./types";
 
 export type { DaemonGroupMeta, SessionListItem, SessionTransport, Tab, TabActivity, TabGroup, TabProgress, TabStatus, WorkspaceOptions } from "./types";
@@ -423,6 +424,10 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     placeSplit: tilingOps.placeSplit, select, forgetSession: tilingOps.forgetSession, patchGroup,
     nextPane: tilingOps.nextPane, setLayout, forgetFiles: fileViews.forget,
   });
+  const { reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession } = remoteSyncOperations({
+    transport, groups, tabs, layouts, foreground, recent, runtime, activeId, nextSequence: () => ++sequence,
+    tab: tabStructural, group, patchTab, applyDaemonGroups, closeCleanExit, select,
+  });
 
   function ungroup(id: string) {
     if (workspaceKey() === id && filesShowing() && fileViews.unsaved()) {
@@ -483,6 +488,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     canvasOrigin: tilingOps.canvasOrigin, dropPreview: tilingOps.dropPreview, beginPaneDrag: tilingOps.beginPaneDrag,
     trackPaneDrag: tilingOps.trackPaneDrag, finishPaneDrag: tilingOps.finishPaneDrag, cancelPaneDrag: tilingOps.cancelPaneDrag,
     tab, tabStructural, tabRuntime: runtime.get, group, groupTitle, patchTab, patchGroup, select, addTab, attachSession, closeTab, detachTab, closeAllTabs, closeCleanExit, addGroup, attachRemoteGroup, applyDaemonGroups,
+    reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession,
     recentTerminals: () => recent.filter((id) => !!tabStructural(id)),
     ungroup, closeGroup, detachGroup, moveTab, placeTab, combineTabs, togglePin, step, reorder,
   };

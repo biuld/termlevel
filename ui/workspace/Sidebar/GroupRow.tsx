@@ -31,6 +31,7 @@ export function SplitCard(props: {
   renameTab: (id: string) => void;
   members: (groupId: string | null) => Tab[];
   splitSessions: (groupId: string | null) => string[];
+  hostMonitor?: HostStatusMonitor;
 }) {
   const { store } = props;
   const ids = () => {
@@ -50,7 +51,7 @@ export function SplitCard(props: {
     <Each of={ids()}>{(id) =>
       <TabRow id={id()} store={store} drag={props.drag} expanded={props.expanded}
         indicator={props.indicator} tabDropAction={props.tabDropAction}
-        renameTab={props.renameTab} members={props.members} />
+        renameTab={props.renameTab} members={props.members} hostMonitor={props.hostMonitor} />
     }</Each>
   </View>;
 }
@@ -256,12 +257,13 @@ export function GroupRow(props: {
         <If when={shownSplit().length > 0}>
           <SplitCard groupId={id} store={store} drag={drag} expanded={props.expanded}
             indicator={props.indicator} tabDropAction={props.tabDropAction}
-            renameTab={props.renameTab} members={props.members} splitSessions={props.splitSessions} />
+            renameTab={props.renameTab} members={props.members} splitSessions={props.splitSessions}
+            hostMonitor={props.hostMonitor} />
         </If>
         <Each of={visibleMembers().map((t) => t.id)}>{(tabId) =>
           <TabRow id={tabId()} store={store} drag={drag} expanded={props.expanded}
             indicator={props.indicator} tabDropAction={props.tabDropAction}
-            renameTab={props.renameTab} members={props.members} />
+            renameTab={props.renameTab} members={props.members} hostMonitor={props.hostMonitor} />
         }</Each>
       </View>
     </If>

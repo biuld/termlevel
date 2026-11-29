@@ -97,7 +97,10 @@ impl CoreClient {
     }
 
     pub(crate) fn list_sessions(&self) -> Vec<SessionInfo> {
-        let Ok(ch) = self.channel() else {
+        if !self.is_local() && !self.is_connected() {
+            return Vec::new();
+        }
+        let Ok(ch) = self.live_channel() else {
             return Vec::new();
         };
         self.flush_control();

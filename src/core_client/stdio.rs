@@ -253,14 +253,15 @@ pub(crate) async fn connect_target(
     target: &HostTarget,
     host_id: &str,
     host_label: &str,
+    interactive: bool,
     on_prompt_active: Option<Arc<dyn Fn() + Send + Sync>>,
 ) -> Result<(Channel, ProxyGuard, Option<AskpassSession>), SshFailure> {
     let askpass_bin = match target {
-        HostTarget::Ssh { .. } => transport::find_cli_binary(),
+        HostTarget::Ssh { .. } if interactive => transport::find_cli_binary(),
         _ => None,
     };
     let askpass = match (&askpass_bin, target) {
-        (Some(_), HostTarget::Ssh { .. }) => Some(
+        (Some(_), HostTarget::Ssh { .. }) if interactive => Some(
             AskpassSession::start(
                 host_id.to_owned(),
                 host_label.to_owned(),
@@ -272,7 +273,7 @@ pub(crate) async fn connect_target(
         _ => None,
     };
 
-    let (program, args) = build_proxy_argv(target, askpass.is_some())
+    let (program, args) = build_proxy_argv(target, interactive && askpass.is_some())
         .map_err(|e| SshFailure::new("connection_failed", e.clone(), Some(e)))?;
     let mut cmd = Command::new(&program);
     cmd.args(&args)

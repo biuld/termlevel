@@ -92,6 +92,7 @@ export function SettingsDialog(props: {
   scrollbackMin: number;
   scrollbackMax: number;
   scrollbackStep: number;
+  onHostChanged?: () => void;
 }) {
   const s = props.settings;
   const page = props.page ?? signal<SettingsPage>("appearance");
@@ -236,7 +237,7 @@ export function SettingsDialog(props: {
               linkSchemes={s.linkSchemes} linkUrls={s.linkUrls} linkPaths={s.linkPaths} linkRules={s.linkRules} />
           </If>
           <If when={page() === "hosts"}>
-            <HostsSettings hosts={s.hosts} preview={props.preview} />
+            <HostsSettings hosts={s.hosts} preview={props.preview} onHostChanged={props.onHostChanged} />
           </If>
           <If when={page() === "system"}>
             <SystemSettings system={props.system} sessionCount={props.sessionCount} />

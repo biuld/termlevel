@@ -28,6 +28,7 @@ import {
 export function HostsSettings(props: {
   hosts: Signal<RemoteHostConfig[]>;
   preview: boolean;
+  onHostChanged?: () => void;
 }) {
   const statuses = signal<ReadonlyMap<string, HostStatusInfo>>(new Map());
   const busyId = signal<string | null>(null);
@@ -225,6 +226,7 @@ export function HostsSettings(props: {
     try {
       const info = await Hosts.connect(id);
       refreshStatuses();
+      props.onHostChanged?.();
       feedback.set({ id, ok: true, text: `Connected to ${info.label}.` });
     } catch (error) {
       refreshStatuses();
@@ -242,6 +244,7 @@ export function HostsSettings(props: {
     try {
       Hosts.disconnect(id);
       refreshStatuses();
+      props.onHostChanged?.();
       feedback.set({ id, ok: true, text: "Disconnected. Remote sessions keep running." });
     } catch (error) {
       feedback.set({ id, ok: false, text: errorMessage(error, "Could not disconnect.") });

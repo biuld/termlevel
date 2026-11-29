@@ -18,6 +18,7 @@ import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
 import type { Workspace } from "./state";
 import { isRemoteSession } from "./state/daemon-sync";
+import type { HostStatusMonitor } from "./Sidebar/host-status";
 import type { Divider, Direction, Rect } from "./tiling";
 
 export function TilingCanvas(props: {
@@ -27,6 +28,7 @@ export function TilingCanvas(props: {
   newGroup: () => void;
   git?: GitTransport;
   files?: FilesTransport;
+  hostMonitor?: HostStatusMonitor;
   previewSurface?: PreviewSurface;
   notify: NotifyFn;
   finding: Signal<boolean>;
@@ -148,12 +150,20 @@ export function TilingCanvas(props: {
           <If when={rt().bell}><View testID={`pane-bell-${id}`} class="h-1.5 w-1.5 rounded-full bg-primary" /></If>
         </View>
         <View class="flex-row items-center">
-          <If when={rt().state === "exited" || rt().state === "error"}>
+          <If when={rt().state === "exited" || rt().state === "error" || rt().state === "missing"}>
             <Type testID={`session-state-${id}`} role="caption" class="px-1">
-              {rt().state === "exited" ? `Exited · ${rt().exitCode ?? "unknown"}` : "Error"}
+              {rt().state === "exited"
+                ? `Exited · ${rt().exitCode ?? "unknown"}`
+                : rt().state === "missing"
+                  ? "Ended on host"
+                  : "Error"}
             </Type>
             <IconButton icon="plus" label="Open new terminal" testID={`session-new-${id}`}
-              onPress={() => { store.select(id); store.addTab(tab()?.groupId ?? null); }} />
+              onPress={() => {
+                store.select(id);
+                if (rt().state === "missing") store.replaceTabWithNewSession(id);
+                else store.addTab(tab()?.groupId ?? null);
+              }} />
           </If>
           <IconButton icon="search" label={findOpen() ? "Close terminal find" : "Find in terminal"}
             selected={findOpen()} testID={focused() ? "pane-find" : `pane-find-${id}`}
@@ -185,7 +195,7 @@ export function TilingCanvas(props: {
           <IconButton icon="more" label="Terminal actions" testID={focused() ? "terminal-actions" : `terminal-actions-${id}`} onPress={() => menu(id)} />
         </View>
       </View>
-      <View class="relative min-h-0 flex-1"><TerminalSurface id={id} workspace={store} preview={props.preview} openFileInFiles={(link) => openFileAt(store, filesForLink(), id, link)} notify={props.notify} previewSurface={props.previewSurface} finding={props.finding} findQuery={props.findQuery} /></View>
+      <View class="relative min-h-0 flex-1"><TerminalSurface id={id} workspace={store} preview={props.preview} hostMonitor={props.hostMonitor} openFileInFiles={(link) => openFileAt(store, filesForLink(), id, link)} notify={props.notify} previewSurface={props.previewSurface} finding={props.finding} findQuery={props.findQuery} /></View>
       <If when={focused() && store.paneList().length > 1}>
         <View testID="focused-pane-ring" class="absolute inset-0 rounded-(--radius-panel) border border-ring" style={{ pointerEvents: "none" }} />
       </If>

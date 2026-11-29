@@ -1,7 +1,7 @@
 import { cleanup, effect, setColorScheme, signal, token, View, type ViewRef } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { currentWindow, Menu, titleBar } from "nsh/desktop";
-import { Hosts, ModifierGestures, Runtime, Sessions, type SshAuthPrompt } from "termlevel/native";
+import { Hosts, ModifierGestures, Runtime, Sessions, type HostStatusInfo, type SshAuthPrompt } from "termlevel/native";
 import { nativeFileTransport } from "../files/native-files";
 import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
@@ -17,6 +17,7 @@ import { Type } from "../shared/type";
 import { createSettingsStore, parseSettingsRecord, type SettingsSnapshot } from "../state";
 import type { PreviewSurface } from "../terminal/TerminalSurface";
 import { Sidebar, type SidebarActions } from "../workspace/Sidebar";
+import { createHostStatusMonitor } from "../workspace/Sidebar/host-status";
 import { createWorkspace, type Workspace } from "../workspace/state";
 import { groupHostId } from "../workspace/state/daemon-sync";
 import { TilingCanvas } from "../workspace/TilingCanvas";
@@ -62,6 +63,21 @@ export function WorkspaceApp(props: {
     }),
     close: Sessions.close,
     detach: (id) => (Sessions as { detach?: (sessionId: string) => void }).detach?.(id),
+    isHostConnected: (hostId) => {
+      if (!hostId || hostId === "local") return true;
+      try {
+        const statusFn = (Hosts as unknown as { status?: (id: string) => HostStatusInfo }).status;
+        if (typeof statusFn === "function") {
+          const info = statusFn(hostId);
+          if (info && typeof info === "object" && "state" in info) return info.state === "connected";
+        }
+        const list = Hosts.list();
+        if (Array.isArray(list)) return list.some((h) => h.id === hostId && h.state === "connected");
+      } catch {
+        // Ignore unavailable native host status in headless mocks.
+      }
+      return false;
+    },
     listGroups: (hostId) => (Sessions as { listGroups?: (hid?: string | null) => Array<{ id: string; title: string; cwd: string; color: string }> }).listGroups?.(hostId ?? null) ?? [],
     upsertGroup: (hostId, g) => (Sessions as { upsertGroup?: (hid: string | null, group: { id: string; title: string; cwd: string; color: string }) => void }).upsertGroup?.(hostId ?? null, g),
     removeGroup: (hostId, groupId) => (Sessions as { removeGroup?: (hid: string | null, gid: string) => void }).removeGroup?.(hostId ?? null, groupId),
@@ -315,10 +331,17 @@ export function WorkspaceApp(props: {
   }
 
   const hostRefreshTick = signal(0);
+  const hostMonitor = createHostStatusMonitor({
+    store,
+    preview,
+    refreshTick: hostRefreshTick,
+    notify: notifications.publish,
+  });
   const globalRefresh = createGlobalRefresh({
     store,
     preview,
     notifications,
+    hostMonitor,
     onHostsRefresh: () => hostRefreshTick.update((value) => value + 1),
   });
   const triggerGlobalRefresh = () => {
@@ -392,7 +415,7 @@ export function WorkspaceApp(props: {
             paddingRight: sidebarOnRight() ? token("gap-pane") / 2 : 0,
           }}>
             <TilingCanvas workspace={store} preview={preview} rename={actions.renameTab} newGroup={actions.newGroup}
-              git={git} files={files} previewSurface={props.previewSurface} notify={notifications.publish} finding={finding} findQuery={findQuery} />
+              git={git} files={files} hostMonitor={hostMonitor} previewSurface={props.previewSurface} notify={notifications.publish} finding={finding} findQuery={findQuery} />
           </View>
         </ResizablePanel>
       </ResizablePanelGroup>
@@ -441,7 +464,7 @@ export function WorkspaceApp(props: {
       }}>
       <Sidebar workspace={store} actions={actions} groupEditor={editingGroup} position={settings.sidebarPosition()}
         expanded={sidebarOpen} indicator={settings.workingIndicator} tabDropAction={settings.tabDropAction}
-        preview={preview} hostRefreshTick={hostRefreshTick} notify={notifications.publish} />
+        preview={preview} hostMonitor={hostMonitor} hostRefreshTick={hostRefreshTick} notify={notifications.publish} />
     </View>
 
     <WorkspaceDialogs store={store} settings={settings} preview={preview} version={version} search={props.search}
@@ -453,7 +476,8 @@ export function WorkspaceApp(props: {
       searchOpen={searchOpen} settingsOpen={settingsOpen} settingsPage={settingsPage}
       sshAuthPrompt={sshAuthPrompt} respondSshAuthPrompt={respondSshAuthPrompt}
       systemNotificationStatus={systemNotificationStatus}
-      toggleSystemNotifications={toggleSystemNotifications} system={system} />
+      toggleSystemNotifications={toggleSystemNotifications} system={system}
+      onHostChanged={() => hostMonitor.refreshStatuses()} />
 
     <ModifierGestures modifier="shift" active={!preview}
       onDoubleTap={({ modifier }) => { if (modifier === "shift") openSearch(); }} />

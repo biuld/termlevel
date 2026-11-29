@@ -2,6 +2,7 @@
 //! or remote SSH `termleveld proxy` stdio tunnel).
 
 pub(crate) mod askpass;
+mod connect;
 mod control;
 pub(crate) mod convert;
 pub(crate) mod handle;
@@ -16,7 +17,6 @@ mod tests;
 mod transport;
 pub(crate) mod workspace;
 
-use askpass::AskpassSession;
 use control::{ControlCommand, GroupCache, NotificationCache};
 use ssh_error::SshFailure;
 use std::{
@@ -30,9 +30,9 @@ use std::{
 };
 use stdio::{HostTarget, ProxyGuard};
 use termlevel_protocol::{
-    ImageKey, PROTOCOL_VERSION,
+    ImageKey,
     input::Pixels,
-    pb::{Empty, FetchImageRequest, InputCommand, SessionId},
+    pb::{FetchImageRequest, InputCommand, SessionId},
 };
 use tokio::{runtime::Runtime, sync::mpsc, task::JoinHandle};
 use tonic::transport::Channel;
@@ -90,19 +90,20 @@ pub(crate) struct CoreClient {
     /// never block or deadlock against interactive `SSH_ASKPASS` prompts.
     pub(super) conn: Mutex<Option<Arc<Connection>>>,
     /// Serializes concurrent connection attempts without blocking status readers.
-    connect_lock: Mutex<()>,
-    disconnect_epoch: AtomicU64,
-    meta: Mutex<Option<DaemonMeta>>,
-    connect_stage: Arc<Mutex<Option<String>>>,
-    last_failure: Mutex<Option<(Instant, SshFailure)>>,
-    handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
+    pub(super) connect_lock: Mutex<()>,
+    pub(super) disconnect_epoch: AtomicU64,
+    pub(super) connect_epoch: AtomicU64,
+    pub(super) meta: Mutex<Option<DaemonMeta>>,
+    pub(super) connect_stage: Arc<Mutex<Option<String>>>,
+    pub(super) last_failure: Mutex<Option<(Instant, SshFailure)>>,
+    pub(super) handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
     pub(super) live_sessions: Arc<Mutex<HashSet<String>>>,
     images: Arc<Mutex<HashMap<ImageKey, Arc<Pixels>>>>,
     pub(super) notices: Arc<NotificationCache>,
     pub(super) groups: Arc<GroupCache>,
 }
 
-struct StageGuard(Arc<Mutex<Option<String>>>);
+pub(super) struct StageGuard(pub(super) Arc<Mutex<Option<String>>>);
 
 impl Drop for StageGuard {
     fn drop(&mut self) {
@@ -119,6 +120,7 @@ impl CoreClient {
             conn: Mutex::new(None),
             connect_lock: Mutex::new(()),
             disconnect_epoch: AtomicU64::new(0),
+            connect_epoch: AtomicU64::new(0),
             meta: Mutex::new(None),
             connect_stage: Arc::new(Mutex::new(None)),
             last_failure: Mutex::new(None),
@@ -138,6 +140,10 @@ impl CoreClient {
         &self.host_id
     }
 
+    pub(crate) fn is_local(&self) -> bool {
+        self.host_id == registry::LOCAL_HOST_ID
+    }
+
     pub(crate) fn runtime(&self) -> &'static Runtime {
         shared_runtime()
     }
@@ -150,20 +156,22 @@ impl CoreClient {
             .is_some_and(|c| !c.is_closed())
     }
 
+    pub(crate) fn connect_epoch(&self) -> u64 {
+        self.connect_epoch.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn is_session_live(&self, raw_id: &str) -> bool {
+        self.is_connected() && self.live_sessions.lock().unwrap().contains(raw_id)
+    }
+
     pub(crate) fn disconnect(&self) {
         self.disconnect_epoch.fetch_add(1, Ordering::AcqRel);
         askpass::cancel_host_prompts(&self.host_id);
         self.conn.lock().unwrap().take();
-        self.handles.lock().unwrap().clear();
         self.live_sessions.lock().unwrap().clear();
         self.images.lock().unwrap().clear();
         self.groups.clear();
         *self.meta.lock().unwrap() = None;
-    }
-
-    pub(crate) fn connect_now(&self) -> Result<(), String> {
-        *self.last_failure.lock().unwrap() = None;
-        self.connection().map(|_| ())
     }
 
     pub(crate) fn status_snapshot(&self, spec: &registry::HostSpecRecord) -> HostStatusSnapshot {
@@ -218,43 +226,23 @@ impl CoreClient {
         let _ = self.connection();
     }
 
-    pub(super) fn connection(&self) -> Result<Arc<Connection>, String> {
-        if let Some(existing) = self.conn.lock().unwrap().as_ref()
-            && !existing.is_closed()
-        {
-            return Ok(existing.clone());
-        }
-        let _connect_guard = self.connect_lock.lock().unwrap();
-        if let Some(existing) = self.conn.lock().unwrap().as_ref()
-            && !existing.is_closed()
-        {
-            return Ok(existing.clone());
-        }
-        if let Some((at, err)) = self.last_failure.lock().unwrap().as_ref()
-            && at.elapsed() < RECONNECT_BACKOFF
-        {
-            return Err(err.summary.clone());
-        }
-        let epoch = self.disconnect_epoch.load(Ordering::Acquire);
-        match self.establish_connection() {
-            Ok(fresh) => {
-                if self.disconnect_epoch.load(Ordering::Acquire) != epoch {
-                    return Err("Connection cancelled.".into());
-                }
-                *self.last_failure.lock().unwrap() = None;
-                *self.conn.lock().unwrap() = Some(fresh.clone());
-                Ok(fresh)
-            }
-            Err(err) => {
-                let msg = err.summary.clone();
-                *self.last_failure.lock().unwrap() = Some((Instant::now(), err));
-                Err(msg)
-            }
-        }
-    }
-
     pub(crate) fn channel(&self) -> Result<Channel, String> {
         Ok(self.connection()?.channel.clone())
+    }
+
+    /// Returns a live channel without synchronously dialing disconnected remote
+    /// SSH hosts on the UI thread; local hosts still auto-connect on demand.
+    pub(crate) fn live_channel(&self) -> Result<Channel, String> {
+        if self.is_local() {
+            return self.channel();
+        }
+        let slot = self.conn.lock().unwrap();
+        if let Some(existing) = slot.as_ref()
+            && !existing.is_closed()
+        {
+            return Ok(existing.channel.clone());
+        }
+        Err("Remote host is disconnected.".into())
     }
 
     pub(crate) fn workspace_channel(&self) -> Result<(Channel, Option<String>), String> {
@@ -288,143 +276,18 @@ impl CoreClient {
     }
 
     pub(crate) fn send_input(&self, cmd: InputCommand) {
+        if !self.is_local() {
+            let slot = self.conn.lock().unwrap();
+            if let Some(conn) = slot.as_ref()
+                && !conn.is_closed()
+            {
+                let _ = conn.input_tx.send(cmd);
+            }
+            return;
+        }
         if let Ok(conn) = self.connection() {
             let _ = conn.input_tx.send(cmd);
         }
-    }
-
-    fn establish_connection(&self) -> Result<Arc<Connection>, SshFailure> {
-        let target = self.target.clone();
-        let host_id = self.host_id.clone();
-        let host_label = self
-            .host_label
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let stage_slot = self.connect_stage.clone();
-        let _stage_guard = StageGuard(stage_slot.clone());
-        if matches!(target, HostTarget::Ssh { .. }) {
-            *stage_slot.lock().unwrap() = Some("ssh".into());
-        }
-        let handles = self.handles.clone();
-        let live_sessions = self.live_sessions.clone();
-        let notices = self.notices.clone();
-        let groups = self.groups.clone();
-        let (conn, daemon_meta) = self.runtime().block_on(async move {
-            let (channel, isolated_stdin, proxy_guard, askpass) = match &target {
-                HostTarget::Local => {
-                    let (ch, stdin) = transport::connect()
-                        .await
-                        .map_err(|e| SshFailure::new("connection_failed", e.clone(), Some(e)))?;
-                    (ch, stdin, None, None)
-                }
-                _ => {
-                    let stage_for_prompt = stage_slot.clone();
-                    let on_prompt: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-                        *stage_for_prompt.lock().unwrap() = Some("auth".into());
-                    });
-                    let (ch, guard, askpass) =
-                        stdio::connect_target(&target, &host_id, &host_label, Some(on_prompt))
-                            .await?;
-                    (ch, None, Some(guard), askpass)
-                }
-            };
-
-            let mut daemon = transport::daemon_client(channel.clone());
-            let status = match daemon.get_status(Empty {}).await {
-                Ok(resp) => resp.into_inner(),
-                Err(e) => {
-                    tokio::time::sleep(Duration::from_millis(80)).await;
-                    let stderr = proxy_guard
-                        .as_ref()
-                        .map(ProxyGuard::stderr_summary)
-                        .unwrap_or_default();
-                    let cancelled = askpass.as_ref().is_some_and(AskpassSession::was_cancelled);
-                    return Err(ssh_error::classify(
-                        &stderr,
-                        e.message(),
-                        cancelled,
-                        &target.display_target(),
-                    ));
-                }
-            };
-            drop(askpass);
-            if matches!(target, HostTarget::Ssh { .. }) {
-                *stage_slot.lock().unwrap() = Some("daemon".into());
-            }
-            if status.protocol_version != PROTOCOL_VERSION {
-                let msg = format!(
-                    "Protocol version mismatch: client expects v{PROTOCOL_VERSION}, remote termleveld is v{} ({}).",
-                    status.protocol_version, status.daemon_version
-                );
-                return Err(SshFailure::new("protocol_mismatch", msg.clone(), Some(msg)));
-            }
-            let daemon_meta = DaemonMeta {
-                daemon_version: status.daemon_version,
-                daemon_pid: status.daemon_pid,
-                capabilities: status.capabilities,
-            };
-
-            if let Ok(resp) = session_client(channel.clone()).list(Empty {}).await {
-                let mut set = live_sessions.lock().unwrap();
-                set.clear();
-                for s in resp.into_inner().sessions {
-                    set.insert(s.id);
-                }
-            }
-
-            if let Ok(resp) = transport::notification_client(channel.clone())
-                .list(Empty {})
-                .await
-            {
-                let payload = resp.into_inner();
-                notices.update(payload.revision, payload.notices);
-            }
-            if let Ok(resp) = group_client(channel.clone()).list(Empty {}).await {
-                let payload = resp.into_inner();
-                groups.update(payload.revision, payload.groups);
-            }
-
-            let closed = Arc::new(AtomicBool::new(false));
-            let (input_tx, input_rx) = mpsc::unbounded_channel::<InputCommand>();
-            let (control_tx, control_rx) = mpsc::unbounded_channel::<ControlCommand>();
-
-            let (workspace_client_id, t_ws_lifecycle) =
-                streams::attach_workspace_lifecycle(channel.clone(), closed.clone()).await;
-
-            let t_input = streams::spawn_input_stream(channel.clone(), input_rx, closed.clone());
-            let t_control = control::spawn_control_worker(channel.clone(), control_rx);
-            let t_sessions = streams::spawn_session_watcher(
-                channel.clone(),
-                handles,
-                live_sessions,
-                closed.clone(),
-            );
-            let t_groups = streams::spawn_group_watcher(channel.clone(), groups);
-            let t_notices = streams::spawn_notification_watcher(channel.clone(), notices);
-            let t_bridge = streams::spawn_host_bridge(channel.clone());
-
-            let mut tasks = vec![t_input, t_control, t_sessions, t_groups, t_notices, t_bridge];
-            if let Some(task) = t_ws_lifecycle {
-                tasks.push(task);
-            }
-
-            Ok::<_, SshFailure>((
-                Arc::new(Connection {
-                    channel,
-                    workspace_client_id,
-                    input_tx,
-                    control_tx,
-                    closed,
-                    _isolated_stdin: isolated_stdin,
-                    _proxy_guard: proxy_guard,
-                    tasks,
-                }),
-                daemon_meta,
-            ))
-        })?;
-        *self.meta.lock().unwrap() = Some(daemon_meta);
-        Ok(conn)
     }
 
     pub(crate) async fn resolve_image_async(
@@ -459,12 +322,15 @@ impl CoreClient {
     }
 
     pub(crate) fn get_handle(self: &Arc<Self>, raw_id: &str) -> Result<Arc<SessionHandle>, String> {
+        if !self.is_local() && !self.is_connected() {
+            return Err("Remote host is disconnected.".to_owned());
+        }
         if let Some(existing) = self.handles.lock().unwrap().get(raw_id).cloned()
             && existing.refresh_info().is_ok()
         {
             return Ok(existing);
         }
-        let ch = self.channel()?;
+        let ch = self.live_channel()?;
         let session_id = raw_id.to_owned();
         let info = self
             .runtime()
