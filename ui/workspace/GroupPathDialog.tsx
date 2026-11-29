@@ -9,6 +9,7 @@ import { Icon } from "../shared/icons";
 import { groupColor } from "../shared/theme";
 import { Type } from "../shared/type";
 import type { RemoteHostConfig } from "../state";
+import { RemoteFolderBrowser, type RemoteBrowserTransport } from "./RemoteFolderBrowser";
 import type { DaemonGroupMeta, SessionListItem } from "./state";
 import { normalizeGroupColor } from "./state/daemon-sync";
 
@@ -45,9 +46,11 @@ export function GroupPathDialog(props: {
   onAttachSession?: (session: SessionListItem) => void;
   onHostChanged?: () => void;
   onBrowse: () => void;
+  remoteFilesFor?: (hostId: string) => RemoteBrowserTransport;
 }) {
   const selectedHost = signal<string>("local");
   const remotePath = signal("~");
+  const browsingRemote = signal(false);
   const hostWorkspace = signal<HostWorkspaceState>(EMPTY_WORKSPACE);
   const connecting = signal(false);
   let requestSeq = 0;
@@ -106,6 +109,7 @@ export function GroupPathDialog(props: {
     if (props.open) {
       selectedHost.set("local");
       remotePath.set("~");
+      browsingRemote.set(false);
       connecting.set(false);
     }
   });
@@ -113,6 +117,7 @@ export function GroupPathDialog(props: {
   effect(() => {
     const open = props.open;
     const hostId = selectedHost();
+    browsingRemote.set(false);
     if (!open) return;
     fetchHostWorkspace(hostId);
   });
@@ -229,12 +234,30 @@ export function GroupPathDialog(props: {
 
     <If when={isRemote()}>
       <View class="gap-1.5">
-        <Type role="caption">Enter the remote folder path on this SSH host. A remote terminal, Files, Git, and Search open there.</Type>
-        <Input testID="group-remote-path" accessibilityLabel="Remote folder path"
-          value={remotePath()} placeholder="~/Projects/app" maxLength={512}
-          onChange={({ value }) => remotePath.set(value)}
-          onSubmit={submitRemote}
-          class={fieldClass} style={{ fontFamily: monoFont() }} />
+        <Type role="caption">Enter or browse the remote folder path on this SSH host. A remote terminal, Files, Git, and Search open there.</Type>
+        <View class="flex-row items-center gap-1.5">
+          <Input testID="group-remote-path" accessibilityLabel="Remote folder path"
+            value={remotePath()} placeholder="~/Projects/app" maxLength={512}
+            onChange={({ value }) => remotePath.set(value)}
+            onSubmit={submitRemote}
+            class={`${fieldClass} min-w-0 flex-1`} style={{ fontFamily: monoFont() }} />
+          <If when={!props.preview && hostWorkspace().connected}>
+            <Button testID="group-remote-browse" selected={browsingRemote()}
+              onPress={() => browsingRemote.set(!browsingRemote())}
+              class="h-(--height-control) shrink-0 items-center justify-center rounded-(--radius-control) border border-border px-2.5 hover:bg-control-hover selected:bg-tab-selected focus-visible:ring-2 ring-sidebar-ring">
+              <Type role="caption" tone="foreground">{browsingRemote() ? "Hide" : "Browse…"}</Type>
+            </Button>
+          </If>
+        </View>
+        <If when={browsingRemote() && !props.preview && hostWorkspace().connected}>
+          <RemoteFolderBrowser
+            hostId={selectedHost()}
+            initialPath={remotePath()}
+            transport={props.remoteFilesFor?.(selectedHost())}
+            onSelect={(path) => remotePath.set(path)}
+            onClose={() => browsingRemote.set(false)}
+          />
+        </If>
       </View>
     </If>
 

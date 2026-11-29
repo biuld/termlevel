@@ -29,6 +29,8 @@
 | 2026-11-16 | Clipboard test boundary |
 | 2026-11-18 | Junction thickness in thin terminal table lines |
 | 2026-11-18 | Built-in terminal graphic glyphs |
+| 2026-11-29 | Multi-host orchestration layer, remote link probing, and StandaloneEditor routing |
+| 2026-11-29 | Multi-host convergence: remote home dir, same-host group boundaries, file-drop guard, bounded sync RPCs, and remote folder browser |
 
 ## 2026-11-12 · First Alacritty core integration
 
@@ -666,3 +668,20 @@ Implemented across commits `10f702d`, `2044e94`, and `b481b2b` on `master`, plus
 
 - Native AppKit foreground automation (`./scripts/test-native ...`) was not run in this batch.
 - Manual GUI acceptance over a live cross-machine SSH session (hovering remote paths, right-clicking remote file links, opening out-of-group remote files in `StandaloneEditor`, and OSC 52 read after late SSH connect) remains to be verified interactively.
+
+## 2026-11-29 · Multi-host convergence: remote home dir, same-host group boundaries, file-drop guard, bounded sync RPCs, and remote folder browser
+
+Implemented across commits `a527df1`, `5938668`, `1fe4bdf`, and the working-tree commit on `master`. Added `DaemonStatus.home_dir` / `Hosts.homeDir` / `ui/hosts/home.ts` so remote Git `~` path expansion, `groupName`, and `openWorktree` no longer substitute the local macOS home directory or drop remote `hostId`; enforced same-host group boundaries via `canJoinGroup` / `canCombineHosts` across `moveTab`, `placeTab`, `combineTabs` (preserving `hostId` and `remoteGroupId`), `placeSplit`, `dropLayout`, `splitTabs`, `swapTerminal`, sidebar drag targets, and tab/pane menus; blocked local Finder file drops into remote SSH terminals via `HostCapabilities.can_accept_local_file_drop` and `SessionTerminalEvent::FileDropBlocked`; bounded all synchronous engine-thread daemon RPCs through `src/core_client/timeout.rs`; and added an inline remote folder browser (`RemoteFolderBrowser.tsx`) inside `GroupPathDialog` backed by `FilesService.HomeDir` and `FilesService.ListAbsolute`. See [architecture](../architecture/README.md), [terminal architecture](../architecture/terminal.md), [files architecture](../architecture/files.md), [Git architecture](../architecture/git.md), and [development](../development.md).
+
+### Commands
+
+- `./scripts/nsh check`: passed (0 errors).
+- `./scripts/nsh build`: passed (`App.tsx` bundled into `.nsh/out`; existing `assets/agents/grok.svg` `<foreignObject>` warning unchanged).
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `git diff --check`: passed (0 warnings).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/multihost-converge-headless.xml`: **501 / 501 passed**, 0 failed (7m 50s; run outside sandbox for real-daemon Unix socket and macOS pasteboard access). Covers expanded `tests/workspace/Hosts.test.ts` (10/10), `tests/workspace/Tiling.test.tsx` (17/17), and all Rust tests embedded in the runner. Log: `artifacts/multihost-converge-headless.log`.
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: **236 / 236 passed**, 0 failed (including `termlevel-native` 100/100 with `core_client::timeout::tests::block_on_helpers_return_fast_values_and_expire_stalled_futures`, `hosts::capabilities::tests::local_and_remote_capabilities_separate_desktop_actions`, and `hosts::link_probe::tests::remote_probe_resolves_paths_and_symlinks_over_proxy_daemon` asserting `DaemonStatus.home_dir`; `termlevel-workspace` 85/85; `termlevel-core` 12/12; `termleveld` integration tests 2/2). Log: `artifacts/multihost-converge-rust.log`.
+
+### Native automation and manual GUI acceptance
+
+- Native AppKit foreground automation (`./scripts/test-native ...`) was not run in this batch.
+- Manual GUI acceptance over a live cross-machine SSH session (browsing remote directories in `GroupPathDialog`, dropping a local Finder file onto a remote SSH terminal, verifying stalled-tunnel RPC recovery, and testing remote Git worktree opening interactively) remains unverified.

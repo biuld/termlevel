@@ -21,7 +21,7 @@ TSX HistorySidebar / HistoryTabPane  ── fetch / pull / push / checkout / cre
                                               git checkout / branch / worktree ...
 ```
 
-Opening a changed file in the group's Files view is described in [Files](files.md). Selecting a row in Changes still shows its patch here.
+Opening a changed file in the group's Files view is described in [Files](files.md). Group path expansion (`~`) uses `hostHomeDir` (`ui/hosts/home.ts`, backed by `DaemonStatus.home_dir` / `Hosts.homeDir` for remote hosts rather than the local macOS home), and opening a linked worktree as a new group preserves the owning group's `hostId`. Selecting a row in Changes still shows its patch here.
 
 ## Read commands and limits
 

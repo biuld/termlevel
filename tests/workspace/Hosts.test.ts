@@ -22,6 +22,12 @@ import {
   splitHostKey,
 } from "../../ui/hosts";
 import { openChangeInFiles, openRepoFileInFiles } from "../../ui/git/open-in-files";
+import {
+  filterRemoteDirectories,
+  joinRemotePath,
+  parentRemotePath,
+  resolveRemoteBrowsePath,
+} from "../../ui/workspace/RemoteFolderBrowser";
 import { createWorkspace } from "../../ui/workspace/state";
 
 describe("ui/hosts identity", () => {
@@ -251,5 +257,29 @@ describe("same-host group boundaries", () => {
     store.swapTerminal(localTabA, prodTab);
     expect(store.tab(localTabA)?.groupId).toBe(localGroup);
     expect(store.tab(prodTab)?.groupId).toBe(prodGroup);
+  });
+});
+
+describe("remote folder browser path helpers", () => {
+  test("joins, ascends, expands remote tilde, and filters directory entries", () => {
+    expect(joinRemotePath("/", "srv")).toBe("/srv");
+    expect(joinRemotePath("/srv/app/", "src")).toBe("/srv/app/src");
+    expect(parentRemotePath("/")).toBe(null);
+    expect(parentRemotePath("/srv")).toBe("/");
+    expect(parentRemotePath("/srv/app/src")).toBe("/srv/app");
+
+    expect(resolveRemoteBrowsePath("~", "/home/alice")).toBe("/home/alice");
+    expect(resolveRemoteBrowsePath("~/work/api", "/home/alice")).toBe("/home/alice/work/api");
+    expect(resolveRemoteBrowsePath("/opt/services/", "/home/alice")).toBe("/opt/services");
+    expect(resolveRemoteBrowsePath("repo", "/home/alice")).toBe("/home/alice/repo");
+
+    const sample = [
+      { name: ".git", kind: "directory", hidden: true },
+      { name: "src", kind: "directory", hidden: false },
+      { name: "link", kind: "symlink", hidden: false },
+      { name: "README.md", kind: "file", hidden: false },
+    ];
+    expect(filterRemoteDirectories(sample, false).map((e) => e.name)).toEqual(["src", "link"]);
+    expect(filterRemoteDirectories(sample, true).map((e) => e.name)).toEqual([".git", "src", "link"]);
   });
 });
