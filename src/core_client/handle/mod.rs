@@ -6,6 +6,10 @@ pub(crate) use viewport::ViewportSubscription;
 
 use super::{
     CoreClient, debug_session_client, qualify_session_id, session_client, terminal_search_client,
+    timeout::{
+        CONTROL_RPC_TIMEOUT, INTERACTIVE_RPC_TIMEOUT, SEARCH_RPC_TIMEOUT, SELECTION_RPC_TIMEOUT,
+        block_on_opt, block_on_result,
+    },
 };
 use crate::{
     sessions::{MouseReport, SessionInfo},
@@ -143,13 +147,14 @@ impl SessionHandle {
     pub(crate) fn refresh_info(&self) -> Result<SessionInfo, String> {
         let ch = self.client.live_channel()?;
         let session_id = self.id.clone();
-        let mut info: SessionInfo = self.client.runtime().block_on(async move {
-            session_client(ch)
-                .get_info(SessionId { session_id })
-                .await
-                .map(|r| r.into_inner().into())
-                .map_err(|e| e.message().to_owned())
-        })?;
+        let mut info: SessionInfo =
+            block_on_result(self.client.runtime(), CONTROL_RPC_TIMEOUT, async move {
+                session_client(ch)
+                    .get_info(SessionId { session_id })
+                    .await
+                    .map(|r| r.into_inner().into())
+                    .map_err(|e| e.message().to_owned())
+            })?;
         info.id = qualify_session_id(self.client.host_id(), &self.id);
         *self.info.lock().unwrap() = info.clone();
         Ok(info)
@@ -299,12 +304,12 @@ impl SessionHandle {
             cell_width: cw,
             line_height: lh,
         };
-        match self
-            .client
-            .runtime()
-            .block_on(async move { session_client(ch).report_mouse(req).await })
+        match block_on_opt(self.client.runtime(), INTERACTIVE_RPC_TIMEOUT, async move {
+            session_client(ch).report_mouse(req).await.ok()
+        })
+        .flatten()
         {
-            Ok(resp) => {
+            Some(resp) => {
                 let r = resp.into_inner();
                 self.render_held.store(r.render_held, Ordering::Release);
                 if r.encoded {
@@ -315,7 +320,7 @@ impl SessionHandle {
                     }
                 }
             }
-            Err(_) => MouseReport::NotReporting {
+            None => MouseReport::NotReporting {
                 held: self.render_held(),
             },
         }
@@ -329,27 +334,26 @@ impl SessionHandle {
             session_id: self.id.clone(),
             uris: uris.to_vec(),
         };
-        self.client.runtime().block_on(async move {
+        block_on_opt(self.client.runtime(), INTERACTIVE_RPC_TIMEOUT, async move {
             session_client(ch)
                 .drag_drop(req)
                 .await
                 .is_ok_and(|r| r.into_inner().value)
         })
+        .unwrap_or(false)
     }
 
     pub(crate) fn selection_text(&self) -> Option<String> {
         let ch = self.client.live_channel().ok()?;
         let session_id = self.id.clone();
-        self.client.runtime().block_on(async move {
-            tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                session_client(ch).get_selection_text(SessionId { session_id }),
-            )
-            .await
-            .ok()
-            .and_then(|res| res.ok())
-            .and_then(|r| r.into_inner().value)
+        block_on_opt(self.client.runtime(), SELECTION_RPC_TIMEOUT, async move {
+            session_client(ch)
+                .get_selection_text(SessionId { session_id })
+                .await
+                .ok()
+                .and_then(|r| r.into_inner().value)
         })
+        .flatten()
     }
 
     pub(crate) fn clear_search(&self) {
@@ -357,7 +361,7 @@ impl SessionHandle {
             return;
         };
         let session_id = self.id.clone();
-        let _ = self.client.runtime().block_on(async move {
+        let _ = block_on_opt(self.client.runtime(), SELECTION_RPC_TIMEOUT, async move {
             terminal_search_client(ch)
                 .clear(SessionId { session_id })
                 .await
@@ -369,7 +373,7 @@ impl SessionHandle {
             return;
         };
         let session_id = self.id.clone();
-        let _ = self.client.runtime().block_on(async move {
+        let _ = block_on_opt(self.client.runtime(), SELECTION_RPC_TIMEOUT, async move {
             terminal_search_client(ch)
                 .clear_output_focus(SessionId { session_id })
                 .await
@@ -382,7 +386,7 @@ impl SessionHandle {
             session_id: self.id.clone(),
             query: query.to_owned(),
         };
-        let reply = self.client.runtime().block_on(async move {
+        let reply = block_on_result(self.client.runtime(), SEARCH_RPC_TIMEOUT, async move {
             terminal_search_client(ch)
                 .ascii_step(req)
                 .await
@@ -405,7 +409,7 @@ impl SessionHandle {
             start_row: start_row as u64,
             limit_rows: limit_rows as u64,
         };
-        let reply = self.client.runtime().block_on(async move {
+        let reply = block_on_result(self.client.runtime(), SEARCH_RPC_TIMEOUT, async move {
             terminal_search_client(ch)
                 .unicode_batch(req)
                 .await
@@ -423,7 +427,7 @@ impl SessionHandle {
     pub(crate) fn debug_modes(&self) -> Option<(u8, bool)> {
         let ch = self.client.live_channel().ok()?;
         let session_id = self.id.clone();
-        self.client.runtime().block_on(async move {
+        block_on_opt(self.client.runtime(), SELECTION_RPC_TIMEOUT, async move {
             debug_session_client(ch)
                 .modes(SessionId { session_id })
                 .await
@@ -433,6 +437,7 @@ impl SessionHandle {
                     (v.bits as u8, v.alternate)
                 })
         })
+        .flatten()
     }
 
     #[cfg(debug_assertions)]
@@ -441,7 +446,7 @@ impl SessionHandle {
             return (0, 0, 0);
         };
         let session_id = self.id.clone();
-        self.client.runtime().block_on(async move {
+        block_on_opt(self.client.runtime(), SELECTION_RPC_TIMEOUT, async move {
             debug_session_client(ch)
                 .input_probe(SessionId { session_id })
                 .await
@@ -452,6 +457,7 @@ impl SessionHandle {
                 })
                 .unwrap_or((0, 0, 0))
         })
+        .unwrap_or((0, 0, 0))
     }
 
     pub(crate) fn working_directory(&self) -> PathBuf {

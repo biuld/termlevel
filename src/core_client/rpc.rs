@@ -5,8 +5,16 @@
 //! the queue first so read-after-write semantics remain deterministic.
 
 use super::{
-    CoreClient, LiveSessionState, control::ControlCommand, debug_session_client, group_client,
-    qualify_session_id, registry::LOCAL_HOST_ID, session_client, terminal_search_client, transport,
+    CoreClient, LiveSessionState,
+    control::ControlCommand,
+    debug_session_client, group_client, qualify_session_id,
+    registry::LOCAL_HOST_ID,
+    session_client, terminal_search_client,
+    timeout::{
+        CONTROL_RPC_TIMEOUT, SEARCH_RPC_TIMEOUT, SELECTION_RPC_TIMEOUT, block_on_opt,
+        block_on_result,
+    },
+    transport,
     watch::daemon as sync_watch,
 };
 use crate::{
@@ -55,7 +63,7 @@ impl CoreClient {
         };
         let (done_tx, done_rx) = oneshot::channel();
         if tx.send(ControlCommand::Flush(done_tx)).is_ok() {
-            let _ = self.runtime().block_on(done_rx);
+            let _ = block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, done_rx);
         }
     }
 
@@ -71,20 +79,21 @@ impl CoreClient {
         let ch = self.channel()?;
         self.flush_control();
         let host_id = self.host_id().to_owned();
-        let mut info: SessionInfo = self.runtime().block_on(async move {
-            session_client(ch)
-                .open(SessionOpenRequest {
-                    cwd,
-                    foreground,
-                    background,
-                    shell,
-                    identity,
-                    group_id,
-                })
-                .await
-                .map(|r| r.into_inner().into())
-                .map_err(|e| e.message().to_owned())
-        })?;
+        let mut info: SessionInfo =
+            block_on_result(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
+                session_client(ch)
+                    .open(SessionOpenRequest {
+                        cwd,
+                        foreground,
+                        background,
+                        shell,
+                        identity,
+                        group_id,
+                    })
+                    .await
+                    .map(|r| r.into_inner().into())
+                    .map_err(|e| e.message().to_owned())
+            })?;
         let raw_id = info.id.clone();
         if info.error.is_none() {
             self.live_sessions.lock().unwrap().insert(
@@ -112,13 +121,14 @@ impl CoreClient {
         };
         self.flush_control();
         let host_id = self.host_id().to_owned();
-        let raw_list = self.runtime().block_on(async move {
+        let raw_list = block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
             session_client(ch)
                 .list(Empty {})
                 .await
                 .map(|r| r.into_inner().sessions)
                 .ok()
-        });
+        })
+        .flatten();
         let Some(sessions) = raw_list else {
             return Vec::new();
         };
@@ -167,13 +177,13 @@ impl CoreClient {
         self.flush_control();
         let groups = self.groups.clone();
         let host_id = self.host_id().to_owned();
-        self.runtime()
-            .block_on(async move {
-                let payload = group_client(ch).list(Empty {}).await.ok()?.into_inner();
-                groups.update(&host_id, payload.revision, payload.groups.clone());
-                Some(payload.groups.into_iter().map(Into::into).collect())
-            })
-            .unwrap_or_default()
+        block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
+            let payload = group_client(ch).list(Empty {}).await.ok()?.into_inner();
+            groups.update(&host_id, payload.revision, payload.groups.clone());
+            Some(payload.groups.into_iter().map(Into::into).collect())
+        })
+        .flatten()
+        .unwrap_or_default()
     }
 
     pub(crate) fn upsert_group(&self, id: String, title: String, cwd: String, color: String) {
@@ -219,9 +229,9 @@ impl CoreClient {
             return;
         };
         self.flush_control();
-        let _ = self
-            .runtime()
-            .block_on(async move { session_client(ch).shutdown(Empty {}).await });
+        let _ = block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
+            session_client(ch).shutdown(Empty {}).await
+        });
     }
 
     pub(crate) fn sessions_settled(&self) -> bool {
@@ -229,12 +239,13 @@ impl CoreClient {
             return false;
         };
         self.flush_control();
-        self.runtime().block_on(async move {
+        block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
             session_client(ch)
                 .settled(Empty {})
                 .await
                 .is_ok_and(|r| r.into_inner().value)
         })
+        .unwrap_or(false)
     }
 
     pub(crate) fn set_clipboard_read(&self, allow_read: bool) {
@@ -246,13 +257,14 @@ impl CoreClient {
             return SCROLLBACK_LIMIT;
         };
         self.flush_control();
-        self.runtime().block_on(async move {
+        block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
             transport::daemon_client(ch)
                 .get_scrollback(Empty {})
                 .await
                 .map(|r| r.into_inner().lines as usize)
                 .unwrap_or(SCROLLBACK_LIMIT)
         })
+        .unwrap_or(SCROLLBACK_LIMIT)
     }
 
     pub(crate) fn set_scrollback(&self, lines: u64) {
@@ -265,7 +277,7 @@ impl CoreClient {
         };
         let notices = self.notices.clone();
         let host_id = self.host_id().to_owned();
-        self.runtime().block_on(async move {
+        let _ = block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
             if let Ok(resp) = transport::notification_client(ch).list(Empty {}).await {
                 let payload = resp.into_inner();
                 notices.update(&host_id, payload.revision, payload.notices);
@@ -284,9 +296,9 @@ impl CoreClient {
         let Ok(ch) = self.live_channel() else {
             return;
         };
-        let _ = self
-            .runtime()
-            .block_on(async move { transport::notification_client(ch).read_all(Empty {}).await });
+        let _ = block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
+            transport::notification_client(ch).read_all(Empty {}).await
+        });
         self.sync_notifications();
     }
 
@@ -294,9 +306,9 @@ impl CoreClient {
         let Ok(ch) = self.live_channel() else {
             return;
         };
-        let _ = self
-            .runtime()
-            .block_on(async move { transport::notification_client(ch).clear(Empty {}).await });
+        let _ = block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
+            transport::notification_client(ch).clear(Empty {}).await
+        });
         self.sync_notifications();
     }
 
@@ -304,7 +316,7 @@ impl CoreClient {
         let Ok(ch) = self.live_channel() else {
             return;
         };
-        let _ = self.runtime().block_on(async move {
+        let _ = block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
             transport::notification_client(ch)
                 .dismiss(DismissNoticeRequest { id })
                 .await
@@ -317,7 +329,7 @@ impl CoreClient {
             return;
         };
         let level = level.to_owned();
-        let _ = self.runtime().block_on(async move {
+        let _ = block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
             transport::notification_client(ch)
                 .report(ReportNoticeRequest { level, title, body })
                 .await
@@ -339,7 +351,7 @@ impl CoreClient {
         let Ok(ch) = self.channel() else {
             return;
         };
-        let _ = self.runtime().block_on(async move {
+        let _ = block_on_opt(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
             transport::notification_client(ch)
                 .report_git(ReportGitNoticeRequest {
                     level,
@@ -361,7 +373,7 @@ impl CoreClient {
         query: String,
     ) -> Result<OutputResults, String> {
         let ch = self.channel()?;
-        self.runtime().block_on(async move {
+        block_on_result(self.runtime(), SEARCH_RPC_TIMEOUT, async move {
             terminal_search_client(ch)
                 .query_output(OutputSearchQueryRequest { ids, query })
                 .await
@@ -374,9 +386,9 @@ impl CoreClient {
         let Ok(ch) = self.channel() else {
             return;
         };
-        let _ = self
-            .runtime()
-            .block_on(async move { terminal_search_client(ch).cancel_output(Empty {}).await });
+        let _ = block_on_opt(self.runtime(), SEARCH_RPC_TIMEOUT, async move {
+            terminal_search_client(ch).cancel_output(Empty {}).await
+        });
     }
 
     pub(crate) fn output_search_reveal(
@@ -385,7 +397,7 @@ impl CoreClient {
         hit: String,
     ) -> Result<(), String> {
         let ch = self.channel()?;
-        self.runtime().block_on(async move {
+        block_on_result(self.runtime(), SEARCH_RPC_TIMEOUT, async move {
             terminal_search_client(ch)
                 .reveal_output(OutputSearchRevealRequest { session_id, hit })
                 .await
@@ -397,7 +409,7 @@ impl CoreClient {
     #[cfg(debug_assertions)]
     pub(crate) fn debug_columns(&self, session_id: String) -> Result<u32, String> {
         let ch = self.channel()?;
-        self.runtime().block_on(async move {
+        block_on_result(self.runtime(), SELECTION_RPC_TIMEOUT, async move {
             debug_session_client(ch)
                 .columns(SessionId { session_id })
                 .await
@@ -409,7 +421,7 @@ impl CoreClient {
     #[cfg(debug_assertions)]
     pub(crate) fn debug_output(&self, session_id: String) -> Result<String, String> {
         let ch = self.channel()?;
-        self.runtime().block_on(async move {
+        block_on_result(self.runtime(), SELECTION_RPC_TIMEOUT, async move {
             debug_session_client(ch)
                 .output(SessionId { session_id })
                 .await
@@ -421,7 +433,7 @@ impl CoreClient {
     #[cfg(debug_assertions)]
     pub(crate) fn selection_text(&self, session_id: String) -> Result<Option<String>, String> {
         let ch = self.channel()?;
-        self.runtime().block_on(async move {
+        block_on_result(self.runtime(), SELECTION_RPC_TIMEOUT, async move {
             session_client(ch)
                 .get_selection_text(SessionId { session_id })
                 .await

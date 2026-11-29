@@ -2,7 +2,11 @@
 
 use super::run_async_on;
 use crate::{
-    core_client::{host_client, normalize_host_id, transport::git_client},
+    core_client::{
+        host_client, normalize_host_id,
+        timeout::{CONTROL_RPC_TIMEOUT, block_on_opt},
+        transport::git_client,
+    },
     git::{
         GraphEdge, GraphRow, RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail,
         RepoCommitFile, RepoEntry, RepoLog, RepoStatus, RepoWorktree, RepoWorktrees,
@@ -194,13 +198,14 @@ pub(crate) fn open_lease(host_id: Option<String>) -> u32 {
     let Ok((ch, client_id)) = cli.workspace_channel() else {
         return 0;
     };
-    let remote_id = cli.runtime().block_on(async move {
+    let remote_id = block_on_opt(cli.runtime(), CONTROL_RPC_TIMEOUT, async move {
         git_client(ch)
             .open_lease(GitOpenLeaseRequest { client_id })
             .await
             .map(|r| r.into_inner().value)
             .unwrap_or(0)
-    });
+    })
+    .unwrap_or(0);
     if remote_id == 0 {
         return 0;
     }

@@ -1,7 +1,11 @@
 //! `GitDiscoveryService` gRPC calls.
 
 use crate::{
-    core_client::{host_client, normalize_host_id, transport::git_discovery_client},
+    core_client::{
+        host_client, normalize_host_id,
+        timeout::{CONTROL_RPC_TIMEOUT, block_on_opt, block_on_result},
+        transport::git_discovery_client,
+    },
     git_discovery::{ContextRoot, Repositories, Repository},
 };
 use std::{
@@ -76,7 +80,7 @@ pub(crate) fn start(root: String, contexts: Vec<String>, host_id: Option<String>
     let Ok((ch, client_id)) = cli.workspace_channel() else {
         return 0;
     };
-    let remote_id = cli.runtime().block_on(async move {
+    let remote_id = block_on_opt(cli.runtime(), CONTROL_RPC_TIMEOUT, async move {
         git_discovery_client(ch)
             .start(GitDiscoveryStartRequest {
                 root,
@@ -86,7 +90,8 @@ pub(crate) fn start(root: String, contexts: Vec<String>, host_id: Option<String>
             .await
             .map(|r| r.into_inner().value)
             .unwrap_or(0)
-    });
+    })
+    .unwrap_or(0);
     if remote_id == 0 {
         return 0;
     }
@@ -120,7 +125,7 @@ pub(crate) fn poll(id: u32, revision: u32, offset: u32) -> Repositories {
             ..Default::default()
         };
     };
-    cli.runtime().block_on(async move {
+    block_on_result(cli.runtime(), CONTROL_RPC_TIMEOUT, async move {
         git_discovery_client(ch)
             .poll(GitDiscoveryPollRequest {
                 id: remote_id,
@@ -129,11 +134,12 @@ pub(crate) fn poll(id: u32, revision: u32, offset: u32) -> Repositories {
             })
             .await
             .map(|r| from_pb(r.into_inner()))
-            .unwrap_or_else(|e| Repositories {
-                done: true,
-                error: Some(e.message().to_owned()),
-                ..Default::default()
-            })
+            .map_err(|e| e.message().to_owned())
+    })
+    .unwrap_or_else(|error| Repositories {
+        done: true,
+        error: Some(error),
+        ..Default::default()
     })
 }
 

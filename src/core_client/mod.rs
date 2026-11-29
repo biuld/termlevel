@@ -14,6 +14,7 @@ pub(crate) mod stdio;
 mod streams;
 #[cfg(test)]
 pub(crate) mod tests;
+pub(crate) mod timeout;
 pub(crate) mod transport;
 pub(crate) mod watch;
 pub(crate) mod workspace;
@@ -373,9 +374,8 @@ impl CoreClient {
         }
         let ch = self.live_channel()?;
         let session_id = raw_id.to_owned();
-        let info = self
-            .runtime()
-            .block_on(async move {
+        let info =
+            timeout::block_on_result(self.runtime(), timeout::CONTROL_RPC_TIMEOUT, async move {
                 session_client(ch)
                     .get_info(SessionId { session_id })
                     .await

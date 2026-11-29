@@ -157,6 +157,9 @@ export function TerminalSurface(props: {
         linkSettings={store.linkSettingsJson()}
         onLinkHover={({ hovered }) => linkHovered.set(hovered)}
         onFileLink={({ link }) => { void openFileLink(link); }}
+        onFileDropBlocked={() => {
+          props.notify?.("info", "Remote terminal", "Local files cannot be dropped into a remote SSH terminal.");
+        }}
         fontFamily={monoFont()} fontSize={store.fontSize()} scrollbarWidth={token("width-terminal-scrollbar")} scrollbarInset={token("inset-terminal-scrollbar")}
         lineHeight={store.fontSize() + token("line-gap-terminal")}
         cursorClass="bg-terminal-cursor/55"

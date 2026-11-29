@@ -14,6 +14,8 @@ pub(crate) struct HostCapabilities {
     pub(crate) can_open_local_editor: bool,
     /// True when the native macOS open-file dialog can pick files directly for this host.
     pub(crate) can_pick_local_file: bool,
+    /// True when local Finder file drops (OSC 72 / pasted local paths) apply to this host.
+    pub(crate) can_accept_local_file_drop: bool,
     /// True when the connected daemon advertises `FilesService.ProbeLinkPaths`.
     pub(crate) supports_link_probe: bool,
 }
@@ -25,6 +27,7 @@ impl HostCapabilities {
             can_reveal_in_finder: is_local,
             can_open_local_editor: is_local,
             can_pick_local_file: is_local,
+            can_accept_local_file_drop: is_local,
             supports_link_probe,
         }
     }
@@ -45,6 +48,7 @@ mod tests {
         assert!(local.can_reveal_in_finder);
         assert!(local.can_open_local_editor);
         assert!(local.can_pick_local_file);
+        assert!(local.can_accept_local_file_drop);
         assert!(local.supports_link_probe);
 
         let remote = HostCapabilities::from_flags(false, true);
@@ -52,6 +56,7 @@ mod tests {
         assert!(!remote.can_reveal_in_finder);
         assert!(!remote.can_open_local_editor);
         assert!(!remote.can_pick_local_file);
+        assert!(!remote.can_accept_local_file_drop);
         assert!(remote.supports_link_probe);
 
         let legacy_remote = HostCapabilities::from_flags(false, false);
