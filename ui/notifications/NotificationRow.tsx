@@ -14,6 +14,7 @@ function excerpt(text: string, limit: number) {
 
 export function NotificationRow(props: {
   entry: Notice;
+  hostLabel?: string;
   sourceTitle?: string;
   /** False after the source session has been closed. The remembered title still shows. */
   sourceOpen?: boolean;
@@ -74,8 +75,11 @@ export function NotificationRow(props: {
     : program() ? (program()?.message && program()?.title !== headline() ? program()?.title ?? "" : "")
     : props.entry.body && props.entry.title !== "Terminal notification" && props.entry.title !== headline() ? props.entry.title : "";
   const canExpand = () => excerpt(headline(), 100) !== headline() || excerpt(body(), 160) !== body();
-  const origin = () => props.entry.source === "git" ? "Git"
-    : [props.entry.source === "app" ? "Termlevel" : "Terminal", program()?.app].filter(Boolean).join(" · ");
+  const origin = () => {
+    const base = props.entry.source === "git" ? "Git"
+      : [props.entry.source === "app" ? "Termlevel" : "Terminal", program()?.app].filter(Boolean).join(" · ");
+    return props.hostLabel ? `${props.hostLabel} · ${base}` : base;
+  };
   const hasSource = () => props.entry.sessionId != null || git() != null;
   const hasFooter = () => hasSource() || canExpand();
   const sourceLabel = () => {

@@ -21,7 +21,7 @@ import { createHostStatusMonitor } from "../workspace/Sidebar/host-status";
 import { createWorkspace, type Workspace } from "../workspace/state";
 import { TilingCanvas } from "../workspace/TilingCanvas";
 import type { WorkspaceSnapshot } from "../workspace/workspace-snapshot";
-import { installDaemonSyncCoordinator, supportsNativeDaemonWatch } from "./daemon-sync";
+import { createWorkspaceNoticeFilter, installDaemonSyncCoordinator, supportsNativeDaemonWatch } from "./daemon-sync";
 import { createGlobalRefresh } from "./global-refresh";
 import { installMenusAndKeys } from "./menus-and-keys";
 import { installPersistenceSync } from "./persistence-sync";
@@ -101,7 +101,16 @@ export function WorkspaceApp(props: {
   const notifications = createNotificationCenter(preview, notifying, settings.systemNotifications, (notice) => {
     if (notice.sessionId && store.tabStructural(notice.sessionId)) store.select(notice.sessionId);
     else if (notice.git?.groupId && store.group(notice.git.groupId)) store.openGitView("history", notice.git.groupId);
-  }, pushDrivenSync);
+  }, {
+    pushDriven: pushDrivenSync,
+    hostLabel: (hid) => settings.hosts().find((h) => h.id === hid)?.label ?? hid,
+    acceptNotice: createWorkspaceNoticeFilter(store),
+  });
+  effect(() => {
+    store.tabs();
+    store.groups();
+    if (!preview) notifications.refresh();
+  });
 
   async function toggleSystemNotifications(on: boolean) {
     systemNotificationStatus.set("");
@@ -315,6 +324,8 @@ export function WorkspaceApp(props: {
     preview,
     refreshTick: hostRefreshTick,
     pushDriven: pushDrivenSync,
+    onHostConnected: (hid) => notifications.seedHost(hid),
+    onHostDisconnected: (hid) => notifications.unseedHost(hid),
     notify: notifications.publish,
   });
   installDaemonSyncCoordinator({

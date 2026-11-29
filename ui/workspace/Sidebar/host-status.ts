@@ -96,6 +96,8 @@ export function createHostStatusMonitor(options: {
   preview: boolean;
   refreshTick?: () => number;
   pushDriven?: boolean;
+  onHostConnected?: (hostId: string) => void;
+  onHostDisconnected?: (hostId: string) => void;
   notify?: (level: "info" | "success" | "error", title: string, body: string) => void;
 }): HostStatusMonitor {
   const { store, preview } = options;
@@ -182,8 +184,14 @@ export function createHostStatusMonitor(options: {
       }
     }
     statuses.set(next);
-    for (const hid of toMarkDisconnected) store.markHostDisconnected(hid);
-    for (const hid of toReconcile) void reconcileHost(hid);
+    for (const hid of toMarkDisconnected) {
+      store.markHostDisconnected(hid);
+      options.onHostDisconnected?.(hid);
+    }
+    for (const hid of toReconcile) {
+      options.onHostConnected?.(hid);
+      void reconcileHost(hid);
+    }
   }
 
   function refreshStatuses() {

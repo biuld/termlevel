@@ -10,6 +10,25 @@ export type ToastNotice = {
   git?: GitNoticeMeta;
 };
 
+/** Returns the owning host ID for a notice (`"local"` for unqualified IDs). */
+export function noticeHostId(notice: Pick<Notice, "id" | "sessionId">): string {
+  const fromId = notice.id.indexOf("::");
+  if (fromId > 0) return notice.id.slice(0, fromId);
+  if (notice.sessionId) {
+    const fromSid = notice.sessionId.indexOf("::");
+    if (fromSid > 0) return notice.sessionId.slice(0, fromSid);
+  }
+  return "local";
+}
+
+export interface NotificationCenterOptions {
+  pushDriven?: boolean;
+  /** Filters which notices belong to this workspace (e.g. hiding unmounted remote sessions). */
+  acceptNotice?: (notice: Notice) => boolean;
+  /** Resolves a display label for remote host IDs in system banners. */
+  hostLabel?: (hostId: string) => string | undefined;
+}
+
 /**
  * One app-level subscription; preview never reads the real notification
  * history. When `systemEnabled` is true, every new history entry also shows a
@@ -20,8 +39,10 @@ export function createNotificationCenter(
   isOpen: () => boolean,
   systemEnabled: () => boolean = () => false,
   onSystemPress?: (notice: Notice) => void,
-  pushDriven = false,
+  options: NotificationCenterOptions | boolean = {},
 ) {
+  const opts: NotificationCenterOptions = typeof options === "boolean" ? { pushDriven: options } : options;
+  const pushDriven = !!opts.pushDriven;
   const entries = signal<Notice[]>([]);
   const toast = signal<ToastNotice | null>(null);
   const system = createSystemNotifier(isPreview);
@@ -49,29 +70,94 @@ export function createNotificationCenter(
   }
   cleanup(dismissToast);
   let revision = -1;
-  /** Counts already announced, so startup history and read changes stay silent. */
-  let announced = new Map<string, number>();
-  let seeded = false;
+  /** Counts already announced, so startup/reconnect history and read changes stay silent. */
+  const announced = new Map<string, number>();
+  /** Hosts whose initial post-connect history snapshot has been seeded silently. */
+  const seededHosts = new Set<string>();
   const canAnnounce = () => systemEnabled() && permissionKnown && permission === "granted";
+
+  function filterList(raw: Notice[]): Notice[] {
+    if (!Array.isArray(raw)) return [];
+    return opts.acceptNotice ? raw.filter(opts.acceptNotice) : raw;
+  }
+
   function refresh(force = false) {
     if (isPreview) return;
     let next = Notifications.revision();
     if (!force && revision === next) return;
     if (isOpen()) Notifications.readAll();
     next = Notifications.revision();
-    entries.set(Notifications.list());
+    const rawList = Notifications.list();
+    const raw = Array.isArray(rawList) ? rawList : [];
+    const visible = filterList(raw);
+    entries.set(visible);
     revision = next;
-    if (!seeded) {
-      seeded = true;
-      announced = new Map(entries().map((entry) => [entry.id, entry.count]));
+
+    const fresh: Notice[] = [];
+    const newlySeededHosts = new Set<string>();
+    const rawIds = new Set(raw.map((entry) => entry.id));
+
+    if (!seededHosts.has("local")) {
+      seededHosts.add("local");
+      for (const entry of raw) {
+        announced.set(entry.id, entry.count);
+        seededHosts.add(noticeHostId(entry));
+      }
       return;
     }
-    const fresh = entries().filter((entry) => (announced.get(entry.id) ?? 0) < entry.count);
-    announced = new Map(entries().map((entry) => [entry.id, entry.count]));
+
+    const visibleIds = new Set(visible.map((entry) => entry.id));
+    for (const entry of raw) {
+      const hid = noticeHostId(entry);
+      if (!seededHosts.has(hid)) {
+        // First snapshot seen after a remote host connects: seed silently without banner storms.
+        newlySeededHosts.add(hid);
+        announced.set(entry.id, entry.count);
+        continue;
+      }
+      if (visibleIds.has(entry.id) && (announced.get(entry.id) ?? 0) < entry.count) {
+        fresh.push(entry);
+      }
+      announced.set(entry.id, entry.count);
+    }
+    for (const hid of newlySeededHosts) seededHosts.add(hid);
+    for (const id of [...announced.keys()]) {
+      if (!rawIds.has(id)) announced.delete(id);
+    }
+
     if (!canAnnounce()) return;
     // Newest first in the history; banners go out oldest first.
-    for (const entry of [...fresh].reverse()) system.show(systemId(entry.id), entry);
+    for (const entry of [...fresh].reverse()) {
+      const hid = noticeHostId(entry);
+      const hostLabel = hid !== "local" ? opts.hostLabel?.(hid) ?? hid : undefined;
+      system.show(systemId(entry.id), entry, hostLabel);
+    }
   }
+
+  /** Seeds a newly connected remote host's existing history silently so old notices do not pop banners. */
+  function seedHost(hostId: string) {
+    if (isPreview || !hostId || hostId === "local") return;
+    const rawList = Notifications.list();
+    const raw = Array.isArray(rawList) ? rawList : [];
+    entries.set(filterList(raw));
+    revision = Notifications.revision();
+    for (const entry of raw) {
+      if (noticeHostId(entry) === hostId) {
+        announced.set(entry.id, entry.count);
+      }
+    }
+    seededHosts.add(hostId);
+  }
+
+  function unseedHost(hostId: string) {
+    if (!hostId || hostId === "local") return;
+    seededHosts.delete(hostId);
+    for (const id of [...announced.keys()]) {
+      if (id.startsWith(`${hostId}::`)) announced.delete(id);
+    }
+    if (!isPreview) refresh(true);
+  }
+
   if (!isPreview) {
     refresh();
     if (!pushDriven) {
@@ -86,13 +172,17 @@ export function createNotificationCenter(
     dismissToast,
     unread,
     refresh: () => refresh(true),
+    seedHost,
+    unseedHost,
     read: () => { if (!isPreview) Notifications.readAll(); refresh(true); },
     clear: () => {
       if (!isPreview) { Notifications.clear(); system.closeAll(); }
+      announced.clear();
       entries.set([]);
     },
     dismiss: (id: string) => {
       if (!isPreview) { Notifications.dismiss(id); system.close(systemId(id)); }
+      announced.delete(id);
       entries.update(all => all.filter(entry => entry.id !== id));
     },
     report: (title: string, body: string) => {

@@ -163,6 +163,7 @@ export function WorkspaceDialogs(props: {
           const group = tab.groupId ? store.groupTitle(tab.groupId) : "";
           return group ? `${name} · ${group}` : name;
         }}
+        hostLabel={hid => props.hostMonitor?.rowById(hid)?.label ?? props.settings.hosts().find((h) => h.id === hid)?.label ?? hid}
         select={id => { if (store.tabStructural(id)) store.select(id); props.notifying.set(false); }}
         groupOpen={id => !!store.group(id)}
         openGit={id => { if (store.group(id)) store.openGitView("history", id); props.notifying.set(false); }} />

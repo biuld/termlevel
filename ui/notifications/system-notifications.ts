@@ -16,7 +16,7 @@ export function createSystemNotifier(isPreview: boolean) {
     return {
       permission: async (): Promise<NotificationPermission> => "unavailable",
       request: async (): Promise<NotificationPermission> => "unavailable",
-      show: (_id: string, _notice: Notice) => {},
+      show: (_id: string, _notice: Notice, _hostLabel?: string) => {},
       close: (_id: string) => {},
       closeAll: () => {},
       onPress: (_listener: (id: string) => void) => () => {},
@@ -32,8 +32,9 @@ export function createSystemNotifier(isPreview: boolean) {
       try { return await SystemNotifications.requestPermission(); }
       catch { return "unavailable"; }
     },
-    show(id: string, notice: Notice) {
-      const context = notice.git ? gitNoticeContext(notice.git) : "";
+    show(id: string, notice: Notice, hostLabel?: string) {
+      const gitContext = notice.git ? gitNoticeContext(notice.git) : "";
+      const context = [hostLabel, gitContext].filter(Boolean).join(" · ");
       const body = notice.body ? (context ? `${context} · ${notice.body}` : notice.body) : context;
       const options: ShowNotificationOptions = {
         id,

@@ -5,6 +5,7 @@ import { Type } from "../shared/type";
 import { NotificationRow } from "./NotificationRow";
 import { Icon } from "../shared/icons";
 import { gitNoticeContext } from "../shared/notify";
+import { noticeHostId } from "./notifications";
 import type { Notice } from "termlevel/native";
 
 export function NotificationPanel(props: {
@@ -18,6 +19,7 @@ export function NotificationPanel(props: {
   sessionTitle: (id: string) => string | undefined;
   /** Short directory or group label, used only when two open terminals share a title. */
   sessionDetail: (id: string) => string;
+  hostLabel?: (hostId: string) => string | undefined;
   select: (id: string) => void;
   groupOpen?: (id: string) => boolean;
   openGit?: (groupId: string) => void;
@@ -108,7 +110,12 @@ export function NotificationPanel(props: {
           <Each of={props.entries} key={entry => entry.id}>{(entry) =>
             <View testID={`notification-${entry().id}`} class="border-b border-border"
               onLayout={({ bounds }) => recordHeight(entry().id, bounds.size.height)}>
-              <NotificationRow entry={entry()} sourceTitle={sourceLabel(entry())} sourceOpen={sourceOpen(entry())}
+              <NotificationRow entry={entry()}
+                hostLabel={(() => {
+                  const hid = noticeHostId(entry());
+                  return hid !== "local" ? props.hostLabel?.(hid) ?? hid : undefined;
+                })()}
+                sourceTitle={sourceLabel(entry())} sourceOpen={sourceOpen(entry())}
                 dismiss={() => props.dismiss(entry().id)} select={() => {
                   const current = entry();
                   if (!sourceOpen(current)) return;

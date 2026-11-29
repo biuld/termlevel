@@ -1,10 +1,37 @@
 import { batch, cleanup } from "nsh";
-import { Hosts, Sessions, type DaemonSyncBatch } from "termlevel/native";
-import type { NotificationCenter } from "../notifications/notifications";
+import { Hosts, Sessions, type DaemonSyncBatch, type Notice } from "termlevel/native";
+import { noticeHostId, type NotificationCenter } from "../notifications/notifications";
 import { startPushWatch } from "../shared/watch";
 import type { HostStatusMonitor } from "../workspace/Sidebar/host-status";
 import type { DaemonGroupMeta, SessionListItem, Workspace } from "../workspace/state";
 import { daemonGroupId, groupHostId, sessionHostId } from "../workspace/state/daemon-sync";
+
+/**
+ * Workspace-scoped remote notification filter:
+ * - Local notices always show.
+ * - Remote session notices show while that session is mounted in this workspace,
+ *   and already-received notices remain visible after the session closes.
+ * - Notices from unmounted or detached remote sessions are filtered out.
+ */
+export function createWorkspaceNoticeFilter(store: Workspace): (notice: Notice) => boolean {
+  const acceptedRemoteNotices = new Set<string>();
+  return (notice: Notice) => {
+    const hid = noticeHostId(notice);
+    if (hid === "local") return true;
+    if (notice.sessionId) {
+      if (store.tabStructural(notice.sessionId)) {
+        acceptedRemoteNotices.add(notice.id);
+        return true;
+      }
+      return acceptedRemoteNotices.has(notice.id);
+    }
+    if (store.groups().some((g) => g.hostId === hid) || store.tabs().some((t) => t.id.startsWith(`${hid}::`))) {
+      acceptedRemoteNotices.add(notice.id);
+      return true;
+    }
+    return acceptedRemoteNotices.has(notice.id);
+  };
+}
 
 export interface DaemonSyncDeps {
   store: Workspace;
