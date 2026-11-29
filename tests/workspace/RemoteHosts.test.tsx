@@ -66,14 +66,16 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
     });
     await app.press("label:Close settings");
 
-    // Create a remote group targeting Mac Studio via GroupPathDialog.
+    // Create a remote group targeting Mac Studio via unified GroupPathDialog.
     await app.press("id:new-group");
     await app.waitFor("id:new-group-path");
-    await app.press("id:group-host-mac-studio");
-    await app.waitFor("id:group-remote-path");
+    await app.waitFor("id:group-path-input");
     expect(app.shows("id:group-path-browse")).toBe(false);
-    await app.type("id:group-remote-path", "/work");
-    await app.press("id:group-remote-create");
+    await app.press("id:group-host-mac-studio");
+    await app.waitFor("id:group-path-input");
+    expect(app.shows("id:group-remote-browse")).toBe(false);
+    await app.type("id:group-path-input", "~/work");
+    await app.press("id:group-path-create");
 
     await app.waitFor("id:terminal-mac-studio::session-1");
     expect(app.shows("id:group-host-badge-group-1")).toBe(true);

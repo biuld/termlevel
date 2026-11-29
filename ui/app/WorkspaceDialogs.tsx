@@ -1,6 +1,7 @@
 import { Scroll, Text, token, type Signal, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Runtime, type SshAuthPrompt } from "termlevel/native";
+import { createHostTransportRegistry, resolveTabHostId } from "../hosts";
 import type { FilesTransport } from "../files/types";
 import type { NotificationCenter } from "../notifications/notifications";
 import { NotificationPanel } from "../notifications/NotificationPanel";
@@ -8,7 +9,7 @@ import type { SearchTransport } from "../search/types";
 import { SettingsDialog, type SettingsPage } from "../settings/SettingsDialog";
 import type { SystemSettingsModel } from "../settings/SystemSettings";
 import { Action, AppDialog, DialogActions, fieldClass } from "../shared/controls";
-import { errorMessage, pathBasename } from "../shared/format";
+import { pathBasename } from "../shared/format";
 import { Icon } from "../shared/icons";
 import type { SettingsStore } from "../state";
 import { GroupPathDialog } from "../workspace/GroupPathDialog";
@@ -58,13 +59,25 @@ export function WorkspaceDialogs(props: {
       `${tab.title} ${tab.liveCwd ?? tab.cwd} ${store.groupTitle(tab.groupId)}`.toLowerCase().includes(needle),
     );
   };
-  const suggestedPaths = () => props.choosingPath()
-    ? [...new Set([
-      store.activeTab()?.liveCwd ?? store.activeTab()?.cwd,
-      ...store.tabs().map((tab) => tab.liveCwd ?? tab.cwd),
-      Runtime.home(),
-    ].filter((cwd): cwd is string => !!cwd))]
-    : [];
+  const hostTransports = createHostTransportRegistry({ files: props.files });
+  const suggestedPathsForHost = (hostId: string) => {
+    if (!props.choosingPath()) return [];
+    const active = store.activeTab();
+    const activeHost = active ? resolveTabHostId(active.id, active.groupId ? store.group(active.groupId) : undefined) : null;
+    const tabPaths = store.tabs()
+      .filter((tab) => resolveTabHostId(tab.id, tab.groupId ? store.group(tab.groupId) : undefined) === hostId)
+      .map((tab) => tab.liveCwd ?? tab.cwd);
+    const groupPaths = store.groups()
+      .filter((group) => groupHostId(group) === hostId)
+      .map((group) => group.cwd);
+    const homeFallback = hostId === "local" ? Runtime.home() : "~";
+    return [...new Set([
+      activeHost === hostId ? (active?.liveCwd ?? active?.cwd) : undefined,
+      ...tabPaths,
+      ...groupPaths,
+      homeFallback,
+    ].filter((cwd): cwd is string => !!cwd))];
+  };
 
   const closingGroupRemote = () => {
     const id = props.closingGroup();
@@ -132,25 +145,15 @@ export function WorkspaceDialogs(props: {
     </AppDialog>
 
     <GroupPathDialog open={props.choosingPath()} preview={props.preview} error={props.pathError()} dismiss={() => props.choosingPath.set(false)}
-      paths={suggestedPaths()}
+      pathsForHost={suggestedPathsForHost}
+      filesForHost={hostTransports.filesFor}
       hosts={props.settings.hosts()}
       openTabIds={props.choosingPath() ? store.tabs().map((tab) => tab.id) : []}
       openGroups={props.choosingPath() ? store.groups().map((g) => ({ hostId: groupHostId(g), daemonGroupId: daemonGroupId(g) })) : []}
       onChoose={(cwd, hostId) => { props.choosingPath.set(false); store.addGroup(cwd, hostId); }}
       onAttachGroup={(hostId, group, sessions) => { props.choosingPath.set(false); store.attachRemoteGroup(hostId, group, sessions); }}
       onAttachSession={(session) => { props.choosingPath.set(false); store.attachSession(session, null, true); }}
-      onHostChanged={props.onHostChanged}
-      onBrowse={() => {
-        const start = store.activeTab()?.liveCwd ?? store.activeTab()?.cwd ?? "";
-        void Runtime.pickFolder(start).then((picked) => {
-          if (!props.choosingPath()) return;
-          if (picked) { props.choosingPath.set(false); store.addGroup(picked); }
-        }).catch((error: unknown) => {
-          const message = errorMessage(error, "Could not open the folder dialog.");
-          props.pathError.set(message);
-          notifications.report("Could not open folder dialog", message);
-        });
-      }} />
+      onHostChanged={props.onHostChanged} />
 
     <If when={props.notifying() ? props.notificationAnchor() : undefined}>{(anchor) =>
       <NotificationPanel anchor={anchor()} windowHeight={props.windowHeight()} windowWidth={props.windowWidth()} entries={notifications.entries()} close={() => props.notifying.set(false)}

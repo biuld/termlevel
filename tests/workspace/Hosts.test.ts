@@ -23,11 +23,18 @@ import {
 } from "../../ui/hosts";
 import { openChangeInFiles, openRepoFileInFiles } from "../../ui/git/open-in-files";
 import {
-  filterRemoteDirectories,
-  joinRemotePath,
-  parentRemotePath,
-  resolveRemoteBrowsePath,
-} from "../../ui/workspace/RemoteFolderBrowser";
+  abbreviateHomePath,
+  buildPathCandidates,
+  completeCandidatePath,
+  defaultActiveCandidateIndex,
+  expandHomePath,
+  filterDirectoryEntries,
+  joinHostPath,
+  parentHostPath,
+  parsePathQuery,
+  resolveSubmittedPath,
+  scoreSmartMatch,
+} from "../../ui/workspace/path-matcher";
 import { createWorkspace } from "../../ui/workspace/state";
 
 describe("ui/hosts identity", () => {
@@ -260,18 +267,21 @@ describe("same-host group boundaries", () => {
   });
 });
 
-describe("remote folder browser path helpers", () => {
-  test("joins, ascends, expands remote tilde, and filters directory entries", () => {
-    expect(joinRemotePath("/", "srv")).toBe("/srv");
-    expect(joinRemotePath("/srv/app/", "src")).toBe("/srv/app/src");
-    expect(parentRemotePath("/")).toBe(null);
-    expect(parentRemotePath("/srv")).toBe("/");
-    expect(parentRemotePath("/srv/app/src")).toBe("/srv/app");
+describe("unified smart path matcher helpers", () => {
+  test("joins, ascends, expands tilde, abbreviates home, and filters directory entries", () => {
+    expect(joinHostPath("/", "srv")).toBe("/srv");
+    expect(joinHostPath("/srv/app/", "src")).toBe("/srv/app/src");
+    expect(parentHostPath("/")).toBe(null);
+    expect(parentHostPath("/srv")).toBe("/");
+    expect(parentHostPath("/srv/app/src")).toBe("/srv/app");
 
-    expect(resolveRemoteBrowsePath("~", "/home/alice")).toBe("/home/alice");
-    expect(resolveRemoteBrowsePath("~/work/api", "/home/alice")).toBe("/home/alice/work/api");
-    expect(resolveRemoteBrowsePath("/opt/services/", "/home/alice")).toBe("/opt/services");
-    expect(resolveRemoteBrowsePath("repo", "/home/alice")).toBe("/home/alice/repo");
+    expect(expandHomePath("~", "/home/alice")).toBe("/home/alice");
+    expect(expandHomePath("~/work/api", "/home/alice")).toBe("/home/alice/work/api");
+    expect(expandHomePath("/opt/services/", "/home/alice")).toBe("/opt/services");
+    expect(expandHomePath("repo", "/home/alice")).toBe("/home/alice/repo");
+    expect(abbreviateHomePath("/home/alice/work/api", "/home/alice")).toBe("~/work/api");
+    expect(abbreviateHomePath("/home/alice", "/home/alice")).toBe("~");
+    expect(abbreviateHomePath("/srv/app", "/home/alice")).toBe("/srv/app");
 
     const sample = [
       { name: ".git", kind: "directory", hidden: true },
@@ -279,7 +289,99 @@ describe("remote folder browser path helpers", () => {
       { name: "link", kind: "symlink", hidden: false },
       { name: "README.md", kind: "file", hidden: false },
     ];
-    expect(filterRemoteDirectories(sample, false).map((e) => e.name)).toEqual(["src", "link"]);
-    expect(filterRemoteDirectories(sample, true).map((e) => e.name)).toEqual([".git", "src", "link"]);
+    expect(filterDirectoryEntries(sample, false).map((e) => e.name)).toEqual(["src", "link"]);
+    expect(filterDirectoryEntries(sample, true).map((e) => e.name)).toEqual([".git", "src", "link"]);
+  });
+
+  test("ranks exact, prefix, boundary, substring, and fuzzy matches with highlight ranges", () => {
+    const exact = scoreSmartMatch("termlevel", "termlevel")!;
+    const prefix = scoreSmartMatch("termlevel", "term")!;
+    const boundary = scoreSmartMatch("my-termlevel", "term")!;
+    const substring = scoreSmartMatch("xtermlevel", "term")!;
+    const fuzzy = scoreSmartMatch("termlevel", "tlvl")!;
+    expect(exact.score).toBeGreaterThan(prefix.score);
+    expect(prefix.score).toBeGreaterThan(boundary.score);
+    expect(boundary.score).toBeGreaterThan(substring.score);
+    expect(substring.score).toBeGreaterThan(fuzzy.score);
+    expect(prefix.ranges).toEqual([{ start: 0, end: 4 }]);
+    expect(fuzzy.ranges.length).toBeGreaterThan(0);
+    // Reject scattered noise on 3+ character queries with zero structure.
+    expect(scoreSmartMatch("abcdefghij", "bfi")).toBe(null);
+  });
+
+  test("builds ranked candidates, multi-segment fallback, dotfile reveal, and submission rules", () => {
+    const home = "/Users/dev";
+    const entries = [
+      { name: ".config", kind: "directory", hidden: true },
+      { name: "Projects", kind: "directory", hidden: false },
+      { name: "Playground", kind: "directory", hidden: false },
+      { name: "notes.txt", kind: "file", hidden: false },
+    ];
+
+    // Leading dot automatically reveals hidden directories.
+    const dotCandidates = buildPathCandidates({
+      rawInput: "~/.co",
+      home,
+      suggestedPaths: [home],
+      dirEntries: entries,
+    });
+    expect(dotCandidates.map((c) => c.displayPath)).toEqual(["~/.config"]);
+    expect(completeCandidatePath(dotCandidates[0])).toBe("~/.config/");
+
+    // Multi-segment fallback highlights both parent and leaf segments.
+    const parsedMulti = parsePathQuery("~/pr/te", home);
+    expect(parsedMulti.fallback).toEqual({
+      grandparentDir: home,
+      parentQuery: "pr",
+      leafQuery: "te",
+    });
+    const multiCandidates = buildPathCandidates({
+      rawInput: "~/pr/te",
+      home,
+      suggestedPaths: [],
+      dirEntries: [],
+      fallbackListings: [{
+        parentPath: "/Users/dev/Projects",
+        parentName: "Projects",
+        parentRanges: [{ start: 0, end: 2 }],
+        entries: [
+          { name: "termlevel", kind: "directory", hidden: false },
+          { name: "other", kind: "directory", hidden: false },
+        ],
+      }],
+    });
+    expect(multiCandidates.map((c) => c.displayPath)).toEqual(["~/Projects/termlevel"]);
+    expect(multiCandidates[0].ranges).toEqual([
+      { start: 2, end: 4 },
+      { start: 11, end: 13 },
+    ]);
+
+    // Trailing slash defaults active index to -1 so Return opens the typed directory itself.
+    const trailing = parsePathQuery("~/Projects/", home);
+    const trailingCandidates = buildPathCandidates({
+      rawInput: "~/Projects/",
+      home,
+      suggestedPaths: [],
+      dirEntries: [{ name: "termlevel", kind: "directory", hidden: false }],
+    });
+    expect(defaultActiveCandidateIndex(trailing, trailingCandidates, true)).toBe(-1);
+    expect(resolveSubmittedPath("~/Projects/", undefined)).toBe("~/Projects");
+
+    // Relative non-matching input resolves under home; explicit path without live listing stays exact.
+    expect(resolveSubmittedPath("work/api", undefined)).toBe("~/work/api");
+    expect(resolveSubmittedPath("/srv/app/", undefined)).toBe("/srv/app");
+    const offline = parsePathQuery("~/work", "");
+    expect(defaultActiveCandidateIndex(offline, [
+      {
+        path: "~/work/api",
+        resolvedPath: "~/work/api",
+        displayPath: "~/work/api",
+        name: "api",
+        source: "recent",
+        ranges: [{ start: 0, end: 6 }],
+        score: 800,
+        exact: false,
+      },
+    ], false)).toBe(-1);
   });
 });
