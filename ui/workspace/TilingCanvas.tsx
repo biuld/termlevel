@@ -308,7 +308,7 @@ export function TilingCanvas(props: {
       </View>
     </If>
     <If when={store.searchShowing() && !!props.renderSearchTab}>
-      <View testID="search-tab-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-popover">
+      <View testID="search-tab-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
         {props.renderSearchTab?.(store.workspaceKey())}
       </View>
     </If>

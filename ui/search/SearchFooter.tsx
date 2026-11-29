@@ -80,26 +80,33 @@ export function SearchFooter(props: {
   width: number;
   canOpenInTab: boolean;
 }) {
-  return <View class="h-(--height-toolbar) shrink-0 flex-row items-center gap-2.5 border-t border-border bg-search-surface px-3">
+  const isTab = () => props.mode === "tab";
+  return <View class="shrink-0 flex-row items-center gap-2.5 border-t border-border px-3"
+    classList={{
+      "h-(--height-statusbar) bg-editor-statusbar": isTab(),
+      "h-(--height-toolbar) bg-search-surface": !isTab(),
+    }}>
     <Text testID="search-status" class="min-w-0 flex-1 text-(length:--text-caption)"
       style={{ numberOfLines: 1, color: token(props.isError ? "destructive" : "muted-foreground") }}>
       {props.showStatus ? props.status : ""}
     </Text>
     <If when={props.streaming}>
       <Button testID="search-stop" onPress={props.onStop}
-        class="h-6 shrink-0 items-center justify-center rounded-(--radius-control) border border-border bg-search-icon-tile px-2 hover:bg-control-hover">
+        class="shrink-0 items-center justify-center rounded-(--radius-control) border border-border px-2"
+        classList={{
+          "h-5 bg-sidebar hover:bg-tab-hover": isTab(),
+          "h-6 bg-search-icon-tile hover:bg-control-hover": !isTab(),
+        }}>
         <Type role="caption" tone="foreground">Stop</Type>
       </Button>
     </If>
-    <If when={props.width >= 480}>
+    <If when={!isTab() && props.width >= 480}>
       <Shortcut keys="↑ ↓" label="Navigate" />
       <Shortcut keys="↵" label="Open" />
-      <If when={props.mode === "floating" && props.canOpenInTab}>
+      <If when={props.canOpenInTab}>
         <Shortcut keys="⌘↵" label="Tab" />
       </If>
-      <If when={props.mode === "floating"}>
-        <Shortcut keys="Esc" label="Close" />
-      </If>
+      <Shortcut keys="Esc" label="Close" />
     </If>
   </View>;
 }

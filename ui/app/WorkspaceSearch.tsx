@@ -10,6 +10,7 @@ import type {
   SearchHostOption, SearchPreviewTransport, SearchTransport, TerminalHit,
 } from "../search/types";
 import { pathBasename } from "../shared/format";
+import { hostIconName, LOCAL_HOST_ICON, resolveHostIconId } from "../shared/host-icons";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import type { HostStatusMonitor } from "../workspace/Sidebar/host-status";
 import type { Workspace } from "../workspace/state";
@@ -73,12 +74,13 @@ function buildBindings(props: {
     }
     const configured = store.settings.hosts();
     return [
-      { id: "local", label: "This Mac", isLocal: true, state: "connected" },
+      { id: "local", label: "This Mac", isLocal: true, state: "connected", icon: LOCAL_HOST_ICON },
       ...configured.map((host) => ({
         id: host.id,
         label: host.label,
         isLocal: false,
         state: "connected" as const,
+        icon: hostIconName(resolveHostIconId(host, configured)),
         target: host.target,
       })),
     ];

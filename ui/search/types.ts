@@ -2,6 +2,7 @@ import type {
   PathMatch, PathSearchOptions, PathSearchResults,
   SearchMatch, SearchOptions, SearchResults, SearchStreamChunk, TerminalStatusInfo,
 } from "termlevel/native";
+import type { IconName } from "../shared/icons";
 import type { GroupColor } from "../shared/theme";
 
 export type {
@@ -20,7 +21,7 @@ export interface SearchHostOption {
   isLocal: boolean;
   state: SearchHostState;
   daemonStale?: boolean;
-  icon?: string;
+  icon?: IconName;
   target?: string;
 }
 

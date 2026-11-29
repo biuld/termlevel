@@ -362,3 +362,27 @@ Uncommitted changes on `master` (macOS arm64, NSH 0.7.2).
 
 - Real live-daemon auto-restart with `session_count == 0` vs. manual **Restart daemon** in Settings → Hosts with active PTY sessions in a packaged `.app`.
 - Real multi-repository workspace (`Projects`-scale) wall-clock benchmarks and manual GUI acceptance of `dot` / `git` tooltips and partial-scan hints.
+
+## 2026-11-30 · Search host icons and workspace-aligned Search tab palette
+
+### State
+
+Uncommitted changes on `master` at `3742cba` (macOS arm64, NSH 0.7.2).
+
+### Change
+
+- Replaced status dots in `SearchHeader` host tabs with the unified host icon (`LOCAL_HOST_ICON` / per-host configured icon) tinted by `hostStatusIconColor` (or `git-modified` when a connected daemon is stale) and dimmed when disconnected.
+- Aligned docked Search tab (`mode="tab"`) surfaces with workspace tabs (`TilingCanvas` `search-tab-view` uses `bg-terminal-background`, `SearchHeader` and `SearchPreviewPane` header use `bg-editor-tab-bar`, search and glob inputs use `bg-sidebar` and body typography, active tabs/rows use `bg-tab-selected` / `border-tab-selected-border`, and `SearchFooter` uses the 24 pt `h-(--height-statusbar) bg-editor-statusbar` bar without floating modal keycaps). Floating Search Everywhere (`mode="floating"`) preserves its elevated `popover` / `search-surface` palette.
+
+### Commands
+
+| Command | Result |
+|---|---|
+| `./scripts/nsh check` | passed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/Search.test.tsx` | 14 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/RemoteHosts.test.tsx` | 4 passed, 0 failed |
+| `./scripts/nsh build` | passed (`App.tsx` bundled into `.nsh/out`) |
+
+### Not covered
+
+- Manual visual review of the docked Search tab and host-tab icons in both light and dark macOS appearances.

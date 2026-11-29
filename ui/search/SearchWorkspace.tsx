@@ -371,6 +371,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   }));
 
   const renderRow = (item: () => Row) => <SearchRowView
+    mode={props.mode}
     item={item}
     selectedId={selected}
     query={query}
@@ -450,7 +451,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
 
         <If when={showPreview()}>
           <View class="min-h-0 shrink-0" style={{ width: "44%", minWidth: 320 }}>
-            <SearchPreviewPane row={selectedRow()} hostId={activeHostId()} isRemote={isRemoteHost()}
+            <SearchPreviewPane mode={props.mode} row={selectedRow()} hostId={activeHostId()} isRemote={isRemoteHost()}
               root={activeDirScope()?.root ?? ""} preview={activePreview()}
               onActivate={() => activateRow()} />
           </View>

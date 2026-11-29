@@ -36,41 +36,59 @@ export function ResultSection(props: {
 }
 
 function ResultButton(props: {
-  testID: string; active: boolean; open: () => void; label?: string; tooltip?: JSX.Element; children: JSX.Element;
+  testID: string; active: boolean; open: () => void; label?: string; tooltip?: JSX.Element;
+  mode?: "floating" | "tab"; children: JSX.Element;
 }) {
+  const isTab = () => props.mode === "tab";
   return <Button testID={props.testID} onPress={props.open} accessibilityLabel={props.label}
     selected={props.active}
     tooltip={props.tooltip}
     class="h-(--height-search-row) w-full flex-row items-center gap-2.5 rounded-(--radius-tab) border px-2.5 focus-visible:ring-1 ring-ring"
-    classList={{ "bg-control-selected border-search-selection-border": props.active,
-      "border-transparent hover:bg-control-hover": !props.active }}>
+    classList={{
+      "bg-control-selected border-search-selection-border": props.active && !isTab(),
+      "bg-tab-selected border-tab-selected-border": props.active && isTab(),
+      "border-transparent hover:bg-tab-hover": !props.active && isTab(),
+      "border-transparent hover:bg-control-hover": !props.active && !isTab(),
+    }}>
     {props.children}
     <View class="h-5 w-6 shrink-0 items-center justify-center rounded-(--radius-control)"
-      classList={{ "border border-search-icon-border bg-search-icon-tile": props.active }}>
+      classList={{
+        "border border-search-icon-border bg-search-icon-tile": props.active && !isTab(),
+        "border border-border bg-sidebar": props.active && isTab(),
+      }}>
       <If when={props.active}><Type role="caption" tone="foreground">↵</Type></If>
     </View>
   </Button>;
 }
 
-function ResultIconTile(props: { children: JSX.Element }) {
+function ResultIconTile(props: { mode?: "floating" | "tab"; children: JSX.Element }) {
+  const isTab = () => props.mode === "tab";
   return <View testID="search-result-icon"
-    class="h-(--height-tab) w-(--height-tab) shrink-0 items-center justify-center rounded-(--radius-tab) border border-search-icon-border bg-search-icon-tile">
+    class="h-(--height-tab) w-(--height-tab) shrink-0 items-center justify-center rounded-(--radius-tab) border"
+    classList={{
+      "border-border bg-editor-tab-bar": isTab(),
+      "border-search-icon-border bg-search-icon-tile": !isTab(),
+    }}>
     {props.children}
   </View>;
 }
 
-function RowTag(props: { label: string; accent?: boolean }) {
+function RowTag(props: { label: string; accent?: boolean; mode?: "floating" | "tab" }) {
+  const isTab = () => props.mode === "tab";
   return <View class="shrink-0 rounded-(--radius-control) border px-1.5 py-0.5"
     classList={{
-      "border-search-selection-border bg-search-scope-selected": !!props.accent,
-      "border-border bg-search-icon-tile": !props.accent,
+      "border-search-selection-border bg-search-scope-selected": !!props.accent && !isTab(),
+      "border-tab-selected-border bg-tab-selected": !!props.accent && isTab(),
+      "border-border bg-search-icon-tile": !props.accent && !isTab(),
+      "border-border bg-editor-tab-bar": !props.accent && isTab(),
     }}>
     <Type role="caption" tone={props.accent ? "foreground" : "muted-foreground"}>{props.label}</Type>
   </View>;
 }
 
 export function TerminalResultRow(props: {
-  hit: TerminalHit; active: boolean; query: string; badge?: string; indicator: WorkingIndicatorKind; open: () => void;
+  hit: TerminalHit; active: boolean; query: string; badge?: string; indicator: WorkingIndicatorKind;
+  mode?: "floating" | "tab"; open: () => void;
 }) {
   const status = () => props.hit.status;
   const progress = () => status()?.progress;
@@ -93,17 +111,17 @@ export function TerminalResultRow(props: {
     .filter(Boolean).join(" · ");
   const summary = () => [props.hit.title, groupContext(), props.hit.cwd, status()?.label, idleTerminalAgent(status())?.name, progress()?.label, task()]
     .filter(Boolean);
-  return <ResultButton testID={`search-terminal-${props.hit.id}`} open={props.open} active={props.active}
+  return <ResultButton testID={`search-terminal-${props.hit.id}`} open={props.open} active={props.active} mode={props.mode}
     label={summary().join(", ")}
     tooltip={runtime() ? <Hint lines={1} class="max-w-80">{runtime()}</Hint> : undefined}>
-    <ResultIconTile>
+    <ResultIconTile mode={props.mode}>
       <TerminalStatusIcon status={status()} group={props.hit.groupColor} pinned={props.hit.pinned}
-        neutralColor={token("search-icon")} indicator={props.indicator} />
+        neutralColor={token(props.mode === "tab" ? "icon" : "search-icon")} indicator={props.indicator} />
     </ResultIconTile>
     <View class="min-w-0 flex-1 flex-col gap-0.5">
       <View class="min-w-0 flex-row items-center gap-1.5">
         <Type role="body" class="min-w-0 shrink font-semibold" lines={1}>{markField(props.hit.title, props.query)}</Type>
-        <If when={!!props.badge}><RowTag label={props.badge!} accent /></If>
+        <If when={!!props.badge}><RowTag label={props.badge!} accent mode={props.mode} /></If>
       </View>
       <Type role="caption" lines={1} overflow="ellipsis-middle">
         {markField(activity() ? `${groupContext()} · ${props.hit.cwd}` : props.hit.cwd, props.query)}
@@ -161,12 +179,12 @@ function matchingExcerpt(text: string, ranges: SearchRange[]) {
 
 function ContentResult(props: {
   testID: string; icon?: IconName; iconElement?: JSX.Element; text: string; ranges: SearchRange[]; source: string;
-  detail?: string; location?: string; sourceLabel?: string; active: boolean; open: () => void;
+  detail?: string; location?: string; sourceLabel?: string; active: boolean; mode?: "floating" | "tab"; open: () => void;
 }) {
-  return <ResultButton testID={props.testID} open={props.open} active={props.active}
+  return <ResultButton testID={props.testID} open={props.open} active={props.active} mode={props.mode}
     label={[props.text, props.sourceLabel ?? [props.source, props.detail].filter(Boolean).join(", "), props.location].filter(Boolean).join(", ")}>
-    <ResultIconTile>
-      {props.iconElement ?? <Icon name={props.icon!} size={token("icon-size")} color={token("search-icon")} />}
+    <ResultIconTile mode={props.mode}>
+      {props.iconElement ?? <Icon name={props.icon!} size={token("icon-size")} color={token(props.mode === "tab" ? "icon" : "search-icon")} />}
     </ResultIconTile>
     <View class="min-w-0 flex-1 flex-col gap-0.5">
       <Type role="body" family="mono" lines={1}>{matchingExcerpt(props.text, props.ranges)}</Type>
@@ -181,14 +199,16 @@ function ContentResult(props: {
   </ResultButton>;
 }
 
-export function FileResultRow(props: { match: SearchMatch; index: number; grouped: boolean; active: boolean; open: () => void }) {
+export function FileResultRow(props: {
+  match: SearchMatch; index: number; grouped: boolean; active: boolean; mode?: "floating" | "tab"; open: () => void;
+}) {
   const cut = () => props.match.path.lastIndexOf("/");
   const name = () => props.match.path.slice(cut() + 1);
   const directory = () => props.match.path.slice(0, Math.max(0, cut()));
   const lead = () => props.match.text.length - props.match.text.trimStart().length;
   return <ContentResult testID={`search-result-${props.index}`}
     iconElement={<MaterialFileIcon path={props.match.path} size={16} />}
-    active={props.active} open={props.open}
+    active={props.active} mode={props.mode} open={props.open}
     source={props.grouped ? "" : name()} detail={directory()} sourceLabel={props.match.path} location={`:${props.match.line}`}
     text={props.match.text.trim()}
     ranges={props.match.ranges.map(({ start, end }) => ({
@@ -196,7 +216,9 @@ export function FileResultRow(props: { match: SearchMatch; index: number; groupe
     })).filter(({ start, end }) => end > 0 && start < props.match.text.trim().length)} />;
 }
 
-export function PathResultRow(props: { match: PathMatch; index: number; badge?: string; active: boolean; open: () => void }) {
+export function PathResultRow(props: {
+  match: PathMatch; index: number; badge?: string; active: boolean; mode?: "floating" | "tab"; open: () => void;
+}) {
   const cut = () => props.match.path.lastIndexOf("/");
   const nameStart = () => cut() + 1;
   const name = () => props.match.path.slice(nameStart());
@@ -207,9 +229,9 @@ export function PathResultRow(props: { match: PathMatch; index: number; badge?: 
   const dirRanges = () => props.match.ranges
     .map(({ start, end }) => ({ start, end: Math.min(end, Math.max(0, cut())) }))
     .filter(({ start, end }) => end > start);
-  return <ResultButton testID={`search-path-${props.index}`} open={props.open} active={props.active}
+  return <ResultButton testID={`search-path-${props.index}`} open={props.open} active={props.active} mode={props.mode}
     label={props.match.isDir ? `${props.match.path}/ (Folder)` : props.match.path}>
-    <ResultIconTile>
+    <ResultIconTile mode={props.mode}>
       <MaterialFileIcon path={props.match.path} folder={props.match.isDir} size={16} />
     </ResultIconTile>
     <View class="min-w-0 flex-1 flex-col gap-0.5">
@@ -217,23 +239,25 @@ export function PathResultRow(props: { match: PathMatch; index: number; badge?: 
         <Type role="body" class="min-w-0 shrink font-semibold" lines={1}>
           {highlightRanges(props.match.isDir ? `${name()}/` : name(), nameRanges())}
         </Type>
-        <If when={!!props.badge}><RowTag label={props.badge!} accent /></If>
+        <If when={!!props.badge}><RowTag label={props.badge!} accent mode={props.mode} /></If>
       </View>
       <If when={!!directory()}>
         <Type role="caption" lines={1} overflow="ellipsis-middle">{highlightRanges(directory(), dirRanges())}</Type>
       </If>
     </View>
-    <If when={props.match.isDir}><RowTag label="Folder" /></If>
+    <If when={props.match.isDir}><RowTag label="Folder" mode={props.mode} /></If>
   </ResultButton>;
 }
 
-export function RecentFileRow(props: { file: RecentFileHit; index: number; active: boolean; open: () => void }) {
+export function RecentFileRow(props: {
+  file: RecentFileHit; index: number; active: boolean; mode?: "floating" | "tab"; open: () => void;
+}) {
   const cut = () => props.file.path.lastIndexOf("/");
   const name = () => props.file.path.slice(cut() + 1);
   const directory = () => props.file.path.slice(0, Math.max(0, cut()));
-  return <ResultButton testID={`search-recent-file-${props.index}`} open={props.open} active={props.active}
+  return <ResultButton testID={`search-recent-file-${props.index}`} open={props.open} active={props.active} mode={props.mode}
     label={props.file.path}>
-    <ResultIconTile>
+    <ResultIconTile mode={props.mode}>
       <MaterialFileIcon path={props.file.path} size={16} />
     </ResultIconTile>
     <View class="min-w-0 flex-1 flex-col gap-0.5">
@@ -245,9 +269,11 @@ export function RecentFileRow(props: { file: RecentFileHit; index: number; activ
   </ResultButton>;
 }
 
-export function OutputResultRow(props: { hit: OutputMatch; terminal: TerminalHit; active: boolean; open: () => void }) {
+export function OutputResultRow(props: {
+  hit: OutputMatch; terminal: TerminalHit; active: boolean; mode?: "floating" | "tab"; open: () => void;
+}) {
   const detail = () => props.terminal.host ? `${props.terminal.group} · ${props.terminal.host}` : props.terminal.group;
-  return <ContentResult testID={`search-output-${props.hit.id}`} icon="output" active={props.active} open={props.open}
+  return <ContentResult testID={`search-output-${props.hit.id}`} icon="output" active={props.active} mode={props.mode} open={props.open}
     source={props.terminal.title} detail={detail()} text={props.hit.text} ranges={props.hit.ranges} />;
 }
 
@@ -258,6 +284,7 @@ export function HintRow(props: { text: string }) {
 }
 
 export function SearchRowView(props: {
+  mode: "floating" | "tab";
   item: () => Row;
   selectedId: () => string;
   query: () => string;
@@ -265,6 +292,7 @@ export function SearchRowView(props: {
   onActivate: (id: string) => void;
   onChooseScope: (scope: SearchScopeTab) => void;
 }) {
+  const isTab = () => props.mode === "tab";
   const active = () => props.selectedId() === props.item().id;
   const activate = () => props.onActivate(props.item().id);
   const header = () => { const r = props.item(); return r.kind === "header" ? r : undefined; };
@@ -284,24 +312,29 @@ export function SearchRowView(props: {
     }</If>
     <If when={terminal()}>{(value) =>
       <TerminalResultRow hit={value().hit} active={active()} query={props.query()} badge={value().badge}
-        indicator={props.indicator} open={activate} />
+        indicator={props.indicator} mode={props.mode} open={activate} />
     }</If>
     <If when={recentFile()}>{(value) =>
-      <RecentFileRow file={value().file} index={value().index} active={active()} open={activate} />
+      <RecentFileRow file={value().file} index={value().index} active={active()} mode={props.mode} open={activate} />
     }</If>
     <If when={pathItem()}>{(value) =>
-      <PathResultRow match={value().match} index={value().index} badge={value().badge} active={active()} open={activate} />
+      <PathResultRow match={value().match} index={value().index} badge={value().badge} active={active()} mode={props.mode} open={activate} />
     }</If>
     <If when={fileItem()}>{(value) =>
-      <FileResultRow match={value().match} index={value().index} active={active()} grouped={value().grouped} open={activate} />
+      <FileResultRow match={value().match} index={value().index} active={active()} grouped={value().grouped} mode={props.mode} open={activate} />
     }</If>
     <If when={outputItem()}>{(value) =>
-      <OutputResultRow hit={value().hit} terminal={value().terminal} active={active()} open={activate} />
+      <OutputResultRow hit={value().hit} terminal={value().terminal} active={active()} mode={props.mode} open={activate} />
     }</If>
     <If when={more()}>{(value) =>
       <Button selected={active()} onPress={activate}
-        class="h-(--height-control) flex-row items-center rounded-(--radius-tab) px-3 hover:bg-control-hover"
-        classList={{ "bg-control-selected": active() }}>
+        class="h-(--height-control) flex-row items-center rounded-(--radius-tab) px-3"
+        classList={{
+          "hover:bg-tab-hover": isTab(),
+          "hover:bg-control-hover": !isTab(),
+          "bg-tab-selected": isTab() && active(),
+          "bg-control-selected": !isTab() && active(),
+        }}>
         <Type role="label">{value().label}</Type>
       </Button>
     }</If>

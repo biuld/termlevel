@@ -14,6 +14,7 @@ type CachedPreview =
   | { kind: "dir"; entries: SearchPreviewDirEntry[] };
 
 export function SearchPreviewPane(props: {
+  mode: "floating" | "tab";
   row: Row | undefined;
   hostId: string;
   isRemote: boolean;
@@ -21,6 +22,7 @@ export function SearchPreviewPane(props: {
   preview?: SearchPreviewTransport;
   onActivate: () => void;
 }) {
+  const isTab = () => props.mode === "tab";
   const cache = new Map<string, CachedPreview>();
   const loading = signal(false);
   const error = signal("");
@@ -132,18 +134,27 @@ export function SearchPreviewPane(props: {
     return null;
   };
 
-  return <View testID="search-preview-pane" class="min-h-0 min-w-0 flex-1 flex-col border-l border-border bg-search-surface">
+  return <View testID="search-preview-pane" class="min-h-0 min-w-0 flex-1 flex-col border-l border-border"
+    classList={{
+      "bg-terminal-background": isTab(),
+      "bg-search-surface": !isTab(),
+    }}>
     <If when={!!headerInfo()}>
-      <View class="h-(--height-toolbar) shrink-0 flex-row items-center gap-2 border-b border-border px-3">
+      <View class="h-(--height-toolbar) shrink-0 flex-row items-center gap-2 border-b border-border px-3"
+        classList={{ "bg-editor-tab-bar": isTab() }}>
         <If when={!!headerInfo()?.path}>
           <MaterialFileIcon path={headerInfo()!.path} folder={headerInfo()!.isDir} size={14} />
         </If>
         <If when={!headerInfo()?.path}>
-          <Icon name={props.row?.kind === "output" ? "output" : "terminal"} size={14} color={token("search-icon")} />
+          <Icon name={props.row?.kind === "output" ? "output" : "terminal"} size={14} color={token(isTab() ? "icon" : "search-icon")} />
         </If>
         <Type role="label" class="min-w-0 flex-1" lines={1} overflow="ellipsis-middle">{headerInfo()!.title}</Type>
         <Button testID="search-preview-open" onPress={props.onActivate}
-          class="h-6 shrink-0 items-center justify-center rounded-(--radius-control) border border-border bg-search-icon-tile px-2 hover:bg-control-hover">
+          class="h-6 shrink-0 items-center justify-center rounded-(--radius-control) border border-border px-2"
+          classList={{
+            "bg-sidebar hover:bg-tab-hover": isTab(),
+            "bg-search-icon-tile hover:bg-control-hover": !isTab(),
+          }}>
           <Type role="caption" tone="foreground">{headerInfo()!.action}</Type>
         </Button>
       </View>
@@ -164,7 +175,8 @@ export function SearchPreviewPane(props: {
             : ""}
         </Type>
         <If when={props.row?.kind === "terminal" && !!props.row.hit.status?.detail}>
-          <View class="rounded-(--radius-tab) border border-border bg-search-field p-2.5">
+          <View class="rounded-(--radius-tab) border border-border p-2.5"
+            classList={{ "bg-sidebar": isTab(), "bg-search-field": !isTab() }}>
             <Type role="caption" tone="foreground">
               {props.row?.kind === "terminal" ? props.row.hit.status?.detail ?? "" : ""}
             </Type>
@@ -181,7 +193,8 @@ export function SearchPreviewPane(props: {
               ? [props.row.terminal.group, props.row.terminal.host, props.row.terminal.cwd].filter(Boolean).join(" · ")
               : ""}
           </Type>
-          <View class="rounded-(--radius-tab) border border-border bg-search-field p-3">
+          <View class="rounded-(--radius-tab) border border-border p-3"
+            classList={{ "bg-editor-tab-bar": isTab(), "bg-search-field": !isTab() }}>
             <Type role="body" family="mono">
               {props.row?.kind === "output" ? highlightRanges(props.row.hit.text, props.row.hit.ranges) : ""}
             </Type>

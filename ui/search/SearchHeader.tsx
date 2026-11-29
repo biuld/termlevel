@@ -2,17 +2,19 @@ import { token, View, type InputRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { Hint, IconButton } from "../shared/controls";
-import { Icon } from "../shared/icons";
+import { hostIconName, LOCAL_HOST_ICON } from "../shared/host-icons";
+import { Icon, type IconName } from "../shared/icons";
 import { Type } from "../shared/type";
-import type { SearchDirectoryScope, SearchHostOption, SearchHostState, SearchOptions, SearchScopeTab } from "./types";
+import { hostStatusIconColor } from "../workspace/Sidebar/host-status";
+import type { SearchDirectoryScope, SearchHostOption, SearchOptions, SearchScopeTab } from "./types";
 
-function hostDotColor(state: SearchHostState): string {
-  switch (state) {
-    case "connected": return token("notification-success");
-    case "connecting": return token("primary");
-    case "error": return token("destructive");
-    default: return token("subtle-foreground");
-  }
+function resolveHostIcon(host: SearchHostOption): IconName {
+  return host.icon ?? (host.isLocal ? LOCAL_HOST_ICON : hostIconName("server"));
+}
+
+function resolveHostIconColor(host: SearchHostOption): string {
+  if (host.state === "connected" && host.daemonStale) return token("git-modified");
+  return hostStatusIconColor(host.state);
 }
 
 export function SearchHeader(props: {
@@ -40,12 +42,13 @@ export function SearchHeader(props: {
   onOpenInTab?: () => void;
   onClose?: () => void;
 }) {
+  const isTab = () => props.mode === "tab";
   const showHosts = () => props.hosts.length > 1;
   const showDirScope = () => (props.scope === "all" || props.scope === "files" || props.scope === "text")
     && props.dirScopes.length > 0;
   const showTextOptions = () => props.scope === "text" && props.hasFileSearch;
   const showVisibilityOptions = () => (props.scope === "files" || props.scope === "text") && props.hasFileSearch;
-  const showGlobRow = () => props.mode === "tab" && showTextOptions();
+  const showGlobRow = () => isTab() && showTextOptions();
 
   function openScopeMenu() {
     if (props.dirScopes.length <= 1) return;
@@ -67,8 +70,13 @@ export function SearchHeader(props: {
     const active = () => props.scope === tabProps.value;
     return <Button testID={`search-scope-${tabProps.value}`} selected={active()}
       onPress={() => props.onSelectScope(tabProps.value)}
-      class="h-(--height-control) items-center justify-center rounded-(--radius-control) px-2.5 hover:bg-control-hover"
-      classList={{ "bg-search-scope-selected": active() }}>
+      class="h-(--height-control) items-center justify-center rounded-(--radius-control) px-2.5"
+      classList={{
+        "hover:bg-tab-hover": isTab(),
+        "hover:bg-control-hover": !isTab(),
+        "bg-tab-selected": isTab() && active(),
+        "bg-search-scope-selected": !isTab() && active(),
+      }}>
       <Type role="label" tone={active() ? "foreground" : "muted-foreground"}>{tabProps.label}</Type>
     </Button>;
   }
@@ -79,46 +87,66 @@ export function SearchHeader(props: {
     return <Button testID={toggleProps.testID} accessibilityLabel={toggleProps.label}
       tooltip={<Hint>{toggleProps.label}</Hint>}
       selected={toggleProps.active()} onPress={toggleProps.onPress}
-      class="h-(--height-control) min-w-(--height-control) items-center justify-center rounded-(--radius-control) px-1.5 hover:bg-control-hover"
-      classList={{ "bg-control-selected": toggleProps.active() }}>
+      class="h-(--height-control) min-w-(--height-control) items-center justify-center rounded-(--radius-control) px-1.5"
+      classList={{
+        "hover:bg-tab-hover": isTab(),
+        "hover:bg-control-hover": !isTab(),
+        "bg-tab-selected": isTab() && toggleProps.active(),
+        "bg-control-selected": !isTab() && toggleProps.active(),
+      }}>
       <Type role="label" tone={toggleProps.active() ? "foreground" : "muted-foreground"}>{toggleProps.text}</Type>
     </Button>;
   }
 
-  return <View class="gap-2 border-b border-border px-3 pb-2 pt-2.5">
+  return <View class="gap-2 border-b border-border px-3 pb-2 pt-2.5"
+    classList={{ "bg-editor-tab-bar": isTab() }}>
     <If when={showHosts()}>
       <View testID="search-host-tabs" class="flex-row items-center gap-1">
         <Each of={[...props.hosts]} key={(host) => host.id}>{(host) => {
           const active = () => host().id === props.activeHostId;
           return <Button testID={`search-host-${host().id}`} selected={active()}
             onPress={() => props.onSelectHost(host().id)}
-            class="h-6 flex-row items-center gap-1.5 rounded-(--radius-control) border px-2 hover:bg-control-hover"
+            class="h-6 flex-row items-center gap-1.5 rounded-(--radius-control) border px-2"
             classList={{
-              "border-search-selection-border bg-search-scope-selected": active(),
+              "hover:bg-tab-hover": isTab(),
+              "hover:bg-control-hover": !isTab(),
+              "border-tab-selected-border bg-tab-selected": isTab() && active(),
+              "border-search-selection-border bg-search-scope-selected": !isTab() && active(),
               "border-transparent": !active(),
             }}>
-            <View class="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: hostDotColor(host().state) }} />
+            <View testID={`search-host-icon-${host().id}`}
+              style={{ opacity: host().state === "disconnected" ? 0.65 : 1 }}>
+              <Icon name={resolveHostIcon(host())} size={12} color={resolveHostIconColor(host())} />
+            </View>
             <Type role="label" tone={active() ? "foreground" : "muted-foreground"} lines={1}>{host().label}</Type>
           </Button>;
         }}</Each>
       </View>
     </If>
 
-    <View class="h-(--height-toolbar) flex-row items-center gap-1.5 rounded-(--radius-tab) border border-border bg-search-field pl-3 pr-1.5">
-      <Icon name="search" size={token("icon-size")} color={token("search-icon")} />
+    <View class="flex-row items-center gap-1.5 rounded-(--radius-tab) border border-border pl-3 pr-1.5"
+      classList={{
+        "h-(--height-input) bg-sidebar": isTab(),
+        "h-(--height-toolbar) bg-search-field": !isTab(),
+      }}>
+      <Icon name="search" size={token("icon-size")} color={token(isTab() ? "icon" : "search-icon")} />
       <Input ref={props.inputRef} testID="search-files-query"
         accessibilityLabel="Search terminals, files, text and output"
         value={props.query} autoFocus placeholder="Search everywhere" submitBehavior="submit"
         onChange={({ value }) => props.onQueryChange(value)}
         onSubmit={props.onSubmit}
-        class="h-(--height-control) min-w-0 flex-1 bg-transparent px-1 text-(length:--text-title) text-foreground" />
-      <If when={props.mode === "floating" && !!props.onOpenInTab}>
+        class="h-(--height-control) min-w-0 flex-1 bg-transparent px-1 text-foreground"
+        classList={{
+          "text-(length:--text-body)": isTab(),
+          "text-(length:--text-title)": !isTab(),
+        }} />
+      <If when={!isTab() && !!props.onOpenInTab}>
         <IconButton icon="maximize" label="Open in Search tab" color={token("search-icon")}
           testID="search-open-tab" onPress={() => props.onOpenInTab?.()} />
       </If>
       <If when={!!props.onClose}>
-        <IconButton icon="close" label={props.mode === "tab" ? "Close Search tab" : "Close search"}
-          color={token("search-icon")} testID="search-close" onPress={() => props.onClose?.()} />
+        <IconButton icon="close" label={isTab() ? "Close Search tab" : "Close search"}
+          color={token(isTab() ? "icon" : "search-icon")} testID="search-close" onPress={() => props.onClose?.()} />
       </If>
     </View>
 
@@ -135,13 +163,17 @@ export function SearchHeader(props: {
         <Button testID="search-dir-scope" accessibilityLabel="Choose search directory scope"
           disabled={props.dirScopes.length <= 1}
           onPress={openScopeMenu}
-          class="h-(--height-control) max-w-[200px] flex-row items-center gap-1 rounded-(--radius-control) border border-border bg-search-icon-tile px-2 hover:bg-control-hover">
-          <Icon name="folder" size={12} color={token("search-icon")} />
+          class="h-(--height-control) max-w-[200px] flex-row items-center gap-1 rounded-(--radius-control) border border-border px-2"
+          classList={{
+            "bg-sidebar hover:bg-tab-hover": isTab(),
+            "bg-search-icon-tile hover:bg-control-hover": !isTab(),
+          }}>
+          <Icon name="folder" size={12} color={token(isTab() ? "icon" : "search-icon")} />
           <Type role="caption" tone="foreground" class="min-w-0 shrink" lines={1} overflow="ellipsis-middle">
             {props.activeDirScope?.label ?? ""}
           </Type>
           <If when={props.dirScopes.length > 1}>
-            <Icon name="down" size={11} color={token("search-icon")} />
+            <Icon name="down" size={11} color={token(isTab() ? "icon" : "search-icon")} />
           </If>
         </Button>
       </If>
@@ -163,14 +195,14 @@ export function SearchHeader(props: {
 
     <If when={showGlobRow()}>
       <View class="flex-row items-center gap-2">
-        <View class="h-7 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-search-field px-2">
+        <View class="h-7 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-sidebar px-2">
           <Type role="caption" tone="muted-foreground">Include</Type>
           <Input testID="search-include-globs" value={props.includeGlobsText}
             placeholder="e.g. *.ts, src/**"
             onChange={({ value }) => props.onIncludeGlobsChange(value)}
             class="h-6 min-w-0 flex-1 bg-transparent text-(length:--text-caption) text-foreground" />
         </View>
-        <View class="h-7 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-search-field px-2">
+        <View class="h-7 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-sidebar px-2">
           <Type role="caption" tone="muted-foreground">Exclude</Type>
           <Input testID="search-exclude-globs" value={props.excludeGlobsText}
             placeholder="e.g. *.lock, dist/**"

@@ -209,6 +209,8 @@ test("opening Search in Tab anchors to active group with dual-pane live preview 
     await app.waitUntil(() => !app.shows("id:search-panel"));
     await app.waitFor("id:search-tab-view");
     await app.waitFor("id:search-tab-termlevel");
+    // Search tab aligns with workspace canvas surfaces instead of floating popover chrome.
+    expect(app.viewStyle("id:search-tab-view")?.backgroundColor).toBe("#18191bff");
     // Wide canvas (> 860pt) automatically shows the live preview pane with matched line.
     await app.waitFor("id:search-preview-pane");
     await app.waitFor("text:const one = 1;");
