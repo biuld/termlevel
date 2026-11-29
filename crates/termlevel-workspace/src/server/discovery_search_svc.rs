@@ -222,6 +222,9 @@ fn from_pb_search_options(
         include_ignored: opts.include_ignored,
         include_globs: opts.include_globs,
         exclude_globs: opts.exclude_globs,
+        max_matches: opts.max_matches,
+        max_files: opts.max_files,
+        timeout_ms: opts.timeout_ms,
     }
 }
 
@@ -291,6 +294,7 @@ impl FileSearchService for FileSearchSvc {
                 include_hidden: opts.include_hidden,
                 include_ignored: opts.include_ignored,
                 limit: opts.limit,
+                include_dirs: opts.include_dirs,
             },
         )
         .await
@@ -310,6 +314,7 @@ impl FileSearchService for FileSearchSvc {
                             end: r.end,
                         })
                         .collect(),
+                    is_dir: m.is_dir,
                 })
                 .collect(),
             scanned: results.scanned,

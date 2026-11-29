@@ -1,31 +1,37 @@
-//! The bounded walking search: ignore rules, one file at a time, early stop.
+//! Bounded parallel walking content search with throttled streaming chunks.
 
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
     },
     time::{Duration, Instant},
 };
 
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch};
-use ignore::{WalkBuilder, overrides::OverrideBuilder};
+use ignore::{WalkBuilder, WalkState, overrides::OverrideBuilder};
 
 use super::matcher;
 use super::types::{SearchMatch, SearchOptions, SearchResults, SearchStreamChunk};
 
 /// The Files view cannot open a larger file, so a result in one could not open.
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
-/// Matching lines this result keeps.
-const MAX_MATCHES: usize = 200;
-/// Files with matches this result keeps.
-const MAX_FILES: u32 = 100;
+const DEFAULT_MAX_MATCHES: usize = 200;
+const HARD_MAX_MATCHES: usize = 2_000;
+const DEFAULT_MAX_FILES: u32 = 100;
+const HARD_MAX_FILES: u32 = 500;
 /// Filesystem entries one query visits before it stops.
 const MAX_SCANNED_FILES: usize = 50_000;
 const MAX_QUERY_CHARS: usize = 1024;
-const TIMEOUT: Duration = Duration::from_secs(3);
+const DEFAULT_TIMEOUT_MS: u64 = 5_000;
+const MIN_TIMEOUT_MS: u64 = 200;
+const HARD_MAX_TIMEOUT_MS: u64 = 15_000;
+const MAX_WALK_THREADS: usize = 4;
+const STREAM_BATCH_MATCHES: usize = 24;
+const STREAM_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
 
 #[cfg(test)]
 pub(crate) fn search(
@@ -78,28 +84,32 @@ pub(crate) fn search_streaming(
         return Ok(done_chunk(0, false, false));
     }
     let root = root_path(root)?;
-    let matcher = matcher::build(query, &options)?;
-    let mut searcher = SearcherBuilder::new()
-        .line_number(true)
-        .multi_line(false)
-        .binary_detection(BinaryDetection::quit(b'\0'))
-        .bom_sniffing(false)
-        .max_matches(Some(MAX_MATCHES as u64))
-        .build();
-    let mut collector = Collector {
-        matcher: &matcher,
-        cancel,
-        deadline: Instant::now() + TIMEOUT,
-        path: String::new(),
-        emitted_matches: 0,
-        file: Vec::new(),
-        files: 0,
-        binary: false,
-        truncated: false,
-        timed_out: false,
+    let matcher = Arc::new(matcher::build(query, &options)?);
+    let max_matches = if options.max_matches == 0 {
+        DEFAULT_MAX_MATCHES
+    } else {
+        (options.max_matches as usize).clamp(1, HARD_MAX_MATCHES)
     };
+    let max_files = if options.max_files == 0 {
+        DEFAULT_MAX_FILES
+    } else {
+        options.max_files.clamp(1, HARD_MAX_FILES)
+    };
+    let timeout = if options.timeout_ms == 0 {
+        Duration::from_millis(DEFAULT_TIMEOUT_MS)
+    } else {
+        Duration::from_millis(
+            (options.timeout_ms as u64).clamp(MIN_TIMEOUT_MS, HARD_MAX_TIMEOUT_MS),
+        )
+    };
+    let deadline = Instant::now() + timeout;
+
+    let threads = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .clamp(1, MAX_WALK_THREADS);
     let mut walker = WalkBuilder::new(&root);
     walker
+        .threads(threads)
         .max_filesize(Some(MAX_FILE_BYTES))
         .follow_links(false)
         .hidden(!options.include_hidden);
@@ -141,52 +151,204 @@ pub(crate) fn search_streaming(
             .map_err(|e| format!("Invalid search glob overrides: {e}"))?;
         walker.overrides(built);
     }
-    let mut scanned = 0usize;
-    for entry in walker.build() {
-        if collector.expired() {
-            break;
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let truncated = Arc::new(AtomicBool::new(false));
+    let timed_out = Arc::new(AtomicBool::new(false));
+    let scanned = Arc::new(AtomicUsize::new(0));
+    let (tx, rx) = mpsc::channel::<Vec<SearchMatch>>();
+
+    let mut files = 0u32;
+    let mut emitted_matches = 0usize;
+
+    std::thread::scope(|scope| {
+        let walk_root = Arc::new(root);
+        let walk_cancel = Arc::clone(&cancel);
+        let walk_stop = Arc::clone(&stop);
+        let walk_truncated = Arc::clone(&truncated);
+        let walk_timed_out = Arc::clone(&timed_out);
+        let walk_scanned = Arc::clone(&scanned);
+        let walk_matcher = Arc::clone(&matcher);
+
+        scope.spawn(move || {
+            walker.build_parallel().run(|| {
+                let root = Arc::clone(&walk_root);
+                let cancel = Arc::clone(&walk_cancel);
+                let stop = Arc::clone(&walk_stop);
+                let truncated = Arc::clone(&walk_truncated);
+                let timed_out = Arc::clone(&walk_timed_out);
+                let scanned = Arc::clone(&walk_scanned);
+                let matcher = Arc::clone(&walk_matcher);
+                let tx = tx.clone();
+                let mut searcher = SearcherBuilder::new()
+                    .line_number(true)
+                    .multi_line(false)
+                    .binary_detection(BinaryDetection::quit(b'\0'))
+                    .bom_sniffing(false)
+                    .max_matches(Some(max_matches as u64))
+                    .build();
+
+                Box::new(move |entry| {
+                    if cancel.load(Ordering::Acquire) || stop.load(Ordering::Acquire) {
+                        return WalkState::Quit;
+                    }
+                    if Instant::now() >= deadline {
+                        timed_out.store(true, Ordering::Release);
+                        truncated.store(true, Ordering::Release);
+                        stop.store(true, Ordering::Release);
+                        return WalkState::Quit;
+                    }
+                    let Ok(entry) = entry else {
+                        return WalkState::Continue;
+                    };
+                    if !entry.file_type().is_some_and(|kind| kind.is_file()) {
+                        return WalkState::Continue;
+                    }
+                    if scanned.fetch_add(1, Ordering::Relaxed) >= MAX_SCANNED_FILES {
+                        truncated.store(true, Ordering::Release);
+                        stop.store(true, Ordering::Release);
+                        return WalkState::Quit;
+                    }
+                    let path = entry.path();
+                    let Some(relative) = path
+                        .strip_prefix(root.as_path())
+                        .ok()
+                        .and_then(Path::to_str)
+                    else {
+                        return WalkState::Continue;
+                    };
+                    let mut collector = FileCollector {
+                        matcher: &matcher,
+                        cancel: &cancel,
+                        stop: &stop,
+                        deadline,
+                        path: relative.replace('\\', "/"),
+                        file: Vec::new(),
+                        max_matches,
+                        binary: false,
+                        timed_out: false,
+                    };
+                    if searcher
+                        .search_path(matcher.as_ref(), path, &mut collector)
+                        .is_err()
+                    {
+                        return WalkState::Continue;
+                    }
+                    if collector.timed_out {
+                        timed_out.store(true, Ordering::Release);
+                        truncated.store(true, Ordering::Release);
+                        stop.store(true, Ordering::Release);
+                        return WalkState::Quit;
+                    }
+                    if collector.binary || collector.file.is_empty() {
+                        return WalkState::Continue;
+                    }
+                    if tx.send(collector.file).is_err() {
+                        stop.store(true, Ordering::Release);
+                        return WalkState::Quit;
+                    }
+                    WalkState::Continue
+                })
+            });
+            drop(tx);
+        });
+
+        let mut pending: Vec<SearchMatch> = Vec::new();
+        let mut sent_first = false;
+        let mut last_flush = Instant::now();
+
+        loop {
+            if cancel.load(Ordering::Acquire) {
+                stop.store(true, Ordering::Release);
+                break;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                timed_out.store(true, Ordering::Release);
+                truncated.store(true, Ordering::Release);
+                stop.store(true, Ordering::Release);
+                break;
+            }
+            let wait = if pending.is_empty() {
+                deadline
+                    .saturating_duration_since(now)
+                    .min(STREAM_FLUSH_INTERVAL)
+            } else {
+                let until_flush =
+                    STREAM_FLUSH_INTERVAL.saturating_sub(now.saturating_duration_since(last_flush));
+                deadline.saturating_duration_since(now).min(until_flush)
+            };
+
+            match rx.recv_timeout(wait) {
+                Ok(mut file_hits) => {
+                    if files >= max_files || emitted_matches + pending.len() >= max_matches {
+                        truncated.store(true, Ordering::Release);
+                        stop.store(true, Ordering::Release);
+                        break;
+                    }
+                    let remaining = max_matches.saturating_sub(emitted_matches + pending.len());
+                    if file_hits.len() > remaining {
+                        file_hits.truncate(remaining);
+                        truncated.store(true, Ordering::Release);
+                    }
+                    if !file_hits.is_empty() {
+                        files += 1;
+                        pending.append(&mut file_hits);
+                    }
+                    let reached_cap =
+                        files >= max_files || emitted_matches + pending.len() >= max_matches;
+                    if reached_cap {
+                        truncated.store(true, Ordering::Release);
+                        stop.store(true, Ordering::Release);
+                    }
+                    let should_flush = reached_cap
+                        || !sent_first
+                        || pending.len() >= STREAM_BATCH_MATCHES
+                        || Instant::now().duration_since(last_flush) >= STREAM_FLUSH_INTERVAL;
+                    if should_flush && !pending.is_empty() {
+                        let batch = std::mem::take(&mut pending);
+                        emitted_matches += batch.len();
+                        sent_first = true;
+                        last_flush = Instant::now();
+                        if !emit(batch) {
+                            stop.store(true, Ordering::Release);
+                            break;
+                        }
+                    }
+                    if reached_cap {
+                        break;
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if !pending.is_empty() {
+                        let batch = std::mem::take(&mut pending);
+                        emitted_matches += batch.len();
+                        sent_first = true;
+                        last_flush = Instant::now();
+                        if !emit(batch) {
+                            stop.store(true, Ordering::Release);
+                            break;
+                        }
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    if !pending.is_empty() {
+                        let batch = std::mem::take(&mut pending);
+                        emitted_matches += batch.len();
+                        let _ = emit(batch);
+                    }
+                    break;
+                }
+            }
         }
-        let Ok(entry) = entry else { continue };
-        if !entry.file_type().is_some_and(|kind| kind.is_file()) {
-            continue;
-        }
-        scanned += 1;
-        if scanned > MAX_SCANNED_FILES {
-            collector.truncated = true;
-            break;
-        }
-        let path = entry.path();
-        let Some(relative) = path.strip_prefix(&root).ok().and_then(Path::to_str) else {
-            continue;
-        };
-        collector.path = relative.replace('\\', "/");
-        collector.file.clear();
-        collector.binary = false;
-        // An unreadable file is skipped; the rest of the group still searches.
-        if searcher
-            .search_path(&matcher, path, &mut collector)
-            .is_err()
-        {
-            continue;
-        }
-        if collector.binary || collector.file.is_empty() {
-            continue;
-        }
-        collector.files += 1;
-        let batch = std::mem::take(&mut collector.file);
-        collector.emitted_matches += batch.len();
-        if !emit(batch) {
-            break;
-        }
-        if collector.emitted_matches >= MAX_MATCHES || collector.files >= MAX_FILES {
-            collector.truncated = true;
-            break;
-        }
-    }
+        drop(rx);
+    });
+
+    let _ = emitted_matches;
     Ok(done_chunk(
-        collector.files,
-        collector.truncated,
-        collector.timed_out,
+        files,
+        truncated.load(Ordering::Acquire),
+        timed_out.load(Ordering::Acquire),
     ))
 }
 
@@ -208,35 +370,32 @@ fn root_path(root: &str) -> Result<PathBuf, String> {
     )
 }
 
-struct Collector<'m> {
+struct FileCollector<'m> {
     matcher: &'m grep_regex::RegexMatcher,
-    cancel: Arc<AtomicBool>,
+    cancel: &'m AtomicBool,
+    stop: &'m AtomicBool,
     deadline: Instant,
     path: String,
-    emitted_matches: usize,
     file: Vec<SearchMatch>,
-    files: u32,
+    max_matches: usize,
     binary: bool,
-    truncated: bool,
     timed_out: bool,
 }
 
-impl Collector<'_> {
-    /// True when this request was cancelled or its time budget elapsed.
+impl FileCollector<'_> {
     fn expired(&mut self) -> bool {
-        if self.cancel.load(Ordering::Acquire) {
+        if self.cancel.load(Ordering::Acquire) || self.stop.load(Ordering::Acquire) {
             return true;
         }
         if Instant::now() >= self.deadline {
             self.timed_out = true;
-            self.truncated = true;
             return true;
         }
         false
     }
 }
 
-impl Sink for Collector<'_> {
+impl Sink for FileCollector<'_> {
     type Error = std::io::Error;
 
     fn matched(
@@ -263,8 +422,7 @@ impl Sink for Collector<'_> {
             text: line.text,
             ranges: line.ranges,
         });
-        if self.emitted_matches + self.file.len() >= MAX_MATCHES {
-            self.truncated = true;
+        if self.file.len() >= self.max_matches {
             return Ok(false);
         }
         Ok(true)

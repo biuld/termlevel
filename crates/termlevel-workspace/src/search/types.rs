@@ -15,6 +15,12 @@ pub struct SearchOptions {
     pub include_globs: Vec<String>,
     /// Optional gitignore-style exclude glob patterns (e.g. `*.lock`, `dist/**`).
     pub exclude_globs: Vec<String>,
+    /// Maximum matching lines to return (`0` uses daemon default).
+    pub max_matches: u32,
+    /// Maximum matched files to return (`0` uses daemon default).
+    pub max_files: u32,
+    /// Maximum wall-clock scan budget in milliseconds (`0` uses daemon default).
+    pub timeout_ms: u32,
 }
 
 /// One match inside a result line, in UTF-16 units of `text`.
@@ -67,9 +73,11 @@ pub struct PathSearchOptions {
     pub include_hidden: bool,
     pub include_ignored: bool,
     pub limit: u32,
+    /// When true, matching directories are returned alongside files.
+    pub include_dirs: bool,
 }
 
-/// One fuzzy-matched file path.
+/// One fuzzy-matched file or directory path.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PathMatch {
     /// Path relative to the group directory.
@@ -78,6 +86,8 @@ pub struct PathMatch {
     pub score: u32,
     /// Highlight ranges in UTF-16 units of `path`.
     pub ranges: Vec<SearchRange>,
+    /// True when this hit represents a directory rather than a regular file.
+    pub is_dir: bool,
 }
 
 /// Bounded fuzzy path search result.

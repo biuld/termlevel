@@ -53,14 +53,24 @@ export const searchFixture: SearchTransport = {
       ? { matches: [hits[0]], files: 1, truncated: false, timedOut: false }
       : { matches: hits, files: 2, truncated: false, timedOut: false };
   },
-  queryPaths: async (_root, query) => {
+  queryPaths: async (_root, query, options) => {
     const q = query.trim().toLowerCase();
-    const candidates = ["src/main.ts", "src/other.ts", "README.md"];
+    const candidates: Array<{ path: string; isDir: boolean }> = [
+      { path: "src", isDir: true },
+      { path: "src/main.ts", isDir: false },
+      { path: "src/other.ts", isDir: false },
+      { path: "README.md", isDir: false },
+    ];
     const matches = candidates
-      .filter((path) => path.toLowerCase().includes(q))
-      .map((path, idx) => {
-        const start = path.toLowerCase().indexOf(q);
-        return { path, score: 200 - idx, ranges: [{ start, end: start + q.length }] };
+      .filter((item) => (options.includeDirs || !item.isDir) && item.path.toLowerCase().includes(q))
+      .map((item, idx) => {
+        const start = item.path.toLowerCase().indexOf(q);
+        return {
+          path: item.path,
+          score: 700 - idx,
+          ranges: [{ start, end: start + q.length }],
+          isDir: item.isDir,
+        };
       });
     return { matches, scanned: candidates.length, truncated: false, timedOut: false };
   },

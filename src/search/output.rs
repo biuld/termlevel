@@ -68,6 +68,13 @@ impl OutputSearch {
         }
     }
 
+    /// Supersede the current output scan on a single target host (or local when None).
+    pub fn cancel_host(host_id: Option<String>) {
+        if let Ok(cli) = host_client(host_id.as_deref()) {
+            cli.output_search_cancel();
+        }
+    }
+
     /// Validate an opaque hit and ask its surface to reveal it on the next viewport update.
     pub fn reveal(id: String, hit: String) -> Result<(), String> {
         let (cli, raw_id) = client_for_session(&id)?;

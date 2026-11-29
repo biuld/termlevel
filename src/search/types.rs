@@ -17,6 +17,12 @@ pub struct SearchOptions {
     pub include_globs: Option<Vec<String>>,
     /// Optional gitignore-style exclude glob patterns.
     pub exclude_globs: Option<Vec<String>>,
+    /// Optional match count cap (`None` or `0` uses daemon default).
+    pub max_matches: Option<u32>,
+    /// Optional matched file cap (`None` or `0` uses daemon default).
+    pub max_files: Option<u32>,
+    /// Optional scan timeout in ms (`None` or `0` uses daemon default).
+    pub timeout_ms: Option<u32>,
 }
 
 /// One match inside a result line, in UTF-16 units of `text`.
@@ -53,15 +59,26 @@ pub struct SearchResults {
     pub timed_out: bool,
 }
 
-/// Options for fuzzy file path search.
+/// One streamed chunk from `Search.nextStreamChunk`.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct SearchStreamChunk {
+    pub matches: Vec<SearchMatch>,
+    pub done: bool,
+    pub files: u32,
+    pub truncated: bool,
+    pub timed_out: bool,
+}
+
+/// Options for fuzzy file and directory path search.
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct PathSearchOptions {
     pub include_hidden: bool,
     pub include_ignored: bool,
     pub limit: Option<u32>,
+    pub include_dirs: Option<bool>,
 }
 
-/// One fuzzy-matched file path.
+/// One fuzzy-matched file or directory path.
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct PathMatch {
     /// Path relative to the group directory.
@@ -70,6 +87,8 @@ pub struct PathMatch {
     pub score: u32,
     /// Highlight ranges in UTF-16 units of `path`.
     pub ranges: Vec<SearchRange>,
+    /// True when this hit represents a directory rather than a regular file.
+    pub is_dir: bool,
 }
 
 /// Bounded fuzzy path search result.

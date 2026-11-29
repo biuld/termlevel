@@ -570,6 +570,9 @@ message FileSearchOptions {
   bool include_ignored = 5;
   repeated string include_globs = 6;
   repeated string exclude_globs = 7;
+  uint32 max_matches = 8;
+  uint32 max_files = 9;
+  uint32 timeout_ms = 10;
 }
 
 message FileSearchRequest {
@@ -610,6 +613,7 @@ message FilePathSearchOptions {
   bool include_hidden = 1;
   bool include_ignored = 2;
   uint32 limit = 3;
+  bool include_dirs = 4;
 }
 
 message FilePathSearchRequest {
@@ -622,6 +626,7 @@ message FilePathMatch {
   string path = 1;
   uint32 score = 2;
   repeated FileSearchRange ranges = 3;
+  bool is_dir = 4;
 }
 
 message FilePathSearchResults {

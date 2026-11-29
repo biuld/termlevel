@@ -280,6 +280,9 @@ async fn daemon_hosts_files_watch_search_git_and_cleans_up_on_disconnect() {
                 include_ignored: false,
                 include_globs: vec![],
                 exclude_globs: vec![],
+                max_matches: 0,
+                max_files: 0,
+                timeout_ms: 0,
             }),
         })
         .await
@@ -296,6 +299,7 @@ async fn daemon_hosts_files_watch_search_git_and_cleans_up_on_disconnect() {
                 include_hidden: false,
                 include_ignored: false,
                 limit: 10,
+                include_dirs: true,
             }),
         })
         .await

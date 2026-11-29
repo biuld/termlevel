@@ -361,3 +361,122 @@ fn fuzzy_path_search_ranks_basename_and_respects_gitignore_and_utf16() {
     // "src/" (4) + "名字" (2 UTF-16 units) + "_" (1) = 7
     assert_eq!(cjk.ranges, vec![SearchRange { start: 7, end: 12 }]);
 }
+
+#[test]
+fn path_search_rejects_cross_directory_letter_scattering_and_ranks_dirs() {
+    let dir = TempDir::new();
+    fs::create_dir_all(
+        dir.path()
+            .join("general_core_new/claim/ai-skills/claim-email-sql/agents"),
+    )
+    .unwrap();
+    fs::create_dir_all(
+        dir.path()
+            .join("general_core_new/claim-app/ai-skills/claim-code-review/references"),
+    )
+    .unwrap();
+    fs::create_dir_all(
+        dir.path()
+            .join("general_core_new/claim/ai-skills/claim-scope"),
+    )
+    .unwrap();
+    fs::write(
+        dir.path()
+            .join("general_core_new/claim/ai-skills/claim-email-sql/agents/openai.yaml"),
+        "",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join(
+            "general_core_new/claim-app/ai-skills/claim-code-review/references/review-scope.md",
+        ),
+        "",
+    )
+    .unwrap();
+    fs::write(
+        dir.path()
+            .join("general_core_new/claim/ai-skills/claim-scope/README.md"),
+        "",
+    )
+    .unwrap();
+    fs::write(dir.path().join("docs/claim-scope.md"), "").unwrap_or_else(|_| {
+        fs::create_dir_all(dir.path().join("docs")).unwrap();
+        fs::write(dir.path().join("docs/claim-scope.md"), "").unwrap();
+    });
+
+    let root = dir.path().to_string_lossy().into_owned();
+    let res = crate::runtime::runtime()
+        .block_on(super::Search::query_paths(
+            root.clone(),
+            "claim-scope".into(),
+            super::PathSearchOptions {
+                include_dirs: true,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+
+    let hit_paths: Vec<&str> = res.matches.iter().map(|m| m.path.as_str()).collect();
+    assert!(
+        !hit_paths.iter().any(|p| p.ends_with("openai.yaml")),
+        "openai.yaml must not match scattered letters from claim-scope: {hit_paths:?}"
+    );
+    assert_eq!(hit_paths[0], "general_core_new/claim/ai-skills/claim-scope");
+    assert!(res.matches[0].is_dir);
+    assert_eq!(hit_paths[1], "docs/claim-scope.md");
+    assert!(!res.matches[1].is_dir);
+    assert!(
+        hit_paths
+            .iter()
+            .any(|p| p.ends_with("claim-scope/README.md"))
+    );
+    assert!(hit_paths.iter().any(|p| p.ends_with("review-scope.md")));
+
+    // Without include_dirs, directories are filtered out while reusing cache.
+    let files_only = crate::runtime::runtime()
+        .block_on(super::Search::query_paths(
+            root.clone(),
+            "claim-scope".into(),
+            super::PathSearchOptions::default(),
+        ))
+        .unwrap();
+    assert!(files_only.matches.iter().all(|m| !m.is_dir));
+    assert_eq!(files_only.matches[0].path, "docs/claim-scope.md");
+
+    // Multi-token path search finds segment + basename cleanly.
+    let multi = crate::runtime::runtime()
+        .block_on(super::Search::query_paths(
+            root,
+            "claim openai".into(),
+            super::PathSearchOptions::default(),
+        ))
+        .unwrap();
+    assert_eq!(
+        multi.matches.first().map(|m| m.path.as_str()),
+        Some("general_core_new/claim/ai-skills/claim-email-sql/agents/openai.yaml")
+    );
+}
+
+#[test]
+fn content_search_respects_custom_match_and_file_caps() {
+    let dir = TempDir::new();
+    for i in 0..10 {
+        fs::write(
+            dir.path().join(format!("f{i}.txt")),
+            "alpha\nalpha\nalpha\n",
+        )
+        .unwrap();
+    }
+    let res = run(
+        &dir,
+        "alpha",
+        SearchOptions {
+            max_matches: 5,
+            max_files: 10,
+            ..options()
+        },
+    )
+    .unwrap();
+    assert_eq!(res.matches.len(), 5);
+    assert!(res.truncated);
+}

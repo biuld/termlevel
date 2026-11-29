@@ -181,6 +181,9 @@ fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
                 include_ignored: false,
                 include_globs: None,
                 exclude_globs: None,
+                max_matches: None,
+                max_files: None,
+                timeout_ms: None,
             },
             Some(host_id.clone()),
         ))
