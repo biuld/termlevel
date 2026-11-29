@@ -296,27 +296,33 @@ test("Search Everywhere distinguishes remote host labels in terminals, output, a
         "Hosts.upsert": () => {},
         "Hosts.remove": () => {},
         "Search.queryPaths": async () => ({
-          matches: [{ path: "src/server.rs", score: 100, ranges: [{ start: 4, end: 10 }] }],
-          truncated: false,
+          matches: [{ path: "src/server.rs", score: 700, ranges: [{ start: 4, end: 10 }], isDir: false }],
+          scanned: 1, truncated: false, timedOut: false,
         }),
+        "Search.startPathQuery": () => 1,
+        "Search.awaitPathQuery": async () => ({
+          matches: [{ path: "src/server.rs", score: 700, ranges: [{ start: 4, end: 10 }], isDir: false }],
+          scanned: 1, truncated: false, timedOut: false,
+        }),
+        "Search.cancelPathQuery": () => {},
         "Search.query": async () => ({
           matches: [{ path: "src/server.rs", line: 12, column: 1, text: "fn server() {}", ranges: [{ start: 3, end: 9 }] }],
-          files: 1,
-          truncated: false,
-          timedOut: false,
+          files: 1, truncated: false, timedOut: false,
         }),
+        "Search.startStream": () => 1,
+        "Search.nextStreamChunk": async () => ({
+          matches: [{ path: "src/server.rs", line: 12, column: 1, text: "fn server() {}", ranges: [{ start: 3, end: 9 }] }],
+          done: true, files: 1, truncated: false, timedOut: false,
+        }),
+        "Search.cancelStream": () => {},
         "OutputSearch.query": async (ids: string[]) => ({
           matches: ids
             .filter((id) => id.startsWith("mac-studio::"))
-            .map((sessionId) => ({
-              id: "out-remote-1",
-              sessionId,
-              text: "server listening on :8080",
-              ranges: [{ start: 0, end: 6 }],
-            })),
+            .map((sessionId) => ({ id: "out-remote-1", sessionId, text: "server listening on :8080", ranges: [{ start: 0, end: 6 }] })),
           partial: false,
         }),
         "OutputSearch.cancel": () => {},
+        "OutputSearch.cancelHost": () => {},
       },
     },
   });
@@ -326,25 +332,38 @@ test("Search Everywhere distinguishes remote host labels in terminals, output, a
     await app.press("id:search-files");
     await app.waitFor("id:search-panel");
 
+    // Host tabs appear and default to the active group's remote host (Mac Studio).
+    await app.waitFor("id:search-host-tabs");
+    await app.waitFor("id:search-host-mac-studio");
+    await app.waitFor("id:search-host-local");
+
     // Empty query shows remote terminal with "<group> · <host>".
     await app.waitFor("text:api · Mac Studio");
 
     // Querying file/output shows remote host label on headers, status, and output row.
     await app.type("id:search-files-query", "server");
-    await app.waitFor("text:File names · api · Mac Studio");
-    await app.waitFor("text:Files · api · Mac Studio");
+    await app.waitFor("text:Files & folders · api · Mac Studio");
+    await app.waitFor("text:Text · api · Mac Studio");
     await app.waitFor("id:search-output-out-remote-1");
     expect(app.texts()).toContain("· api · Mac Studio");
 
-    // Searching by host name matches the remote terminal without matching the local one.
+    // Switching Host Tab to This Mac switches headers to the local group and isolates local terminals.
+    await app.press("id:search-host-local");
+    await app.waitFor("text:Files & folders · api");
     await app.press("id:search-close");
     await app.waitUntil(() => !app.shows("id:search-panel"));
     await app.press("id:search-files");
     await app.waitFor("id:search-panel");
+    await app.press("id:search-host-local");
+    await app.waitFor("id:search-panel >> text:zsh");
+    expect(app.shows("id:search-panel >> text:cargo")).toBe(false);
+
+    // Switching back to Mac Studio restores remote terminal scope.
+    await app.press("id:search-host-mac-studio");
     await app.type("id:search-files-query", "Mac Studio");
     await app.waitFor("id:search-panel >> text:cargo");
     expect(app.shows("id:search-panel >> text:zsh")).toBe(false);
-    expect(app.shows("text:1 terminal · api · Mac Studio")).toBe(true);
+    expect(app.texts().some((t) => t.includes("1 terminal") && t.includes("api · Mac Studio"))).toBe(true);
   } finally { app.dispose(); }
 });
 

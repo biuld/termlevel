@@ -7,7 +7,7 @@ const EMPTY_RECENT_FILES = 5;
 /** Basename exact/stem-exact (>= 960) or strong prefix (>= 820) qualifies as Best Match. */
 const BEST_PATH_SCORE = 820;
 /** Quality floor for File/Folder hits shown inside the mixed `All` tab. */
-const ALL_PATH_QUALITY_FLOOR = 240;
+const ALL_PATH_QUALITY_FLOOR = 1;
 
 export interface AggregateInput {
   scope: SearchScopeTab;

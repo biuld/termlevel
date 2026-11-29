@@ -299,3 +299,34 @@ Uncommitted changes on `8f3f33a` with no unrelated tracked changes. See [OSC 22 
 ### Manual acceptance
 
 The on-screen pointer shape over a result row and stationary OSC 22 shape changes were not directly inspected in the GUI.
+
+## 2026-11-29 · Multi-host 5-tab Search Everywhere, tiered path/dir scoring, streaming, resize and Search tab
+
+### State
+
+`master` after Phase 1 (`80cd086`), Phase 2 (`6b229d3`), and Phase 3 (`bb059ce`), with the Phase 4 test and documentation updates uncommitted when the validation commands ran. macOS arm64, NSH 0.7.2.
+
+### Change
+
+- Upgraded `termlevel-protocol` (`FilePathSearchOptions.include_dirs`, `FilePathMatch.is_dir`, and optional `FileSearchOptions` caps `max_matches` / `max_files` / `timeout_ms`) and `termlevel-workspace`: parallel `WalkBuilder::build_parallel()` (capped at 4 threads), 15 s path+directory cache, tiered path/folder scorer rejecting cross-directory single-letter scattering (`claim-scope` no longer matches `openai.yaml`), throttled `QueryStream` chunking, and cancelable native stream/path handles plus single-host `OutputSearch.cancelHost`.
+- Redesigned Search Everywhere around host tabs (defaulting to the active group's host with lazy per-host queries and disconnected-host recovery), 5 category tabs (`All`, `Terminals`, `Files`, `Text`, `Output`), directory scope pill (`Group root`, active Git repo, terminal subdir, and other groups on the same host), adaptive local/remote debounce, single-char text gating in `All`, `Best match` promotion and empty-state recents, folder reveal in Files, in-memory drag-resizable floating panel, adaptive right-hand live preview pane (`> 860 pt`), and group-anchored session-only `Search` tool tabs.
+
+### Commands
+
+| Command | Result |
+|---|---|
+| `./scripts/nsh check` | passed |
+| `./scripts/nsh build` | passed (`App.tsx` bundled into `.nsh/out`) |
+| `cargo fmt --all -- --check` | passed |
+| `cargo clippy --workspace --all-targets -- -D warnings` | passed (0 warnings) |
+| `git diff --check` | passed |
+| `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace` | passed (including 19 `termlevel-workspace` search tests, 84 workspace tests total, `termleveld` daemon/workspace integration tests, 89 `termlevel-native` tests, and doctests) |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/Search.test.tsx` | 13 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/RemoteHosts.test.tsx` | 4 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml` | 472 passed, 0 failed |
+| Relative-link and English-prose check on `docs/design/ui.md`, `docs/architecture/search.md`, `docs/validation/search.md` | passed |
+
+### Not covered
+
+- Real multi-machine SSH latency, live disconnected-to-connected recovery against a remote `termleveld`, and real large-repository streaming feel with the `Stop` control.
+- Manual GUI acceptance of floating panel edge/corner drag feel across light and dark appearances, the 860 pt dual-pane preview transition, folder reveal scroll behavior in deep real trees, and Double Shift with Chinese IME. These remain open for manual GUI acceptance.

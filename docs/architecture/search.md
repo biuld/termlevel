@@ -1,110 +1,89 @@
 # Search
 
-Search Everywhere finds open terminals and their retained output across the workspace, plus text in the selected group's files in one floating panel. Double Shift opens it. The top-bar search button and the View menu are equivalent entries. This document describes the implemented data path and bounds. Path containment and editing belong to [Files](files.md); visual rules are in [UI design](../design/ui.md); ownership is in [development.md](../development.md).
+Search Everywhere finds open terminals, their retained output, files and folders, and file contents within a selected host context in one floating panel or a group-anchored Search tab. Double Shift opens the floating panel; the top-bar search button and the View menu are equivalent entries. This document describes the implemented data path, scoring, throttling and bounds. Path containment and editing belong to [Files](files.md); visual and interaction rules are in [UI design](../design/ui.md); ownership is in [development.md](../development.md).
 
-## Purpose and non-goals
+## Purpose and scope hierarchy
 
-- Terminals match their title, live working directory and group, ignoring case, across every group.
-- Output matches literal text in the retained buffer of every open terminal, including hidden panes. The search scans only while a session's primary screen is active. The active-screen Ghostty ABI skips sessions currently in the alternate screen or holding a synchronized update and marks that result partial.
-- File names match the selected group's directory via fuzzy path scoring (`FileSearchService.QueryPaths`), respecting `.gitignore` and returning UTF-16 highlight ranges over relative paths. Selecting a path hit opens the file in the Files editor at line 1, column 1.
-- File contents match the selected group's directory, using the same root as Files, with optional `include_globs` / `exclude_globs` overrides and streaming delivery (`FileSearchService.QueryStream`). Results open in the Files editor at the line and column.
-- Search does not replace text or search symbols or actions yet. File name and content searches are group-scoped; terminal results are workspace-wide. It keeps query, short-lived per-root path cache (5 s TTL, max 8 roots) and output excerpts in memory.
-- Terminal results work in preview and without a group. Output works without a group in real sessions. File results require a selected group and a file search transport.
+- **Host tabs** isolate every search lane (`Terminals`, `Files`, `Text`, `Output` and `All`) to one active host at a time (`This Mac` or a configured SSH host), defaulting to the active group's host. Non-active remote hosts receive zero search traffic.
+- **Directory scope** anchors `Files` and `Text` to the active group's root directory by default, with in-panel switching to the group's selected Git repository root, the active terminal's subdirectory, or another group on the same host.
+- **Terminals** match title, live working directory, group and host label synchronously in memory for the selected host.
+- **Files** (`FileSearchService.QueryPaths`) match both files and directories (`include_dirs: true`, `is_dir` on matches) via tiered path scoring, respecting `.gitignore` and returning UTF-16 highlight ranges over relative paths. Selecting a file opens it in Editor; selecting a folder opens Editor, expands ancestor directories and reveals the folder in the Files tree.
+- **Text** (`FileSearchService.QueryStream`) streams file content matches under the active directory scope with optional `case_sensitive`, `regex`, `whole_word`, `include_globs` / `exclude_globs`, and floating vs. tab-level scan caps.
+- **Output** (`OutputSearch`) matches literal text in the retained Ghostty primary-screen buffers of open terminals on the selected host.
+- Search does not replace text or search symbols or actions yet. Per-root path snapshots live in a short-lived daemon LRU cache (15 s TTL, max 8 roots); floating panel dimensions and open Group Search tabs stay in memory for the current app session without persisting to disk.
 
 ## Data path
 
 ```text
-TSX SearchPanel
-  terminal query ── workspace tabs ── title, live cwd, group, resolved status (synchronous)
-  output query ─── 150 ms debounce ── Rust OutputSearch → retained grids
-  file path query ─ 150 ms debounce ── src/search/ ── gRPC FileSearchService.QueryPaths ── termleveld (termlevel-workspace)
-                                                                                           2-slot path admission pool
-                                                                                           short-lived per-root path cache (5 s TTL)
-                                                                                           fuzzy subsequence scorer + UTF-16 ranges
-  file query ───── 150 ms debounce ── src/search/ ── gRPC FileSearchService.{Query,QueryStream} ── termleveld (termlevel-workspace)
-                                                                                       isolated Tokio blocking pool
-                                                                                       admission: two concurrent tasks
-                                                                                       ignore::WalkBuilder + glob overrides
-                                                                                         .gitignore, hidden, max file size
-                                                                                       grep-regex matcher per line
-                                                                                       grep-searcher line scan per file
-                                                                                       ▼
-                                                                             SearchResults { matches, files, truncated, timed_out }
+TSX SearchPanel (resizable floating overlay) / WorkspaceSearchTab (group canvas tab)
+  └─ SearchWorkspace (adaptive: single column ≤ 860 pt, dual-pane + SearchPreviewPane > 860 pt)
+       ├─ Terminals ── 0 ms (synchronous, active host only)
+       ├─ Files ────── 80 ms local / 120 ms remote debounce ── Search.startPathQuery / cancelPathQuery
+       │                 └─ gRPC FileSearchService.QueryPaths ── termleveld (termlevel-workspace)
+       │                      2-slot PATH_POOL · 15 s per-root path+dir cache
+       │                      parallel ignore::WalkBuilder (≤ 4 threads) · tiered scorer
+       ├─ Text ─────── 150 ms local / 250 ms remote debounce ── Search.startStream / nextStreamChunk / cancelStream
+       │                 └─ gRPC FileSearchService.QueryStream ── termleveld (termlevel-workspace)
+       │                      2-slot POOL · parallel ignore::WalkBuilder (≤ 4 threads)
+       │                      grep-regex + grep-searcher · throttled chunks (first immediate, then 24 hits / 50 ms)
+       │                      50 ms UI merge throttle · explicit Stop keeping arrived matches
+       ├─ Output ───── 120 ms local / 180 ms remote debounce ── OutputSearch.query(hostIds) / cancelHost
+       │                 └─ target host termleveld retained Ghostty grids
+       └─ Preview ──── 100 ms local / 120 ms remote debounce + 16-entry LRU cache
+                         └─ target host FilesService.{ReadRange,Read,List}
 
-  rows = terminals, then output and file matches
-  Enter on a terminal ── store.select(id)
-  Enter on output ────── validate tracked hit → store.select(id) → native reveal
-  Enter on a file ────── revealInFiles → openFiles / patchFiles / filesReveal
-                          → FilesPanel reveal effect → Editor setSelections + revealPosition
+  All aggregator (ui/search/aggregator.ts):
+    empty query ── Recent terminals (≤ 5) + Recent open files in scope (≤ 5)
+    typed query ── optional Best match (exact terminal or path score ≥ 820) + compact sections (≤ 4 each)
+                   single-char non-regex query skips full-disk Text scan with hint
 ```
 
-The panel owns the query, scope, file options, independent result lanes and selection. `WorkspaceSearch` provides workspace metadata, file root and session IDs, ordered by recent use as the panel opens. Each result lane supersedes its previous request when the query changes. The selection uses the row's identity, so a source arriving late or an OSC report can update the list without changing the chosen result. Preview does not start a native output scan.
+Each lane is single-flight: updating the query, switching host/scope/tab, or dismissing the panel immediately cancels in-flight native handles (`Search.cancelStream`, `Search.cancelPathQuery`, `OutputSearch.cancelHost`). Dropping the client-side Tonic stream or unary future sends HTTP/2 cancellation to `termleveld`, triggering `CancelOnDrop` (`Arc<AtomicBool>`) so parallel walker threads return `WalkState::Quit` at the next entry boundary.
+
+## Path and directory scoring
+
+`crates/termlevel-workspace/src/search/paths/score.rs` scores relative paths in strict priority tiers so high-signal hits rank predictably and single-token queries never scatter letters across unrelated ancestor directories:
+
+1. **Basename exact / stem exact** (`1000` / `960`): e.g. `claim-scope` → `.../claim-scope/` or `docs/claim-scope.md`.
+2. **Basename prefix** (`820+`).
+3. **Basename contiguous substring** (`660+`), with word-boundary bonus.
+4. **Basename optimal word-boundary / compact subsequence** (`500+`), using DP alignment strictly inside the basename with a boundary/compactness gate (`sp` → `SearchPanel.tsx`).
+5. **Single ancestor segment contiguous substring** (`360+`), preferring the deepest matching segment.
+6. **Compound separator split** (`240+`): when a single token splits on `-`, `_` or `.` into parts of length ≥ 2, requires the basename to contiguously contain the tail part and ancestor segments to contiguously contain earlier parts.
+7. **Multi-token queries** (containing `/` or whitespace) match each token cleanly within segments in order, prioritizing a basename match for the final token.
 
 ## Result contract
 
-The file transport returns the following types.
+The file transport uses `FileSearchService` in [workspace.proto](../../crates/termlevel-protocol/proto/workspace.proto):
 
-```rust
-struct SearchOptions {
-    regex: bool,
-    case_sensitive: bool,
-    whole_word: bool,
-    include_hidden: bool,
-    include_ignored: bool,
-}
-
-struct SearchRange { start: u32, end: u32 } // UTF-16 units
-
-struct SearchMatch {
-    path: String,   // relative to the group root
-    line: u32,      // 1-based
-    column: u32,    // 1-based UTF-16 column of the first range
-    text: String,   // terminator removed; windowed when long
-    ranges: Vec<SearchRange>,
-}
-
-struct SearchResults {
-    matches: Vec<SearchMatch>,
-    files: u32,
-    truncated: bool,
-    timed_out: bool,
-}
-```
-
+- `FileSearchOptions` carries `regex`, `case_sensitive`, `whole_word`, `include_hidden`, `include_ignored`, `include_globs`, `exclude_globs`, plus optional per-request bounds `max_matches`, `max_files` and `timeout_ms` (`0` selects daemon defaults; all values are clamped to daemon hard caps).
+- `FilePathSearchOptions` carries `include_hidden`, `include_ignored`, `limit` and `include_dirs`; `FilePathMatch` carries `path`, `score`, UTF-16 `ranges` and `is_dir`.
 - The root is expanded from `~` and canonicalized. It must be an existing directory.
-- `ignore` supplies the walk, `.gitignore` / `.ignore` rules and hidden-file filtering. `.gitignore` applies inside a Git repository, matching `rg`; hidden entries are skipped unless requested, and `.git` is always skipped.
-- Files larger than 2 MiB are not scanned; that is the Files read limit, so a result could not open there anyway. Binary files (NUL) and lines that are not valid UTF-8 are skipped. Symbolic links are not followed.
-- The matcher is ripgrep's `grep-regex` with fixed-string mode by default, line-oriented multi-line anchors, a 1 MiB program limit and a NUL ban. The searcher is `grep-searcher` with binary detection, line numbers and no BOM transcoding.
-- Columns and ranges are converted from match byte offsets to UTF-16 units. The Files editor's reveal path uses JS string units, so CJK and emoji before a match stay aligned.
-- Long lines keep a 240-unit window around the first match and mark the cut with `…`; ranges are relative to the returned text.
-
-A terminal hit carries its stable ID, title, group, live working directory, group color ID, pinned state and Rust's resolved terminal status. Search and the sidebar render those fields through the shared terminal status icon. Results use the same workspace tab metadata as the sidebar. The mounted terminal surface publishes status, progress and working-directory changes through `onStatusChange`, including for hidden panes. While Search Everywhere is open, that stream updates keyed terminal rows in place, preserving the query and selection. Status and progress resolution are described in [OSC status](../design/osc-status.md).
+- `ignore::WalkBuilder::build_parallel()` supplies `.gitignore` / `.ignore` rules and hidden-file filtering across at most 4 worker threads. `.git` is always skipped; symbolic links are not followed.
+- Files larger than 2 MiB, binary files (NUL) and invalid UTF-8 lines are skipped. Columns and highlight ranges use UTF-16 units; long lines keep a 240-unit window around the first match.
 
 ## Terminal output and exact reveal
 
-`OutputSearch` resolves workspace session IDs through `SessionManager` and scans Ghostty grids on a blocking worker. It rotates through sessions in short turns, newest logical lines first per session. It joins soft wraps, copies visible graphemes, and returns one row per matching logical line with a bounded excerpt and UTF-16 highlight ranges. Control sequences stay in the parser. The renderer and local terminal find keep their own state.
+`OutputSearch` resolves host-scoped session IDs through the target host's `CoreClient` and scans Ghostty grids on a blocking worker inside `termleveld`. It rotates through sessions newest logical lines first, joins soft wraps, and returns bounded excerpts with UTF-16 highlight ranges. Opening a hit validates the Ghostty tracked grid point before revealing and highlighting the cell spans.
 
-An output result carries an opaque ID and its session ID. Rust maps the ID to a Ghostty tracked grid point and the original matching text. Opening a hit verifies the text and retained range. The next terminal capture resolves that anchor under the same lock as window capture and highlights the corresponding cell spans. Reflow can move the hit across rows. Subsequent output updates the coordinates without triggering a new jump. A new find or terminal input clears the output highlight. Lost or overwritten hits fail validation, and the panel keeps the query open with the error.
+## Bounds, debounce and throttling
 
-## Bounds and cancellation
-
-| Bound | Value |
+| Parameter | Value |
 |---|---|
-| Scanned file size | 2 MiB |
-| Matching lines | 200 |
-| Files with matches | 100 |
-| Filesystem entries visited | 50,000 |
-| File scan time | 3 s |
-| Query length | 1,024 characters |
-| Concurrent file scans | 2 |
-| File-search debounce | 150 ms |
-| Terminal hits | 20 (8 with an empty query) |
-| Output scan | 1 s deadline, 128 sessions, 32,768 physical rows overall and 8,192 per session |
-| Output matches | 80 overall and 20 per session |
-| One output logical-line segment | 16 physical rows |
-| Mixed view | Up to 4 results per source before the link to its full view |
-
-Each file content or path search carries its own per-request cancellation token (`Arc<AtomicBool>`): dropping the async gRPC future or stream receiver cancels that walk promptly without cancelling independent concurrent searches from other windows or clients. The panel also ignores a file response whose request is no longer the newest. Reaching a match, file or time bound sets `truncated` or `timed_out`; the status line reports the partial result. Terminal filtering is synchronous. Terminal output has an independent generation and reports a partial scan when its bounds or current screen availability leave results uncovered.
+| Terminals debounce | 0 ms (synchronous, active host) |
+| Files (path + dir) debounce | 80 ms local / 120 ms remote |
+| Output debounce | 120 ms local / 180 ms remote |
+| Text debounce | 150 ms local / 250 ms remote |
+| Preview pane debounce & cache | 100 ms local / 120 ms remote · 16-entry LRU |
+| Text min query length in `All` | 2 chars (non-regex; single char shows hint) |
+| Parallel walk thread cap | `min(available_parallelism, 4)` |
+| Daemon concurrency pools | 2 slots `POOL` (text) + 2 slots `PATH_POOL` (paths) |
+| Stream batching (daemon → UI) | First batch immediate; subsequent 24 matches or 50 ms; 50 ms UI merge |
+| Path cache | 15 s TTL, max 8 roots, max 80,000 entries, 3 s walk timeout |
+| Floating `Text` caps | 200 matches, 100 files, 5 s timeout, 50,000 scanned files, 2 MiB max file |
+| Search Tab `Text` caps | 1,000 matches, 300 files, 10 s timeout (daemon hard cap: 2,000 / 500 / 15 s) |
+| Adaptive preview threshold | Container width `> 860 pt` |
+| Output scan | 1 s deadline, 128 sessions, 32,768 physical rows overall / 8,192 per session, 80 matches overall / 20 per session |
 
 ## Double Shift
 
@@ -120,8 +99,8 @@ Some input methods use Shift to switch languages. The gesture still opens search
 
 ## Opening a result
 
-A terminal row selects its tab and closes the panel. A collapsed group expands. A file row uses `revealInFiles(store, groupId, relative, line, column)`, shared with terminal file links. It refuses when the group is unavailable, when a different file has unsaved edits, or when parent expansion exceeds its cap. Otherwise it selects the group, opens Files, expands the parents, patches the selection and publishes a one-shot `FilesReveal`; `FilesPanel` waits for the text load and then reveals the position. A failed reveal keeps the panel open and reports why, instead of silently dropping the jump.
+A terminal row selects its tab and closes the floating panel (or switches away from the Search tab). A file row uses `revealInFiles(store, groupId, relative, line, column)`, translating subdirectory scopes (such as a Git repository or terminal directory scope) back to a group-relative path before revealing in Editor. A directory row uses `revealDirectoryInFiles(store, groupId, relative)`, opening Editor, ensuring the Files tree is visible, expanding the target folder and its ancestors, and scrolling to it. A failed reveal keeps the search view open and reports why.
 
 ## Verification
 
-Rust unit tests cover the file engine (literals, case, regex, UTF-16 columns with CJK and emoji, CRLF, hidden and ignored files, binary and size skips, caps, invalid patterns and long-line windows) and the generic modifier detector (timing, second-release firing, resets, required modifiers and modifier genericity). Headless workspace tests cover opening the panel, opening a file result in Files, terminal results with and without a group, terminal selection, option changes, empty states, Escape and preview behavior. Native status automation exercises live OSC 7501 updates in an open search panel. Native search automation exercises selecting a duplicate output hit from a background terminal while it produces output and the window resizes. The native monitor and the real Double Shift gesture need manual acceptance because headless tests cannot emit standalone modifier transitions.
+Rust unit tests cover the tiered path/directory scorer (including rejecting cross-directory single-letter scattering, folder hits, multi-token queries and UTF-16 ranges), parallel content search, custom caps, globs, streaming delivery and cancellation, and the generic modifier detector. Headless workspace tests cover multi-host tab isolation, the 5-tab layout, `All` aggregation and Best match promotion, single-character text gating, folder reveal, drag-resizing the floating overlay past 860 pt with session size memory, dual-pane live preview, and expanding into a group-anchored Search tab. Native automation and manual GUI acceptance are recorded separately in [validation/search.md](../validation/search.md).

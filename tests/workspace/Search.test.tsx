@@ -2,8 +2,8 @@ import { expect, open, test, type App } from "nsh/test";
 
 const options = {
   platform: "macos" as const,
-  width: 1000,
-  height: 720,
+  width: 1120,
+  height: 760,
   colorScheme: "dark" as const,
   modules: { "termlevel/native": { "Runtime.previewMode": true } },
 };
@@ -15,80 +15,110 @@ async function openSearch(app: App) {
 
 test("search opens from the title bar and a result opens Files at its line", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
-  await openSearch(app);
-  await app.type("id:search-files-query", "needle");
-  await app.waitFor("text:2 matches in 2 files · termlevel");
-  await app.waitFor("id:search-result-0");
-  expect(app.texts()).toContain("main.ts");
-  expect(app.texts().join("")).toContain("const needle = 2;");
-  await app.keyboard.press("enter");
-  await app.waitFor("id:files-view");
-  await app.waitFor("id:files-editor");
-  expect(app.texts()).toContain("src/main.ts");
-  expect(app.shows("id:search-panel")).toBe(false);
-  app.dispose();
+  try {
+    await openSearch(app);
+    await app.type("id:search-files-query", "needle");
+    await app.waitFor("text:2 matches in 2 files · termlevel");
+    await app.waitFor("id:search-result-0");
+    expect(app.texts()).toContain("main.ts");
+    expect(app.texts().join("")).toContain("const needle = 2;");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:files-view");
+    await app.waitFor("id:files-editor");
+    expect(app.texts()).toContain("src/main.ts");
+    expect(app.shows("id:search-panel")).toBe(false);
+  } finally {
+    app.dispose();
+  }
 });
 
-test("the case toggle reaches the search and updates the results", async () => {
+test("the Text tab exposes case toggle and updates content results", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
-  await openSearch(app);
-  await app.type("id:search-files-query", "needle");
-  await app.waitFor("text:2 matches in 2 files · termlevel");
-  await app.press("id:search-case");
-  await app.waitFor("text:1 match in 1 file · termlevel");
-  app.dispose();
+  try {
+    await openSearch(app);
+    await app.type("id:search-files-query", "needle");
+    await app.waitFor("text:2 matches in 2 files · termlevel");
+    // All tab keeps filter toggles uncluttered; Text tab exposes Aa / .* / ab.
+    expect(app.shows("id:search-case")).toBe(false);
+    await app.press("id:search-scope-text");
+    await app.waitFor("id:search-case");
+    await app.press("id:search-case");
+    await app.waitFor("text:1 match in 1 file · termlevel");
+  } finally {
+    app.dispose();
+  }
 });
 
-test("an empty query and no matches have their own states", async () => {
+test("empty query, single-char text guard, and no-match states behave cleanly", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
-  await openSearch(app);
-  await app.waitFor("text:Search terminals and file contents. · termlevel");
-  await app.type("id:search-files-query", "zzz");
-  await app.waitFor("text:No matches. · termlevel");
-  app.dispose();
+  try {
+    await openSearch(app);
+    await app.waitFor("text:Search terminals, files, text. · termlevel");
+    // Single-character non-regex query in All skips heavy full-disk text scan.
+    await app.type("id:search-files-query", "n");
+    await app.waitFor("text:Type 2+ characters or switch to Text to search file contents.");
+    await app.type("id:search-files-query", "zzz");
+    await app.waitFor("text:No matches. · termlevel");
+  } finally {
+    app.dispose();
+  }
 });
 
 test("escape closes the panel", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
-  await openSearch(app);
-  await app.keyboard.press("escape");
-  await app.waitUntil(() => !app.shows("id:search-panel"));
-  app.dispose();
+  try {
+    await openSearch(app);
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:search-panel"));
+  } finally {
+    app.dispose();
+  }
 });
 
-test("scope tabs filter terminals and file contents", async () => {
+test("scope tabs separate Terminals, Files, and Text cleanly", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
-  await openSearch(app);
-  await app.type("id:search-files-query", "needle");
-  await app.waitFor("id:search-result-0");
-  await app.press("id:search-scope-terminals");
-  await app.waitFor("text:No terminals.");
-  expect(app.shows("id:search-result-0")).toBe(false);
-  await app.press("id:search-scope-files");
-  await app.waitFor("id:search-result-0");
-  app.dispose();
+  try {
+    await openSearch(app);
+    await app.type("id:search-files-query", "needle");
+    await app.waitFor("id:search-result-0");
+    await app.press("id:search-scope-terminals");
+    await app.waitFor("text:No terminals.");
+    expect(app.shows("id:search-result-0")).toBe(false);
+    await app.press("id:search-scope-files");
+    await app.waitFor("text:No matches. · termlevel");
+    await app.press("id:search-scope-text");
+    await app.waitFor("id:search-result-0");
+  } finally {
+    app.dispose();
+  }
 });
 
 test("search finds terminals without a group and opens one", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
-  await app.press("id:workspace-ungrouped");
-  await openSearch(app);
-  await app.type("id:search-files-query", "Terminal");
-  await app.waitFor("id:search-terminal-home");
-  await app.keyboard.press("enter");
-  await app.waitFor("id:terminal-home");
-  expect(app.shows("id:search-panel")).toBe(false);
-  app.dispose();
+  try {
+    await app.press("id:workspace-ungrouped");
+    await openSearch(app);
+    await app.type("id:search-files-query", "Terminal");
+    await app.waitFor("id:search-terminal-home");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:terminal-home");
+    expect(app.shows("id:search-panel")).toBe(false);
+  } finally {
+    app.dispose();
+  }
 });
 
 test("terminals match when file contents are unavailable", async () => {
   const app = await open("./fixtures/PreviewApp.tsx", options);
-  await openSearch(app);
-  await app.type("id:search-files-query", "Color");
-  await app.waitFor("id:search-terminal-colors");
-  await app.keyboard.press("enter");
-  await app.waitFor("id:terminal-colors");
-  app.dispose();
+  try {
+    await openSearch(app);
+    await app.type("id:search-files-query", "Color");
+    await app.waitFor("id:search-terminal-colors");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:terminal-colors");
+  } finally {
+    app.dispose();
+  }
 });
 
 test("late output does not steal the selected file in mixed search", async () => {
@@ -125,26 +155,94 @@ test("terminal search tooltips only show single-line runtime details without dup
   try {
     await app.waitFor("id:search-terminal-repro");
     await app.hover("id:search-terminal-repro");
-    await app.waitUntil(() => app.texts().filter(text => text === "Working").length >= 2);
+    await app.waitUntil(() => app.texts().filter((text) => text === "Working").length >= 2);
     expect(app.texts()).not.toContain("~/demo");
-    expect(app.texts().some(text => text.includes("\n"))).toBe(false);
+    expect(app.texts().some((text) => text.includes("\n"))).toBe(false);
   } finally {
     app.dispose();
   }
 });
 
-test("file name search finds files by path and opens the editor", async () => {
+test("Files tab finds files and folders, promotes Best match, and reveals folders in Files tree", async () => {
   const app = await open("./fixtures/SearchApp.tsx", options);
   try {
     await openSearch(app);
     await app.type("id:search-files-query", "main");
     await app.waitFor("id:search-path-0");
-    await app.waitFor("text:1 file name · termlevel");
+    await app.waitFor("text:1 path · termlevel");
     await app.keyboard.press("enter");
     await app.waitFor("id:files-view");
     await app.waitFor("id:files-editor");
     expect(app.texts()).toContain("src/main.ts");
     expect(app.shows("id:search-panel")).toBe(false);
+
+    // Reopen with empty query: recently opened file appears under Recent files.
+    await openSearch(app);
+    await app.waitFor("id:search-recent-file-0");
+    expect(app.texts()).toContain("Recent files · termlevel");
+
+    // Folder search: "src" matches the src/ directory with Folder badge and reveals it in Files.
+    await app.type("id:search-files-query", "src");
+    await app.waitFor("id:search-path-0");
+    expect(app.texts()).toContain("Folder");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:files-view");
+    expect(app.shows("id:search-panel")).toBe(false);
+  } finally {
+    app.dispose();
+  }
+});
+
+test("opening Search in Tab anchors to active group with dual-pane live preview and globs", async () => {
+  const app = await open("./fixtures/SearchApp.tsx", options);
+  try {
+    await openSearch(app);
+    // Default floating panel width (620pt) stays single-column without preview pane.
+    expect(app.shows("id:search-preview-pane")).toBe(false);
+    await app.type("id:search-files-query", "needle");
+    await app.waitFor("id:search-result-0");
+
+    // Expand floating search into a Group Search Tab.
+    await app.press("id:search-open-tab");
+    await app.waitUntil(() => !app.shows("id:search-panel"));
+    await app.waitFor("id:search-tab-view");
+    await app.waitFor("id:search-tab-termlevel");
+    // Wide canvas (> 860pt) automatically shows the live preview pane with matched line.
+    await app.waitFor("id:search-preview-pane");
+    await app.waitFor("text:const one = 1;");
+    expect(app.texts().join("")).toContain("const needle = 2;");
+
+    // Switching to Text tab in Tab mode reveals Include / Exclude glob inputs.
+    await app.press("id:search-scope-text");
+    await app.waitFor("id:search-include-globs");
+    await app.waitFor("id:search-exclude-globs");
+
+    // Closing the Group Search Tab removes it from the sidebar and restores the canvas.
+    await app.press("id:close-search-termlevel");
+    await app.waitUntil(() => !app.shows("id:search-tab-view"));
+    expect(app.shows("id:search-tab-termlevel")).toBe(false);
+  } finally {
+    app.dispose();
+  }
+});
+
+test("widening floating panel past 860pt shows preview and remembers size in session", async () => {
+  const app = await open("./fixtures/SearchApp.tsx", {
+    ...options,
+    width: 1200,
+    height: 760,
+  });
+  try {
+    await openSearch(app);
+    expect(app.shows("id:search-preview-pane")).toBe(false);
+    // Drag right edge outward by 180px (symmetric 2x -> 620 + 360 = 980pt > 860pt).
+    await app.drag("id:search-resize-e", { x: 180, y: 0 });
+    await app.waitFor("id:search-preview-pane");
+    // Closing and reopening during the same app session preserves the resized width.
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:search-panel"));
+    await openSearch(app);
+    await app.waitFor("id:search-preview-pane");
   } finally {
     app.dispose();
   }
