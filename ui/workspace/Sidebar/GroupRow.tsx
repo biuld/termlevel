@@ -1,9 +1,7 @@
-import { reduceMotion, signal, Text, token, View, type Signal, type ViewRef } from "nsh";
+import { signal, Text, token, View, type Signal, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { DetailHint } from "../../shared/controls";
 import { interfaceFont } from "../../shared/fonts";
-import { hostIconName, resolveHostIconId } from "../../shared/host-icons";
-import { Icon } from "../../shared/icons";
 import { groupColor, groupLine, groupTint } from "../../shared/theme";
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
 import { GroupEditor } from "../GroupEditor";
@@ -11,14 +9,7 @@ import type { Tab, Workspace } from "../state";
 import { filesTabVisible, hiddenToolCount, ToolTabs } from "../ToolTabs";
 import type { SidebarPosition, TabDropAction } from "../workspace-snapshot";
 import type { SidebarDrag } from "./drag";
-import {
-  hostDetail,
-  hostMetaStyle,
-  hostStateLabel,
-  hostStatusIconColor,
-  type HostStatusMonitor,
-  type HostVisualState,
-} from "./host-status";
+import type { HostStatusMonitor } from "./host-status";
 import { TabRow } from "./TabRow";
 
 export function SplitCard(props: {
@@ -70,7 +61,6 @@ export function GroupRow(props: {
   members: (groupId: string | null) => Tab[];
   splitSessions: (groupId: string | null) => string[];
   hostMonitor?: HostStatusMonitor;
-  preview?: boolean;
 }) {
   const { id, store, drag } = props;
   const group = () => store.group(id);
@@ -79,35 +69,10 @@ export function GroupRow(props: {
     const hid = group()?.hostId;
     return hid && hid !== "local" ? hid : undefined;
   };
-  const hostInfo = () => {
-    const hid = remoteHostId();
-    return hid ? props.hostMonitor?.rowById(hid) : undefined;
-  };
-  const hostConfig = () => {
-    const hid = remoteHostId();
-    return hid ? store.settings.hosts().find((h) => h.id === hid) : undefined;
-  };
   const hostLabel = () => {
     const hid = remoteHostId();
     if (!hid) return undefined;
-    return hostInfo()?.label ?? hostConfig()?.label ?? hid;
-  };
-  const remoteHostIcon = () => {
-    const info = hostInfo();
-    if (info) return info.icon;
-    return hostIconName(resolveHostIconId(hostConfig(), store.settings.hosts()));
-  };
-  const remoteHostState = (): HostVisualState => hostInfo()?.state ?? "disconnected";
-  const remoteHostMeta = () => hostMetaStyle(remoteHostState());
-  const remoteHostTarget = () => {
-    const info = hostInfo();
-    if (info) return info.target;
-    const cfg = hostConfig();
-    return cfg ? `ssh ${cfg.target}${cfg.port ? `:${cfg.port}` : ""}` : undefined;
-  };
-  const remoteHostDetail = () => {
-    const info = hostInfo();
-    return info ? hostDetail(info, props.preview ?? false) : undefined;
+    return props.hostMonitor?.rowById(hid)?.label ?? store.settings.hosts().find((h) => h.id === hid)?.label ?? hid;
   };
   const isEmpty = () => props.members(id).length === 0 && !store.files()[id]?.open;
   function activateGroup() {
@@ -169,7 +134,7 @@ export function GroupRow(props: {
     <View ref={(ref) => { anchor.set(ref); drag.register(`header:${id}`, ref ? { ref, kind: "header", id } : null); }}
       testID={store.workspaceKey() === id ? `group-workspace-${id}` : undefined}
       class="relative h-(--height-tab) flex-row items-center rounded-(--radius-control)"
-      classList={{ "justify-between gap-1.5 pl-(--inset-group-title) pr-1": props.expanded(), "mx-2 justify-center": !props.expanded(), "bg-sidebar-accent": drag.drop()?.headerId === id }}
+      classList={{ "justify-start gap-1.5 pl-(--inset-group-title) pr-1": props.expanded(), "mx-2 justify-center": !props.expanded(), "bg-sidebar-accent": drag.drop()?.headerId === id }}
       style={{ marginVertical: props.expanded() ? 0 : 2 }}>
       <If when={drag.drop()?.headerId === id}>
         <View testID={`drop-group-${id}`} class="absolute inset-0 rounded-(--radius-control) border border-primary" style={{ pointerEvents: "none" }} />
@@ -210,36 +175,6 @@ export function GroupRow(props: {
           {props.expanded() ? title() : Array.from(title())[0]}
         </Text>
       </View>
-      <If when={props.expanded() && !!remoteHostId()}>
-        <View
-          testID={`group-host-badge-${id}`}
-          accessibilityLabel={`${hostLabel()}, ${hostStateLabel(remoteHostState(), hostInfo()?.connectStage)}`}
-          tooltip={<DetailHint
-            title={hostLabel()!}
-            meta={hostStateLabel(remoteHostState(), hostInfo()?.connectStage)}
-            metaTone={remoteHostMeta().tone}
-            metaDot={remoteHostMeta().dot}
-            metaDotHollow={remoteHostMeta().hollow}
-            path={remoteHostTarget()}
-            detail={remoteHostDetail()}
-            detailTone={remoteHostState() === "error" ? "destructive" : undefined}
-            detailLines={remoteHostState() === "error" ? 3 : 1}
-          />}
-          class="h-(--height-group-title) w-(--height-group-title) shrink-0 items-center justify-center rounded-(--radius-control) border border-sidebar-border bg-sidebar-accent/60"
-        >
-          <View
-            style={{
-              pointerEvents: "none",
-              opacity: remoteHostState() === "disconnected" ? 0.65 : 1,
-              ...(remoteHostState() === "connecting" && !reduceMotion()
-                ? { animationName: "pulse", animationDuration: "1.2s", animationIterationCount: "infinite" }
-                : {}),
-            }}
-          >
-            <Icon name={remoteHostIcon()} size={12} color={hostStatusIconColor(remoteHostState())} />
-          </View>
-        </View>
-      </If>
       <If when={props.groupEditor() === id && anchor() !== null}>
         <GroupEditor id={id} anchor={anchor()!} placement={props.position === "left" ? "right" : "left"}
           workspace={store} close={close} deleteGroup={() => props.closeGroup(id)} />

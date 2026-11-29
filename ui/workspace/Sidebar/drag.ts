@@ -3,7 +3,7 @@ import { canCombineHosts, canJoinGroup, resolveTabHostId } from "../../hosts";
 import type { Tab, Workspace } from "../state";
 import type { TabDropAction } from "../workspace-snapshot";
 
-export type DragSlot = { ref: ViewRef; kind: "tab" | "header" | "ungrouped"; id: string | null };
+export type DragSlot = { ref: ViewRef; kind: "tab" | "header" | "ungrouped"; id: string | null; hostId?: string };
 export type SlotRect = { x: number; y: number; width: number; height: number };
 export type DropTarget = {
   groupId: string | null;
@@ -96,7 +96,10 @@ export function createSidebarDrag(options: {
       return { groupId: slot.id, pinned: source.pinned, beforeId: peers[0]?.id ?? null, headerId: slot.id, combineId: null };
     }
     if (slot.kind === "ungrouped") {
-      const peers = members(null).filter((t) => t.id !== sourceId && t.pinned === source.pinned);
+      if (slot.hostId && slot.hostId !== sourceHost) return null;
+      const peers = members(null).filter((t) =>
+        t.id !== sourceId && t.pinned === source.pinned && resolveTabHostId(t.id) === sourceHost,
+      );
       return { groupId: null, pinned: source.pinned, beforeId: peers[0]?.id ?? null, headerId: null, combineId: null };
     }
     const target = slot.id ? store.tabStructural(slot.id) : undefined;
@@ -127,7 +130,10 @@ export function createSidebarDrag(options: {
       return { groupId: null, pinned: source.pinned, beforeId: upper ? target.id : null, headerId: null, combineId: target.id };
     }
     if (!sameSection) return null;
-    const peers = members(target.groupId).filter((t) => t.pinned === target.pinned);
+    if (!target.groupId && sourceHost !== targetHost) return null;
+    const peers = members(target.groupId).filter((t) =>
+      t.pinned === target.pinned && (target.groupId != null || resolveTabHostId(t.id) === targetHost),
+    );
     const index = peers.findIndex((t) => t.id === target.id);
     const beforeId = upper ? target.id : peers[index + 1]?.id ?? null;
     return {

@@ -9,6 +9,7 @@ test("hovering and pressing the group badge leave the row background and selecte
   await app.hover(row);
   expect(app.viewStyle(row)?.backgroundColor ?? null).toBe(null);
   expect(app.viewStyle(hover)?.opacity).toBe(0);
+  expect(app.shows("id:group-host-badge-termlevel")).toBe(false);
   await app.hover("id:group-termlevel");
   expect(app.viewStyle(hover)?.opacity).toBe(1);
   await app.press("id:group-termlevel");

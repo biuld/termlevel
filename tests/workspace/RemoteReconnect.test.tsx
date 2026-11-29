@@ -120,7 +120,7 @@ test("Disconnect keeps open remote tabs offline and reconnect auto-reattaches al
     expect(app.shows("id:tab-mac-studio::rs-2")).toBe(true);
     expect(app.shows("id:tab-mac-studio::rs-new-1")).toBe(false);
 
-    // Disconnect Mac Studio from the sidebar HOSTS footer -> tabs go offline (not red error) with non-destructive banner.
+    // Disconnect Mac Studio from the sidebar host header -> tabs go offline (not red error) with non-destructive banner.
     await app.press("id:sidebar-host-action-mac-studio");
     await app.waitFor("id:remote-terminal-banner");
     expect(app.shows("id:tab-mac-studio::rs-1")).toBe(true);

@@ -78,23 +78,24 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
     await app.press("id:group-path-create");
 
     await app.waitFor("id:terminal-mac-studio::session-1");
-    expect(app.shows("id:group-host-badge-group-1")).toBe(true);
+    expect(app.shows("id:host-section-mac-studio >> id:group-group-1")).toBe(true);
+    expect(app.shows("id:group-host-badge-group-1")).toBe(false);
     expect(app.shows("id:sidebar-host-mac-studio")).toBe(true);
     expect(app.shows("id:sidebar-host-icon-local")).toBe(true);
     expect(app.shows("id:sidebar-host-icon-mac-studio")).toBe(true);
     expect(app.shows("id:sidebar-hosts-summary")).toBe(true);
     expect(app.shows("label:Finder unavailable for remote hosts")).toBe(true);
 
-    // Right-aligned remote group host badge aligns with the HOSTS footer trailing column.
-    const groupBadge = app.layout("id:group-host-badge-group-1")!;
-    const manageButton = app.layout("id:sidebar-hosts-manage")!;
-    const badgeCenterX = groupBadge.x + groupBadge.width / 2;
-    const manageCenterX = manageButton.x + manageButton.width / 2;
-    expect(Math.abs(badgeCenterX - manageCenterX)).toBeLessThanOrEqual(0.5);
+    // Collapsing a host section hides its groups and toggling restores them.
+    await app.press("id:sidebar-host-toggle-mac-studio");
+    expect(app.shows("id:group-group-1")).toBe(false);
+    await app.press("id:sidebar-host-toggle-mac-studio");
+    expect(app.shows("id:group-group-1")).toBe(true);
 
-    // Collapsed sidebar switches the footer to the compact summary anchor.
+    // Collapsed sidebar renders compact per-host section icons.
     await app.press("id:toggle-sidebar");
-    await app.waitFor("id:sidebar-hosts-collapsed");
+    await app.waitFor("id:sidebar-host-collapsed-local");
+    await app.waitFor("id:sidebar-host-collapsed-mac-studio");
     await app.press("id:toggle-sidebar");
     await app.waitFor("id:sidebar-host-mac-studio");
 
@@ -117,7 +118,8 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
   });
   try {
     await restored.waitFor("id:terminal-mac-studio::session-1");
-    expect(restored.shows("id:group-host-badge-group-1")).toBe(true);
+    expect(restored.shows("id:host-section-mac-studio >> id:group-group-1")).toBe(true);
+    expect(restored.shows("id:group-host-badge-group-1")).toBe(false);
     await restored.press("id:settings");
     await restored.press("id:settings-hosts");
     await restored.waitFor("id:host-row-mac-studio");
@@ -330,7 +332,10 @@ test("Search Everywhere distinguishes remote host labels in terminals, output, a
   });
 
   try {
-    await app.waitFor("id:group-host-badge-group-remote");
+    await app.waitFor("id:host-section-mac-studio >> id:group-group-remote");
+    expect(app.shows("id:host-section-local >> id:group-group-local")).toBe(true);
+    expect(app.shows("id:group-host-badge-group-remote")).toBe(false);
+    expect(app.shows("id:group-host-badge-group-local")).toBe(false);
     await app.press("id:search-files");
     await app.waitFor("id:search-panel");
 
