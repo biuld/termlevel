@@ -649,3 +649,20 @@ Uncommitted change based on `591d60b` with the synchronized streaming fix in the
 ### Manual GUI acceptance
 
 Manual GUI acceptance was not performed for this change.
+
+## 2026-11-29 · Multi-host orchestration layer, remote link probing, and StandaloneEditor routing
+
+Implemented across commits `10f702d`, `2044e94`, and `b481b2b` on `master`, plus documentation updates in the working tree. Added unified `src/hosts/` and `ui/hosts/` multi-host modules, synchronized `clipboard_read` and `scrollback` policies automatically on host connect/reconnect, bounded `SessionHandle::selection_text` with a 2-second RPC timeout, added `DaemonStatus.hostname` and `FilesService.ProbeLinkPaths` (on a dedicated `PROBE_POOL`) with per-host TTL caching and debounced async hover probing in `session_view`, matched remote `file://<hostname>` URIs, gated local-only link context-menu actions (`Reveal in Finder`, `Open in Zed`) via `HostCapabilities`, added in-group remote directory reveal, and enabled host-qualified multi-host tabs in `StandaloneEditor`. See [architecture](../architecture/README.md), [terminal architecture](../architecture/terminal.md), [files architecture](../architecture/files.md), and [terminal design](../design/terminal.md).
+
+### Commands
+
+- `./scripts/nsh check`: passed (0 errors).
+- `./scripts/nsh build`: passed (`App.tsx` bundled into `.nsh/out`; existing `assets/agents/grok.svg` `<foreignObject>` warning unchanged).
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `git diff --check`: passed (0 warnings).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/multihost-links-headless.xml`: **495 / 495 passed**, 0 failed (6m 52s; run outside sandbox for real-daemon Unix socket and macOS pasteboard access). Covers new `tests/workspace/Hosts.test.ts` (5/5), expanded `tests/files/OpenAt.test.tsx` (8/8), `tests/files/StandaloneEditor.test.tsx` (3/3), `tests/files/LeaveGuard.test.tsx` (5/5), and all Rust tests embedded in the runner. Log: `artifacts/multihost-links-headless.log`.
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: **235 / 235 passed**, 0 failed (including `termlevel-native` 99/99 with `hosts::policy::tests::late_connecting_remote_host_receives_active_policies`, `hosts::link_probe::tests::remote_probe_resolves_paths_and_symlinks_over_proxy_daemon`, and `session_view::link::tests::remote_file_uri_matches_session_hostname_and_rejects_foreign_hosts`; `termlevel-workspace` 85/85 with `files::ops::tests::probe_link_paths_resolves_relative_priority_and_symlinks`; `termleveld` daemon and workspace integration tests 2/2). Log: `artifacts/multihost-links-rust.log`.
+
+### Native automation and manual GUI acceptance
+
+- Native AppKit foreground automation (`./scripts/test-native ...`) was not run in this batch.
+- Manual GUI acceptance over a live cross-machine SSH session (hovering remote paths, right-clicking remote file links, opening out-of-group remote files in `StandaloneEditor`, and OSC 52 read after late SSH connect) remains to be verified interactively.

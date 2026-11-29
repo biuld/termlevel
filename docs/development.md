@@ -10,6 +10,7 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 |---|---|
 | `App.tsx` | NSH mount entry. It only mounts the workspace. |
 | `ui/app/` | Startup restore, window, menus, shortcuts, dialogs and application wiring. |
+| `ui/hosts/` | Multi-host identity, host-qualified key helpers (`<hostId>::<raw>`), per-host cached transport registry (`Files`, `Git`, `Search`), and frontend host capability gates. |
 | `ui/state/` | Unified application state layers: persistent global settings (`Storage["settings"]`), session-only ephemeral UI/editor state, and storage persistence/migration. |
 | `ui/workspace/` | Workspace structure state, tiling, sidebar, groups and native window UI. |
 | `ui/git/` | Repository selection, Changes, History, branch and worktree views, and commit lanes. |
@@ -22,7 +23,7 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `src/` | Rust application crate (`termlevel-native`): native NSH exports, `CoreClient` daemon transport, terminal presentation and local desktop platform integration. |
 | `src/core_client/` | Multi-host async `tokio` + `tonic` gRPC client (`HostRegistry` mapping `"local"` and configured SSH hosts to independent `CoreClient` instances over local Unix sockets or `ssh <dest> termleveld proxy` stdio pipes, host-qualified session IDs, `WatchViewport` delta stream, `StreamInput`, `WatchSessions`, `WatchNotifications`, reverse `HostBridgeService` clipboard bridge, `WorkspaceLifecycleService` attach stream, bidirectional `WatchDirs`/`WatchFiles`, unary Files/Git/GitOps/GitDiscovery/FileSearch RPCs, remote media `preview_cache`, image cache, `SessionHandle`). |
 | `src/files.rs` | NSH `Files` module forwarding host-side listings, reads, saves, remote bounded media byte fetches (`ReadBytes` → local temp cache) and watches to the target host's `termleveld`, while keeping local macOS desktop actions (Finder, default app, open dialog, Trash) local-only. |
-| `src/hosts.rs` | NSH `Hosts` module exposing `HostRegistry` registration, status snapshots, async SSH connect/probe checks, interactive `SSH_ASKPASS` prompt handoff, `~/.ssh/config` host discovery, and tunnel disconnect. |
+| `src/hosts/` | Multi-host orchestration layer and NSH `Hosts` module: `HostRegistry` registration, status snapshots, async SSH connect/probe checks, interactive `SSH_ASKPASS` prompt handoff, `~/.ssh/config` host discovery, cross-host runtime policy synchronization (`clipboard_read`, `scrollback`), per-host capability flags, and per-host cached remote link path probing (`FilesService.ProbeLinkPaths`). |
 | `src/mermaid.rs` | Pure-Rust headless Mermaid-to-SVG rendering (`merman`) with `resvg`-safe output and render caching. |
 | `src/search/` | NSH `Search` and `OutputSearch` modules forwarding file and terminal output search queries to `termleveld`. |
 | `src/gestures/` | Platform-independent modifier double-tap detection. |
@@ -50,7 +51,8 @@ TSX application wiring lives in `app`; workspace state and operations live in `w
 
 TSX:
 
-- `app` may compose `workspace`, `settings`, `notifications`, `terminal`, `search` and `shared`.
+- `app` may compose `workspace`, `hosts`, `settings`, `notifications`, `terminal`, `search` and `shared`.
+- `hosts` owns host identity, transport routing and capability checks; it does not import `app` or workspace UI components.
 - `workspace` state modules do not import `app` or terminal presentation components. `TilingCanvas` is the composition point from workspace to the terminal surface.
 - `terminal` may consume workspace state contracts, but it does not create application windows or take over process lifecycle.
 - `search` receives the group root, terminal hits and a transport as props; it does not import workspace state.
