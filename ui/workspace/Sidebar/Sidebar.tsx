@@ -9,6 +9,7 @@ import type { Tab, Workspace } from "../state";
 import type { SidebarPosition, TabDropAction } from "../workspace-snapshot";
 import { createSidebarDrag } from "./drag";
 import { GroupRow, SplitCard } from "./GroupRow";
+import { createHostStatusMonitor } from "./host-status";
 import { HostsFooter } from "./HostsFooter";
 import { TabRow } from "./TabRow";
 
@@ -37,6 +38,13 @@ export function Sidebar(props: {
 }) {
   const store = props.workspace;
   const actions = props.actions;
+  const preview = props.preview ?? false;
+  const hostMonitor = createHostStatusMonitor({
+    store,
+    preview,
+    refreshTick: props.hostRefreshTick,
+    notify: props.notify,
+  });
 
   const membersByGroup = computed(() => {
     const map = new Map<string | null, Tab[]>();
@@ -170,7 +178,8 @@ export function Sidebar(props: {
         <GroupRow id={id()} store={store} drag={drag} groupEditor={props.groupEditor}
           position={props.position} expanded={props.expanded} indicator={props.indicator}
           tabDropAction={props.tabDropAction} renameTab={actions.renameTab}
-          closeGroup={actions.closeGroup} members={members} splitSessions={splitSessions} />
+          closeGroup={actions.closeGroup} members={members} splitSessions={splitSessions}
+          hostMonitor={hostMonitor} preview={preview} />
       }</Each>
 
       <Button testID="new-terminal" accessibilityLabel="New terminal" onPress={actions.newTerminal}
@@ -186,12 +195,10 @@ export function Sidebar(props: {
     </Scroll>
 
     <HostsFooter
-      store={store}
+      monitor={hostMonitor}
       expanded={props.expanded}
-      preview={props.preview ?? false}
-      refreshTick={props.hostRefreshTick}
+      preview={preview}
       onManageHosts={actions.manageHosts}
-      notify={props.notify}
     />
   </View>;
 }

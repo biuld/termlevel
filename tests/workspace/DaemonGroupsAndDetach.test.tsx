@@ -158,7 +158,74 @@ test("New group lists authoritative remote daemon groups/sessions and supports A
     await app.waitFor("id:attach-remote-session-mac-studio::rs-loose");
     await app.press("id:attach-remote-session-mac-studio::rs-loose");
     await app.waitFor("id:tab-mac-studio::rs-loose");
+    expect(app.shows("id:detach-mac-studio::rs-loose")).toBe(true);
     expect(calls.filter((c) => c.startsWith("open:"))).toEqual([]);
+  } finally {
+    app.dispose();
+  }
+});
+
+test("Local sessions and groups hide per-item Detach controls", async () => {
+  const app = await open("./fixtures/DaemonGroupsFixture.tsx", {
+    ...baseOptions,
+    storage: {
+      workspace: JSON.stringify({
+        version: 1,
+        groups: [
+          { id: "group-1", title: "termlevel", cwd: "~/Projects/termlevel", color: "green", collapsed: false },
+        ],
+        tabs: [
+          { id: "local-1", title: "zsh", cwd: "~/Projects/termlevel", groupId: "group-1", pinned: false },
+          { id: "local-2", title: "Home", cwd: "~", groupId: null, pinned: false },
+        ],
+        activeTabId: "local-1",
+      }),
+      settings: JSON.stringify({ version: 1 }),
+    },
+    modules: {
+      "termlevel/native": {
+        "Runtime.previewMode": false,
+        "Hosts.list": () => [
+          { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 101, sessionCount: 2, capabilities: ["sessions"], error: null },
+        ],
+        "Hosts.upsert": () => {},
+        "Hosts.remove": () => {},
+        "Sessions.list": [
+          { id: "local-1", cwd: "~/Projects/termlevel", title: "zsh", state: "running", groupId: "group-1" },
+          { id: "local-2", cwd: "~", title: "Home", state: "running", groupId: null },
+        ],
+        "Sessions.listGroups": [
+          { id: "group-1", title: "termlevel", cwd: "~/Projects/termlevel", color: "green" },
+        ],
+        "Sessions.acknowledge": () => {},
+        "Sessions.setClipboardRead": () => {},
+        "Sessions.setScrollback": () => {},
+        "Sessions.shutdown": () => {},
+        "Sessions.settled": () => true,
+        "Sessions.upsertGroup": () => {},
+        "Sessions.removeGroup": () => {},
+        "Sessions.setGroup": () => {},
+        "Sessions.detach": () => {},
+        "Sessions.close": () => {},
+      },
+    },
+  });
+
+  try {
+    await app.waitFor("id:tab-local-1");
+    expect(app.shows("id:close-local-1")).toBe(true);
+    expect(app.shows("id:detach-local-1")).toBe(false);
+    expect(app.shows("id:close-local-2")).toBe(true);
+    expect(app.shows("id:detach-local-2")).toBe(false);
+
+    await app.rightClick("id:group-group-1");
+    await app.waitFor("id:group-editor");
+    expect(app.shows("id:group-editor-detach")).toBe(false);
+    expect(app.shows("id:group-editor-delete")).toBe(true);
+
+    await app.press("id:group-editor-delete");
+    await app.waitFor("id:confirm-close-group");
+    expect(app.shows("id:confirm-detach-group")).toBe(false);
   } finally {
     app.dispose();
   }

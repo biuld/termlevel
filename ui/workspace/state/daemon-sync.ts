@@ -47,6 +47,14 @@ export function sessionHostId(sessionId: string): string {
   return sep > 0 ? sessionId.slice(0, sep) : "local";
 }
 
+export function isRemoteGroup(group?: Pick<TabGroup, "hostId">): boolean {
+  return groupHostId(group) !== "local";
+}
+
+export function isRemoteSession(sessionId: string, group?: Pick<TabGroup, "hostId">): boolean {
+  return sessionHostId(sessionId) !== "local" || isRemoteGroup(group);
+}
+
 export function toDaemonGroupMeta(group: TabGroup): DaemonGroupMeta {
   return {
     id: daemonGroupId(group),

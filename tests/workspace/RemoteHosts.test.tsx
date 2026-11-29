@@ -47,6 +47,7 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
     await app.waitFor("id:host-form");
     await app.type("id:host-label-input", "Mac Studio");
     await app.type("id:host-target-input", "alice@192.168.1.20");
+    await app.press("id:host-icon-laptop");
     await app.press("id:host-advanced-toggle");
     await app.waitFor("id:host-advanced-fields");
     await app.type("id:host-port-input", "2222");
@@ -58,7 +59,10 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
       const raw = app.storage().settings;
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed.hosts) && parsed.hosts.length === 1 && parsed.hosts[0].id === "mac-studio";
+      return Array.isArray(parsed.hosts)
+        && parsed.hosts.length === 1
+        && parsed.hosts[0].id === "mac-studio"
+        && parsed.hosts[0].icon === "laptop";
     });
     await app.press("label:Close settings");
 
@@ -74,8 +78,17 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
     await app.waitFor("id:terminal-mac-studio::session-1");
     expect(app.shows("id:group-host-badge-group-1")).toBe(true);
     expect(app.shows("id:sidebar-host-mac-studio")).toBe(true);
+    expect(app.shows("id:sidebar-host-icon-local")).toBe(true);
+    expect(app.shows("id:sidebar-host-icon-mac-studio")).toBe(true);
     expect(app.shows("id:sidebar-hosts-summary")).toBe(true);
     expect(app.shows("label:Finder unavailable for remote hosts")).toBe(true);
+
+    // Right-aligned remote group host badge aligns with the HOSTS footer trailing column.
+    const groupBadge = app.layout("id:group-host-badge-group-1")!;
+    const manageButton = app.layout("id:sidebar-hosts-manage")!;
+    const badgeCenterX = groupBadge.x + groupBadge.width / 2;
+    const manageCenterX = manageButton.x + manageButton.width / 2;
+    expect(Math.abs(badgeCenterX - manageCenterX)).toBeLessThanOrEqual(0.5);
 
     // Collapsed sidebar switches the footer to the compact summary anchor.
     await app.press("id:toggle-sidebar");
@@ -217,15 +230,25 @@ test("Sidebar HOSTS footer reflects live status and toggles manual connect / dis
     expect(calls).toEqual(["connect:mac-studio"]);
     expect(app.shows("id:sidebar-host-count-mac-studio")).toBe(true);
 
-    // Local and remote session counts align on the right edge and row vertical centerline.
+    // Local count, remote count, and hover disconnect action share the same right-slot center.
     const localRow = app.layout("id:sidebar-host-local")!;
     const remoteRow = app.layout("id:sidebar-host-mac-studio")!;
     const localCount = app.layout("id:sidebar-host-count-local")!;
     const remoteCount = app.layout("id:sidebar-host-count-mac-studio")!;
-    expect(Math.abs((localCount.x + localCount.width) - (remoteCount.x + remoteCount.width))).toBeLessThanOrEqual(0.5);
+    const remoteAction = app.layout("id:sidebar-host-action-mac-studio")!;
+    const manageButton = app.layout("id:sidebar-hosts-manage")!;
+    const localCenterX = localCount.x + localCount.width / 2;
+    const remoteCenterX = remoteCount.x + remoteCount.width / 2;
+    const actionCenterX = remoteAction.x + remoteAction.width / 2;
+    const manageCenterX = manageButton.x + manageButton.width / 2;
+    expect(Math.abs(localCenterX - remoteCenterX)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(actionCenterX - remoteCenterX)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(manageCenterX - remoteCenterX)).toBeLessThanOrEqual(0.5);
     const localOffsetY = (localCount.y + localCount.height / 2) - (localRow.y + localRow.height / 2);
     const remoteOffsetY = (remoteCount.y + remoteCount.height / 2) - (remoteRow.y + remoteRow.height / 2);
+    const actionOffsetY = (remoteAction.y + remoteAction.height / 2) - (remoteRow.y + remoteRow.height / 2);
     expect(Math.abs(localOffsetY - remoteOffsetY)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(actionOffsetY - remoteOffsetY)).toBeLessThanOrEqual(0.5);
 
     // Disconnect the connected remote host from the sidebar footer.
     await app.press("id:sidebar-host-action-mac-studio");

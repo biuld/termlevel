@@ -1,8 +1,17 @@
-import { cleanup, effect, signal, View, type Signal } from "nsh";
+import { cleanup, effect, signal, token, View, type Signal } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Hosts, type HostSpec, type HostStatusInfo, type SshConfigEntry } from "termlevel/native";
-import { Action, fieldClass } from "../shared/controls";
+import { Action, fieldClass, Hint } from "../shared/controls";
 import { errorMessage } from "../shared/format";
+import {
+  hostIconName,
+  hostIconPalette,
+  LOCAL_HOST_ICON,
+  nextDefaultHostIcon,
+  resolveHostIconId,
+  type HostIconId,
+} from "../shared/host-icons";
+import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { RemoteHostConfig } from "../state";
 import { HostErrorCard } from "./hosts/HostErrorCard";
@@ -28,6 +37,7 @@ export function HostsSettings(props: {
   const showAdvanced = signal(false);
   const draftLabel = signal("");
   const draftTarget = signal("");
+  const draftIcon = signal<HostIconId>("server");
   const draftPort = signal("");
   const draftBin = signal("");
   const draftSocket = signal("");
@@ -79,6 +89,7 @@ export function HostsSettings(props: {
     showAdvanced.set(false);
     draftLabel.set("");
     draftTarget.set("");
+    draftIcon.set(nextDefaultHostIcon(props.hosts()));
     draftPort.set("");
     draftBin.set("");
     draftSocket.set("");
@@ -98,6 +109,7 @@ export function HostsSettings(props: {
     showAdvanced.set(expandAdvanced || host.port !== null || !!host.remoteBin || !!host.socket);
     draftLabel.set(host.label);
     draftTarget.set(host.target);
+    draftIcon.set(resolveHostIconId(host, props.hosts()));
     draftPort.set(host.port ? String(host.port) : "");
     draftBin.set(host.remoteBin ?? "");
     draftSocket.set(host.socket ?? "");
@@ -136,7 +148,7 @@ export function HostsSettings(props: {
     const id = mode && mode !== "new"
       ? mode
       : makeHostId(label, props.hosts());
-    return { id, label, kind: "ssh", target: parsed.target, port, remoteBin, socket };
+    return { id, label, kind: "ssh", target: parsed.target, port, remoteBin, socket, icon: draftIcon() };
   }
 
   function persistDraft(next: RemoteHostConfig) {
@@ -257,7 +269,10 @@ export function HostsSettings(props: {
 
     <View testID="host-row-local" class="gap-1 rounded-(--radius-tab) bg-chrome px-3 py-2.5">
       <View class="flex-row items-center justify-between gap-2">
-        <Type role="body" class="font-medium">This Mac</Type>
+        <View class="flex-row items-center gap-2">
+          <Icon name={LOCAL_HOST_ICON} size={14} color={token(props.preview ? "subtle-foreground" : "notification-success")} />
+          <Type role="body" class="font-medium">This Mac</Type>
+        </View>
         <Type role="mono" tone="muted-foreground">local</Type>
       </View>
       <Type role="caption" tone={localStatus().tone}>{localStatus().text}</Type>
@@ -283,13 +298,25 @@ export function HostsSettings(props: {
         const isError = () => !props.preview && !busy() && info()?.state === "error";
         const status = () => statusHeadline(info(), props.preview, busy());
         const note = () => feedback()?.id === host.id ? feedback() : null;
+        const iconColor = () => connected()
+          ? token("notification-success")
+          : busy()
+            ? token("primary")
+            : isError()
+              ? token("destructive")
+              : token("subtle-foreground");
         return <View testID={`host-row-${host.id}`} class="gap-2 rounded-(--radius-tab) bg-chrome px-3 py-2.5">
           <View class="flex-row items-center justify-between gap-2">
-            <View class="min-w-0 flex-1 gap-0.5">
-              <Type role="body" class="font-medium" lines={1}>{host.label}</Type>
-              <Type role="mono" tone="muted-foreground" lines={1}>
-                {`ssh ${host.target}${host.port ? `:${host.port}` : ""}`}
-              </Type>
+            <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+              <View class="h-7 w-7 shrink-0 items-center justify-center rounded-(--radius-control) border border-border bg-sidebar">
+                <Icon name={hostIconName(resolveHostIconId(host, props.hosts()))} size={14} color={iconColor()} />
+              </View>
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Type role="body" class="font-medium" lines={1}>{host.label}</Type>
+                <Type role="mono" tone="muted-foreground" lines={1}>
+                  {`ssh ${host.target}${host.port ? `:${host.port}` : ""}`}
+                </Type>
+              </View>
             </View>
             <View class="shrink-0 flex-row items-center gap-1">
               <If when={!props.preview && !connected()}>
@@ -366,6 +393,24 @@ export function HostsSettings(props: {
           <Input testID="host-label-input" accessibilityLabel="Host display name" value={draftLabel()}
             placeholder="MacBook Pro" maxLength={80}
             onChange={({ value }) => draftLabel.set(value)} class={fieldClass} />
+        </View>
+        <View class="gap-1.5" role="group" accessibilityLabel="Host icon">
+          <Type role="caption">Icon</Type>
+          <View class="flex-row flex-wrap gap-1.5">
+            <Each of={hostIconPalette}>{(entry) => {
+              const selected = () => draftIcon() === entry().id;
+              return <Button
+                testID={`host-icon-${entry().id}`}
+                accessibilityLabel={`${entry().label} icon`}
+                tooltip={<Hint>{entry().label}</Hint>}
+                selected={selected()}
+                onPress={() => draftIcon.set(entry().id)}
+                class="h-7 w-7 items-center justify-center rounded-(--radius-control) border border-border bg-sidebar hover:bg-control-hover selected:border-ring selected:bg-tab-selected focus-visible:ring-2 ring-sidebar-ring"
+              >
+                <Icon name={entry().icon} size={14} color={token(selected() ? "icon-active" : "icon")} />
+              </Button>;
+            }}</Each>
+          </View>
         </View>
 
         <View class="flex-row items-center">

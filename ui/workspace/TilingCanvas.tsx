@@ -17,6 +17,7 @@ import { openFileAt } from "../files/open-at";
 import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
 import type { Workspace } from "./state";
+import { isRemoteSession } from "./state/daemon-sync";
 import type { Divider, Direction, Rect } from "./tiling";
 
 export function TilingCanvas(props: {
@@ -46,6 +47,8 @@ export function TilingCanvas(props: {
   }
   function menu(id: string) {
     store.select(id);
+    const current = store.tab(id);
+    const remote = isRemoteSession(id, current?.groupId ? store.group(current.groupId) : undefined);
     const existing = (direction: Direction) => store.tabs()
       .filter(tab => (tab.groupId ?? "") === store.workspaceKey())
       .map(tab => ({ label: tab.title, onSelect: () => store.splitTerminal(direction, tab.id) }));
@@ -81,7 +84,7 @@ export function TilingCanvas(props: {
           onSelect: () => store.moveTab(id, g.id),
         })),
       ] },
-      { label: "Detach terminal", onSelect: () => store.detachTab(id) },
+      ...(remote ? [{ label: "Detach terminal", onSelect: () => store.detachTab(id) }] : []),
       { label: "Close terminal", onSelect: () => store.closeTab(id) },
     ]);
   }

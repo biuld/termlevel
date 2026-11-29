@@ -5,6 +5,7 @@ import { interfaceFont } from "../shared/fonts";
 import { groupColor, groupPalette } from "../shared/theme";
 import { Type } from "../shared/type";
 import type { Workspace } from "./state";
+import { isRemoteGroup } from "./state/daemon-sync";
 
 /** Inline group editing, anchored to the group label rather than a modal. */
 export function GroupEditor(props: {
@@ -72,11 +73,13 @@ export function GroupEditor(props: {
       <Type role="body" tone="popover-foreground">Ungroup terminals</Type>
     </Button>
     <View class="mx-2 my-1 h-px bg-border" />
-    <Button testID="group-editor-detach"
-      onPress={() => { props.close(false); store.detachGroup(id); }}
-      class="h-(--height-action) justify-center rounded-(--radius-control) px-2 hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-ring">
-      <Type role="body" tone="popover-foreground">Detach group</Type>
-    </Button>
+    <If when={isRemoteGroup(store.group(id))}>
+      <Button testID="group-editor-detach"
+        onPress={() => { props.close(false); store.detachGroup(id); }}
+        class="h-(--height-action) justify-center rounded-(--radius-control) px-2 hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-ring">
+        <Type role="body" tone="popover-foreground">Detach group</Type>
+      </Button>
+    </If>
     <Button testID="group-editor-delete"
       onPress={() => { props.close(false); props.deleteGroup(); }}
       class="h-(--height-action) justify-center rounded-(--radius-control) px-2 hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-ring">

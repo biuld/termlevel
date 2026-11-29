@@ -4,6 +4,7 @@ import { Hosts, Sessions } from "termlevel/native";
 import { Action, AppDialog, DialogActions, fieldClass } from "../shared/controls";
 import { errorMessage } from "../shared/format";
 import { monoFont } from "../shared/fonts";
+import { hostIconName, LOCAL_HOST_ICON, resolveHostIconId } from "../shared/host-icons";
 import { Icon } from "../shared/icons";
 import { groupColor } from "../shared/theme";
 import { Type } from "../shared/type";
@@ -195,14 +196,16 @@ export function GroupPathDialog(props: {
         <View class="flex-row flex-wrap gap-1">
           <Button testID="group-host-local" selected={!isRemote()}
             onPress={() => selectedHost.set("local")}
-            class="h-(--height-control) items-center justify-center rounded-(--radius-control) border border-border px-2.5 hover:bg-control-hover selected:bg-tab-selected focus-visible:ring-2 ring-sidebar-ring">
+            class="h-(--height-control) flex-row items-center justify-center gap-1.5 rounded-(--radius-control) border border-border px-2.5 hover:bg-control-hover selected:bg-tab-selected focus-visible:ring-2 ring-sidebar-ring">
+            <Icon name={LOCAL_HOST_ICON} size={12} color={token(!isRemote() ? "icon-active" : "icon")} />
             <Type role="caption" tone={!isRemote() ? "foreground" : "muted-foreground"}>This Mac</Type>
           </Button>
           <Each of={remoteHosts()}>{(host) => {
             const active = () => selectedHost() === host().id;
             return <Button testID={`group-host-${host().id}`} selected={active()}
               onPress={() => selectedHost.set(host().id)}
-              class="h-(--height-control) items-center justify-center rounded-(--radius-control) border border-border px-2.5 hover:bg-control-hover selected:bg-tab-selected focus-visible:ring-2 ring-sidebar-ring">
+              class="h-(--height-control) flex-row items-center justify-center gap-1.5 rounded-(--radius-control) border border-border px-2.5 hover:bg-control-hover selected:bg-tab-selected focus-visible:ring-2 ring-sidebar-ring">
+              <Icon name={hostIconName(resolveHostIconId(host(), remoteHosts()))} size={12} color={token(active() ? "icon-active" : "icon")} />
               <Type role="caption" tone={active() ? "foreground" : "muted-foreground"}>{host().label}</Type>
             </Button>;
           }}</Each>

@@ -6,6 +6,7 @@ import { Type } from "../../shared/type";
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
 import { openSidebarTabMenu } from "../sidebar-tab-menu";
 import type { Tab, Workspace } from "../state";
+import { isRemoteSession } from "../state/daemon-sync";
 import type { TabDropAction } from "../workspace-snapshot";
 import type { SidebarDrag } from "./drag";
 
@@ -39,6 +40,10 @@ export function TabRow(props: {
     return peers[peers.length - 1]?.id === id;
   };
   const grouped = () => tab()?.groupId != null && props.expanded();
+  const remote = () => {
+    const groupId = tab()?.groupId;
+    return isRemoteSession(id, groupId ? store.group(groupId) : undefined);
+  };
   const tabGroupColor = () => {
     const groupId = tab()?.groupId;
     return groupId ? store.group(groupId)?.color ?? "purple" : undefined;
@@ -162,7 +167,9 @@ export function TabRow(props: {
     </If>
     <If when={props.expanded()}>
       <View class="flex-row items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" style={{ opacity: active() ? 1 : undefined }}>
-        <IconButton icon="detach" label={`Detach ${tab()?.title}`} testID={`detach-${id}`} onPress={() => store.detachTab(id)} />
+        <If when={remote()}>
+          <IconButton icon="detach" label={`Detach ${tab()?.title}`} testID={`detach-${id}`} onPress={() => store.detachTab(id)} />
+        </If>
         <IconButton icon="close" label={`Close ${tab()?.title}`} testID={`close-${id}`} onPress={() => store.closeTab(id)} />
       </View>
     </If>

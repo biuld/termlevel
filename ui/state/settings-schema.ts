@@ -1,3 +1,4 @@
+import { isHostIconId, type HostIconId } from "../shared/host-icons";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 
 export const SETTINGS_VERSION = 1;
@@ -27,6 +28,7 @@ export interface RemoteHostConfig {
   port: number | null;
   remoteBin: string | null;
   socket: string | null;
+  icon?: HostIconId | null;
 }
 
 export const linkEditors: readonly LinkEditor[] = ["system", "files", "zed", "custom"];
@@ -138,7 +140,8 @@ function parseHosts(value: unknown): RemoteHostConfig[] {
     const port = rawPort !== null && Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : null;
     const remoteBin = boundedText(raw.remoteBin, 512)?.trim() || null;
     const socket = boundedText(raw.socket, 512)?.trim() || null;
-    hosts.push({ id, label, kind: "ssh", target, port, remoteBin, socket });
+    const icon = isHostIconId(raw.icon) ? raw.icon : null;
+    hosts.push({ id, label, kind: "ssh", target, port, remoteBin, socket, ...(icon ? { icon } : {}) });
   }
   return hosts;
 }

@@ -12,7 +12,7 @@ import { Icon } from "../shared/icons";
 import type { SettingsStore } from "../state";
 import { GroupPathDialog } from "../workspace/GroupPathDialog";
 import type { Workspace } from "../workspace/state";
-import { daemonGroupId, groupHostId } from "../workspace/state/daemon-sync";
+import { daemonGroupId, groupHostId, isRemoteGroup } from "../workspace/state/daemon-sync";
 import { SshAuthDialog } from "./SshAuthDialog";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
@@ -61,6 +61,22 @@ export function WorkspaceDialogs(props: {
     ].filter((cwd): cwd is string => !!cwd))]
     : [];
 
+  const closingGroupRemote = () => {
+    const id = props.closingGroup();
+    return !props.preview && !!id && isRemoteGroup(store.group(id));
+  };
+  const closingGroupDescription = () => {
+    const unsaved = store.filesUnsaved() && store.filesShowing() && props.closingGroup() === store.workspaceKey();
+    if (unsaved) {
+      return closingGroupRemote()
+        ? "Unsaved edits in Files will be discarded. Detach keeps the group and running processes alive on the remote host; Delete closes all terminals and ends their processes."
+        : "Unsaved edits in Files will be discarded. All terminals in this group will close and their processes will end.";
+    }
+    if (props.preview) return "All terminals in this group will close. Their preview output will be discarded.";
+    if (closingGroupRemote()) return "Detach keeps this group and its running processes alive on the remote host. Delete closes all terminals and ends their processes.";
+    return "All terminals in this group will close and their processes will end.";
+  };
+
   return <>
     <AppDialog testID="name-dialog" open={props.editor() !== null} label={props.editor()?.title ?? "Edit name"} title={props.editor()?.title}
       frame="w-[320px]" dismiss={() => props.editor.set(null)}>
@@ -95,13 +111,11 @@ export function WorkspaceDialogs(props: {
 
     <AppDialog open={props.closingGroup() !== null} role="alertdialog" label="Delete group"
       title={props.closingGroup() ? `Delete ${store.groupTitle(props.closingGroup())}?` : undefined}
-      description={store.filesUnsaved() && store.filesShowing() && props.closingGroup() === store.workspaceKey()
-        ? "Unsaved edits in Files will be discarded. Detach keeps the group and running processes alive in the daemon; Delete closes all terminals and ends their processes."
-        : props.preview ? "All terminals in this group will close. Their preview output will be discarded." : "Detach keeps this group and its running processes alive in the daemon. Delete closes all terminals and ends their processes."}
+      description={closingGroupDescription()}
       frame="w-[380px]" dismiss={() => props.closingGroup.set(null)}>
       <DialogActions>
         <Action onPress={() => props.closingGroup.set(null)}>Cancel</Action>
-        <If when={!props.preview}>
+        <If when={closingGroupRemote()}>
           <Action testID="confirm-detach-group" onPress={() => {
             const id = props.closingGroup(); if (id) store.detachGroup(id); props.closingGroup.set(null);
           }}>Detach group</Action>
