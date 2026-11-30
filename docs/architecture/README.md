@@ -22,19 +22,19 @@ Termlevel is a macOS terminal workspace built as an NSH mixed project: TSX provi
 └───────────────────────────────┬─────────────────────────────────────────────────┘
                                 │ termlevel/native exports (in-process NSH bindings)
 ┌───────────────────────────────▼─────────────────────────────────────────────────┐
-│ Rust GUI client (`src/`)                                                         │
-│  HostRegistry / CoreClient    session_view (AppKit)    Desktop actions & cache   │
-│  Hosts module · Clipboard · Mermaid SVG renderer                                 │
+│ Rust GUI client (`src/`)                                                        │
+│  HostRegistry / CoreClient    session_view (AppKit)    Desktop actions & cache  │
+│  Hosts module · Clipboard · Mermaid SVG renderer                                │
 └───────────────────────────────┬─────────────────────────────────────────────────┘
-                                │ Single gRPC channel per host (HTTP/2 + Protobuf + zstd)
+                                │ Single gRPC channel per host (HTTP/2 + Protobuf; zstd on SSH)
                                 │ Local Unix socket or `ssh <dest> termleveld proxy` stdio tunnel
                                 │ SessionService · GroupService · TerminalSearchService · ViewportService
                                 │ NotificationService · HostBridgeService · WorkspaceLifecycleService
                                 │ FilesService (incl. ReadBytes, WatchDirs/WatchFiles) · Git/GitOps/GitDiscovery · FileSearch
 ┌───────────────────────────────▼─────────────────────────────────────────────────┐
-│ `termleveld` CLI / daemon (`crates/termleveld`, local or remote SSH host)        │
+│ `termleveld` CLI / daemon (`crates/termleveld`, local or remote SSH host)       │
 │  `termlevel-core`:      SessionManager (PTY) · GhosttyEmulator · OSC/Notices · OutputSearch
-│  `termlevel-workspace`: Files · fs_watch · Git/GitOps/Discovery · FileSearch     │
+│  `termlevel-workspace`: Files · fs_watch · Git/GitOps/Discovery · FileSearch    │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 

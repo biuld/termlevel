@@ -725,3 +725,26 @@ Implemented across commits `5883ccb`, `560eb42`, `5720c2b`, `b203239`, `2dcb736`
 ### Manual GUI acceptance
 
 - Interactive macOS GUI verification remains unverified: real system Chinese IME candidate window positioning and switching, visual inspection of `Block` / `Hollow` / `Underline` / `Bar` cursors over wide CJK characters in Dark and Light themes, `Option+key` shell navigation under an active Chinese input source, `Double Shift` behavior during IME Shift toggling, long preedit clamping near the right terminal edge, bold+italic CJK glyph fallback rendering, and interactive CJK word / rectangular selection feel.
+
+## 2026-12-01 · Memory and performance optimization series
+
+Implemented across commits `644d919`, `fab74f9`, `381211e`, `6594b17`, `9640b7d`, and `b5cb86f` on `master` (macOS arm64, NSH 0.7.2, libghostty-vt 1.0.2, on top of `a979419`). Changes cover: unmounting hidden `FilesWorkspace` heavy subtrees, restoring lazy tab loading, and pausing hidden Git bridges while preserving active Git operations; sharing the macOS `Renderer` `SharedCache` (`CTFont`, `Rc<str>` `LineCache`, builtin masks, `CGColorSpace`), releasing hidden `NSView` `CALayer.contents` and pausing hidden `WatchViewport` streams; skipping Zstd compression on local Unix sockets (retaining Zstd on remote SSH), decoupling plain PTY output from `SessionEvent` broadcasts, coalescing ready PTY reads (128 KiB), and fixing the always-on `has_graphics()` Kitty graphics tick via `GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION`; eliminating idle polling across daemon PTY reader/reaper (`poll` wake pipe + macOS `kqueue` `EVFILT_PROC`), GUI terminal cadence (`SessionHandle` wake listeners + exact cursor-blink deadline), SSH askpass (`auth_prompt_changed` on `DaemonSyncBatch`), and `GitDiscovery` (`watchNext`); using zero-copy `Arc<[GridRun]>` viewport rows, lazy daemon accessible text, and Ghostty `RenderState` clean `Arc<[Cell]>` row reuse; and optimizing macOS CoreText shaping (lazy `UseGlyphPathBounds`), per-run CGContext save/clip/restore and color dedup, dirty-rect `setNeedsDisplayInRect:`, zero-copy `CGDataProvider::with_data` for Kitty RGBA images, byte-budget LRU limits (128 MiB / 256 entries) on image stores, and `Arc<PathEntry>` + 64 MiB byte budget on the path-search `ScanSession` cache. See [architecture](../architecture/README.md), [terminal architecture](../architecture/terminal.md), [workspace architecture](../architecture/workspace.md), [files architecture](../architecture/files.md), [Git architecture](../architecture/git.md), and [search architecture](../architecture/search.md).
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `cargo build -p termleveld`: passed.
+- `./scripts/nsh check`: passed (0 errors).
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: **267 / 267 passed, 0 failed** (`termlevel-native` 118/118, `termlevel-workspace` 92/92, `termlevel-ghostty-vt` 33/33 including 1 lib + 17 native + 13 protocols + 2 doctests, `termlevel-core` 16/16, `termlevel-protocol` 5/5, `termleveld` 2/2, `termlevel-ghostty-vt-sys` 1/1).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **562 / 562 passed, 0 failed** (3m 22s; includes real-PTY daemon tests, `BufferStore`, `UnifiedWorkspace`, `GitActions`, `GitRepositories`, `DaemonSyncCoordinator`, `RemoteHosts`, `ShutdownPersistence`, `Session`, `Find`, `Selection`, and embedded Rust tests). Report: `artifacts/headless-tests.xml`.
+- `./scripts/nsh build`: passed (`1.3 MB js, 4.2 MB bytecode, 1291 assets`; existing `assets/agents/grok.svg` `<foreignObject>` warning unchanged).
+- `git diff --check`: passed.
+
+### Native automation
+
+- Native AppKit foreground automation (`./scripts/test-native ...`) was not run in this batch.
+
+### Manual GUI acceptance
+
+- Live macOS GUI profiling remains unverified: interactive `footprint` / Activity Monitor RSS comparison across multi-group hidden Editors and multi-tab terminals, `powermetrics` / Instruments idle wakeup verification, visual inspection of dirty-rect CoreText rendering and scaled fallback/decorated runs under Retina ProMotion display refresh, and Kitty inline image rendering / LRU eviction under heavy image workloads.
