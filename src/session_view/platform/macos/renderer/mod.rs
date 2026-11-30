@@ -42,22 +42,16 @@ pub(super) struct Shaped {
     pub(super) fallback: bool,
 }
 
-struct BuiltinMask {
-    image: CFRetained<CGImage>,
-    top: i32,
-    height: i32,
-}
-
 /// Main-thread cache shared across all terminal surfaces so open tabs reuse
-/// CTFont faces, shaped CTLine layouts, builtin glyph masks, and CGColorSpaces.
+/// CTFont faces, shaped CTLine layouts, builtin glyph geometry/images, and CGColorSpace.
 #[derive(Default)]
 pub(super) struct SharedCache {
     font_key: Option<(String, u32)>,
     fonts: [Option<FaceFont>; 4],
     lines: LineCache,
-    builtin_masks: HashMap<(char, usize, usize, usize), BuiltinMask>,
+    builtin_glyphs: HashMap<builtin_image::BuiltinGlyphKey, builtin_image::BuiltinGlyph>,
+    builtin_images: HashMap<builtin_image::BuiltinImageKey, CFRetained<CGImage>>,
     color_space: Option<CFRetained<CGColorSpace>>,
-    gray_space: Option<CFRetained<CGColorSpace>>,
 }
 
 impl SharedCache {
@@ -71,7 +65,8 @@ impl SharedCache {
             self.font_key = Some((cfg.family.clone(), size_bits));
             self.fonts = [None, None, None, None];
             self.lines.clear();
-            self.builtin_masks.clear();
+            self.builtin_glyphs.clear();
+            self.builtin_images.clear();
         }
     }
 
@@ -80,13 +75,6 @@ impl SharedCache {
             self.color_space = CGColorSpace::new_device_rgb();
         }
         self.color_space.clone()
-    }
-
-    fn gray_space(&mut self) -> Option<CFRetained<CGColorSpace>> {
-        if self.gray_space.is_none() {
-            self.gray_space = CGColorSpace::new_device_gray();
-        }
-        self.gray_space.clone()
     }
 }
 
@@ -283,9 +271,23 @@ impl Renderer {
                         && builtin_font::supports(ch)
                     {
                         let cell = pixel_rect(context, rect(x, row_y, w, lh));
-                        if cache.draw_builtin(context, cell, ch, w, device_scale_x, fg, alpha) {
-                            last_color = Some((fg, alpha));
-                            draw_decorations(context, cell, style, span.hyperlink.is_some());
+                        if cache.draw_builtin(
+                            context,
+                            cell,
+                            ch,
+                            w,
+                            device_scale_x,
+                            fg,
+                            alpha,
+                            &mut last_color,
+                        ) {
+                            if style.underline || style.strikethrough || span.hyperlink.is_some() {
+                                if last_color != Some((fg, alpha)) {
+                                    set_color(context, fg, alpha);
+                                    last_color = Some((fg, alpha));
+                                }
+                                draw_decorations(context, cell, style, span.hyperlink.is_some());
+                            }
                             continue;
                         }
                     }

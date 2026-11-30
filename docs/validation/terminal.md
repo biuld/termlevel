@@ -748,3 +748,21 @@ Implemented across commits `644d919`, `fab74f9`, `381211e`, `6594b17`, `9640b7d`
 ### Manual GUI acceptance
 
 - Live macOS GUI profiling remains unverified: interactive `footprint` / Activity Monitor RSS comparison across multi-group hidden Editors and multi-tab terminals, `powermetrics` / Instruments idle wakeup verification, visual inspection of dirty-rect CoreText rendering and scaled fallback/decorated runs under Retina ProMotion display refresh, and Kitty inline image rendering / LRU eviction under heavy image workloads.
+
+## 2026-12-01 · macOS 8-bit backing layer and zero-clip_to_mask builtin glyph rendering
+
+Uncommitted follow-up on top of `c94109c` (macOS arm64, NSH 0.7.2, libghostty-vt 1.0.2). Live profiling of the installed build (`Termlevel` PID `75814`, `termleveld` PID `75816`) showed `termleveld` at 14 MB physical footprint (14 MB peak, 0 idle wakeup delta) while `Termlevel` sat at 242–284 MB footprint (410 MB peak), dominated by two 41.9 MB `2816x1952 (RGhA)` 64 bpp `CA Whippet Drawable` IOSurfaces (83.9 MB resident dirty) and 406 `IOAccelerator (graphics)` regions (49 MB dirty) driven by `CGContextClipToMask` inside `CA::CG::Queue` (`CA::CG::ClipImage::draw` / `CGBitmapAllocateData`) during builtin box-drawing/block glyph rendering. Pinned `TermlevelTerminalSurface` to `kCAContentsFormatRGBA8Uint` (32 bpp) with EDR disabled and `NSViewLayerContentsRedrawPolicy::OnSetNeedsDisplay` + `TopLeft` placement in `src/session_view/platform/macos/view.rs`, and replaced `CGContext::clip_to_mask` in `src/session_view/platform/macos/renderer/builtin_image.rs` with axis-aligned `CGContext::fill_rect` rectangle decomposition (for box-drawing, block, and shade glyphs) plus bounded tinted premultiplied RGBA `CGImage` rendering via `CGContext::draw_image` (for curved/diagonal glyphs). See [terminal architecture](../architecture/terminal.md).
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `./scripts/nsh check`: passed (0 errors).
+- `cargo test --lib session_view::platform::macos`: **23 / 23 passed, 0 failed** (including 2 new tests `straight_box_and_block_glyphs_decompose_into_few_rects` and `diagonal_and_rounded_builtin_glyphs_orient_top_down_without_clip_to_mask`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/terminal/Session.test.tsx`: **6 / 6 passed, 0 failed** (23.8s).
+- `./scripts/nsh build`: passed (`1.3 MB js, 4.2 MB bytecode, 1291 assets`; existing `assets/agents/grok.svg` `<foreignObject>` warning unchanged).
+
+### Native automation and manual GUI acceptance
+
+- Native AppKit foreground automation (`./scripts/test-native ...`) was not run.
+- Post-fix reinstall `footprint` / `vmmap` / `sample` verification on the live macOS app remains to be measured after the user rebuilds and installs the updated `.app` bundle.

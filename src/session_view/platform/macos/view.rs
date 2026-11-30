@@ -10,13 +10,20 @@ use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
     runtime::AnyObject,
 };
-use objc2_app_kit::{NSGraphicsContext, NSView};
-use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize};
+use objc2_app_kit::{
+    NSGraphicsContext, NSView, NSViewLayerContentsPlacement, NSViewLayerContentsRedrawPolicy,
+};
+use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
     sync::Arc,
 };
+
+#[link(name = "QuartzCore", kind = "framework")]
+unsafe extern "C" {
+    static kCAContentsFormatRGBA8Uint: &'static NSString;
+}
 
 pub(super) fn register(components: &Components) {
     components.register(
@@ -28,6 +35,9 @@ pub(super) fn register(components: &Components) {
             let view: Retained<Surface> =
                 unsafe { msg_send![super(view), initWithFrame: NSRect::ZERO] };
             view.setWantsLayer(true);
+            view.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::OnSetNeedsDisplay);
+            view.setLayerContentsPlacement(NSViewLayerContentsPlacement::TopLeft);
+            configure_layer(&view);
             Box::new(Component(view))
         }),
     );
@@ -102,6 +112,7 @@ impl NativeComponent for Component {
                 self.0.setHidden(!next);
                 if next {
                     *self.0.ivars().last_scene.borrow_mut() = None;
+                    configure_layer(&self.0);
                     self.0.setNeedsDisplay(true);
                 } else {
                     *self.0.ivars().last_scene.borrow_mut() = None;
@@ -125,11 +136,36 @@ impl NativeComponent for Component {
                 };
                 match dirty {
                     DirtyArea::None => {}
-                    DirtyArea::Rect(rect) => self.0.setNeedsDisplayInRect(rect),
-                    DirtyArea::Full => self.0.setNeedsDisplay(true),
+                    DirtyArea::Rect(rect) => {
+                        configure_layer(&self.0);
+                        self.0.setNeedsDisplayInRect(rect);
+                    }
+                    DirtyArea::Full => {
+                        configure_layer(&self.0);
+                        self.0.setNeedsDisplay(true);
+                    }
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// Pin the backing layer to 8-bit RGBA (32 bpp) so Wide Color / XDR displays
+/// do not upgrade the full-pane backing store to 64 bpp `RGBA16Float` (`RGhA`).
+fn configure_layer(view: &Surface) {
+    unsafe {
+        let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
+        if let Some(layer) = layer {
+            let current: Option<Retained<NSString>> = msg_send![&layer, contentsFormat];
+            let target = kCAContentsFormatRGBA8Uint;
+            if current.as_deref().is_none_or(|fmt| fmt != target) {
+                let _: () = msg_send![&layer, setContentsFormat: target];
+            }
+            let edr: bool = msg_send![&layer, wantsExtendedDynamicRangeContent];
+            if edr {
+                let _: () = msg_send![&layer, setWantsExtendedDynamicRangeContent: false];
+            }
         }
     }
 }
@@ -177,6 +213,20 @@ define_class!(
         // not become a second mouse responder or steal the field editor.
         #[unsafe(method_id(hitTest:))]
         fn hit_test(&self, _point: NSPoint) -> Option<Retained<NSView>> { None }
+        #[unsafe(method(viewDidMoveToWindow))]
+        fn view_did_move_to_window(&self) {
+            unsafe {
+                let _: () = msg_send![super(self), viewDidMoveToWindow];
+            }
+            configure_layer(self);
+        }
+        #[unsafe(method(viewDidChangeBackingProperties))]
+        fn view_did_change_backing_properties(&self) {
+            unsafe {
+                let _: () = msg_send![super(self), viewDidChangeBackingProperties];
+            }
+            configure_layer(self);
+        }
         #[unsafe(method(drawRect:))]
         fn draw(&self, rect: NSRect) {
             let scene = self.ivars().slot.borrow().as_ref()
