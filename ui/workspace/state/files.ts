@@ -29,15 +29,26 @@ export function addCappedTab(
   path: string,
   dirty: ReadonlySet<string>,
   limit = MAX_OPEN_TABS,
+  pinned?: ReadonlySet<string>,
 ): string[] {
   if (tabs.includes(path)) return [...tabs];
   const next = [...tabs, path];
   while (next.length > limit) {
-    const victim = next.findIndex((item) => item !== path && !dirty.has(item));
+    const victim = next.findIndex((item) => item !== path && !dirty.has(item) && !pinned?.has(item));
     if (victim < 0) break;
     next.splice(victim, 1);
   }
   return next;
+}
+
+function matchesPrefix(path: string, target: string): boolean {
+  return path === target || path.startsWith(`${target}/`);
+}
+
+function remapPrefix(path: string, from: string, to: string): string {
+  if (path === from) return to;
+  if (path.startsWith(`${from}/`)) return `${to}${path.slice(from.length)}`;
+  return path;
 }
 
 /** Persisted unified Editor view for one group. Listings and unsaved text stay in memory. */
@@ -123,7 +134,7 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
       if (parents.length > MAX_EXPANDED) return false;
       const expanded = mergeExpanded(state.expanded, [...state.expanded, ...parents]);
       if (!parents.every((parent) => expanded.includes(parent))) return false;
-      const openTabs = addCappedTab(state.openTabs, relative, dirtyPaths());
+      const openTabs = addCappedTab(state.openTabs, relative, dirtyPaths(), MAX_OPEN_TABS, new Set(session.pinnedTabsFor(id)));
       write(id, {
         ...state,
         open: true,
@@ -159,7 +170,7 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
     /** Opens or activates a relative file path as a tab without leaving Files. */
     openTab(id: string, relative: string) {
       const state = current(id);
-      const openTabs = addCappedTab(state.openTabs, relative, dirtyPaths());
+      const openTabs = addCappedTab(state.openTabs, relative, dirtyPaths(), MAX_OPEN_TABS, new Set(session.pinnedTabsFor(id)));
       write(id, {
         ...state,
         openTabs,
@@ -177,6 +188,52 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
         ? (openTabs[Math.min(index, openTabs.length - 1)] ?? null)
         : state.selected;
       write(id, { ...state, openTabs, selected });
+      prunePreviewModes(id, openTabs);
+    },
+    /** Closes a file tab or all open tabs under a deleted folder prefix. */
+    closePrefix(id: string, target: string) {
+      if (!target) return;
+      const state = current(id);
+      const openTabs = state.openTabs.filter((item) => !matchesPrefix(item, target));
+      const expanded = state.expanded.filter((dir) => !matchesPrefix(dir, target));
+      const selected = state.selected && matchesPrefix(state.selected, target)
+        ? (openTabs[openTabs.length - 1] ?? null)
+        : state.selected;
+      if (
+        openTabs.length === state.openTabs.length
+        && expanded.length === state.expanded.length
+        && selected === state.selected
+      ) {
+        return;
+      }
+      write(id, { ...state, openTabs, selected, expanded });
+      prunePreviewModes(id, openTabs);
+    },
+    /** Migrates open tabs, selection, expansion, and session state after renaming a file or folder. */
+    renamePath(id: string, from: string, to: string) {
+      if (!from || from === to) return;
+      const state = current(id);
+      const seenTabs = new Set<string>();
+      const openTabs: string[] = [];
+      for (const tab of state.openTabs) {
+        const mapped = remapPrefix(tab, from, to);
+        if (!seenTabs.has(mapped)) {
+          seenTabs.add(mapped);
+          openTabs.push(mapped);
+        }
+      }
+      const seenExpanded = new Set<string>();
+      const expanded: string[] = [];
+      for (const dir of state.expanded) {
+        const mapped = remapPrefix(dir, from, to);
+        if (!seenExpanded.has(mapped)) {
+          seenExpanded.add(mapped);
+          expanded.push(mapped);
+        }
+      }
+      const selected = state.selected ? remapPrefix(state.selected, from, to) : null;
+      session.renameScopePrefix(id, from, to);
+      write(id, { ...state, openTabs, selected, expanded });
       prunePreviewModes(id, openTabs);
     },
     clearReveal() {
@@ -223,7 +280,7 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
       const state = current(id);
       const next: FilesState = { ...state, ...patch };
       if (patch.selected && !next.openTabs.includes(patch.selected)) {
-        next.openTabs = addCappedTab(next.openTabs, patch.selected, dirtyPaths());
+        next.openTabs = addCappedTab(next.openTabs, patch.selected, dirtyPaths(), MAX_OPEN_TABS, new Set(session.pinnedTabsFor(id)));
       }
       write(id, next);
       if (patch.openTabs !== undefined || patch.selected !== undefined) {

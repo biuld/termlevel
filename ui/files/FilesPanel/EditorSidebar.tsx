@@ -31,6 +31,8 @@ export function EditorSidebar(props: {
   onHide: () => void;
   onSelectMode: (mode: EditorPanelMode) => void;
   onLocateActiveFile: () => void;
+  onNewFile?: () => void;
+  onNewFolder?: () => void;
   onOpenHistoryTab?: () => void;
   onTreeRef?: (ref: VirtualTreeRef | null) => void;
   onExpanded: (paths: string[]) => void;
@@ -123,6 +125,14 @@ export function EditorSidebar(props: {
       </If>
       <View class="flex-1" />
       <If when={props.mode === "files"}>
+        <If when={props.hasTransport && !props.rootError && !!props.onNewFile}>
+          <IconButton icon="plus" label="New file" testID="files-new-file" tooltipPlacement="bottom"
+            onPress={props.onNewFile!} />
+        </If>
+        <If when={props.hasTransport && !props.rootError && !!props.onNewFolder}>
+          <IconButton icon="folderPlus" label="New folder" testID="files-new-folder" tooltipPlacement="bottom"
+            onPress={props.onNewFolder!} />
+        </If>
         <IconButton icon="locate" label="Locate active file" testID="files-locate" tooltipPlacement="bottom"
           disabled={!props.activeFilePath} onPress={props.onLocateActiveFile} />
       </If>

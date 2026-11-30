@@ -37,6 +37,8 @@ export interface FilesPanelProps {
   onOpenTab: (path: string) => void;
   onSelectTab: (path: string | null) => void;
   onCloseTab: (path: string) => void;
+  onClosePrefix?: (path: string) => void;
+  onRenamePath?: (from: string, to: string) => void;
   onReorderTabs: (paths: string[]) => void;
   onCloseFiles: () => void;
   onOpenTerminal: (cwd: string) => void;

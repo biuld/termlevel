@@ -1,5 +1,5 @@
 import { effect, signal } from "nsh";
-import type { DockAreaLayout } from "nsh/base";
+import type { DockAreaLayout, DockNode } from "nsh/base";
 import { Sessions } from "termlevel/native";
 
 export const STANDALONE_EDITOR_SCOPE = "\0standalone";
@@ -258,6 +258,55 @@ export function createSessionStore() {
     });
   }
 
+  function remapKey(path: string, from: string, to: string): string {
+    if (path === from) return to;
+    if (path.startsWith(`${from}/`)) return `${to}${path.slice(from.length)}`;
+    return path;
+  }
+
+  function remapDockNode(node: DockNode, from: string, to: string): DockNode {
+    if (node.type === "tabs") {
+      return { ...node, panels: node.panels.map((panel) => remapKey(panel, from, to)) };
+    }
+    return { ...node, children: node.children.map((child) => remapDockNode(child, from, to)) };
+  }
+
+  function renameScopePrefix(scope: string, from: string, to: string) {
+    if (!from || from === to) return;
+    const layout = dockLayouts.get(scope);
+    if (layout) {
+      dockLayouts.set(scope, { ...layout, center: remapDockNode(layout.center, from, to) });
+    }
+    const order = tabOrders.get(scope);
+    if (order) {
+      tabOrders.set(scope, {
+        ordered: order.ordered.map((id) => remapKey(id, from, to)),
+        activeVirtual: order.activeVirtual,
+      });
+    }
+    const remapMap = <T,>(holder: Map<string, Map<string, T>>) => {
+      const map = holder.get(scope);
+      if (!map) return;
+      const next = new Map<string, T>();
+      for (const [k, v] of map) next.set(remapKey(k, from, to), v);
+      holder.set(scope, next);
+    };
+    remapMap(previewScrollOffsets);
+    remapMap(editorScrollOffsets);
+    previewModes.update((all) => {
+      const existing = all[scope];
+      if (!existing) return all;
+      const next: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(existing)) next[remapKey(k, from, to)] = v;
+      return { ...all, [scope]: next };
+    });
+    pinnedTabs.update((all) => {
+      const existing = all[scope];
+      if (!existing || existing.length === 0) return all;
+      return { ...all, [scope]: existing.map((id) => remapKey(id, from, to)) };
+    });
+  }
+
   function forgetScope(scope: string) {
     dockLayouts.delete(scope);
     tabOrders.delete(scope);
@@ -311,6 +360,7 @@ export function createSessionStore() {
     setHistoryInspectorWidth,
     pinnedDiffMode,
     setPinnedDiffMode,
+    renameScopePrefix,
     forgetScope,
   };
 }

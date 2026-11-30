@@ -51,6 +51,8 @@ export function FilesWorkspace(props: {
     onOpenTab={(path) => store.openFilesTab(groupId(), path)}
     onSelectTab={(path) => store.patchFiles(groupId(), { selected: path })}
     onCloseTab={(path) => store.closeFilesTab(groupId(), path)}
+    onClosePrefix={(path) => store.closeFilesPrefix(groupId(), path)}
+    onRenamePath={(from, to) => store.renameFilesPath(groupId(), from, to)}
     onReorderTabs={(paths) => store.patchFiles(groupId(), { openTabs: paths })}
     onCloseFiles={() => store.closeFiles(groupId())}
     onOpenTerminal={(cwd) => store.addTab(groupId(), true, cwd)}

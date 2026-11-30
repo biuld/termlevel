@@ -135,6 +135,28 @@ test("opening past 32 tabs never silently evicts a dirty tab and background exit
   expect(store.editorShowing()).toBe(true);
 });
 
+test("opening past 32 tabs never silently evicts a pinned tab", () => {
+  const store = createWorkspace();
+  store.openFiles("termlevel");
+  store.openFilesTab("termlevel", "pinned-0.ts");
+  store.session.togglePinnedTab("termlevel", "pinned-0.ts");
+  for (let i = 1; i <= 35; i++) {
+    store.openFilesTab("termlevel", `clean-${i}.ts`);
+  }
+  const tabs = store.files()["termlevel"].openTabs;
+  expect(tabs).toContain("pinned-0.ts");
+  expect(tabs.length).toBe(32);
+
+  store.openEditorFile("/tmp/pinned-0.ts");
+  store.session.togglePinnedTab("\0standalone", "/tmp/pinned-0.ts");
+  for (let i = 1; i <= 35; i++) {
+    store.openEditorFile(`/tmp/clean-${i}.ts`);
+  }
+  const standaloneTabs = store.standaloneEditor().openTabs;
+  expect(standaloneTabs).toContain("/tmp/pinned-0.ts");
+  expect(standaloneTabs.length).toBe(32);
+});
+
 test("ungroup guards dirty Files edits and requestAppQuit preserves custom quit callbacks", () => {
   const store = createWorkspace();
   store.openFiles("termlevel");

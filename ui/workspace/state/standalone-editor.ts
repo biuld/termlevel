@@ -67,7 +67,13 @@ export function createStandaloneEditor(session: SessionStore) {
       if (!path) return false;
       const key = hostId !== undefined ? qualifyHostKey(hostId, splitHostKey(path).raw) : path;
       const current = state();
-      const openTabs = addCappedTab(current.openTabs, key, dirtyPaths(), MAX_STANDALONE_TABS);
+      const openTabs = addCappedTab(
+        current.openTabs,
+        key,
+        dirtyPaths(),
+        MAX_STANDALONE_TABS,
+        new Set(session.pinnedTabsFor(STANDALONE_EDITOR_SCOPE)),
+      );
       state.set({
         open: true,
         showing: true,

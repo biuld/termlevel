@@ -1,5 +1,6 @@
 import { cleanup, effect, token, untracked, View } from "nsh";
 import { Editor, type EditorRef } from "nsh/base";
+import { splitHostKey } from "../../hosts";
 import { monoFont } from "../../shared/fonts";
 import type { EditorScrollOffset } from "../../state/session";
 import type { BufferEntry } from "./buffer-store";
@@ -67,7 +68,7 @@ export function MountedEditor(props: {
 
   return <View class="min-h-0 flex-1 flex-col" onWheel={scheduleCapture}>
     <Editor testID={props.testID}
-      class="min-h-0 flex-1" defaultValue={untracked(target.text)} language={props.id}
+      class="min-h-0 flex-1" defaultValue={untracked(target.text)} language={splitHostKey(props.id).raw}
       ref={(ref) => {
         mounted = ref;
         const saved = props.getScroll?.();

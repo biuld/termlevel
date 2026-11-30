@@ -38,6 +38,11 @@ interface FlatTreeData {
   folderIds: Set<string>;
 }
 
+function accessibleRowLabel(label: string): string {
+  const cut = label.indexOf("\u200b");
+  return cut === -1 ? label : label.slice(0, cut);
+}
+
 function sameEntry(a: TreeEntry, b: TreeEntry): boolean {
   return a.id === b.id
     && a.label === b.label
@@ -441,7 +446,7 @@ export function VirtualTree(props: {
         const isSelected = () => props.selected === row().entry.id;
         return <View
           role="treeitem"
-          accessibilityLabel={row().entry.label}
+          accessibilityLabel={accessibleRowLabel(row().entry.label)}
           accessibilityLevel={row().entry.depth + 1}
           accessibilityState={{
             selected: isSelected(),

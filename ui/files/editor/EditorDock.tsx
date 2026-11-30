@@ -1,6 +1,5 @@
 import { computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type ViewRef } from "nsh";
 import { DockArea, type DockAreaLayout, type DockTab } from "nsh/base";
-import { Menu } from "nsh/desktop";
 import { isRemoteHost, qualifyHostKey, splitHostKey } from "../../hosts";
 import { Action, Hint, IconButton, splitHandleClass } from "../../shared/controls";
 import { slugifyId } from "../../shared/format";
@@ -14,6 +13,8 @@ import type { PendingAnchorTracker } from "../preview-link-nav";
 import type { MarkdownFileOpenRequest } from "../preview-links";
 import type { BufferEntry, BufferStore } from "./buffer-store";
 import { closeGroup, groupsOf, orderPinnedPanels, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topRightGroup } from "./dock-layout";
+import { openEditorTabMenu } from "./dock-menu";
+import { EditorConflictBanner, ReloadDirtyDialog } from "./EditorConflictBanner";
 import { EditorFindBar, type EditorFindState, type PreviewFindTarget } from "./EditorFindBar";
 import { MountedEditor } from "./MountedEditor";
 import { isVirtualTab } from "./tabs";
@@ -97,8 +98,16 @@ export function EditorDock(props: EditorDockProps) {
   const emptyLayout = (): DockAreaLayout => ({ center: { type: "tabs", panels: [] } });
   const layout = signal<DockAreaLayout>(props.initialLayout?.() ?? emptyLayout());
   const localPinned = signal<readonly string[]>([]);
+  const pendingReloadPath = signal<string | null>(null);
   let seenScope = props.scopeKey?.() ?? "";
   let near: string | null = null;
+
+  function requestReload(id: string) {
+    const entry = props.buffers.entry(id);
+    if (!entry) return;
+    if (entry.dirty()) pendingReloadPath.set(id);
+    else props.buffers.reload(id);
+  }
 
   const pinnedSet = computed(() => new Set(props.pinnedTabs ? props.pinnedTabs() : localPinned()));
 
@@ -167,47 +176,17 @@ export function EditorDock(props: EditorDockProps) {
   }
 
   function openTabMenu(id: string, at?: { x: number; y: number }) {
-    const group = groupsOf(layout().center).find((g) => g.panels.includes(id));
-    const panels = group?.panels ?? props.openTabs();
-    const pinned = pinnedSet();
-    const isPinned = pinned.has(id);
-    const index = panels.indexOf(id);
-    const leftTabs = (index > 0 ? panels.slice(0, index) : []).filter((panel) => !pinned.has(panel));
-    const rightTabs = (index >= 0 && index < panels.length - 1 ? panels.slice(index + 1) : []).filter((panel) => !pinned.has(panel));
-    const otherTabs = panels.filter((panel) => panel !== id && !pinned.has(panel));
-    const allTabs = panels.filter((panel) => !pinned.has(panel));
-    const canSplit = panels.length >= 2;
-    const virtual = isVirtualTab(id);
-    const entry = virtual ? undefined : props.buffers.entry(id);
-    void Menu.popup([
-      { label: isPinned ? "Unpin tab" : "Pin tab", onSelect: () => togglePin(id) },
-      { type: "separator" as const },
-      { label: "Close tab", onSelect: () => props.onRequestCloseTab(id) },
-      ...(props.onRequestCloseTabs ? [
-        { label: "Close other tabs", disabled: otherTabs.length === 0, onSelect: () => props.onRequestCloseTabs!(otherTabs) },
-        { label: "Close tabs to the left", disabled: leftTabs.length === 0, onSelect: () => props.onRequestCloseTabs!(leftTabs) },
-        { label: "Close tabs to the right", disabled: rightTabs.length === 0, onSelect: () => props.onRequestCloseTabs!(rightTabs) },
-        { label: "Close all tabs", disabled: allTabs.length === 0, onSelect: () => props.onRequestCloseTabs!(allTabs) },
-      ] : props.onRequestCloseOthers && otherTabs.length > 0
-        ? [{ label: "Close other tabs", onSelect: () => props.onRequestCloseOthers!(id) }]
-        : []),
-      { type: "separator" as const },
-      { label: "Split right", disabled: !canSplit, onSelect: () => applySplit(id, "horizontal") },
-      { label: "Split down", disabled: !canSplit, onSelect: () => applySplit(id, "vertical") },
-      ...(multiGroup() ? [{ label: "Merge pane", onSelect: () => applyCloseGroup(id) }] : []),
-      ...(!virtual ? [
-        { type: "separator" as const },
-        ...(props.onRevealInFiles ? [{ label: "Reveal in Files", onSelect: () => props.onRevealInFiles!(id) }] : []),
-        ...(props.onRevealInFinder && (props.canRevealInFinder?.(id) ?? true)
-          ? [{ label: "Reveal in Finder", onSelect: () => props.onRevealInFinder!(id) }]
-          : []),
-        ...(props.onOpenWithDefaultApp && (props.canOpenWithDefaultApp?.(id) ?? true)
-          ? [{ label: "Open with default app", onSelect: () => props.onOpenWithDefaultApp!(id) }]
-          : []),
-        ...(props.onCopyPath ? [{ label: "Copy path", onSelect: () => props.onCopyPath!(id) }] : []),
-        { label: "Reload from disk", disabled: !!entry?.dirty(), onSelect: () => props.buffers.reload(id) },
-      ] : []),
-    ], at);
+    openEditorTabMenu({
+      id, at, layout: layout(), openTabs: props.openTabs(), pinned: pinnedSet(),
+      multiGroup: multiGroup(), buffers: props.buffers,
+      onTogglePin: togglePin, onRequestCloseTab: props.onRequestCloseTab,
+      onRequestCloseTabs: props.onRequestCloseTabs, onRequestCloseOthers: props.onRequestCloseOthers,
+      onSplit: applySplit, onMergeGroup: applyCloseGroup,
+      onRevealInFiles: props.onRevealInFiles, onRevealInFinder: props.onRevealInFinder,
+      canRevealInFinder: props.canRevealInFinder, onOpenWithDefaultApp: props.onOpenWithDefaultApp,
+      canOpenWithDefaultApp: props.canOpenWithDefaultApp, onCopyPath: props.onCopyPath,
+      onRequestReload: requestReload,
+    });
   }
 
   function renderTab(tab: DockTab) {
@@ -402,6 +381,13 @@ export function EditorDock(props: EditorDockProps) {
           openWith={allowOpenWith() ? openExternal : undefined} />
       </If>
       <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
+        <If when={entry()!.diskConflict()}>
+          <EditorConflictBanner
+            saving={entry()!.saving()}
+            onReload={() => props.buffers.reload(id, { force: true })}
+            onOverwrite={() => { void props.buffers.overwriteDisk(id); }}
+            onDismiss={() => entry()!.diskConflict.set(false)} />
+        </If>
         <MountedEditor id={id} entry={entry()!}
           testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
           isActive={isActive} find={props.find}
@@ -485,5 +471,13 @@ export function EditorDock(props: EditorDockProps) {
         </View>
       </If>
     </If>
+    <ReloadDirtyDialog
+      path={pendingReloadPath()}
+      onCancel={() => pendingReloadPath.set(null)}
+      onConfirm={() => {
+        const target = pendingReloadPath();
+        pendingReloadPath.set(null);
+        if (target) props.buffers.reload(target, { force: true });
+      }} />
   </View>;
 }

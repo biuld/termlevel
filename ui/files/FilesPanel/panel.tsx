@@ -16,6 +16,7 @@ import {
   createBufferStore, createEditorFind, createEditorLeaveGuard,
   EditorDock, EditorStatusBar, HISTORY_TAB, isVirtualTab, LeaveDialog,
 } from "../editor";
+import { matchesPathOrPrefix } from "../editor/buffer-store";
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
 import { openFilesTreeContextMenu } from "./context-menu";
 import { createDirectoryTreeController } from "./directory-tree";
@@ -286,6 +287,13 @@ export function FilesPanel(props: FilesPanelProps) {
     if (props.transport) void run("Could not copy path", async () => { await Clipboard.writeText(await props.transport!.absolute(props.root, path)); });
   };
 
+  const closeAffectedTabs = (target: string) => {
+    const affected = props.openTabs.filter((id) => matchesPathOrPrefix(id, target));
+    for (const id of affected) buffers.discard(id);
+    if (props.onClosePrefix) props.onClosePrefix(target);
+    else for (const id of affected) props.onCloseTab(id);
+  };
+
   const fileOps = createFileOpController({
     root: () => props.root,
     transport: () => props.transport,
@@ -296,8 +304,10 @@ export function FilesPanel(props: FilesPanelProps) {
     },
     onCreatedDir: (parent) => treeCtrl.reloadDirectory(parent),
     onRenamed: (from, to) => {
-      if (props.openTabs.includes(from)) {
-        buffers.discard(from);
+      buffers.renamePrefix(from, to);
+      if (props.onRenamePath) {
+        props.onRenamePath(from, to);
+      } else if (props.openTabs.includes(from)) {
         props.onCloseTab(from);
         props.onOpenTab(to);
       }
@@ -306,10 +316,7 @@ export function FilesPanel(props: FilesPanelProps) {
       if (nextParent !== pathDirname(from)) treeCtrl.reloadDirectory(nextParent);
     },
     onDeleted: (path) => {
-      if (props.openTabs.includes(path)) {
-        buffers.discard(path);
-        props.onCloseTab(path);
-      }
+      closeAffectedTabs(path);
       treeCtrl.reloadDirectory(pathDirname(path));
     },
   });
@@ -343,13 +350,20 @@ export function FilesPanel(props: FilesPanelProps) {
     if (session) session.setEditorScroll(sessionScope(), path, offset);
     else localEditorScrolls.set(path, offset);
   };
+  const trashDescription = () => {
+    const path = trashPath() ?? "";
+    const dirty = path ? buffers.matchingDirtyPaths(path).length : 0;
+    if (dirty <= 0) return path;
+    const note = dirty === 1 ? "Unsaved edits in 1 open file will be discarded." : `Unsaved edits in ${dirty} open files will be discarded.`;
+    return path ? `${path}\n${note}` : note;
+  };
   const confirmMoveToTrash = () => {
     const path = trashPath();
     confirmTrash.set(false);
     if (!path || !props.transport) return;
     void run("Could not move to Trash", async () => {
       await props.transport!.trash(props.root, path);
-      if (props.openTabs.includes(path)) { buffers.discard(path); props.onCloseTab(path); }
+      closeAffectedTabs(path);
       treeCtrl.reloadDirectory(pathDirname(path));
     });
   };
@@ -374,6 +388,8 @@ export function FilesPanel(props: FilesPanelProps) {
           onHide={() => props.onTreeOpen(false)}
           onSelectMode={(next) => { props.onPanelMode?.(next); if (next === "history" && props.git && gitBridge) gitBridge.openHistoryTab(); }}
           onLocateActiveFile={locateActiveFile}
+          onNewFile={props.transport?.createFile ? () => fileOps.open({ kind: "new-file", target: "", isDir: false }) : undefined}
+          onNewFolder={props.transport?.createDir ? () => fileOps.open({ kind: "new-folder", target: "", isDir: true }) : undefined}
           onOpenHistoryTab={gitBridge?.openHistoryTab}
           onTreeRef={(ref) => treeRef.set(ref)}
           onExpanded={(paths) => {
@@ -456,13 +472,13 @@ export function FilesPanel(props: FilesPanelProps) {
       onKeepEditing={guard.keepEditing} onDiscard={guard.discardAndContinue}
       onSave={() => { void guard.saveAndContinue(); }} />
     <AppDialog open={confirmTrash()} label="Move to Trash" role="alertdialog" frame="w-[380px]"
-      title="Move this to the Trash?" description={trashPath() ?? ""}
+      title="Move this to the Trash?" description={trashDescription()}
       dismiss={() => confirmTrash.set(false)}>
       <DialogActions>
         <Action onPress={() => confirmTrash.set(false)}>Cancel</Action>
         <Action testID="files-trash" destructive onPress={confirmMoveToTrash}>Move to Trash</Action>
       </DialogActions>
     </AppDialog>
-    <FileOpDialogs ctrl={fileOps} />
+    <FileOpDialogs ctrl={fileOps} dirtyCountFor={(target) => buffers.matchingDirtyPaths(target).length} />
   </View>;
 }

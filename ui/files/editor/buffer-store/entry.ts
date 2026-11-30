@@ -1,0 +1,287 @@
+import { signal, untracked, type Signal } from "nsh";
+import type { EditorDecoration, EditorRef } from "nsh/base";
+import { errorMessage } from "../../../shared/format";
+import { previewKind } from "../../FilePreview";
+import type { FileText } from "../../types";
+import { applyLineEnding, detectLineEnding, normalizeToLf, type LineEnding } from "./eol";
+import type { BufferEntry, BufferIO } from "./types";
+
+function isToggleablePreview(path: string): boolean {
+  return ["markdown", "html", "mermaid"].includes(previewKind(path)) || path.toLowerCase().endsWith(".svg");
+}
+
+function isDiskConflictError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return lower.includes("changed on disk") || lower.includes("reload it before saving");
+}
+
+export function makeBufferEntry(
+  initialPath: string,
+  io: () => BufferIO,
+  notify: (level: "info" | "error", title: string, body: string) => void,
+  isDeleted?: (path: string) => boolean,
+  initialPreviewMode?: (path: string) => boolean | undefined,
+  onPreviewModeChange?: (path: string, enabled: boolean) => void,
+): BufferEntry {
+  let currentPath = initialPath;
+  const rawText = signal("");
+  const saved = signal("");
+  const eol = signal<LineEnding>("\n");
+  const dirtySignal = signal(false);
+  const diskConflict = signal(false);
+  const diskVersion = signal(0);
+  const modifiedMs = signal(0);
+  const savedBytes = signal(0);
+  const loading = signal(false);
+  const saving = signal(false);
+  const readOnly = signal(true);
+  const fileNote = signal("");
+  const previewUrl = signal("");
+  const rawPreviewMode = signal(false);
+  const lineMarks = signal<EditorDecoration[]>([]);
+  const cursor = signal<{ line: number; column: number }>({ line: 1, column: 1 });
+  const editor = signal<EditorRef | null>(null);
+  const loaded = signal(false);
+  let generation = 0;
+  let disposed = false;
+
+  const isDirtyText = (value: string, baseline: string) =>
+    value.length !== baseline.length || value !== baseline;
+
+  function setUserPreviewMode(next: boolean) {
+    if (untracked(rawPreviewMode) === next) return;
+    rawPreviewMode.set(next);
+    if (isToggleablePreview(currentPath)) onPreviewModeChange?.(currentPath, next);
+  }
+
+  const previewMode: Signal<boolean> = Object.assign(() => rawPreviewMode(), {
+    set(value: boolean) {
+      setUserPreviewMode(value);
+    },
+    update(fn: (value: boolean) => boolean) {
+      setUserPreviewMode(fn(untracked(rawPreviewMode)));
+    },
+  });
+
+  function syncFromEditor(value: string) {
+    rawText.set(value);
+    const nextDirty = isDirtyText(value, untracked(saved));
+    dirtySignal.set(nextDirty);
+    if (!nextDirty && untracked(diskConflict)) diskConflict.set(false);
+  }
+
+  function setProgrammaticText(value: string) {
+    const normalized = normalizeToLf(value);
+    const prev = untracked(rawText);
+    rawText.set(normalized);
+    dirtySignal.set(isDirtyText(normalized, untracked(saved)));
+    if (normalized !== prev) untracked(editor)?.setValue(normalized);
+  }
+
+  const text: Signal<string> = Object.assign(() => rawText(), {
+    set(value: string) {
+      setProgrammaticText(value);
+    },
+    update(fn: (value: string) => string) {
+      setProgrammaticText(fn(untracked(rawText)));
+    },
+  });
+  const dirty = () => dirtySignal();
+
+  function setSavedAndText(nextText: string, nextSaved: string) {
+    const prev = untracked(rawText);
+    rawText.set(nextText);
+    saved.set(nextSaved);
+    dirtySignal.set(isDirtyText(nextText, nextSaved));
+    if (nextText !== prev) untracked(editor)?.setValue(nextText);
+  }
+
+  function applyFile(file: FileText, skipIfUnchanged = false) {
+    const blocked = file.binary || file.truncated || file.lossy;
+    const nextEol: LineEnding = blocked ? "\n" : detectLineEnding(file.text);
+    const content = blocked ? "" : normalizeToLf(file.text);
+    const note = file.binary
+      ? "This file is binary. Open it with the default app."
+      : file.truncated
+        ? "This file is larger than 2 MiB."
+        : file.lossy
+          ? "This file is not valid UTF-8."
+          : "";
+    if (
+      skipIfUnchanged
+      && !untracked(dirtySignal)
+      && content === untracked(saved)
+      && nextEol === untracked(eol)
+      && file.modifiedMs === untracked(modifiedMs)
+      && file.bytes === untracked(savedBytes)
+      && blocked === untracked(readOnly)
+      && note === untracked(fileNote)
+    ) {
+      return;
+    }
+    eol.set(nextEol);
+    setSavedAndText(content, content);
+    modifiedMs.set(file.modifiedMs);
+    savedBytes.set(file.bytes);
+    diskConflict.set(false);
+    diskVersion.update((v) => v + 1);
+    readOnly.set(blocked);
+    fileNote.set(note);
+  }
+
+  async function load(options?: { silent?: boolean; force?: boolean }) {
+    const force = options?.force === true;
+    const silent = !force && options?.silent === true && untracked(loaded) && !untracked(loading);
+    if (silent && (untracked(dirtySignal) || untracked(saving))) return;
+    loaded.set(true);
+    const path = currentPath;
+    if (isDeleted?.(path)) {
+      generation++;
+      loading.set(false);
+      previewUrl.set("");
+      rawPreviewMode.set(false);
+      diskConflict.set(false);
+      setSavedAndText("", "");
+      readOnly.set(true);
+      fileNote.set("This file was deleted.");
+      return;
+    }
+    const tokenId = ++generation;
+    const isCurrent = () => !disposed && tokenId === generation;
+    const wasBlocked = untracked(readOnly);
+    if (!silent) {
+      loading.set(true);
+      fileNote.set("");
+      previewUrl.set("");
+      rawPreviewMode.set(false);
+    }
+    const kind = previewKind(path);
+    const adapter = io();
+    try {
+      if ((kind === "image" || kind === "video" || kind === "audio") && adapter.previewUrl) {
+        const isSvg = kind === "image" && path.toLowerCase().endsWith(".svg");
+        const [url, svg] = isSvg
+          ? await Promise.all([adapter.previewUrl(path), adapter.read(path)])
+          : [await adapter.previewUrl(path), null];
+        if (!isCurrent() || (!force && silent && untracked(dirtySignal))) return;
+        if (svg) {
+          applyFile(svg, silent);
+          fileNote.set("");
+          previewUrl.set(url);
+          if (!silent || wasBlocked) {
+            rawPreviewMode.set(untracked(readOnly) ? true : (initialPreviewMode?.(path) ?? true));
+          } else if (untracked(readOnly)) {
+            rawPreviewMode.set(true);
+          }
+        } else {
+          if (!silent) { setSavedAndText("", ""); readOnly.set(true); }
+          fileNote.set("");
+          previewUrl.set(url);
+          rawPreviewMode.set(true);
+        }
+        return;
+      }
+      const file = await adapter.read(path);
+      if (!isCurrent() || (!force && silent && untracked(dirtySignal))) return;
+      applyFile(file, silent);
+      if (untracked(readOnly)) {
+        rawPreviewMode.set(false);
+      } else if (!silent || wasBlocked) {
+        rawPreviewMode.set(isToggleablePreview(path) && initialPreviewMode?.(path) === true);
+      }
+    } catch (error) {
+      if (!isCurrent() || (!force && silent && untracked(dirtySignal))) return;
+      setSavedAndText("", "");
+      readOnly.set(true);
+      rawPreviewMode.set(false);
+      diskConflict.set(false);
+      fileNote.set(errorMessage(error, "The file cannot be read."));
+    } finally {
+      if (isCurrent() && !silent) loading.set(false);
+    }
+  }
+
+  function ensureLoaded() {
+    if (!untracked(loaded) && !disposed) void load();
+  }
+
+  async function writeWithMeta(sent: string, seenModified: number, seenBytes: number): Promise<boolean> {
+    const payload = applyLineEnding(sent, untracked(eol));
+    saving.set(true);
+    try {
+      const file = await io().save(currentPath, payload, seenModified, seenBytes);
+      if (disposed) return false;
+      saved.set(sent);
+      modifiedMs.set(file.modifiedMs);
+      savedBytes.set(file.bytes);
+      diskConflict.set(false);
+      diskVersion.update((v) => v + 1);
+      dirtySignal.set(isDirtyText(untracked(rawText), sent));
+      return !dirty();
+    } catch (error) {
+      if (!disposed) {
+        const message = errorMessage(error, "The file cannot be saved.");
+        if (isDiskConflictError(message)) diskConflict.set(true);
+        notify("error", "Could not save file", message);
+      }
+      return false;
+    } finally {
+      saving.set(false);
+    }
+  }
+
+  async function save(): Promise<boolean> {
+    if (readOnly() || saving() || !dirty()) return !dirty();
+    return writeWithMeta(untracked(rawText), untracked(modifiedMs), untracked(savedBytes));
+  }
+
+  async function overwriteDisk(): Promise<boolean> {
+    if (readOnly() || saving()) return false;
+    const sent = untracked(rawText);
+    saving.set(true);
+    let fresh: FileText;
+    try {
+      fresh = await io().read(currentPath);
+    } catch (error) {
+      saving.set(false);
+      if (!disposed) {
+        notify("error", "Could not overwrite file", errorMessage(error, "The file cannot be read."));
+      }
+      return false;
+    }
+    if (disposed) {
+      saving.set(false);
+      return false;
+    }
+    if (fresh.binary || fresh.truncated || fresh.lossy) {
+      saving.set(false);
+      notify("error", "Could not overwrite file", "The file on disk is no longer a valid UTF-8 text file.");
+      return false;
+    }
+    return writeWithMeta(sent, fresh.modifiedMs, fresh.bytes);
+  }
+
+  const entry: BufferEntry = {
+    get path() { return currentPath; },
+    set path(next: string) { currentPath = next; },
+    text, saved, eol, dirty, diskConflict, diskVersion, modifiedMs, savedBytes, loading, saving,
+    readOnly, fileNote, previewUrl, previewMode, lineMarks, cursor, editor,
+    syncFromEditor,
+    isLoaded: loaded,
+    ensureLoaded,
+    load,
+    save,
+    overwriteDisk,
+    renamePath(nextPath: string) {
+      currentPath = nextPath;
+    },
+    markClean: () => {
+      rawText.set(untracked(saved));
+      dirtySignal.set(false);
+      diskConflict.set(false);
+    },
+    dispose: () => { disposed = true; generation++; },
+  };
+
+  return entry;
+}

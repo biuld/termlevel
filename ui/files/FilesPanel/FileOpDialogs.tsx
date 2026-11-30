@@ -98,9 +98,19 @@ export function createFileOpController(input: {
   return { active, value, error, busy, open, close, submit };
 }
 
-export function FileOpDialogs(props: { ctrl: ReturnType<typeof createFileOpController> }) {
+export function FileOpDialogs(props: {
+  ctrl: ReturnType<typeof createFileOpController>;
+  dirtyCountFor?: (target: string) => number;
+}) {
   const { active, value, error, busy, close, submit } = props.ctrl;
   const req = () => active();
+  const deleteDescription = () => {
+    const target = req()?.target ?? "";
+    const dirty = target ? (props.dirtyCountFor?.(target) ?? 0) : 0;
+    if (dirty <= 0) return target;
+    const suffix = dirty === 1 ? "Unsaved edits in 1 open file will be discarded." : `Unsaved edits in ${dirty} open files will be discarded.`;
+    return target ? `${target}\n${suffix}` : suffix;
+  };
   const isPrompt = () => {
     const k = req()?.kind;
     return k === "new-file" || k === "new-folder" || k === "rename";
@@ -148,7 +158,7 @@ export function FileOpDialogs(props: { ctrl: ReturnType<typeof createFileOpContr
 
     <AppDialog open={req()?.kind === "delete"} label="Delete entry" role="alertdialog" frame="w-[380px]"
       title={req()?.isDir ? "Delete this folder permanently?" : "Delete this file permanently?"}
-      description={req()?.target ?? ""} dismiss={close}>
+      description={deleteDescription()} dismiss={close}>
       <If when={!!error()}><Type role="caption" tone="destructive">{error()}</Type></If>
       <DialogActions>
         <Action onPress={close}>Cancel</Action>
