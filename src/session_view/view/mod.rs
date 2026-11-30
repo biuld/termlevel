@@ -198,7 +198,7 @@ impl Display {
     }
 
     fn sync_reattached(&self) {
-        if !self.surface.ensure_reattached() {
+        if self.surface.ensure_reattached() != crate::core_client::handle::ReattachState::HostReconnected {
             return;
         }
         self.session.set_colors(
@@ -329,6 +329,8 @@ impl Display {
                 // current window. This is the one capture outside the frame.
                 resumed.surface.request_capture();
                 resumed.update_surface(Instant::now());
+            } else {
+                resumed.surface.pause();
             }
         });
         let layout = self.clone();

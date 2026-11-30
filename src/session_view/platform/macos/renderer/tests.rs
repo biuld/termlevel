@@ -433,7 +433,16 @@ fn native_text_layout_survives_repaint_and_theme_but_not_font_change() {
         &a,
         &renderer.shape(&scene.config, "A", false, false)
     ));
-    assert_eq!(renderer.fonts.iter().filter(|f| f.is_some()).count(), 1);
+    assert_eq!(
+        renderer
+            .cache
+            .borrow()
+            .fonts
+            .iter()
+            .filter(|f| f.is_some())
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -445,9 +454,23 @@ fn native_text_cache_is_bounded_and_retains_recent_entries() {
         renderer.shape(&cfg, &format!("scroll row {i}"), false, false);
         renderer.shape(&cfg, "hot", false, false);
     }
-    assert_eq!(renderer.lines.len(), 2048);
-    assert!(renderer.lines.text_bytes() <= 256 * 1024);
+    let cache = renderer.cache.borrow();
+    assert_eq!(cache.lines.len(), 2048);
+    assert!(cache.lines.text_bytes() <= 256 * 1024);
+    assert!(!cache.lines.contains(0, "scroll row 0"));
+    assert_eq!(cache.fonts.iter().filter(|f| f.is_some()).count(), 1);
+    drop(cache);
     assert!(Rc::ptr_eq(&hot, &renderer.shape(&cfg, "hot", false, false)));
-    assert!(!renderer.lines.contains(0, "scroll row 0"));
-    assert_eq!(renderer.fonts.iter().filter(|f| f.is_some()).count(), 1);
+}
+
+#[test]
+fn shared_renderers_reuse_shaped_lines_across_surfaces() {
+    let cfg = config();
+    let mut first = Renderer::shared();
+    let mut second = Renderer::shared();
+    let shaped = first.shape(&cfg, "shared prompt", false, false);
+    assert!(Rc::ptr_eq(
+        &shaped,
+        &second.shape(&cfg, "shared prompt", false, false)
+    ));
 }

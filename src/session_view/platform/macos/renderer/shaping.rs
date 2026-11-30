@@ -13,7 +13,7 @@ pub(super) struct FaceFont {
 
 struct Node {
     face: u8,
-    text: String,
+    text: Rc<str>,
     shaped: Rc<Shaped>,
     prev: usize,
     next: usize,
@@ -22,7 +22,7 @@ struct Node {
 /// O(1) LRU cache with zero-allocation `&str` lookup partitioned by face (0..4).
 #[derive(Default)]
 pub(super) struct LineCache {
-    index: [HashMap<String, usize>; 4],
+    index: [HashMap<Rc<str>, usize>; 4],
     nodes: Vec<Option<Node>>,
     free: Vec<usize>,
     head: usize,
@@ -116,7 +116,7 @@ impl LineCache {
         }
         self.detach(idx);
         if let Some(node) = self.nodes[idx].take() {
-            self.index[node.face as usize].remove(&node.text);
+            self.index[node.face as usize].remove(&*node.text);
             self.text_bytes -= node.text.len();
             self.count -= 1;
             self.free.push(idx);
@@ -136,7 +136,7 @@ impl LineCache {
                 break;
             }
         }
-        let owned = text.to_owned();
+        let owned: Rc<str> = Rc::from(text);
         self.text_bytes += owned.len();
         let node = Node {
             face,
@@ -159,7 +159,7 @@ impl LineCache {
     }
 }
 
-impl Renderer {
+impl SharedCache {
     pub(super) fn shape(
         &mut self,
         cfg: &PaintConfig,
@@ -167,6 +167,7 @@ impl Renderer {
         bold: bool,
         italic: bool,
     ) -> Rc<Shaped> {
+        self.sync_font(cfg);
         let face = u8::from(bold) | (u8::from(italic) << 1);
         if let Some(cached) = self.lines.get(face, text) {
             return cached;

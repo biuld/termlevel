@@ -191,6 +191,7 @@ impl Display {
     pub(super) fn native_paint(&self) -> impl IntoElement + use<> {
         let display = self.clone();
         let snap = self.surface.snap();
+        let visible = self.props.visible;
         platform::surface(
             move || {
                 display.search.rev.get();
@@ -210,6 +211,7 @@ impl Display {
                     current,
                 }
             },
+            move || visible.get(),
             move || SharedString::from(snap.get().text.clone()),
         )
     }

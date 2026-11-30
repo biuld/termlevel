@@ -2,7 +2,7 @@
 
 mod viewport;
 
-pub(crate) use viewport::ViewportSubscription;
+pub(crate) use viewport::{ReattachState, ViewportSubscription};
 
 use super::{
     CoreClient, debug_session_client, qualify_session_id, session_client, terminal_search_client,

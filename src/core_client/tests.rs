@@ -333,13 +333,24 @@ fn remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect()
     };
     assert!(wait_for_text("BEFORE_DISC", &mut last_seq));
 
+    // Pausing a hidden viewport tears down the stream and resuming reattaches cleanly
+    // without reporting a host reconnect.
+    viewport.pause();
+    assert_eq!(
+        viewport.ensure_subscribed(0, true),
+        crate::core_client::handle::ReattachState::Resumed
+    );
+
     // Disconnect tunnel: remote daemon session stays alive, UI calls never block,
     // and existing handle is not marked failed.
     registry::disconnect_host(&host_id).expect("disconnect host");
     assert!(!cli.is_connected());
     assert!(cli.live_channel().is_err());
     assert!(cli.get_handle(raw_id).is_err());
-    assert!(!viewport.ensure_subscribed(0, true));
+    assert_eq!(
+        viewport.ensure_subscribed(0, true),
+        crate::core_client::handle::ReattachState::Unchanged
+    );
 
     // Reconnect silently and verify handle metadata + viewport resubscribe seamlessly.
     let reconnected = shared_runtime()
@@ -349,7 +360,10 @@ fn remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect()
     assert!(cli.connect_epoch() > epoch_before);
     assert!(handle.is_session_live());
     assert_eq!(handle.info().state, "running");
-    assert!(viewport.ensure_subscribed(0, true));
+    assert_eq!(
+        viewport.ensure_subscribed(0, true),
+        crate::core_client::handle::ReattachState::HostReconnected
+    );
 
     handle.text_input("echo AFTER_RECONN\n");
     assert!(wait_for_text("AFTER_RECONN", &mut last_seq));
@@ -433,7 +447,10 @@ fn closing_session_from_one_client_marks_other_clients_mounted_handle_closed() {
     assert_eq!(closed_info.state, "closed");
     assert_eq!(closed_info.status.state, "closed");
     assert!(!handle_b.is_session_live());
-    assert!(!viewport_b.ensure_subscribed(0, true));
+    assert_eq!(
+        viewport_b.ensure_subscribed(0, true),
+        crate::core_client::handle::ReattachState::Unchanged
+    );
 
     // Wait past the daemon's 50ms reap loop to ensure late wait-thread events never re-add live_sessions.
     thread::sleep(Duration::from_millis(120));

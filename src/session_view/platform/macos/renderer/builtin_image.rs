@@ -1,6 +1,6 @@
 use super::*;
 
-impl Renderer {
+impl SharedCache {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_builtin(
         &mut self,

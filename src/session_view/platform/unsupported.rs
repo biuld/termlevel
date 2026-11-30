@@ -9,6 +9,7 @@ use std::sync::{
 
 pub(in crate::session_view) fn surface(
     _scene: impl Fn() -> Scene + 'static,
+    _visible: impl Fn() -> bool + 'static,
     label: impl Fn() -> SharedString + 'static,
 ) -> impl IntoElement {
     view()

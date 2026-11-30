@@ -64,10 +64,12 @@ pub(super) fn resolve(value: Option<&JsonValue>) -> Option<Arc<Slot>> {
 /// Only the slot/revision token crosses the NSH property boundary.
 pub(super) fn element(
     scene: impl Fn() -> Scene + 'static,
+    visible: impl Fn() -> bool + 'static,
     label: impl Fn() -> SharedString + 'static,
 ) -> impl IntoElement {
     let publisher = Publisher::new();
     nsh_core::element::native(COMPONENT_NAME)
+        .prop("visible", move || JsonValue::Bool(visible()))
         .prop("frame", move || publisher.publish(Arc::new(scene())))
         .absolute()
         .inset_0()

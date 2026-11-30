@@ -3,7 +3,7 @@
 
 use super::{link, scroll::SelectionDrag, window::Window};
 use crate::{
-    core_client::handle::ViewportSubscription,
+    core_client::handle::{ReattachState, ViewportSubscription},
     sessions::SessionHandle,
     terminal::{SearchHit, WindowSnap},
 };
@@ -156,17 +156,22 @@ impl SurfaceController {
         self.wake();
     }
 
-    /// Re-subscribes the viewport stream after a host disconnect/reconnect.
-    pub(super) fn ensure_reattached(&self) -> bool {
+    /// Pauses the viewport stream while the terminal surface is hidden.
+    pub(super) fn pause(&self) {
+        self.viewport.pause();
+    }
+
+    /// Re-subscribes the viewport stream after a host disconnect/reconnect or hidden pause.
+    pub(super) fn ensure_reattached(&self) -> ReattachState {
         let (origin, pinned) = {
             let inner = self.inner.borrow();
             (inner.window.origin, inner.window.pinned)
         };
-        if self.viewport.ensure_subscribed(origin, pinned) {
+        let state = self.viewport.ensure_subscribed(origin, pinned);
+        if state != ReattachState::Unchanged {
             self.inner.borrow_mut().demand.request_capture();
-            return true;
         }
-        false
+        state
     }
 
     pub(super) fn tick_images(&self, elapsed_ms: u64) {

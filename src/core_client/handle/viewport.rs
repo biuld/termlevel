@@ -57,6 +57,13 @@ struct ActiveStream {
     conn_epoch: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReattachState {
+    Unchanged,
+    Resumed,
+    HostReconnected,
+}
+
 pub(crate) struct ViewportSubscription {
     session: Arc<SessionHandle>,
     shared: Arc<SharedState>,
@@ -102,24 +109,36 @@ impl ViewportSubscription {
         });
     }
 
+    /// Stops the background `WatchViewport` stream while the terminal surface is
+    /// hidden, dropping buffered frames until `ensure_subscribed` resumes it.
+    pub(crate) fn pause(&self) {
+        let active = self.active.lock().unwrap();
+        if self.shared.closed.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        active.task.abort();
+        *self.shared.latest.lock().unwrap() = None;
+    }
+
     /// Re-subscribes `WatchViewport` non-blockingly when the owning host has
-    /// reconnected (new `connect_epoch` or previously closed stream) and the
-    /// session is still live on that daemon. Returns `true` when resubscribed.
-    pub(crate) fn ensure_subscribed(&self, origin: usize, pinned: bool) -> bool {
+    /// reconnected (new `connect_epoch`) or the stream was previously paused/closed,
+    /// while the session is still live on that daemon.
+    pub(crate) fn ensure_subscribed(&self, origin: usize, pinned: bool) -> ReattachState {
         if !self.session.is_host_connected() {
-            return false;
+            return ReattachState::Unchanged;
         }
         let epoch = self.session.host_connect_epoch();
         let mut active = self.active.lock().unwrap();
         let closed = self.shared.closed.load(Ordering::Acquire);
-        if !closed && active.conn_epoch == epoch {
-            return false;
+        let host_changed = active.conn_epoch != epoch;
+        if !closed && !host_changed {
+            return ReattachState::Unchanged;
         }
         if !self.session.is_session_live() {
-            return false;
+            return ReattachState::Unchanged;
         }
         let Ok(channel) = self.session.client.live_channel() else {
-            return false;
+            return ReattachState::Unchanged;
         };
         active.task.abort();
         self.shared.closed.store(false, Ordering::Release);
@@ -141,7 +160,11 @@ impl ViewportSubscription {
         active.cmd_tx = cmd_tx;
         active.task = task;
         active.conn_epoch = epoch;
-        true
+        if host_changed {
+            ReattachState::HostReconnected
+        } else {
+            ReattachState::Resumed
+        }
     }
 }
 
