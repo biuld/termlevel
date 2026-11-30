@@ -134,6 +134,7 @@ impl RemoteHoverProbe {
         snap: &WindowSnap,
         cwd: &Path,
         now: Instant,
+        wake: &Arc<tokio::sync::Notify>,
     ) -> Option<Option<link::Resolved>> {
         if let Some(done) = self
             .completed
@@ -169,6 +170,7 @@ impl RemoteHoverProbe {
             let cwd_str = cwd_buf.to_string_lossy().into_owned();
             let probe_paths = pending.probe_paths.clone();
             let slot = self.completed.clone();
+            let wake = wake.clone();
             client.runtime().spawn(async move {
                 let probed = link_probe::probe_remote(client, cwd_str, probe_paths).await;
                 *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(CompletedProbe {
@@ -177,6 +179,7 @@ impl RemoteHoverProbe {
                     cwd: cwd_buf,
                     probed,
                 });
+                wake.notify_one();
             });
         }
         None

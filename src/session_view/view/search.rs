@@ -34,6 +34,10 @@ impl Search {
         }
     }
 
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        self.deadline.get()
+    }
+
     pub(in crate::session_view) fn watch(&self) {
         self.rev.get();
     }
@@ -58,6 +62,7 @@ impl Search {
         self.reveal_pending.set(!query.is_empty());
         self.rev.update(|n| *n += 1);
         self.step();
+        self.surface.wake();
         self.hits.borrow().len() as u32
     }
 
@@ -115,6 +120,7 @@ impl Search {
             *self.hits.borrow_mut() = Arc::new(Vec::new());
             self.rev.update(|n| *n += 1);
         }
+        self.surface.wake();
     }
 
     pub(super) fn step(&self) {

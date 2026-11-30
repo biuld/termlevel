@@ -32,6 +32,7 @@ struct DisplayState {
     observed_revision: Cell<u64>,
     observed_epoch: Cell<u64>,
     last_grid: Cell<Option<(TerminalSize, u32, u32)>>,
+    last_activity: Cell<Option<Instant>>,
     reset: Cell<Instant>,
     started: Instant,
 }
@@ -137,6 +138,7 @@ impl Display {
                 observed_revision: Cell::new(0),
                 observed_epoch: Cell::new(0),
                 last_grid: Cell::new(None),
+                last_activity: Cell::new(None),
                 reset: Cell::new(now),
                 started: now,
             }),
@@ -149,6 +151,37 @@ impl Display {
     /// Whether a resolved link is currently under the pointer.
     pub(super) fn link_hovered(&self) -> bool {
         self.hover.with_untracked(Option::is_some)
+    }
+
+    pub(super) fn notifier(&self) -> Arc<tokio::sync::Notify> {
+        self.surface.notifier()
+    }
+
+    pub(super) fn note_activity(&self) {
+        self.local.last_activity.set(Some(Instant::now()));
+        self.surface.wake();
+    }
+
+    pub(super) fn cadence_state(&self, now: Instant) -> super::FrameCadence {
+        use std::sync::atomic::Ordering;
+        let visible = self.props.visible.get_untracked();
+        let active_work = visible
+            && (self.surface.has_pending_work()
+                || self.session.revision.load(Ordering::Acquire)
+                    != self.local.observed_revision.get()
+                || self.session.input_epoch.load(Ordering::Acquire)
+                    != self.local.observed_epoch.get()
+                || self.session.check_images.load(Ordering::Acquire));
+        super::FrameCadence {
+            now,
+            visible,
+            active_work,
+            last_activity: self.local.last_activity.get(),
+            cmd_hover: self.local.cmd_hover.get(),
+            search_deadline: self.search.deadline(),
+            scrollbar_activity: self.local.scrollbar_activity.get(),
+            scrollbar_visible: self.scrollbar_opacity.get_untracked() > 0.0,
+        }
     }
 
     fn clear_link_hover(&self) {
@@ -190,6 +223,7 @@ impl Display {
     /// terminal is sampled at most once.
     pub(super) fn frame(&self) {
         use std::sync::atomic::Ordering;
+        let _stepping = self.surface.begin_step();
         #[cfg(debug_assertions)]
         {
             let synthetic = synthetic_keys();
@@ -207,15 +241,18 @@ impl Display {
             }
         }
         let now = Instant::now();
+        let mut active_frame = false;
         let revision = self.session.revision.load(Ordering::Acquire);
         if self.local.observed_revision.replace(revision) != revision {
             self.surface.request_capture();
             self.local.reset.set(now);
+            active_frame = true;
         }
         let epoch = self.session.input_epoch.load(Ordering::Acquire);
         if self.local.observed_epoch.replace(epoch) != epoch {
             self.surface.request_follow();
             self.local.reset.set(now);
+            active_frame = true;
         }
         if self.local.cmd_hover.get() && !platform::command_down() && !platform::synthetic_keys() {
             self.clear_link_hover();
@@ -223,6 +260,10 @@ impl Display {
         if self.update_surface(now) {
             self.flash_scrollbar();
             self.search.invalidate();
+            active_frame = true;
+        }
+        if active_frame {
+            self.local.last_activity.set(Some(now));
         }
         let active = self.local.scrollbar_hover.get()
             || self.local.scrollbar_grab.get().is_some()

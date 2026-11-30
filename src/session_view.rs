@@ -20,9 +20,106 @@ use crate::{core_client::client_for_session, sessions::SessionInfo};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
+    future::Future,
     sync::atomic::Ordering,
-    time::Duration,
+    task::Poll,
+    time::{Duration, Instant},
 };
+
+/// Keep display-link vsync engaged briefly across consecutive frames of an
+/// output or scroll burst so ProMotion stays locked at up to 120 Hz without
+/// bouncing back down to 60 Hz between chunks.
+const ACTIVE_BURST_HOLD: Duration = Duration::from_millis(150);
+const IDLE_VISIBLE_POLL: Duration = Duration::from_millis(50);
+const IDLE_HIDDEN_POLL: Duration = Duration::from_millis(100);
+const CMD_HOVER_POLL: Duration = Duration::from_millis(32);
+const SCROLLBAR_HOLD: Duration = Duration::from_millis(800);
+const SCROLLBAR_FADE_END: Duration = Duration::from_millis(1000);
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FrameCadence {
+    pub(super) now: Instant,
+    pub(super) visible: bool,
+    pub(super) active_work: bool,
+    pub(super) last_activity: Option<Instant>,
+    pub(super) cmd_hover: bool,
+    pub(super) search_deadline: Option<Instant>,
+    pub(super) scrollbar_activity: Option<Instant>,
+    pub(super) scrollbar_visible: bool,
+}
+
+impl FrameCadence {
+    /// Returns `None` when the terminal should pace on the display link
+    /// (`next_frame`, up to the display's native 120+ Hz refresh rate), or
+    /// `Some(wait)` when idle and waiting on push wakeups / housekeeping.
+    fn idle_delay(self) -> Option<Duration> {
+        if !self.visible {
+            return Some(IDLE_HIDDEN_POLL);
+        }
+        if self.active_work || self.search_deadline.is_some_and(|due| self.now >= due) {
+            return None;
+        }
+        if let Some(last) = self.scrollbar_activity {
+            let age = self.now.saturating_duration_since(last);
+            if self.scrollbar_visible && age >= SCROLLBAR_HOLD && age < SCROLLBAR_FADE_END {
+                return None;
+            }
+        }
+        if self
+            .last_activity
+            .is_some_and(|at| self.now.saturating_duration_since(at) < ACTIVE_BURST_HOLD)
+        {
+            return None;
+        }
+
+        let mut wait = IDLE_VISIBLE_POLL;
+        if self.cmd_hover {
+            wait = wait.min(CMD_HOVER_POLL);
+        }
+        if let Some(due) = self.search_deadline {
+            let rem = due
+                .saturating_duration_since(self.now)
+                .max(Duration::from_millis(1));
+            wait = wait.min(rem);
+        }
+        if let Some(last) = self.scrollbar_activity
+            && self.scrollbar_visible
+        {
+            let fade_start = last + SCROLLBAR_HOLD;
+            if fade_start > self.now {
+                wait = wait.min(
+                    fade_start
+                        .saturating_duration_since(self.now)
+                        .max(Duration::from_millis(1)),
+                );
+            }
+        }
+        Some(wait)
+    }
+}
+
+async fn wait_for_wake_or_timer(
+    notify: &tokio::sync::Notify,
+    delay: Duration,
+    should_sleep: impl Fn() -> bool,
+) {
+    let notified = notify.notified();
+    let mut notified = std::pin::pin!(notified);
+    notified.as_mut().enable();
+    if !should_sleep() {
+        return;
+    }
+    let timeout = timer(delay);
+    let mut timeout = std::pin::pin!(timeout);
+    std::future::poll_fn(|cx| {
+        if notified.as_mut().poll(cx).is_ready() || timeout.as_mut().poll(cx).is_ready() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+}
 
 /// Display parameters for a pre-existing real terminal session.
 #[derive(Clone, Copy, PartialEq, Props)]
@@ -182,9 +279,10 @@ pub fn SessionTerminal(
     let bells = Cell::new(session.bells.load(Ordering::Acquire));
     let link_hovered = Cell::new(false);
     let refresh = display.clone();
-    set_interval(Duration::from_millis(16), move || {
-        // The only frame scheduler: pushed viewport frames, pointer work, blink,
-        // image animation and search all advance here with zero polling RPCs.
+    let wake = display.notifier();
+    let step = move || {
+        // The single frame scheduler: pushed viewport frames, pointer work,
+        // blink, image animation and search all advance here with zero polling RPCs.
         refresh.frame();
         // Hover can change without output, so report it before the revision
         // early-return. A hidden or blocked pane drops the hand cursor.
@@ -208,6 +306,110 @@ pub fn SessionTerminal(
             *metadata.borrow_mut() = Some(info.clone());
             cx.emit(SessionTerminalEvent::StatusChange(info));
         }
+    };
+    let cadence_display = display.clone();
+    spawn(async move {
+        loop {
+            match cadence_display.cadence_state(Instant::now()).idle_delay() {
+                None => {
+                    let _ = next_frame().await;
+                }
+                Some(wait) => {
+                    wait_for_wake_or_timer(&wake, wait, || {
+                        cadence_display
+                            .cadence_state(Instant::now())
+                            .idle_delay()
+                            .is_some()
+                    })
+                    .await;
+                }
+            }
+            step();
+        }
     });
     display.element(cx).into_element()
+}
+
+#[cfg(test)]
+mod cadence_tests {
+    use super::*;
+
+    fn idle_visible(now: Instant) -> FrameCadence {
+        FrameCadence {
+            now,
+            visible: true,
+            active_work: false,
+            last_activity: None,
+            cmd_hover: false,
+            search_deadline: None,
+            scrollbar_activity: None,
+            scrollbar_visible: false,
+        }
+    }
+
+    #[test]
+    fn active_work_and_burst_hold_request_display_vsync() {
+        let t0 = Instant::now();
+        let mut state = idle_visible(t0);
+        assert_eq!(state.idle_delay(), Some(IDLE_VISIBLE_POLL));
+
+        state.active_work = true;
+        assert_eq!(state.idle_delay(), None);
+
+        state.active_work = false;
+        state.last_activity = Some(t0);
+        state.now = t0 + Duration::from_millis(149);
+        assert_eq!(state.idle_delay(), None);
+
+        state.now = t0 + ACTIVE_BURST_HOLD;
+        assert_eq!(state.idle_delay(), Some(IDLE_VISIBLE_POLL));
+    }
+
+    #[test]
+    fn hidden_pane_never_holds_display_link() {
+        let t0 = Instant::now();
+        let state = FrameCadence {
+            visible: false,
+            active_work: true,
+            last_activity: Some(t0),
+            ..idle_visible(t0)
+        };
+        assert_eq!(state.idle_delay(), Some(IDLE_HIDDEN_POLL));
+    }
+
+    #[test]
+    fn scrollbar_fade_uses_vsync_and_plateau_waits_cleanly() {
+        let t0 = Instant::now();
+        let mut state = FrameCadence {
+            scrollbar_activity: Some(t0),
+            scrollbar_visible: true,
+            ..idle_visible(t0 + Duration::from_millis(790))
+        };
+        assert_eq!(state.idle_delay(), Some(Duration::from_millis(10)));
+
+        state.now = t0 + Duration::from_millis(850);
+        assert_eq!(state.idle_delay(), None);
+
+        state.now = t0 + Duration::from_millis(1050);
+        assert_eq!(state.idle_delay(), Some(IDLE_VISIBLE_POLL));
+    }
+
+    #[test]
+    fn search_deadline_and_cmd_hover_bound_idle_wait() {
+        let t0 = Instant::now();
+        let mut state = FrameCadence {
+            search_deadline: Some(t0 + Duration::from_millis(15)),
+            ..idle_visible(t0)
+        };
+        assert_eq!(state.idle_delay(), Some(Duration::from_millis(15)));
+
+        state.now = t0 + Duration::from_millis(15);
+        assert_eq!(state.idle_delay(), None);
+
+        let hover = FrameCadence {
+            cmd_hover: true,
+            ..idle_visible(t0)
+        };
+        assert_eq!(hover.idle_delay(), Some(CMD_HOVER_POLL));
+    }
 }

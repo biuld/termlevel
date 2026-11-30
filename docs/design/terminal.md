@@ -279,7 +279,7 @@ Time sources:
 
 | Purpose | Source |
 |---|---|
-| Output / input / frame beat | the single 16 ms interval |
+| Output / input / frame beat | display-synced `next_frame()` (`CADisplayLink`, up to 120 Hz on ProMotion) while active (150 ms burst hold); push-notified idle wait (50 ms visible / 100 ms hidden housekeeping) when quiet; daemon synchronized-output retry at 8 ms |
 | Cursor blink | 500 ms phase from each controller reset time |
 | Image animation | next deadline returned by `tick_images` |
 | Search quiet period / step | 150 ms deadline plus ≤64 lines or ≤32 ticks per step |

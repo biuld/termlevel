@@ -23,7 +23,7 @@ use termlevel_protocol::{
     },
 };
 use tokio::{
-    sync::{mpsc, oneshot},
+    sync::{Notify, mpsc, oneshot},
     task::JoinHandle,
 };
 use tokio_stream::{StreamExt, wrappers::UnboundedReceiverStream};
@@ -48,6 +48,7 @@ struct SharedState {
     next_frame_seq: AtomicU64,
     closed: AtomicBool,
     latest: Mutex<Option<ViewportFrame>>,
+    frame_notify: Arc<Notify>,
 }
 
 struct ActiveStream {
@@ -69,6 +70,14 @@ impl Drop for ViewportSubscription {
 }
 
 impl ViewportSubscription {
+    pub(crate) fn notifier(&self) -> Arc<Notify> {
+        self.shared.frame_notify.clone()
+    }
+
+    pub(crate) fn wake(&self) {
+        self.shared.frame_notify.notify_one();
+    }
+
     pub(crate) fn has_unread(&self, applied_seq: u64) -> bool {
         self.shared.seq.load(Ordering::Acquire) > applied_seq
     }
@@ -156,6 +165,7 @@ impl SessionHandle {
             next_frame_seq: AtomicU64::new(0),
             closed: AtomicBool::new(false),
             latest: Mutex::new(None),
+            frame_notify: Arc::new(Notify::new()),
         });
         let (init_tx, init_rx) = oneshot::channel::<Result<ViewportFrame, String>>();
 
@@ -262,9 +272,11 @@ async fn run_viewport_loop(
         } else {
             *shared.latest.lock().unwrap() = Some(frame.frame);
             shared.seq.store(client_seq, Ordering::Release);
+            shared.frame_notify.notify_one();
         }
     }
     shared.closed.store(true, Ordering::Release);
+    shared.frame_notify.notify_one();
 }
 
 struct DecodedFrame {

@@ -685,3 +685,20 @@ Implemented across commits `a527df1`, `5938668`, `1fe4bdf`, and the working-tree
 
 - Native AppKit foreground automation (`./scripts/test-native ...`) was not run in this batch.
 - Manual GUI acceptance over a live cross-machine SSH session (browsing remote directories in `GroupPathDialog`, dropping a local Finder file onto a remote SSH terminal, verifying stalled-tunnel RPC recovery, and testing remote Git worktree opening interactively) remains unverified.
+
+## 2026-11-30 · Display-synced 120 FPS terminal frame scheduling
+
+Uncommitted changes on top of `4a931e9` (macOS arm64, NSH 0.7.2). Replaced the fixed 16 ms `set_interval` terminal frame loop in `src/session_view.rs` with a demand-driven display-link scheduler (`next_frame()` / `CADisplayLink` at the screen's native refresh rate, up to 120 Hz on ProMotion, with a 150 ms active burst hold and push-notified idle sleep via `ViewportSubscription` `Notify`), added a `SurfaceController::begin_step` guard to prevent hidden/blocked panes from self-waking inside `Display::frame()`, and lowered the daemon `WatchViewport` synchronized-output retry interval in `crates/termlevel-core/src/server/viewport_svc.rs` from 16 ms to 8 ms. See [terminal architecture](../architecture/terminal.md) and [terminal design](../design/terminal.md).
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `./scripts/nsh check`: passed.
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test -p termlevel-native --lib`: **109/109 passed, 0 failed** (including 4 new `session_view::cadence_tests` covering active burst hold, hidden-pane release, scrollbar fade vsync, search deadline, and Cmd-hover cadence).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **542/542 passed, 0 failed** (3m 14s).
+- `./scripts/nsh build`: passed (`1.3 MB js, 4.2 MB bytecode, 1291 assets`; existing `assets/agents/grok.svg` `<foreignObject>` warning unchanged).
+
+### Native automation and manual GUI acceptance
+
+- Native AppKit foreground automation (`./scripts/test-native scroll --foreground`) and live 120 Hz ProMotion display verification (`NSH_FPS=1` frame rate / frame-time budget under sustained scroll and TUI streaming) were not run and remain for manual / native acceptance.

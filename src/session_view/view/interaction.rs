@@ -3,6 +3,7 @@ use super::*;
 impl Display {
     pub(super) fn send(&self, text: &str) {
         if !text.is_empty() {
+            self.note_activity();
             self.surface.request_follow();
             self.session.text_input(text);
         }
@@ -100,6 +101,7 @@ impl Display {
     }
     pub(super) fn press(&self, e: &PressEvent, cx: Scope<super::SessionTerminalEvent>) {
         use termlevel_protocol::input::raw::*;
+        self.note_activity();
         self.cancel_drag();
         self.local.drag_mods.set(e.modifiers);
         if e.modifiers.cmd {

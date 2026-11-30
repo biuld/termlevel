@@ -8,7 +8,12 @@ use crate::{
     terminal::{SearchHit, WindowSnap},
 };
 use nsh_core::prelude::*;
-use std::{cell::RefCell, rc::Rc, sync::Arc, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+    time::Instant,
+};
 
 mod demand;
 mod hover;
@@ -45,9 +50,18 @@ pub(super) struct SurfaceController {
     viewport: Rc<ViewportSubscription>,
     snap: Signal<Arc<WindowSnap>>,
     pub(super) output_hits: Signal<Arc<Vec<SearchHit>>>,
+    stepping: Rc<Cell<bool>>,
     #[cfg(debug_assertions)]
     label: String,
     inner: Rc<RefCell<Inner>>,
+}
+
+pub(super) struct StepGuard(Rc<Cell<bool>>);
+
+impl Drop for StepGuard {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
 }
 
 pub(super) struct Tick {
@@ -78,6 +92,7 @@ impl SurfaceController {
             viewport: Rc::new(viewport),
             snap: signal(initial.snap),
             output_hits: signal(Arc::new(initial.output_hits.unwrap_or_default())),
+            stepping: Rc::new(Cell::new(false)),
             #[cfg(debug_assertions)]
             label,
             inner: Rc::new(RefCell::new(Inner {
@@ -105,12 +120,40 @@ impl SurfaceController {
         self.snap
     }
 
+    pub(super) fn notifier(&self) -> Arc<tokio::sync::Notify> {
+        self.viewport.notifier()
+    }
+
+    pub(super) fn wake(&self) {
+        if !self.stepping.get() {
+            self.viewport.wake();
+        }
+    }
+
+    /// Suppresses engine-thread self-wakeups while the frame scheduler is
+    /// actively running a step; background daemon/probe threads still notify
+    /// `viewport` directly so frames arriving mid-step are never missed.
+    pub(super) fn begin_step(&self) -> StepGuard {
+        self.stepping.set(true);
+        StepGuard(self.stepping.clone())
+    }
+
+    pub(super) fn has_pending_work(&self) -> bool {
+        let inner = self.inner.borrow();
+        self.viewport.has_unread(inner.applied_seq)
+            || inner.selection_drag.is_some()
+            || inner.hover_probe.has_work()
+            || inner.demand.has_work()
+    }
+
     pub(super) fn request_capture(&self) {
         self.inner.borrow_mut().demand.request_capture();
+        self.wake();
     }
 
     pub(super) fn request_follow(&self) {
         self.inner.borrow_mut().demand.request_follow();
+        self.wake();
     }
 
     /// Re-subscribes the viewport stream after a host disconnect/reconnect.
@@ -148,6 +191,8 @@ impl SurfaceController {
         let mut inner = self.inner.borrow_mut();
         inner.demand.hover = at;
         inner.demand.hover_clear = at.is_none();
+        drop(inner);
+        self.wake();
     }
 
     pub(super) fn queue_drag(&self, at: Option<(u16, usize, bool)>) {
@@ -156,6 +201,8 @@ impl SurfaceController {
         if at.is_none() {
             inner.selection_drag = None;
         }
+        drop(inner);
+        self.wake();
     }
 
     pub(super) fn selection_pointer(&self, x: f32, y: f32, cw: f32, lh: f32, rectangle: bool) {
@@ -168,6 +215,8 @@ impl SurfaceController {
         }
         inner.selection_drag = Some(drag);
         inner.demand.drag = Some((col, row, rectangle));
+        drop(inner);
+        self.wake();
     }
 
     pub(super) fn local_hit(&self, x: f32, y: f32, cw: f32, lh: f32) -> (u16, usize) {
@@ -190,6 +239,7 @@ impl SurfaceController {
         inner.demand.user = true;
         drop(inner);
         self.viewport.seek(origin, pinned, true);
+        self.wake();
     }
 
     pub(super) fn wheel_history(&self, dy: f32, held: bool) {
@@ -203,6 +253,7 @@ impl SurfaceController {
             inner.demand.user = true;
             drop(inner);
             self.viewport.seek(origin, pinned, true);
+            self.wake();
         }
     }
 
@@ -308,7 +359,10 @@ impl SurfaceController {
                         .resolve(&self.session, &snap, col, row, &cwd, rules, now);
             }
             if hover_link.is_none() {
-                hover_link = inner.hover_probe.poll(&self.session, &snap, &cwd, now);
+                let wake = self.viewport.notifier();
+                hover_link = inner
+                    .hover_probe
+                    .poll(&self.session, &snap, &cwd, now, &wake);
             }
         }
         #[cfg(debug_assertions)]

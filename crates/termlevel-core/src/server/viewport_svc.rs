@@ -70,7 +70,7 @@ impl ViewportService for ViewportSvc {
             let mut held_retry = false;
 
             let notify = session.notify.clone();
-            let mut pace = tokio::time::interval(Duration::from_millis(16));
+            let mut pace = tokio::time::interval(Duration::from_millis(8));
             pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
             // Emit initial full frame immediately on subscribe.

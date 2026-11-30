@@ -15,6 +15,7 @@ impl Display {
         if self.scrollbar_opacity.get_untracked() != 1.0 {
             self.scrollbar_opacity.set(1.0);
         }
+        self.surface.wake();
     }
     pub(super) fn scrollbar_geometry(&self) -> Scrollbar {
         let snap = self.surface.snap().get_untracked();

@@ -12,6 +12,7 @@ impl Display {
 
     pub(super) fn wheel(&self, e: &WheelEvent) {
         use termlevel_protocol::input::raw::*;
+        self.note_activity();
         self.flash_scrollbar();
         let (dx, dy) = e.delta.xy();
         let (cw, lh) = self.metrics();
@@ -109,6 +110,7 @@ impl Display {
         let focused = self.focused;
         let focus_session = self.session.clone();
         let blur_session = self.session.clone();
+        let (focus_surface, blur_surface) = (self.surface.clone(), self.surface.clone());
         input()
             .font_family(move || family(props))
             .text_size(move || Length::from(props.font_size.get()))
@@ -171,11 +173,13 @@ impl Display {
             .on_focus(move || {
                 focused.set(true);
                 focus_session.focus_input(true);
+                focus_surface.wake();
                 cx.emit(super::SessionTerminalEvent::FocusRequest(false));
             })
             .on_blur(move || {
                 focused.set(false);
                 blur_session.focus_input(false);
+                blur_surface.wake();
             })
     }
 }
