@@ -137,7 +137,11 @@ export function FilesPanel(props: FilesPanelProps) {
     gitPaused: () => !!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl()),
     liveRepoStatus: () => gitBridge?.liveRepoStatus() ?? null,
     onRefreshExternalGit: debouncedWatchGit.trigger,
-    onInvalidateDirectories: buffers.invalidateDirectories,
+    // When open-file watching is active it owns clean-buffer reloads; avoid double-reading
+    // the same file from both WatchDirs and WatchFiles.
+    onInvalidateDirectories: (directories) => {
+      if (!props.transport?.fileWatchOpen) buffers.invalidateDirectories(directories);
+    },
     onInvalidateAllBuffers: buffers.invalidateAll,
     onCloseTab: props.onCloseTab,
     onScopeSwitched: () => {},

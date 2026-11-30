@@ -1,7 +1,12 @@
 //! Open-file watch strategy built on `crate::fs_watch`.
 //! Watches each open editor file directly (for in-place writes) alongside its
 //! parent directory (for atomic rename saves and delete/recreate cycles),
-//! re-attaching the OS watcher when a file's `(dev, ino)` identity changes.
+//! filtering parent-directory churn by target metadata and re-attaching the OS
+//! watcher only when a file's `(dev, ino)` identity actually changes.
+
+mod resolve;
+#[cfg(all(test, target_os = "macos"))]
+mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -10,12 +15,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-use std::path::Path;
-
-use crate::fs_watch::{self, EventQueue, FileIdentity, PathWatcher, SlotRegistry, lock};
+use crate::fs_watch::{self, FileIdentity};
+use crate::fs_watch::{EventQueue, PathWatcher, SlotRegistry, lock};
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use super::path;
+use resolve::{FileSnapshot, ParentWatchTarget};
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+use resolve::{resolve_group_target, resolve_standalone_target};
 
 const WINDOW: Duration = Duration::from_millis(150);
 /// Covers the 32-tab cap plus any extra dirty tabs kept open past eviction.
@@ -32,7 +39,8 @@ struct State {
     rearm_epoch: u64,
     armed_epoch: u64,
     watched_files: HashMap<PathBuf, Vec<String>>,
-    watched_parents: HashMap<PathBuf, Vec<String>>,
+    watched_parents: HashMap<PathBuf, Vec<ParentWatchTarget>>,
+    snapshots: HashMap<String, FileSnapshot>,
 }
 
 struct Subscription {
@@ -53,6 +61,7 @@ pub fn open() -> u32 {
             armed_epoch: 0,
             watched_files: HashMap::new(),
             watched_parents: HashMap::new(),
+            snapshots: HashMap::new(),
         })),
         queue: Arc::new(EventQueue::new(WINDOW)),
         watcher: Mutex::new(PathWatcher::default()),
@@ -114,7 +123,12 @@ pub fn install(id: u32, root: &str, paths: &[String]) {
     {
         let _ = (root, kept);
         lock(&subscription.watcher).clear();
-        publish(&subscription, HashMap::new(), HashMap::new());
+        publish(
+            &subscription,
+            HashMap::new(),
+            HashMap::new(),
+            HashMap::new(),
+        );
     }
 
     if subscription.closed.load(Ordering::Acquire) {
@@ -146,100 +160,27 @@ fn select_paths(paths: &[String]) -> Vec<String> {
 fn publish(
     subscription: &Subscription,
     watched_files: HashMap<PathBuf, Vec<String>>,
-    watched_parents: HashMap<PathBuf, Vec<String>>,
+    watched_parents: HashMap<PathBuf, Vec<ParentWatchTarget>>,
+    snapshots: HashMap<String, FileSnapshot>,
 ) {
     let active: HashSet<String> = watched_files
         .values()
-        .chain(watched_parents.values())
         .flatten()
         .cloned()
+        .chain(
+            watched_parents
+                .values()
+                .flatten()
+                .map(|target| target.id.clone()),
+        )
         .collect();
     {
         let mut state = lock(&subscription.state);
         state.watched_files = watched_files;
         state.watched_parents = watched_parents;
+        state.snapshots = snapshots;
     }
     subscription.queue.retain_active(active);
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-struct ResolvedTarget {
-    file: Option<(PathBuf, FileIdentity)>,
-    parents: Vec<PathBuf>,
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-fn resolve_group_target(canonical_root: &Path, relative: &str) -> Option<ResolvedTarget> {
-    let mut parents = Vec::new();
-    if let Ok((file, meta)) =
-        path::resolve_within_root(canonical_root, relative, "The file is unavailable.")
-        && meta.is_file()
-    {
-        if let Some(parent) = file.parent()
-            && path::within(canonical_root, parent)
-        {
-            parents.push(parent.to_path_buf());
-        }
-        if let Ok(located) = path::locate_with_root(canonical_root, relative)
-            && let Some(link_parent) = located.path.parent()
-            && path::within(canonical_root, link_parent)
-            && !parents.iter().any(|existing| existing == link_parent)
-        {
-            parents.push(link_parent.to_path_buf());
-        }
-        return Some(ResolvedTarget {
-            file: Some((file, fs_watch::file_identity(&meta))),
-            parents,
-        });
-    }
-    let parent_rel = Path::new(relative)
-        .parent()
-        .map(|parent| parent.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let (parent_dir, meta) =
-        path::resolve_within_root(canonical_root, &parent_rel, "The folder is unavailable.")
-            .ok()?;
-    if !meta.is_dir() {
-        return None;
-    }
-    parents.push(parent_dir);
-    Some(ResolvedTarget {
-        file: None,
-        parents,
-    })
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-fn resolve_standalone_target(absolute: &str) -> Option<ResolvedTarget> {
-    if let Ok((file, meta)) = path::resolve_absolute_file(absolute) {
-        let mut parents = Vec::new();
-        if let Some(parent) = file.parent() {
-            parents.push(parent.to_path_buf());
-        }
-        let expanded = crate::paths::expand_home(absolute);
-        if let Some(link_parent) = expanded.parent()
-            && let Ok(canonical_parent) = link_parent.canonicalize()
-            && !parents.iter().any(|existing| existing == &canonical_parent)
-        {
-            parents.push(canonical_parent);
-        }
-        return Some(ResolvedTarget {
-            file: Some((file, fs_watch::file_identity(&meta))),
-            parents,
-        });
-    }
-    let expanded = crate::paths::expand_home(absolute);
-    if !expanded.is_absolute() {
-        return None;
-    }
-    let parent = expanded.parent()?.canonicalize().ok()?;
-    if !parent.is_dir() {
-        return None;
-    }
-    Some(ResolvedTarget {
-        file: None,
-        parents: vec![parent],
-    })
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
@@ -247,6 +188,18 @@ fn push_unique(map: &mut HashMap<PathBuf, Vec<String>>, key: PathBuf, id: &str) 
     let list = map.entry(key).or_default();
     if !list.iter().any(|existing| existing == id) {
         list.push(id.to_owned());
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+fn push_parent_target(
+    map: &mut HashMap<PathBuf, Vec<ParentWatchTarget>>,
+    key: PathBuf,
+    target: ParentWatchTarget,
+) {
+    let list = map.entry(key).or_default();
+    if !list.iter().any(|existing| existing.id == target.id) {
+        list.push(target);
     }
 }
 
@@ -259,15 +212,16 @@ fn arm(subscription: &Subscription, root: &str, paths: &[String]) {
             Ok(canonical) => Some(canonical),
             Err(_) => {
                 lock(&subscription.watcher).clear();
-                publish(subscription, HashMap::new(), HashMap::new());
+                publish(subscription, HashMap::new(), HashMap::new(), HashMap::new());
                 return;
             }
         }
     };
 
     let mut wanted_files: HashMap<PathBuf, Vec<String>> = HashMap::new();
-    let mut wanted_parents: HashMap<PathBuf, Vec<String>> = HashMap::new();
+    let mut wanted_parents: HashMap<PathBuf, Vec<ParentWatchTarget>> = HashMap::new();
     let mut wanted_paths: HashMap<PathBuf, Option<FileIdentity>> = HashMap::new();
+    let mut snapshots: HashMap<String, FileSnapshot> = HashMap::new();
 
     for entry in paths {
         if subscription.closed.load(Ordering::Acquire) {
@@ -280,13 +234,24 @@ fn arm(subscription: &Subscription, root: &str, paths: &[String]) {
         let Some(target) = resolved else {
             continue;
         };
-        if let Some((file, identity)) = target.file {
+        if let Some((file, identity, snapshot)) = target.file {
             wanted_paths.insert(file.clone(), Some(identity));
             push_unique(&mut wanted_files, file, entry);
+            snapshots.insert(entry.clone(), snapshot);
+        } else {
+            snapshots.insert(entry.clone(), FileSnapshot::missing());
         }
         for parent in target.parents {
             wanted_paths.entry(parent.clone()).or_insert(None);
-            push_unique(&mut wanted_parents, parent, entry);
+            push_parent_target(
+                &mut wanted_parents,
+                parent,
+                ParentWatchTarget {
+                    id: entry.clone(),
+                    target_path: target.target_path.clone(),
+                    link_path: target.link_path.clone(),
+                },
+            );
         }
     }
 
@@ -295,13 +260,13 @@ fn arm(subscription: &Subscription, root: &str, paths: &[String]) {
     match lock(&subscription.watcher).sync(&wanted_paths, move || {
         Box::new(move |event| record(&state, &queue, event))
     }) {
-        Err(_) => publish(subscription, HashMap::new(), HashMap::new()),
+        Err(_) => publish(subscription, HashMap::new(), HashMap::new(), HashMap::new()),
         Ok(failed) => {
             for (path, _) in failed {
                 wanted_files.remove(&path);
                 wanted_parents.remove(&path);
             }
-            publish(subscription, wanted_files, wanted_parents);
+            publish(subscription, wanted_files, wanted_parents, snapshots);
         }
     }
 }
@@ -325,19 +290,55 @@ fn record(state: &Mutex<State>, queue: &EventQueue, event: notify::Result<notify
                 let mut matched = Vec::new();
                 let mut rearm = false;
                 for path in &event.paths {
-                    if let Some(ids) = state.watched_files.get(path) {
-                        matched.extend(ids.iter().cloned());
-                        if structural {
-                            rearm = true;
+                    if let Some(ids) = state.watched_files.get(path).cloned() {
+                        let current = FileSnapshot::probe(path);
+                        for id in ids {
+                            let identity_changed = state
+                                .snapshots
+                                .get(&id)
+                                .is_none_or(|prev| prev.identity != current.identity);
+                            state.snapshots.insert(id.clone(), current.clone());
+                            matched.push(id);
+                            if structural || identity_changed {
+                                rearm = true;
+                            }
                         }
-                    } else if let Some(ids) = state.watched_parents.get(path) {
-                        matched.extend(ids.iter().cloned());
-                        rearm = true;
+                    } else if let Some(targets) = state.watched_parents.get(path).cloned() {
+                        // Directory-level notification (e.g. macOS kqueue): only report open files
+                        // whose metadata or inode actually changed, ignoring unrelated sibling churn.
+                        for target in targets {
+                            let current = FileSnapshot::probe(&target.target_path);
+                            let prev = state.snapshots.get(&target.id);
+                            if prev == Some(&current) {
+                                continue;
+                            }
+                            if prev.is_none_or(|old| old.identity != current.identity) {
+                                rearm = true;
+                            }
+                            state.snapshots.insert(target.id.clone(), current);
+                            matched.push(target.id);
+                        }
                     } else if let Some(parent) = path.parent()
-                        && let Some(ids) = state.watched_parents.get(parent)
+                        && let Some(targets) = state.watched_parents.get(parent).cloned()
                     {
-                        matched.extend(ids.iter().cloned());
-                        rearm = true;
+                        // Child-path notification (e.g. inotify / Windows): match only the exact file.
+                        for target in targets {
+                            let is_target = target.target_path == *path
+                                || target.link_path.as_deref() == Some(path.as_path());
+                            if !is_target {
+                                continue;
+                            }
+                            let current = FileSnapshot::probe(&target.target_path);
+                            if state
+                                .snapshots
+                                .get(&target.id)
+                                .is_none_or(|old| old.identity != current.identity)
+                            {
+                                rearm = true;
+                            }
+                            state.snapshots.insert(target.id.clone(), current);
+                            matched.push(target.id);
+                        }
                     }
                 }
                 if rearm {
@@ -349,7 +350,9 @@ fn record(state: &Mutex<State>, queue: &EventQueue, event: notify::Result<notify
             }
         }
     };
-    queue.mark(ids);
+    if !ids.is_empty() {
+        queue.mark(ids);
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
@@ -358,9 +361,15 @@ fn mark_all(state: &mut State) -> Vec<String> {
     let mut ids: Vec<_> = state
         .watched_files
         .values()
-        .chain(state.watched_parents.values())
         .flatten()
         .cloned()
+        .chain(
+            state
+                .watched_parents
+                .values()
+                .flatten()
+                .map(|target| target.id.clone()),
+        )
         .collect();
     ids.sort();
     ids.dedup();
