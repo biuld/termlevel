@@ -41,41 +41,66 @@ impl RowText {
         let mut starts = vec![None; cols];
         let mut col = 0usize;
         for span in runs {
-            let end = span.col.saturating_add(span.cells);
+            let end = span.col.saturating_add(span.cells).min(cols);
             while col < span.col && col < cols {
                 starts[col] = Some(text.len());
                 text.push(' ');
                 col += 1;
             }
             if span.run.style.hidden {
-                while col < end && col < cols {
+                while col < end {
                     starts[col] = Some(text.len());
                     text.push(' ');
                     col += 1;
                 }
                 continue;
             }
-            for ch in span.run.text.chars() {
-                let start = text.len();
-                text.push(ch);
-                let width = ch.width().unwrap_or(0);
-                if width == 0 {
-                    continue;
-                }
-                for _ in 0..width {
-                    if col >= cols {
-                        break;
+            if span.run.text.is_ascii() {
+                for ch in span.run.text.chars() {
+                    let start = text.len();
+                    text.push(ch);
+                    if col < end {
+                        starts[col] = Some(start);
+                        col += 1;
                     }
+                }
+                while col < end {
+                    starts[col] = Some(text.len());
+                    text.push(' ');
+                    col += 1;
+                }
+            } else if span.cells <= 2 {
+                // Single non-ASCII grapheme from Ghostty: bind all owned cells
+                // (1 or 2) directly to the grapheme's byte offset without
+                // inserting spaces or letting unicode_width drift past `end`.
+                let start = text.len();
+                text.push_str(&span.run.text);
+                while col < end {
                     starts[col] = Some(start);
                     col += 1;
                 }
-            }
-            // A grapheme wider than the sum of its scalar widths still owns
-            // the remaining columns.
-            while col < end && col < cols {
-                starts[col] = Some(text.len());
-                text.push(' ');
-                col += 1;
+            } else {
+                let mut last_start = text.len();
+                for ch in span.run.text.chars() {
+                    let start = text.len();
+                    text.push(ch);
+                    let width = ch.width().unwrap_or(0);
+                    if width == 0 {
+                        continue;
+                    }
+                    last_start = start;
+                    for _ in 0..width {
+                        if col >= end {
+                            break;
+                        }
+                        starts[col] = Some(start);
+                        col += 1;
+                    }
+                }
+                while col < end {
+                    starts[col] = Some(last_start);
+                    col += 1;
+                }
             }
         }
         Self { text, starts }

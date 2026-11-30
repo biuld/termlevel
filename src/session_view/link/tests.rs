@@ -422,3 +422,73 @@ fn remote_file_uri_matches_session_hostname_and_rejects_foreign_hosts() {
         None
     );
 }
+
+#[test]
+fn chinese_punctuation_splits_urls_and_chinese_file_paths() {
+    let dir = TempDir::new();
+    std::fs::create_dir_all(dir.0.join("src")).unwrap();
+    std::fs::write(dir.0.join("src/中文文档.md"), "hello").unwrap();
+
+    // URL inside Chinese brackets without ASCII whitespace.
+    let url_snap = snapshot("参考（https://example.com/文档），详见说明。".as_bytes());
+    let url_col = url_snap.rows[0]
+        .iter()
+        .find(|r| r.run.text.contains("example"))
+        .unwrap()
+        .col as u16;
+    let found_url = resolve(&url_snap, url_col, 0, &dir.0, &Rules::default()).unwrap();
+    assert_eq!(
+        found_url.target,
+        Target::Url("https://example.com/文档".into())
+    );
+
+    // Relative Chinese file path after Chinese colon and before Chinese period.
+    let path_snap = snapshot("错误：src/中文文档.md:12:3。".as_bytes());
+    let path_col = path_snap.rows[0]
+        .iter()
+        .find(|r| r.run.text.contains("src/"))
+        .unwrap()
+        .col as u16;
+    let found_path = resolve(&path_snap, path_col, 0, &dir.0, &Rules::default()).unwrap();
+    assert_eq!(
+        found_path.target,
+        Target::File {
+            path: dir.0.join("src/中文文档.md"),
+            line: Some(12),
+            column: Some(3),
+            is_dir: false,
+        }
+    );
+}
+
+#[test]
+fn row_text_respects_ghostty_cell_widths_without_drifting_or_splitting() {
+    // Simulate a Ghostty wide grapheme (cells = 2) whose scalar width is 1,
+    // followed by a URL; RowText must neither inject a space nor shift columns.
+    let runs = [
+        GridRun {
+            col: 0,
+            cells: 2,
+            selected: false,
+            hyperlink: None,
+            run: TerminalRun::new("⚠\u{fe0f}", TerminalStyle::default()),
+        },
+        GridRun {
+            col: 2,
+            cells: 1,
+            selected: false,
+            hyperlink: None,
+            run: TerminalRun::new(" ", TerminalStyle::default()),
+        },
+        GridRun {
+            col: 3,
+            cells: 19,
+            selected: false,
+            hyperlink: None,
+            run: TerminalRun::new("https://example.com", TerminalStyle::default()),
+        },
+    ];
+    let found = resolve_runs(&runs, 5, 0, 40, Path::new("/"), &Rules::default()).unwrap();
+    assert_eq!(found.target, Target::Url("https://example.com".into()));
+    assert_eq!((found.start, found.end), (3, 22));
+}
