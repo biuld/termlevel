@@ -34,6 +34,7 @@ import { HistoryTabPane, HistoryTabToolbar } from "./HistoryTabPane";
 export function createWorkspaceGitBridge(input: {
   workspace: Workspace;
   scope: () => string;
+  visible?: () => boolean;
   git?: GitTransport;
   preview: boolean;
   notify: NotifyFn;
@@ -46,6 +47,7 @@ export function createWorkspaceGitBridge(input: {
   gitRepoRoot: () => string | null;
 }) {
   const session = input.workspace.session;
+  const isVisible = () => input.visible ? input.visible() : true;
   const gitCtx = signal<GroupGitContext | null>(null);
   const changesState = signal<ChangesState | null>(null);
   const historyCtrl = signal<HistoryController | null>(null);
@@ -55,13 +57,15 @@ export function createWorkspaceGitBridge(input: {
   const inspectorWidth = () => session.historyInspectorWidth(input.scope());
   const setInspectorWidth = (width: number) => session.setHistoryInspectorWidth(input.scope(), width);
 
+  const historyBusy = computed(() => !!(historyCtrl()?.state.busy() || historyCtrl()?.state.exporting()));
   const changesNeeded = computed(() =>
-    input.mode() === "changes" || input.virtualTabs().some(isDiffTab),
+    isVisible() && (input.mode() === "changes" || input.virtualTabs().some(isDiffTab)),
   );
   const historyNeeded = computed(() =>
-    input.mode() === "history" || input.virtualTabs().some((id) => isHistoryTab(id) || isCommitTab(id)),
+    (isVisible() || historyBusy())
+    && (input.mode() === "history" || input.virtualTabs().some((id) => isHistoryTab(id) || isCommitTab(id))),
   );
-  const gitNeeded = computed(() => !!input.git && (changesNeeded() || historyNeeded()));
+  const gitNeeded = computed(() => (isVisible() || historyBusy()) && !!input.git && (changesNeeded() || historyNeeded()));
 
   // Lazily own the repository catalog and background scheduler only while Git UI
   // or Git virtual tabs are actually open, so pure Files mode runs zero discovery/fetch polls.

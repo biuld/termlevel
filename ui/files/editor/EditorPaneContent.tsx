@@ -19,6 +19,7 @@ export interface EditorPaneContentProps {
   buffers: BufferStore;
   find: EditorFindState;
   activePath: () => string | null;
+  visible?: () => boolean;
   testPrefix: "files" | "standalone";
   editorTestID: string;
   editorPrefs?: EditorDisplayPrefs;
@@ -45,6 +46,7 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
   const slug = slugifyId(id);
   const entry = computed(() => props.buffers.entry(id));
   const isActive = () => props.activePath() === id;
+  const isVisible = () => props.visible ? props.visible() : true;
   const allowOpenWith = () => !!props.onOpenWithDefaultApp && (props.canOpenWithDefaultApp?.(id) ?? true);
   const openExternal = () => props.onOpenWithDefaultApp?.(id);
   const paneWidth = signal(0);
@@ -59,19 +61,21 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
     }
     return current.previewUrl();
   });
-  effect(() => { entry()?.ensureLoaded(); });
+  effect(() => {
+    if (isVisible()) entry()?.ensureLoaded();
+  });
 
   return <View class="relative h-full min-h-0 flex-col bg-terminal-background"
     onLayout={({ bounds }) => {
       if (paneWidth() !== bounds.size.width) paneWidth.set(bounds.size.width);
     }}
     onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
-    <If when={!entry() || !entry()!.isLoaded() || entry()!.loading()}>
+    <If when={isVisible() && (!entry() || !entry()!.isLoaded() || entry()!.loading())}>
       <View class="flex-1 items-center justify-center">
         <Type role="body" tone="muted-foreground">Loading file…</Type>
       </View>
     </If>
-    <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && entry()!.isOversized() && props.buffers.hasReadRange()}>
+    <If when={isVisible() && !!entry() && entry()!.isLoaded() && !entry()!.loading() && entry()!.isOversized() && props.buffers.hasReadRange()}>
       <LargeFileViewer
         id={id}
         totalBytes={entry()!.savedBytes()}
@@ -81,7 +85,7 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         showWhitespaces={props.editorPrefs?.showWhitespaces()}
         openWith={allowOpenWith() ? openExternal : undefined} />
     </If>
-    <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !!entry()!.fileNote() && !(entry()!.isOversized() && props.buffers.hasReadRange())}>
+    <If when={isVisible() && !!entry() && entry()!.isLoaded() && !entry()!.loading() && !!entry()!.fileNote() && !(entry()!.isOversized() && props.buffers.hasReadRange())}>
       <View class="flex-1 items-center justify-center gap-2 px-6">
         <Type role="body" tone="muted-foreground" class="text-center">
           {!allowOpenWith() && entry()!.fileNote() === "This file is binary. Open it with the default app."
@@ -94,7 +98,7 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         </If>
       </View>
     </If>
-    <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && entry()!.previewMode()}>
+    <If when={isVisible() && !!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && entry()!.previewMode()}>
       <FilePreview kind={previewKind(rawPath)}
         filePath={rawPath}
         active={isActive()}
@@ -120,7 +124,7 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         onRegisterFindTarget={(target) => previewFindTarget.set(target)}
         openWith={allowOpenWith() ? openExternal : undefined} />
     </If>
-    <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
+    <If when={(isVisible() || !!entry()?.dirty()) && !!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
       <If when={entry()!.diskConflict()}>
         <EditorConflictBanner
           saving={entry()!.saving()}
@@ -130,14 +134,14 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
       </If>
       <MountedEditor id={id} entry={entry()!}
         testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
-        isActive={isActive} find={props.find}
+        isActive={() => isVisible() && isActive()} find={props.find}
         prefs={props.editorPrefs}
         onGoToLine={props.onGoToLine}
         getScroll={props.getEditorScroll ? () => props.getEditorScroll!(id) : undefined}
         onScrollChange={props.onEditorScrollChange ? (offset) => props.onEditorScrollChange!(id, offset) : undefined}
         onSelect={() => props.onSelectTab(id)} />
     </If>
-    <If when={isActive() && !!entry() && !entry()!.readOnly() && (!entry()!.previewMode() || searchablePreview())}>
+    <If when={isVisible() && isActive() && !!entry() && !entry()!.readOnly() && (!entry()!.previewMode() || searchablePreview())}>
       <EditorFindBar state={props.find} panelId={id}
         editor={() => entry()?.previewMode() ? null : (entry()?.editor() ?? null)}
         previewTarget={() => (entry()?.previewMode() && searchablePreview()) ? previewFindTarget() : null}

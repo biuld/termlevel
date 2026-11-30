@@ -38,6 +38,7 @@ export interface CustomTabAdapter {
 
 export interface EditorDockProps {
   scopeKey?: () => string;
+  visible?: () => boolean;
   initialLayout?: () => DockAreaLayout | undefined;
   onLayoutPersist?: (layout: DockAreaLayout) => void;
   openTabs: () => readonly string[];
@@ -122,6 +123,10 @@ export function EditorDock(props: EditorDockProps) {
   const fileLabels = computed(() => tabDisplayNames(props.openTabs().filter((id) => !isVirtualTab(id)), props.hostLabel));
   const multiGroup = computed(() => groupsOf(layout().center).filter((g) => g.panels.length > 0).length > 1);
   const topRight = computed(() => topRightGroup(layout().center));
+  const dockVisible = () => props.visible ? props.visible() : true;
+  const displayedPanels = computed(() =>
+    new Set(groupsOf(layout().center).map((g) => g.panels[g.activeIndex ?? 0]).filter((id): id is string => !!id)),
+  );
 
   effect(() => {
     const scope = props.scopeKey?.() ?? "";
@@ -315,14 +320,17 @@ export function EditorDock(props: EditorDockProps) {
 
   function renderPanel(panel: { id: string }) {
     const id = panel.id;
+    const panelVisible = () => dockVisible() && displayedPanels().has(id);
     if (isVirtualTab(id)) {
       return <View class="h-full min-h-0 flex-col bg-terminal-background"
         onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
-        {props.customTab?.renderPanel(id)}
+        <If when={panelVisible()}>
+          {() => props.customTab?.renderPanel(id) ?? null}
+        </If>
       </View>;
     }
     return <EditorPaneContent id={id}
-      buffers={props.buffers} find={props.find} activePath={props.activePath}
+      buffers={props.buffers} find={props.find} activePath={props.activePath} visible={panelVisible}
       testPrefix={props.testPrefix} editorTestID={props.editorTestID}
       editorPrefs={props.editorPrefs} onGoToLine={props.onGoToLine}
       onSelectTab={props.onSelectTab} onOpenTab={props.onOpenTab}
@@ -352,7 +360,7 @@ export function EditorDock(props: EditorDockProps) {
         <Type role="body" tone="muted-foreground">{props.emptyText}</Type>
       </View>
     </If>
-    <If when={props.openTabs().length > 0}>
+    <If when={props.openTabs().length > 0 && (dockVisible() || props.buffers.hasDirty())}>
       <DockArea testID="editor-dock" class="min-h-0 flex-1 bg-terminal-background"
         compact={false}
         layout={layout()}

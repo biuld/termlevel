@@ -223,3 +223,44 @@ test("buffer store marks oversized files and exposes readRange when supported", 
   expect(chunk.text).toBe("chunk@1024");
   expect(chunk.nextOffset).toBe(5120);
 });
+
+test("buffer store defers loading while hidden and loads active tab lazily on reveal", async () => {
+  const reads: string[] = [];
+  const visible = signal(false);
+  const tabs = signal<string[]>(["a.md", "b.md"]);
+  const active = signal<string | null>("a.md");
+  const store = createBufferStore({
+    scopeKey: () => "g\0/proj",
+    openTabs: () => tabs(),
+    activePath: () => active(),
+    visible: () => visible(),
+    reveal: () => null,
+    io: () => ({
+      read: async (path) => {
+        reads.push(path);
+        return { text: `body:${path}`, binary: false, truncated: false, lossy: false, bytes: 10, modifiedMs: 1 };
+      },
+      save: async () => { throw new Error("unused"); },
+    }),
+    notify: () => {},
+  });
+
+  await Promise.resolve();
+  expect(reads).toEqual([]);
+  expect(store.entry("a.md")?.isLoaded()).toBe(false);
+  expect(store.entry("b.md")?.isLoaded()).toBe(false);
+
+  // Becoming visible loads only the active tab, keeping inactive tabs unloaded.
+  visible.set(true);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(reads).toEqual(["a.md"]);
+  expect(store.entry("a.md")?.isLoaded()).toBe(true);
+  expect(store.entry("b.md")?.isLoaded()).toBe(false);
+
+  // Switching active tab loads b.md on demand.
+  active.set("b.md");
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(reads).toEqual(["a.md", "b.md"]);
+});

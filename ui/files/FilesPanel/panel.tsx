@@ -62,6 +62,7 @@ export function FilesPanel(props: FilesPanelProps) {
     scopeKey,
     openTabs: () => props.openTabs.filter((id) => !isVirtualTab(id)),
     activePath: tabOrder.activeFilePath,
+    visible: isVisible,
     reveal: () => props.reveal?.kind === "dir" ? null : props.reveal,
     onRevealed: props.onRevealed,
     notify: props.notify,
@@ -118,6 +119,7 @@ export function FilesPanel(props: FilesPanelProps) {
     ? createWorkspaceGitBridge({
       workspace: props.workspace,
       scope: sessionScope,
+      visible: isVisible,
       git: props.git,
       preview: !!props.preview,
       notify: props.notify,
@@ -382,7 +384,7 @@ export function FilesPanel(props: FilesPanelProps) {
 
   return <View testID="files-panel" class="h-full min-h-0 flex-col">
     <View class="min-h-0 flex-1 flex-row">
-      <If when={props.treeOpen}>
+      <If when={isVisible() && props.treeOpen}>
         <EditorSidebar
           width={treeWidth()}
           mode={mode()}
@@ -421,6 +423,7 @@ export function FilesPanel(props: FilesPanelProps) {
       <View class="h-full min-h-0 min-w-0 flex-1 flex-col">
         <EditorDock
           scopeKey={scopeKey}
+          visible={isVisible}
           initialLayout={props.dockLayout}
           onLayoutPersist={props.onDockLayoutChange}
           openTabs={tabOrder.allOpenTabs}

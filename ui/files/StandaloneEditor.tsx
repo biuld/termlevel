@@ -56,6 +56,7 @@ export function StandaloneEditor(props: {
     scopeKey: () => "standalone",
     openTabs,
     activePath,
+    visible: isVisible,
     reveal: () => store.standaloneRevealState(),
     onRevealed: store.clearStandaloneReveal,
     notify: props.notify,
@@ -201,6 +202,7 @@ export function StandaloneEditor(props: {
   return <View testID="standalone-editor-panel" class="h-full min-h-0 flex-col">
     <EditorDock
       scopeKey={() => STANDALONE_EDITOR_SCOPE}
+      visible={isVisible}
       initialLayout={() => store.session.dockLayoutFor(STANDALONE_EDITOR_SCOPE)}
       onLayoutPersist={(layout) => store.session.setDockLayout(STANDALONE_EDITOR_SCOPE, layout)}
       openTabs={openTabs}

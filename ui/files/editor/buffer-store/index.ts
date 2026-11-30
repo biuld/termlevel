@@ -42,6 +42,7 @@ export function createBufferStore(input: {
   scopeKey: () => string;
   openTabs: () => readonly string[];
   activePath?: () => string | null;
+  visible?: () => boolean;
   reveal: () => EditorRevealRequest | null | undefined;
   onRevealed?: () => void;
   io: () => BufferIO;
@@ -51,6 +52,7 @@ export function createBufferStore(input: {
   onPreviewModeChange?: (path: string, enabled: boolean) => void;
 }) {
   const entries = signal<Map<string, BufferEntry>>(new Map());
+  const isVisible = () => input.visible ? input.visible() : true;
   let seenScope = "";
   let consumedReveal = 0;
 
@@ -92,6 +94,7 @@ export function createBufferStore(input: {
       }
       if (scopeChanged || next.size !== current.size || created.length > 0) {
         entries.set(next);
+        if (!isVisible()) return;
         if (!input.activePath) {
           for (const item of created) item.ensureLoaded();
         } else {
@@ -105,8 +108,9 @@ export function createBufferStore(input: {
     });
   });
 
-  // Lazily load the active tab (and any reveal target) on first activation.
+  // Lazily load the active tab (and any reveal target) only while visible.
   effect(() => {
+    if (!isVisible()) return;
     const active = input.activePath?.();
     const revealPath = input.reveal()?.path;
     const map = entries();
