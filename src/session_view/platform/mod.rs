@@ -13,6 +13,7 @@ mod unsupported;
 #[cfg(not(target_os = "macos"))]
 use unsupported as backend;
 
+pub(crate) use backend::take_ime_escape_suppressed;
 pub(super) use backend::{
     command_down, install_input, install_modifier_gestures, surface, synthetic_keys,
 };

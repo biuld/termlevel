@@ -46,6 +46,16 @@ pub(in crate::session_view) fn install(
             let event = unsafe { pointer.as_ref() };
             let at = started.elapsed();
             let mut detector = detector.borrow_mut();
+            let Some(mtm) = MainThreadMarker::new() else {
+                return pointer.as_ptr();
+            };
+            let window = event.window(mtm);
+            if event.r#type() == NSEventType::KeyDown && event.keyCode() == 53 {
+                let marked = window
+                    .as_deref()
+                    .is_some_and(appkit::window_has_marked_text);
+                super::note_escape_key_down(marked);
+            }
             if !gate.load(Ordering::Acquire) {
                 detector.feed(DoubleTapInput::FocusLost);
                 return pointer.as_ptr();
@@ -55,14 +65,19 @@ pub(in crate::session_view) fn install(
             if detector.modifier() != wanted {
                 *detector = DoubleTapDetector::new(DoubleTapConfig::double_tap(wanted));
             }
-            let Some(mtm) = MainThreadMarker::new() else {
-                return pointer.as_ptr();
-            };
             // macOS can deliver modifier changes while another app owns focus
             // (Spotlight, for example). Only the app's own key window counts.
             let app = NSApplication::sharedApplication(mtm);
-            if !app.isActive() || event.window(mtm).is_none() {
+            let Some(window) = window else {
                 detector.feed(DoubleTapInput::FocusLost);
+                return pointer.as_ptr();
+            };
+            if !app.isActive() {
+                detector.feed(DoubleTapInput::FocusLost);
+                return pointer.as_ptr();
+            }
+            if appkit::window_has_marked_text(&window) {
+                detector.feed(DoubleTapInput::Other { at });
                 return pointer.as_ptr();
             }
             let fire = match event.r#type() {

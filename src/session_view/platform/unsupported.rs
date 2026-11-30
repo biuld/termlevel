@@ -48,5 +48,9 @@ pub(in crate::session_view) fn command_down() -> bool {
     false
 }
 
+pub(crate) fn take_ime_escape_suppressed() -> bool {
+    false
+}
+
 #[cfg(debug_assertions)]
 pub(in crate::session_view) fn track(_id: String, _input: ElementRef, _cursor: ElementRef) {}

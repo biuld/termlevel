@@ -1,4 +1,4 @@
-import { token, View, type InputRef, type JSX } from "nsh";
+import { signal, token, View, type InputRef, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { DialogKeys, Hint, IconButton } from "./controls";
 import { interfaceFont } from "./fonts";
@@ -46,6 +46,7 @@ export function FloatingFindBar(props: {
   onNext: () => void;
   onClose: () => void;
 }) {
+  const composing = signal(false);
   const inset = token("gap-pane");
   const width = () => props.paneWidth > 0
     ? Math.min(props.maxWidth, Math.max(0, props.paneWidth - 2 * inset))
@@ -60,7 +61,7 @@ export function FloatingFindBar(props: {
       zIndex: 10,
       boxShadow: [{ x: 0, y: 2, blur: 8, color: token("panel-shadow") }],
     }}>
-    <DialogKeys dismiss={props.onClose} />
+    <DialogKeys dismiss={() => { if (!composing()) props.onClose(); }} />
     <View class="h-[28px] flex-row items-center gap-0.5">
       {props.leading}
       <View class="h-(--height-control) min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-search-field px-2">
@@ -68,7 +69,9 @@ export function FloatingFindBar(props: {
         <Input ref={(node) => { props.inputRef?.(node); }} testID={props.testIDs.input}
           accessibilityLabel={props.accessibilityLabel} value={props.query}
           autoFocus={props.autoFocus} placeholder={props.placeholder} submitBehavior="submit"
-          onChange={({ value }) => props.onQuery(value)} onSubmit={props.onNext}
+          onCompositionChange={({ composing: active }) => composing.set(active)}
+          onChange={({ value }) => props.onQuery(value)}
+          onSubmit={() => { if (!composing()) props.onNext(); }}
           class="h-full min-w-0 flex-1 bg-transparent text-(length:--text-body) text-foreground"
           style={{ fontFamily: interfaceFont() }} />
         <If when={!!props.countText}>
@@ -108,6 +111,7 @@ export function FloatingFilterBar(props: {
   onQuery: (value: string) => void;
   onClose: () => void;
 }) {
+  const composing = signal(false);
   const inset = token("gap-pane");
   const width = () => props.paneWidth > 0
     ? Math.min(props.maxWidth, Math.max(0, props.paneWidth - 2 * inset))
@@ -122,12 +126,13 @@ export function FloatingFilterBar(props: {
       zIndex: 10,
       boxShadow: [{ x: 0, y: 2, blur: 8, color: token("panel-shadow") }],
     }}>
-    <DialogKeys dismiss={props.onClose} />
+    <DialogKeys dismiss={() => { if (!composing()) props.onClose(); }} />
     <View class="h-[28px] flex-row items-center gap-0.5">
       <View class="h-(--height-control) min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-search-field px-2">
         <Icon name="search" size={token("icon-size")} color={token("icon")} />
         <Input testID={props.testIDs.input} accessibilityLabel={props.accessibilityLabel}
           value={props.query} autoFocus={props.autoFocus} placeholder={props.placeholder}
+          onCompositionChange={({ composing: active }) => composing.set(active)}
           onChange={({ value }) => props.onQuery(value)}
           class="h-full min-w-0 flex-1 bg-transparent text-(length:--text-body) text-foreground"
           style={{ fontFamily: interfaceFont() }} />

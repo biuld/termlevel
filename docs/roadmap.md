@@ -68,7 +68,6 @@ Only explicit session operations may create or close processes; a view remount, 
 - [ ] Session configuration for starting new shells and terminals.
 - [ ] Search history, distinct from the existing find-in-scrollback behavior.
 - [ ] Search by symbol or action in Search Everywhere (fuzzy file-name search is implemented).
-- [ ] A setting to turn the Double Shift gesture off for input methods that use Shift to switch languages.
 - [ ] Bundled shell integration scripts so zsh, bash and fish emit OSC 133 without manual setup.
 
 ## Git acceptance and boundaries

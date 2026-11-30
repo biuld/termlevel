@@ -227,6 +227,12 @@ export function SettingsDialog(props: {
                 <Type role="caption">Compatibility mode changes the reported identity. Available terminal features are provided by Termlevel.</Type>
               </View>
               <SwitchRow
+                label="Double Shift to search everywhere"
+                detail="Tap Shift twice to open Search Everywhere. Turn this off if your input method uses Shift to switch languages."
+                testID="double-shift-search"
+                checked={s.doubleShiftSearch()}
+                onChange={(checked) => s.doubleShiftSearch.set(checked)} />
+              <SwitchRow
                 label="Clipboard access"
                 detail="Terminal programs can copy text. Allow reading to support remote clipboard queries. Resets on restart."
                 extra={<Type role="caption" tone="muted-foreground">{props.clipboardRead() ? "Read and write" : "Copy only"}</Type>}

@@ -24,6 +24,7 @@ export function SearchHeader(props: {
   onSelectHost: (hostId: string) => void;
   query: string;
   onQueryChange: (value: string) => void;
+  onCompositionChange?: (composing: boolean) => void;
   onSubmit: () => void;
   inputRef: (ref: InputRef | null) => void;
   scope: SearchScopeTab;
@@ -133,6 +134,7 @@ export function SearchHeader(props: {
       <Input ref={props.inputRef} testID="search-files-query"
         accessibilityLabel="Search terminals, files, text and output"
         value={props.query} autoFocus placeholder="Search everywhere" submitBehavior="submit"
+        onCompositionChange={({ composing }) => props.onCompositionChange?.(composing)}
         onChange={({ value }) => props.onQueryChange(value)}
         onSubmit={props.onSubmit}
         class="h-(--height-control) min-w-0 flex-1 bg-transparent px-1 text-foreground"

@@ -49,6 +49,7 @@ export interface SearchPanelProps {
 export function SearchPanel(props: SearchPanelProps) {
   const customSize = signal<PanelSize | null>(rememberedPanelSize());
   const measuredHeight = signal(0);
+  const composing = signal(false);
 
   const hosts = (): SearchHostOption[] => {
     if (props.hosts && props.hosts.length > 0) return [...props.hosts];
@@ -132,7 +133,7 @@ export function SearchPanel(props: SearchPanelProps) {
   }
 
   return <Overlay testID="search-panel" role="dialog" accessibilityLabel="Search everywhere"
-    onPressOutside={props.close} onCancel={props.close}
+    onPressOutside={props.close} onCancel={() => { if (!composing()) props.close(); }}
     onLayout={({ bounds }) => { if (!fixedHeight()) measuredHeight.set(bounds.size.height); }}
     class={`relative overflow-hidden ${overlaySurfaceClass}`}
     style={{
@@ -142,7 +143,7 @@ export function SearchPanel(props: SearchPanelProps) {
       top: topPosition(),
       boxShadow: [{ x: 0, y: 12, blur: 32, color: token("panel-shadow") }],
     }}>
-    <DialogKeys dismiss={props.close} />
+    <DialogKeys dismiss={() => { if (!composing()) props.close(); }} />
     <SearchWorkspace mode="floating"
       hosts={hosts()}
       initialHostId={props.initialHostId ?? "local"}
@@ -161,6 +162,7 @@ export function SearchPanel(props: SearchPanelProps) {
       onOpenFile={props.onOpenFile ?? ((_hid, _scope, path, line, col) => props.openResult?.(path, line, col))}
       onOpenDir={props.onOpenDir}
       onOpenInTab={props.onOpenInTab}
+      onCompositionChange={(active) => composing.set(active)}
       onClose={props.close} />
     <ResizeGrip edge="e" testID="search-resize-e" cursor="ew-resize"
       style={{ right: 0, top: 8, bottom: 12, width: 6 }} />

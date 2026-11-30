@@ -4,9 +4,11 @@ use crate::gestures::ModifierKey;
 #[cfg(debug_assertions)]
 use objc2::MainThreadMarker;
 use objc2::{Message, rc::Retained, runtime::AnyObject};
-use objc2_app_kit::{NSAccessibility, NSEvent, NSTextField, NSTextView, NSView};
 #[cfg(debug_assertions)]
-use objc2_app_kit::{NSApplication, NSWindow};
+use objc2_app_kit::NSApplication;
+use objc2_app_kit::{
+    NSAccessibility, NSEvent, NSTextField, NSTextInputClient, NSTextView, NSView, NSWindow,
+};
 
 /// Owns a local AppKit event monitor and removes it on drop.
 pub(super) struct EventMonitor(Retained<AnyObject>);
@@ -68,6 +70,19 @@ pub(super) fn find_in_windows<T>(
         let root = window.contentView()?;
         f(&window, &root)
     })
+}
+
+/// Whether the window's active first responder is an AppKit text editor with
+/// uncommitted IME marked text.
+pub(super) fn window_has_marked_text(window: &NSWindow) -> bool {
+    window
+        .firstResponder()
+        .and_then(|responder| {
+            responder
+                .downcast_ref::<NSTextView>()
+                .map(|editor| editor.hasMarkedText())
+        })
+        .unwrap_or(false)
 }
 
 /// Maps macOS virtual key codes for modifier keys to [`ModifierKey`].

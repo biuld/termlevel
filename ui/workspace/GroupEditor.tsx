@@ -1,4 +1,4 @@
-import { effect, Overlay, token, View, type InputRef, type ViewRef } from "nsh";
+import { effect, Overlay, signal, token, View, type InputRef, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { DialogKeys, fieldClass } from "../shared/controls";
 import { interfaceFont } from "../shared/fonts";
@@ -23,17 +23,18 @@ export function GroupEditor(props: {
     if (!hid || hid === "local") return null;
     return store.settings.hosts().find((h) => h.id === hid)?.label ?? hid;
   };
+  const composing = signal(false);
   let nameInput: InputRef | undefined;
   effect(() => nameInput?.focus());
 
   return <Overlay testID="group-editor" role="dialog" accessibilityLabel="Edit tab group"
     anchor={props.anchor} placement={props.placement} align="start" offset={8} margin={8}
-    onPressOutside={() => props.close(false)} onCancel={() => props.close(true)}
+    onPressOutside={() => props.close(false)} onCancel={() => { if (!composing()) props.close(true); }}
     class="w-(--width-group-editor) rounded-(--radius-overlay) border border-border bg-popover p-3"
     style={{
       boxShadow: [{ x: 0, y: 8, blur: 24, color: token("panel-shadow") }],
     }}>
-    <DialogKeys dismiss={() => props.close(true)} />
+    <DialogKeys dismiss={() => { if (!composing()) props.close(true); }} />
     <View class="mb-2 flex-row items-center justify-between" role="group" accessibilityLabel="Group color">
       <Each of={groupPalette}>{(color) => <Button
         testID={`group-color-${color().id}`} accessibilityLabel={`${color().label} group color`}
@@ -49,8 +50,9 @@ export function GroupEditor(props: {
     </Type>
     <Input testID="group-name-input" accessibilityLabel="Group name" ref={(ref) => { nameInput = ref; }}
       value={store.group(id)?.title ?? ""} placeholder="Example: Project" maxLength={80}
+      onCompositionChange={({ composing: active }) => composing.set(active)}
       onChange={({ value }) => store.patchGroup(id, { title: value })}
-      onSubmit={() => props.close(true)}
+      onSubmit={() => { if (!composing()) props.close(true); }}
       class={`mb-2 ${fieldClass}`} style={{ fontFamily: interfaceFont(), lineHeight: token("leading-body") }} />
     <Button testID="group-editor-open-workspace"
       onPress={() => { props.close(false); store.selectGroup(id); }}

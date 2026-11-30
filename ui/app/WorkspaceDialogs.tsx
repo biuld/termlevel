@@ -1,4 +1,4 @@
-import { Scroll, Text, token, type Signal, type ViewRef } from "nsh";
+import { Scroll, signal, Text, token, type Signal, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Runtime, type SshAuthPrompt } from "termlevel/native";
 import { createHostTransportRegistry, resolveTabHostId } from "../hosts";
@@ -96,11 +96,16 @@ export function WorkspaceDialogs(props: {
     return "All terminals in this group will close and their processes will end.";
   };
 
+  const nameComposing = signal(false);
+  const searchComposing = signal(false);
+
   return <>
     <AppDialog testID="name-dialog" open={props.editor() !== null} label={props.editor()?.title ?? "Edit name"} title={props.editor()?.title}
-      frame="w-[320px]" dismiss={() => props.editor.set(null)}>
-      <Input testID="name-input" value={props.draft()} onChange={({ value }) => props.draft.set(value)}
-        onSubmit={props.saveEditor} autoFocus placeholder="Name" maxLength={80}
+      frame="w-[320px]" dismiss={() => { if (!nameComposing()) props.editor.set(null); }}>
+      <Input testID="name-input" value={props.draft()}
+        onCompositionChange={({ composing }) => nameComposing.set(composing)}
+        onChange={({ value }) => props.draft.set(value)}
+        onSubmit={() => { if (!nameComposing()) props.saveEditor(); }} autoFocus placeholder="Name" maxLength={80}
         class={fieldClass} />
       <DialogActions>
         <Action onPress={() => props.editor.set(null)}>Cancel</Action>
@@ -109,9 +114,12 @@ export function WorkspaceDialogs(props: {
     </AppDialog>
 
     <AppDialog testID="search-dialog" open={props.searching()} label="Find a terminal" title="Find a terminal"
-      frame="w-[380px]" dismiss={() => props.searching.set(false)}>
-      <Input testID="terminal-search" value={props.query()} onChange={({ value }) => props.query.set(value)}
+      frame="w-[380px]" dismiss={() => { if (!searchComposing()) props.searching.set(false); }}>
+      <Input testID="terminal-search" value={props.query()}
+        onCompositionChange={({ composing }) => searchComposing.set(composing)}
+        onChange={({ value }) => props.query.set(value)}
         autoFocus placeholder="Name or group" onSubmit={() => {
+          if (searchComposing()) return;
           const tab = searchResults()[0];
           if (tab) { store.select(tab.id); props.searching.set(false); }
         }} class={fieldClass} />

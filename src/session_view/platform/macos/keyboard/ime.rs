@@ -107,6 +107,32 @@ pub(super) fn defer_character_to_ime(flags: NSEventModifierFlags) -> bool {
     if super::physical_keys() {
         return false;
     }
-    !flags.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Command)
-        && !ascii_input_source()
+    defer_flags_to_ime(flags, ascii_input_source())
+}
+
+fn defer_flags_to_ime(flags: NSEventModifierFlags, ascii_source: bool) -> bool {
+    !flags.intersects(
+        NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Command,
+    ) && !ascii_source
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn option_control_and_command_bypass_ime_on_cjk_input_sources() {
+        assert!(defer_flags_to_ime(NSEventModifierFlags::empty(), false));
+        assert!(defer_flags_to_ime(NSEventModifierFlags::Shift, false));
+        assert!(!defer_flags_to_ime(NSEventModifierFlags::Option, false));
+        assert!(!defer_flags_to_ime(
+            NSEventModifierFlags::Option | NSEventModifierFlags::Shift,
+            false
+        ));
+        assert!(!defer_flags_to_ime(NSEventModifierFlags::Control, false));
+        assert!(!defer_flags_to_ime(NSEventModifierFlags::Command, false));
+        assert!(!defer_flags_to_ime(NSEventModifierFlags::empty(), true));
+    }
 }

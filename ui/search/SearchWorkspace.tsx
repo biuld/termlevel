@@ -40,6 +40,7 @@ export interface SearchWorkspaceProps {
   onOpenDir?: (hostId: string, scope: SearchDirectoryScope | undefined, path: string) => void;
   onOpenInTab?: (handoff: SearchHandoffState, targetGroupId?: string) => void;
   onStateChange?: (handoff: SearchHandoffState) => void;
+  onCompositionChange?: (composing: boolean) => void;
   onClose?: () => void;
 }
 
@@ -63,6 +64,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   const selected = signal("");
   const userNavigated = signal(false);
   const opening = signal(false);
+  const composing = signal(false);
   const openError = signal("");
   const measuredWidth = signal(props.containerWidth ?? 620);
 
@@ -346,12 +348,12 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   }
 
   const unbind = [
-    keymap.bind("up", () => move(-1), { when: "always" }),
-    keymap.bind("down", () => move(1), { when: "always" }),
-    keymap.bind("pageup", () => move(-10), { when: "always" }),
-    keymap.bind("pagedown", () => move(10), { when: "always" }),
+    keymap.bind("up", () => { if (!composing()) move(-1); }, { when: "always" }),
+    keymap.bind("down", () => { if (!composing()) move(1); }, { when: "always" }),
+    keymap.bind("pageup", () => { if (!composing()) move(-10); }, { when: "always" }),
+    keymap.bind("pagedown", () => { if (!composing()) move(10); }, { when: "always" }),
     ...(props.mode === "floating" && props.onOpenInTab
-      ? [keymap.bind("mod+enter", triggerOpenInTab, { when: "always" })]
+      ? [keymap.bind("mod+enter", () => { if (!composing()) triggerOpenInTab(); }, { when: "always" })]
       : []),
   ];
   cleanup(() => unbind.forEach((remove) => remove()));
@@ -405,7 +407,8 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     <SearchHeader mode={props.mode} hosts={props.hosts} activeHostId={activeHostId()}
       onSelectHost={(hid) => { activeHostId.set(hid); resetSelection(); input?.focus(); }}
       query={query()} onQueryChange={(value) => { query.set(value); resetSelection(); }}
-      onSubmit={() => activateRow()} inputRef={(node) => { input = node; }}
+      onCompositionChange={(active) => { composing.set(active); props.onCompositionChange?.(active); }}
+      onSubmit={() => { if (!composing()) activateRow(); }} inputRef={(node) => { input = node; }}
       scope={scope()} onSelectScope={chooseScope}
       hasOutput={!!activeOutput()} hasFileSearch={hasFileSearch()}
       dirScopes={dirScopes()} activeDirScope={activeDirScope()}

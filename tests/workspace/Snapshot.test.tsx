@@ -196,6 +196,13 @@ test("cursor style defaults safely and round-trips Block / Hollow / Underline / 
   }
 });
 
+test("doubleShiftSearch defaults to true and round-trips", () => {
+  expect(parseSettingsSnapshot(JSON.stringify({ version: 1 }))!.doubleShiftSearch).toBe(true);
+  const disabled = parseSettingsSnapshot(JSON.stringify({ version: 1, doubleShiftSearch: false }))!;
+  expect(disabled.doubleShiftSearch).toBe(false);
+  expect(parseSettingsSnapshot(serializeSettingsSnapshot(disabled))!.doubleShiftSearch).toBe(false);
+});
+
 test("working indicator defaults safely for old or unknown settings", () => {
   for (const workingIndicator of [undefined, null, "unknown", "dashes", "spectrum", 4]) {
     expect(parseSnapshot(JSON.stringify({ version: 1, workingIndicator }))!.workingIndicator).toBe("bars");

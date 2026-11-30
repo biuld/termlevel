@@ -47,6 +47,8 @@ export interface SettingsSnapshot {
   scrollback: number | null;
   terminalIdentity: TerminalIdentity;
   cursorStyle: TerminalCursorStyle;
+  /** Open Search Everywhere when tapping Shift twice. */
+  doubleShiftSearch: boolean;
   workingIndicator: WorkingIndicatorKind;
   tabDropAction: TabDropAction;
   /** Show every notification as a macOS banner; the app still asks the system. */
@@ -172,6 +174,7 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     cursorStyle: typeof document.cursorStyle === "string" && cursorStyles.includes(document.cursorStyle)
       ? document.cursorStyle as TerminalCursorStyle
       : "block",
+    doubleShiftSearch: document.doubleShiftSearch !== false,
     workingIndicator: typeof document.workingIndicator === "string" && workingIndicators.includes(document.workingIndicator)
       ? document.workingIndicator as WorkingIndicatorKind
       : "bars",

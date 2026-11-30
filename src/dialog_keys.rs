@@ -7,7 +7,8 @@ pub enum DialogKeysEvent {
     Dismiss,
 }
 
-/// Gives an open dialog priority over the default Terminal's native keys.
+/// Gives an open dialog priority over the default Terminal's native keys,
+/// while letting Escape cancel active IME composition instead of closing.
 #[component]
 pub fn DialogKeys(cx: Scope<DialogKeysEvent>) -> impl IntoElement {
     on_key_with(
@@ -16,7 +17,12 @@ pub fn DialogKeys(cx: Scope<DialogKeysEvent>) -> impl IntoElement {
             when: nsh_core::keymap::When::Always,
             ..Default::default()
         },
-        move |_| cx.emit(DialogKeysEvent::Dismiss),
+        move |_| {
+            if crate::session_view::platform::take_ime_escape_suppressed() {
+                return;
+            }
+            cx.emit(DialogKeysEvent::Dismiss);
+        },
     );
     view().absolute().w(px(0.0)).h(px(0.0))
 }

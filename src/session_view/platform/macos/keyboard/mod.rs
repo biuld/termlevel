@@ -131,6 +131,15 @@ fn handle_event(event: &NSEvent) -> bool {
                 .contains(NSEventModifierFlags::Command),
             Ordering::Relaxed,
         );
+    } else if kind == NSEventType::KeyDown
+        && event.keyCode() == 53
+        && let Some(mtm) = MainThreadMarker::new()
+    {
+        let marked = event
+            .window(mtm)
+            .as_deref()
+            .is_some_and(appkit::window_has_marked_text);
+        super::note_escape_key_down(marked);
     }
 
     REGISTRY.with(|registry| {

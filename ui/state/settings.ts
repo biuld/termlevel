@@ -36,6 +36,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   const workingIndicator = signal<WorkingIndicatorKind>(initial?.workingIndicator ?? "bars");
   const terminalIdentity = signal<TerminalIdentity>(initial?.terminalIdentity ?? "termlevel");
   const cursorStyle = signal<TerminalCursorStyle>(initial?.cursorStyle ?? "block");
+  const doubleShiftSearch = signal(initial?.doubleShiftSearch !== false);
   const tabDropAction = signal<TabDropAction>(initial?.tabDropAction ?? "group");
 
   const savedFont = initial?.fontSize;
@@ -123,6 +124,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       scrollback: scrollback(),
       terminalIdentity: terminalIdentity(),
       cursorStyle: cursorStyle(),
+      doubleShiftSearch: doubleShiftSearch(),
       workingIndicator: workingIndicator(),
       tabDropAction: tabDropAction(),
       systemNotifications: systemNotifications(),
@@ -156,6 +158,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     scrollback,
     terminalIdentity,
     cursorStyle,
+    doubleShiftSearch,
     tabDropAction,
     systemNotifications,
     showInMenuBar,

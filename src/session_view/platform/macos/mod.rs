@@ -16,8 +16,18 @@ use crate::{
 use nsh_core::prelude::*;
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, AtomicU8},
+    atomic::{AtomicBool, AtomicU8, Ordering},
 };
+
+static IME_ESCAPE_SUPPRESSED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn note_escape_key_down(has_marked_text: bool) {
+    IME_ESCAPE_SUPPRESSED.store(has_marked_text, Ordering::Release);
+}
+
+pub(crate) fn take_ime_escape_suppressed() -> bool {
+    IME_ESCAPE_SUPPRESSED.swap(false, Ordering::AcqRel)
+}
 
 pub(crate) fn register_components(components: &nsh_platform_macos::Components) {
     view::register(components);

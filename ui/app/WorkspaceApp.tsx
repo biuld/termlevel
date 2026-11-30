@@ -484,7 +484,7 @@ export function WorkspaceApp(props: {
       toggleSystemNotifications={toggleSystemNotifications} system={system}
       onHostChanged={() => hostMonitor.refreshStatuses()} />
 
-    <ModifierGestures modifier="shift" active={!preview}
+    <ModifierGestures modifier="shift" active={!preview && settings.doubleShiftSearch()}
       onDoubleTap={({ modifier }) => { if (modifier === "shift") openSearch(); }} />
   </View>;
 }
