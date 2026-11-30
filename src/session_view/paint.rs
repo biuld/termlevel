@@ -36,21 +36,36 @@ pub(super) fn run_background(span: &GridRun, cfg: &PaintConfig) -> Option<Hsla> 
     }
 }
 
-/// Opaque field-editor fill while composing. The editor covers the composing
-/// text, so it uses the cursor cell's painted background.
-pub(super) fn composition_background(snap: &WindowSnap, cfg: &PaintConfig) -> Hsla {
+/// Foreground and opaque background for the field editor while composing.
+/// Uses the cursor cell's resolved colors (including SGR and inverse styles)
+/// so preedit text remains legible over custom or inverted terminal cells.
+pub(super) fn composition_colors(snap: &WindowSnap, cfg: &PaintConfig) -> (Hsla, Hsla) {
     let Some((col, row)) = super::window::cursor_viewport_cell(snap) else {
-        return cfg.background;
+        return (cfg.foreground, cfg.background);
     };
-    let col = col as usize;
-    snap.rows
-        .get(row)
-        .and_then(|runs| {
-            runs.iter()
-                .find(|run| run.col <= col && col < run.col + run.cells)
-        })
-        .and_then(|run| run_background(run, cfg))
-        .unwrap_or(cfg.background)
+    let runs = snap.rows.get(row).map(Vec::as_slice).unwrap_or(&[]);
+    let col_idx = col as usize;
+    let found = runs
+        .iter()
+        .find(|run| run.col <= col_idx && col_idx < run.col + run.cells)
+        .or_else(|| {
+            if snap.frame.cursor.wide_tail && col > 0 {
+                let head = (col - 1) as usize;
+                runs.iter()
+                    .find(|run| run.col <= head && head < run.col + run.cells)
+            } else {
+                None
+            }
+        });
+    let Some(run) = found else {
+        return (cfg.foreground, cfg.background);
+    };
+    let (fg, bg) = cfg.colors(run.run.style);
+    if run.selected {
+        (cfg.foreground, cfg.selection)
+    } else {
+        (fg, bg.unwrap_or(cfg.background))
+    }
 }
 
 pub(super) fn resolve_color(color: TerminalColor) -> Hsla {
@@ -167,22 +182,46 @@ mod tests {
     }
 
     #[test]
-    fn composition_fill_follows_the_cursor_cell() {
+    fn composition_colors_follow_cursor_cell_and_inverse_contrast() {
         let cfg = config();
         let mut emulator = GhosttyEmulator::new(TerminalSize::new(12, 1), 10);
-        // Gray across the row, then leave the cursor inside that run.
-        emulator.feed(b"\x1b[48;2;40;42;46m> prompt    \x1b[4D");
+        // Gray background with explicit red foreground, then leave cursor inside that run.
+        emulator.feed(b"\x1b[38;2;220;80;80;48;2;40;42;46m> prompt    \x1b[4D");
         let snap = emulator.capture_snap(&mut Window::default());
+        let (fg, bg) = composition_colors(&snap, &cfg);
         assert_eq!(
-            nsh_core::Rgba::from(composition_background(&snap, &cfg)),
+            nsh_core::Rgba::from(fg),
+            nsh_core::Rgba::from(resolve_color(TerminalColor::Rgb(220, 80, 80)))
+        );
+        assert_eq!(
+            nsh_core::Rgba::from(bg),
             nsh_core::Rgba::from(resolve_color(TerminalColor::Rgb(40, 42, 46)))
+        );
+
+        // Inverse cell swaps foreground and background for preedit contrast.
+        let mut inverted = GhosttyEmulator::new(TerminalSize::new(12, 1), 10);
+        inverted.feed(b"\x1b[7mhi  \x1b[2D");
+        let inv_snap = inverted.capture_snap(&mut Window::default());
+        let (inv_fg, inv_bg) = composition_colors(&inv_snap, &cfg);
+        assert_eq!(
+            nsh_core::Rgba::from(inv_fg),
+            nsh_core::Rgba::from(cfg.background)
+        );
+        assert_eq!(
+            nsh_core::Rgba::from(inv_bg),
+            nsh_core::Rgba::from(cfg.foreground)
         );
 
         let mut plain = GhosttyEmulator::new(TerminalSize::new(12, 1), 10);
         plain.feed(b"hi");
         let snap = plain.capture_snap(&mut Window::default());
+        let (plain_fg, plain_bg) = composition_colors(&snap, &cfg);
         assert_eq!(
-            nsh_core::Rgba::from(composition_background(&snap, &cfg)),
+            nsh_core::Rgba::from(plain_fg),
+            nsh_core::Rgba::from(cfg.foreground)
+        );
+        assert_eq!(
+            nsh_core::Rgba::from(plain_bg),
             nsh_core::Rgba::from(cfg.background)
         );
     }

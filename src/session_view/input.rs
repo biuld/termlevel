@@ -52,18 +52,33 @@ impl InputState {
     }
 }
 
-/// Columns the field editor occupies. The measured text gets one extra cell
-/// for the caret, and the result stays inside the columns left on this row.
-pub(super) fn field_columns(text_px: f32, cell_px: f32, cursor_col: u16, grid_cols: u16) -> u16 {
+/// Horizontal `(start_col, width_cols)` the field editor occupies.
+///
+/// The measured text gets one extra cell for the caret. When the cursor is near
+/// the right margin and the preedit string would overflow, the field shifts left
+/// inside the row so composing Chinese/CJK text stays readable instead of being
+/// clipped to a single column.
+pub(super) fn field_span(
+    text_px: f32,
+    cell_px: f32,
+    cursor_col: u16,
+    grid_cols: u16,
+) -> (u16, u16) {
+    let grid = grid_cols.max(1);
+    let cursor = cursor_col.min(grid.saturating_sub(1));
     let cell = cell_px.max(1.0);
     let used = if text_px <= 0.0 {
         0
     } else {
         (text_px / cell).ceil().min(u16::MAX as f32) as u16
     };
-    let want = used.saturating_add(1).max(1);
-    let remain = grid_cols.saturating_sub(cursor_col).max(1);
-    want.min(remain)
+    let width = used.saturating_add(1).max(1).min(grid);
+    let start = if cursor.saturating_add(width) <= grid {
+        cursor
+    } else {
+        grid.saturating_sub(width)
+    };
+    (start, width)
 }
 
 #[cfg(test)]
@@ -71,13 +86,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn field_covers_the_composition_and_one_caret_cell() {
-        assert_eq!(field_columns(11.0 * 8.0, 8.0, 4, 80), 12);
-        assert_eq!(field_columns(16.0, 8.0, 0, 80), 3);
-        assert_eq!(field_columns(0.0, 8.0, 10, 80), 1);
-        assert_eq!(field_columns(8.1, 8.0, 0, 80), 3);
-        assert_eq!(field_columns(11.0 * 8.0, 8.0, 75, 80), 5);
-        assert_eq!(field_columns(88.0, 8.0, 79, 80), 1);
+    fn field_covers_the_composition_and_shifts_left_at_right_edge() {
+        assert_eq!(field_span(11.0 * 8.0, 8.0, 4, 80), (4, 12));
+        assert_eq!(field_span(16.0, 8.0, 0, 80), (0, 3));
+        assert_eq!(field_span(0.0, 8.0, 10, 80), (10, 1));
+        assert_eq!(field_span(8.1, 8.0, 0, 80), (0, 3));
+        // Near the right margin, shift left so the full preedit stays visible.
+        assert_eq!(field_span(11.0 * 8.0, 8.0, 75, 80), (68, 12));
+        assert_eq!(field_span(88.0, 8.0, 79, 80), (68, 12));
+        // Composition wider than the entire row clamps to the full row.
+        assert_eq!(field_span(900.0, 8.0, 79, 80), (0, 80));
     }
 
     #[test]

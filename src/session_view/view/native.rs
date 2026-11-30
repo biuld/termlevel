@@ -216,26 +216,35 @@ impl Display {
 
     pub(super) fn sink(&self, cx: Scope<super::SessionTerminalEvent>) -> impl IntoElement + use<> {
         let display = self.clone();
-        let anchor = computed(move || {
-            let snap = display.surface.snap().get();
-            let (col, row) = snap.frame.cursor.position.unwrap_or_default();
-            let lh = display.props.line_height.get().0;
-            let x = col as f32 * display.cell_width.get().0;
-            let logical =
-                window::pinned_origin(snap.count, snap.frame.rows as usize) + row as usize;
-            let y = (logical as f32 - snap.origin as f32) * lh;
-            (
-                x,
-                y.clamp(0.0, (snap.frame.rows.saturating_sub(1)) as f32 * lh),
-            )
-        });
         let props = self.props;
         let composing = self.composing;
         let composition_text = self.composition_text;
         let value = self.value;
         let snap = self.surface.snap();
-        let cw = self.cell_width;
         let paint_config = self.paint_config;
+        let field = computed(move || {
+            let snap = display.surface.snap().get();
+            let (col, row) = snap.frame.cursor.position.unwrap_or_default();
+            let cw = display.cell_width.get().0;
+            let lh = display.props.line_height.get().0;
+            let logical =
+                window::pinned_origin(snap.count, snap.frame.rows as usize) + row as usize;
+            let y = ((logical as f32 - snap.origin as f32) * lh)
+                .clamp(0.0, (snap.frame.rows.saturating_sub(1)) as f32 * lh);
+            let text = value.get();
+            let marked = composition_text.get();
+            let measured = if text.is_empty() && marked.is_empty() {
+                0.0
+            } else {
+                let size = props.font_size.get().0;
+                let font = family(props);
+                crate::runtime::terminal_text_width(&font, size, &text)
+                    .max(crate::runtime::terminal_text_width(&font, size, &marked))
+            };
+            let (start_col, cols) =
+                super::super::input::field_span(measured, cw, col, snap.frame.cols);
+            (start_col as f32 * cw, y, cols as f32 * cw.max(1.0))
+        });
         let (change, composition, paste) = (self.clone(), self.clone(), self.clone());
         let focused = self.focused;
         let focus_session = self.session.clone();
@@ -247,43 +256,27 @@ impl Display {
             .element_ref(&self.input)
             .test_id(&format!("terminal-input-{}", self.session.info().id))
             .absolute()
-            .left(move || px(anchor.get().0))
-            .top(move || px(anchor.get().1))
-            .w(move || {
-                let cw = cw.get().0;
-                let text = value.get();
-                let marked = composition_text.get();
-                if text.is_empty() && marked.is_empty() {
-                    return px(cw.max(1.0));
-                }
-                let snap = snap.get();
-                let col = snap.frame.cursor.position.map(|(col, _)| col).unwrap_or(0);
-                let size = props.font_size.get().0;
-                let font = family(props);
-                let measured = crate::runtime::terminal_text_width(&font, size, &text)
-                    .max(crate::runtime::terminal_text_width(&font, size, &marked));
-                px(
-                    super::super::input::field_columns(measured, cw, col, snap.frame.cols) as f32
-                        * cw.max(1.0),
-                )
-            })
+            .left(move || px(field.get().0))
+            .top(move || px(field.get().1))
+            .w(move || px(field.get().2))
             .h(move || Length::from(props.line_height.get()))
             .p_0()
             .border(px(0.0))
             .pointer_events(PointerEvents::None)
             .bg(move || {
                 if composing.get() {
-                    AdaptiveColor::from(paint::composition_background(
-                        &snap.get(),
-                        &paint_config.get(),
-                    ))
+                    AdaptiveColor::from(
+                        paint::composition_colors(&snap.get(), &paint_config.get()).1,
+                    )
                 } else {
                     AdaptiveColor::TRANSPARENT
                 }
             })
             .text_color(move || {
                 if composing.get() {
-                    default_color(props.default_foreground, theme().foreground)
+                    AdaptiveColor::from(
+                        paint::composition_colors(&snap.get(), &paint_config.get()).0,
+                    )
                 } else {
                     AdaptiveColor::TRANSPARENT
                 }
