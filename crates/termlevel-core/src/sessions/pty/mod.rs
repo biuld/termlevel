@@ -1,6 +1,7 @@
 use super::*;
 
-const PTY_READ_BUFFER: usize = 32 * 1024;
+mod workers;
+use workers::{interruptible_reader, spawn_read_thread, spawn_wait_thread, spawn_write_thread};
 
 fn env_nonempty(key: &str) -> Option<String> {
     std::env::var(key)
@@ -116,6 +117,9 @@ impl Session {
             bells: AtomicU64::new(0),
             input_epoch: AtomicU64::new(0),
             check_images: AtomicBool::new(false),
+            last_graphics_gen: AtomicU64::new(0),
+            last_render_held: AtomicBool::new(false),
+            last_mouse_enabled: AtomicBool::new(false),
             notify: Arc::new(Notify::new()),
             events_tx,
             has_agent: AtomicBool::new(false),
@@ -149,7 +153,7 @@ impl Session {
         Ok(session)
     }
 
-    fn check_agent_foreground(&self, control: &Control) {
+    pub(super) fn check_agent_foreground(&self, control: &Control) {
         let mut status = self.status.lock().unwrap();
         if let Some(group) = status.agent.as_ref().and_then(|agent| agent.foreground)
             && control
@@ -187,8 +191,11 @@ impl Session {
         emulator.resize_cells(size, cw, lh);
         let events = emulator.backend_events();
         drop(emulator);
-        self.handle_events(events);
-        self.bump_revision();
+        if self.handle_events(events) {
+            self.bump_revision();
+        } else {
+            self.bump_screen();
+        }
     }
 
     pub fn fail(&self, error: String) {
@@ -287,187 +294,5 @@ impl Session {
             removed: true,
             info: None,
         });
-    }
-}
-
-#[cfg(unix)]
-type PtyReader = std::fs::File;
-#[cfg(not(unix))]
-type PtyReader = Box<dyn Read + Send>;
-
-fn spawn_read_thread(session: Arc<Session>, mut reader: PtyReader) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
-        let mut buffer = vec![0u8; PTY_READ_BUFFER];
-        while !session.closed.load(Ordering::Acquire) {
-            match reader.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(count) => session.output(&buffer[..count]),
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    session.flush_output(false);
-                    #[cfg(unix)]
-                    wait_for_output(&reader);
-                    #[cfg(not(unix))]
-                    thread::sleep(Duration::from_millis(4));
-                }
-                Err(e) if cfg!(unix) && e.raw_os_error() == Some(libc::EIO) => break,
-                Err(e) => {
-                    session.fail(format!("Reading terminal: {e}"));
-                    break;
-                }
-            }
-        }
-        if !session.closed.load(Ordering::Acquire) {
-            session.flush_output(true);
-        }
-    })
-}
-
-fn spawn_write_thread(
-    session: Arc<Session>,
-    mut writer: Box<dyn Write + Send>,
-) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
-        while !session.closed.load(Ordering::Acquire) {
-            let Some(batch) = session.input.next() else {
-                break;
-            };
-            let mut remaining = batch.bytes.as_slice();
-            while !remaining.is_empty() && !session.closed.load(Ordering::Acquire) {
-                match writer.write(remaining) {
-                    Ok(0) => {
-                        session.fail("Terminal input closed".into());
-                        return;
-                    }
-                    Ok(count) => remaining = &remaining[count..],
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(1));
-                    }
-                    Err(e) => {
-                        session.fail(format!("Writing terminal: {e}"));
-                        return;
-                    }
-                }
-            }
-            if remaining.is_empty() && session.input.delivered(&batch) {
-                session.bump_revision();
-            }
-        }
-    })
-}
-
-fn spawn_wait_thread(session: Arc<Session>) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
-        let mut closing_since = None;
-        loop {
-            let mut control = session.control.lock().unwrap();
-            match control.child.try_wait() {
-                Ok(Some(exit_status)) => {
-                    let mut programs = session.status.lock().unwrap();
-                    programs
-                        .records
-                        .retain(|_, record| result_state(record.state));
-                    programs.agent = None;
-                    session.has_agent.store(false, Ordering::Release);
-                    let mut info = session.info.lock().unwrap();
-                    info.exit_code = Some(exit_status.exit_code());
-                    status::clear_transient(&mut info);
-                    info.activity = aggregate(&programs.records);
-                    let exit_notice = if !session.closed.load(Ordering::Acquire) {
-                        info.state = "exited".into();
-                        (exit_status.exit_code() != 0)
-                            .then(|| (info.id.clone(), info.title.clone(), exit_status.exit_code()))
-                    } else {
-                        None
-                    };
-                    drop(info);
-                    drop(programs);
-                    drop(control);
-                    if let Some((id, source_title, code)) = exit_notice {
-                        session.notifications.record(
-                            "app",
-                            "warning",
-                            Some(&id),
-                            "Terminal exited",
-                            &format!("Process exited with code {code}."),
-                            &source_title,
-                        );
-                    }
-                    session.input.close();
-                    session.bump_revision();
-                    break;
-                }
-                Ok(None) => {
-                    if session.has_agent.load(Ordering::Acquire) {
-                        session.check_agent_foreground(&control);
-                    }
-                }
-                Err(e) => {
-                    drop(control);
-                    session.fail(format!("Waiting for shell: {e}"));
-                    break;
-                }
-            }
-            let closing = session.closed.load(Ordering::Acquire);
-            if closing {
-                let since = closing_since.get_or_insert_with(Instant::now);
-                if since.elapsed() >= Duration::from_millis(50) {
-                    #[cfg(unix)]
-                    if let Some(pid) = control.child.process_id() {
-                        unsafe {
-                            libc::killpg(pid as libc::pid_t, libc::SIGKILL);
-                        }
-                    }
-                    let _ = control.child.kill();
-                }
-            }
-            drop(control);
-            let wait = if closing || session.has_agent.load(Ordering::Acquire) {
-                Duration::from_millis(10)
-            } else {
-                Duration::from_millis(25)
-            };
-            let (lock, cvar) = &session.close_wake;
-            let guard = lock.lock().unwrap();
-            if !*guard {
-                let _ = cvar.wait_timeout(guard, wait).unwrap();
-            } else if closing {
-                drop(guard);
-                thread::sleep(wait);
-            }
-        }
-    })
-}
-
-#[cfg(unix)]
-fn wait_for_output(reader: &std::fs::File) {
-    use std::os::fd::AsRawFd;
-    let mut descriptor = libc::pollfd {
-        fd: reader.as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    unsafe {
-        libc::poll(&mut descriptor, 1, 4);
-    }
-}
-
-#[cfg(unix)]
-fn interruptible_reader(master: &dyn MasterPty) -> Result<std::fs::File, String> {
-    use std::os::fd::FromRawFd;
-    let fd = master
-        .as_raw_fd()
-        .ok_or("PTY has no native file descriptor")?;
-    unsafe {
-        let flags = libc::fcntl(fd, libc::F_GETFL);
-        if flags < 0 || libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) < 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        let copy = libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0);
-        if copy < 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        Ok(std::fs::File::from_raw_fd(copy))
     }
 }

@@ -170,7 +170,7 @@ pub(crate) async fn probe_remote(
 
 /// Graceful fallback for older `termleveld` daemons without `ProbeLinkPaths`.
 async fn probe_legacy_stat_absolute(
-    channel: tonic::transport::Channel,
+    channel: crate::core_client::RpcChannel,
     cwd: &str,
     candidates: &[String],
 ) -> Option<Option<ProbedPath>> {

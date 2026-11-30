@@ -5,10 +5,9 @@
 //! daemon and stores the active value so any host that connects or reconnects
 //! later receives the exact same policy automatically.
 
-use crate::core_client::{connected_clients, transport};
+use crate::core_client::{RpcChannel, connected_clients, transport};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use termlevel_protocol::pb::{ClipboardPolicy, ScrollbackValue};
-use tonic::transport::Channel;
 
 static CLIPBOARD_READ: AtomicBool = AtomicBool::new(false);
 static SCROLLBACK_SET: AtomicBool = AtomicBool::new(false);
@@ -48,7 +47,7 @@ pub(crate) fn configured_scrollback() -> Option<u64> {
 
 /// Applies all active global policies to a newly established or reconnected
 /// daemon channel so late-connecting remote hosts never drift from UI settings.
-pub(crate) async fn apply_to_channel(channel: Channel) {
+pub(crate) async fn apply_to_channel(channel: RpcChannel) {
     let allow_read = clipboard_read_allowed();
     let _ = transport::daemon_client(channel.clone())
         .set_clipboard_read(ClipboardPolicy { allow_read })

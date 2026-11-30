@@ -5,7 +5,10 @@
 //! `termleveld` to drop the underlying OS watcher immediately.
 
 use super::{BidiResource, BidiWatchRegistry, SetBuffer, WatchQueue, lock};
-use crate::{core_client::transport::files_client, files::WatchNote};
+use crate::{
+    core_client::{RpcChannel, transport::files_client},
+    files::WatchNote,
+};
 use std::{
     collections::HashMap,
     future::Future,
@@ -21,7 +24,6 @@ use tokio::{
     task::JoinHandle,
 };
 use tokio_stream::{StreamExt, wrappers::UnboundedReceiverStream};
-use tonic::transport::Channel;
 
 struct DirWatchResource;
 
@@ -42,7 +44,7 @@ impl BidiResource for DirWatchResource {
     }
 
     fn open_stream(
-        channel: Channel,
+        channel: RpcChannel,
         cmd_rx: mpsc::UnboundedReceiver<Self::Command>,
         pending_acks: Arc<Mutex<HashMap<u64, oneshot::Sender<Self::Ack>>>>,
         queue: Arc<WatchQueue<Self::Buffer>>,
@@ -100,7 +102,7 @@ impl BidiResource for FileWatchResource {
     }
 
     fn open_stream(
-        channel: Channel,
+        channel: RpcChannel,
         cmd_rx: mpsc::UnboundedReceiver<Self::Command>,
         pending_acks: Arc<Mutex<HashMap<u64, oneshot::Sender<Self::Ack>>>>,
         queue: Arc<WatchQueue<Self::Buffer>>,

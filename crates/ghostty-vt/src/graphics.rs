@@ -193,8 +193,27 @@ unsafe fn kitty_graphics(
     Ok(Some(graphics))
 }
 
+pub(crate) unsafe fn graphics_generation(terminal: sys::GhosttyTerminal) -> Result<u64> {
+    let Some(graphics) = unsafe { kitty_graphics(terminal) }? else {
+        return Ok(0);
+    };
+    let mut generation: u64 = 0;
+    let code = unsafe {
+        sys::ghostty_kitty_graphics_get(
+            graphics,
+            sys::GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION,
+            (&mut generation as *mut u64).cast(),
+        )
+    };
+    if code == sys::GHOSTTY_UNSUPPORTED || code == sys::GHOSTTY_NO_VALUE {
+        return Ok(0);
+    }
+    check(code)?;
+    Ok(generation)
+}
+
 pub(crate) unsafe fn has_graphics(terminal: sys::GhosttyTerminal) -> Result<bool> {
-    Ok(unsafe { kitty_graphics(terminal) }?.is_some())
+    Ok(unsafe { graphics_generation(terminal) }? != 0)
 }
 
 pub(crate) unsafe fn read_images(
@@ -317,6 +336,12 @@ pub(crate) unsafe fn read_images(
 }
 
 impl super::Terminal {
+    /// Monotonic Kitty graphics storage generation (`0` when no images have been sent).
+    pub fn graphics_generation(&self) -> u64 {
+        // SAFETY: serialized access to live terminal.
+        unsafe { graphics_generation(self.handle.0) }.unwrap_or(0)
+    }
+
     /// Whether this terminal currently has any Kitty graphics storage active.
     pub fn has_graphics(&self) -> bool {
         // SAFETY: serialized access to live terminal.

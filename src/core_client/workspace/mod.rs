@@ -9,16 +9,15 @@ pub(crate) mod git_ops;
 pub(crate) mod preview_cache;
 pub(crate) mod search;
 
-use super::host_client;
+use super::{RpcChannel, host_client};
 use std::future::Future;
-use tonic::transport::Channel;
 
 /// Run an async gRPC future on the target host's `CoreClient` without blocking
 /// the NSH engine thread.
 pub(super) async fn run_async_on<T, F, Fut>(host_id: Option<String>, f: F) -> Result<T, String>
 where
     T: Send + 'static,
-    F: FnOnce(Channel, Option<String>) -> Fut + Send + 'static,
+    F: FnOnce(RpcChannel, Option<String>) -> Fut + Send + 'static,
     Fut: Future<Output = Result<T, String>> + Send + 'static,
 {
     let cli = host_client(host_id.as_deref())?;

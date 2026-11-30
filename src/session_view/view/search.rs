@@ -1,7 +1,7 @@
 use super::*;
 
 struct Scan {
-    revision: u64,
+    version: (u64, u64),
     next: usize,
     hits: Vec<SearchHit>,
 }
@@ -131,7 +131,10 @@ impl Search {
         if Instant::now() < due || self.session.render_held() {
             return;
         }
-        let revision = self.session.revision.load(Ordering::Acquire);
+        let version = (
+            self.session.revision.load(Ordering::Acquire),
+            self.surface.snap().get_untracked().frame_id,
+        );
         let query = self.query.borrow().clone();
         if query.is_ascii() {
             match self.session.search_ascii_step(&query) {
@@ -145,11 +148,11 @@ impl Search {
         }
         let mut pending = self.scan.borrow_mut();
         let scan = pending.get_or_insert_with(|| Scan {
-            revision,
+            version,
             next: 0,
             hits: Vec::new(),
         });
-        if scan.revision != revision {
+        if scan.version != version {
             pending.take();
             self.deadline
                 .set(Some(Instant::now() + Duration::from_millis(150)));
@@ -159,9 +162,11 @@ impl Search {
             Ok((batch_hits, next_row, total_rows)) => {
                 scan.hits.extend(batch_hits);
                 scan.next = next_row;
-                if next_row >= total_rows
-                    && self.session.revision.load(Ordering::Acquire) == revision
-                {
+                let latest = (
+                    self.session.revision.load(Ordering::Acquire),
+                    self.surface.snap().get_untracked().frame_id,
+                );
+                if next_row >= total_rows && latest == version {
                     let hits = std::mem::take(&mut scan.hits);
                     pending.take();
                     drop(pending);

@@ -138,7 +138,7 @@ impl CoreClient {
                     let (ch, stdin) = transport::connect()
                         .await
                         .map_err(|e| SshFailure::new("connection_failed", e.clone(), Some(e)))?;
-                    (ch, stdin, None, None)
+                    (transport::RpcChannel::local(ch), stdin, None, None)
                 }
                 _ => {
                     let stage_for_prompt = stage_slot.clone();
@@ -155,7 +155,7 @@ impl CoreClient {
                         interactive.then_some(on_prompt),
                     )
                     .await?;
-                    (ch, None, Some(guard), askpass)
+                    (transport::RpcChannel::remote(ch), None, Some(guard), askpass)
                 }
             };
 
@@ -207,7 +207,7 @@ impl CoreClient {
                 let (fresh_ch, fresh_stdin) = transport::connect()
                     .await
                     .map_err(|e| SshFailure::new("connection_failed", e.clone(), Some(e)))?;
-                channel = fresh_ch;
+                channel = transport::RpcChannel::local(fresh_ch);
                 isolated_stdin = fresh_stdin;
                 let mut fresh_daemon = transport::daemon_client(channel.clone());
                 status = fresh_daemon

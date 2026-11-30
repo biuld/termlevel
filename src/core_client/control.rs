@@ -1,6 +1,6 @@
 //! Push-updated client caches and per-connection ordered async control queue.
 
-use super::{qualify_session_id, transport, watch::daemon as sync_watch};
+use super::{RpcChannel, qualify_session_id, transport, watch::daemon as sync_watch};
 use crate::{notifications::Notice, sessions::DaemonGroupInfo};
 use std::sync::{
     Mutex,
@@ -14,7 +14,6 @@ use tokio::{
     sync::{mpsc, oneshot},
     task::JoinHandle,
 };
-use tonic::transport::Channel;
 
 pub(crate) struct NotificationCache {
     pub(super) revision: AtomicU64,
@@ -132,7 +131,7 @@ pub(crate) enum ControlCommand {
 }
 
 pub(super) fn spawn_control_worker(
-    channel: Channel,
+    channel: RpcChannel,
     mut rx: mpsc::UnboundedReceiver<ControlCommand>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {

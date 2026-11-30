@@ -1,7 +1,7 @@
 //! Generic registry for host-scoped bidirectional command/event gRPC Watch streams.
 
 use super::{WatchBuffer, WatchQueue, lock};
-use crate::core_client::host_client;
+use crate::core_client::{RpcChannel, host_client};
 use std::{
     collections::HashMap,
     future::Future,
@@ -15,7 +15,6 @@ use tokio::{
     sync::{mpsc, oneshot},
     task::JoinHandle,
 };
-use tonic::transport::Channel;
 
 /// Resource definition for a host-scoped bidirectional command/event Watch stream.
 pub(crate) trait BidiResource: Send + Sync + 'static {
@@ -29,7 +28,7 @@ pub(crate) trait BidiResource: Send + Sync + 'static {
     fn build_command(request_id: u64, spec: Self::Spec) -> Self::Command;
 
     fn open_stream(
-        channel: Channel,
+        channel: RpcChannel,
         cmd_rx: mpsc::UnboundedReceiver<Self::Command>,
         pending_acks: Arc<Mutex<HashMap<u64, oneshot::Sender<Self::Ack>>>>,
         queue: Arc<WatchQueue<Self::Buffer>>,
@@ -153,7 +152,7 @@ impl<R: BidiResource> BidiWatchRegistry<R> {
 }
 
 async fn open_bidi_stream_and_send<R: BidiResource>(
-    ch: Channel,
+    ch: RpcChannel,
     slot: Arc<BidiSlot<R>>,
     spec: R::Spec,
 ) -> Result<R::Ack, String> {

@@ -114,6 +114,10 @@ fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
 
     // 2. Upsert daemon group metadata, open a remote session in it, and verify detach vs close.
     let cli = registry::host_client(Some(&host_id)).expect("host client");
+    assert!(
+        cli.live_channel().expect("remote channel").is_compressed(),
+        "remote proxy channels must keep Zstd compression enabled"
+    );
     let root_str = root.to_string_lossy().into_owned();
     cli.upsert_group(
         "remote-g1".into(),
@@ -300,6 +304,10 @@ fn remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect()
     assert_eq!(status.state, "connected");
 
     let cli = registry::host_client(Some(&host_id)).expect("host client");
+    assert!(
+        cli.live_channel().expect("remote channel").is_compressed(),
+        "remote proxy channels must keep Zstd compression enabled"
+    );
     let epoch_before = cli.connect_epoch();
     let opened = cli
         .open_session(

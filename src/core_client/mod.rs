@@ -37,7 +37,6 @@ use termlevel_protocol::{
     pb::{FetchImageRequest, InputCommand, SessionId},
 };
 use tokio::{runtime::Runtime, sync::mpsc, task::JoinHandle};
-use tonic::transport::Channel;
 
 pub(crate) use handle::SessionHandle;
 pub(crate) use registry::{
@@ -46,7 +45,8 @@ pub(crate) use registry::{
     split_session_id,
 };
 pub(crate) use transport::{
-    debug_session_client, group_client, session_client, terminal_search_client, viewport_client,
+    RpcChannel, debug_session_client, group_client, session_client, terminal_search_client,
+    viewport_client,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -66,7 +66,7 @@ pub(crate) struct DaemonMeta {
 }
 
 pub(super) struct Connection {
-    channel: Channel,
+    channel: RpcChannel,
     workspace_client_id: Option<String>,
     input_tx: mpsc::UnboundedSender<InputCommand>,
     pub(super) control_tx: mpsc::UnboundedSender<ControlCommand>,
@@ -270,13 +270,13 @@ impl CoreClient {
         let _ = self.connection();
     }
 
-    pub(crate) fn channel(&self) -> Result<Channel, String> {
+    pub(crate) fn channel(&self) -> Result<RpcChannel, String> {
         Ok(self.connection()?.channel.clone())
     }
 
     /// Returns a live channel without synchronously dialing disconnected remote
     /// SSH hosts on the UI thread; local hosts still auto-connect on demand.
-    pub(crate) fn live_channel(&self) -> Result<Channel, String> {
+    pub(crate) fn live_channel(&self) -> Result<RpcChannel, String> {
         if self.is_local() {
             return self.channel();
         }
@@ -289,16 +289,16 @@ impl CoreClient {
         Err("Remote host is disconnected.".into())
     }
 
-    pub(crate) fn workspace_channel(&self) -> Result<(Channel, Option<String>), String> {
+    pub(crate) fn workspace_channel(&self) -> Result<(RpcChannel, Option<String>), String> {
         let conn = self.connection()?;
         Ok((conn.channel.clone(), conn.workspace_client_id.clone()))
     }
 
-    /// Returns a live `(Channel, workspace_client_id)` without blocking the caller
+    /// Returns a live `(RpcChannel, workspace_client_id)` without blocking the caller
     /// executor if initial daemon connection/spawn is needed.
     pub(crate) async fn workspace_channel_async(
         self: &Arc<Self>,
-    ) -> Result<(Channel, Option<String>), String> {
+    ) -> Result<(RpcChannel, Option<String>), String> {
         {
             let slot = self.conn.lock().unwrap();
             if let Some(existing) = slot.as_ref()
@@ -336,7 +336,7 @@ impl CoreClient {
 
     pub(crate) async fn resolve_image_async(
         &self,
-        channel: Channel,
+        channel: RpcChannel,
         session_id: String,
         key: ImageKey,
     ) -> Option<Arc<Pixels>> {

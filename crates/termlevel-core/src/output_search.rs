@@ -152,7 +152,7 @@ impl OutputSearcher {
         let emulator = session.emulator.lock().unwrap();
         emulator.queue_output_reveal(key, session.input_epoch.load(Ordering::Acquire))?;
         drop(emulator);
-        session.bump_revision();
+        session.bump_screen();
         Ok(())
     }
 }

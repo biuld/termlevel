@@ -217,6 +217,10 @@ impl GhosttyEmulator {
         }
     }
 
+    pub fn graphics_generation(&self) -> u64 {
+        self.state.borrow().terminal.graphics_generation()
+    }
+
     pub fn has_graphics(&self) -> bool {
         self.state.borrow().terminal.has_graphics()
     }

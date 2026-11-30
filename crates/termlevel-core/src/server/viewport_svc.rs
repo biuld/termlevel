@@ -135,14 +135,20 @@ impl ViewportService for ViewportSvc {
                                     }
                                 }
                                 Some(Payload::TickImagesMs(elapsed_ms)) => {
-                                    let changed = {
+                                    let (changed, cleared_check) = {
                                         let mut emu = session.emulator.lock().unwrap();
                                         let changed = emu.tick_images(elapsed_ms);
-                                        if !changed && emu.next_image_frame().is_none() {
-                                            session.check_images.store(false, Ordering::Release);
-                                        }
-                                        changed
+                                        let cleared = if !changed && emu.next_image_frame().is_none()
+                                        {
+                                            session.check_images.swap(false, Ordering::AcqRel)
+                                        } else {
+                                            false
+                                        };
+                                        (changed, cleared)
                                     };
+                                    if cleared_check {
+                                        session.bump_revision();
+                                    }
                                     if changed {
                                         dirty = true;
                                     }

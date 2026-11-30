@@ -5,30 +5,43 @@ use super::*;
 impl Session {
     pub(super) fn output(&self, bytes: &[u8]) {
         let effects = self.osc.lock().unwrap().observe(bytes);
-        self.handle_osc(effects);
-        let events = {
+        let osc_changed = self.handle_osc(effects);
+        let (events, flags_changed) = {
             let mut emulator = self.emulator.lock().unwrap();
             emulator.feed(bytes);
-            if emulator.has_graphics() {
-                self.check_images.store(true, Ordering::Release);
-            }
+            let graphics_gen = emulator.graphics_generation();
+            let images_changed = graphics_gen != 0
+                && self.last_graphics_gen.swap(graphics_gen, Ordering::AcqRel) != graphics_gen
+                && !self.check_images.swap(true, Ordering::AcqRel);
             emulator.flush_sync(Instant::now(), false);
-            emulator.backend_events()
+            let mode_changed =
+                self.update_mode_flags(emulator.render_held(), emulator.mouse_enabled());
+            (emulator.backend_events(), images_changed || mode_changed)
         };
-        self.handle_events(events);
-        self.bump_revision();
+        let events_changed = self.handle_events(events);
+        if osc_changed || events_changed || flags_changed {
+            self.bump_revision();
+        } else {
+            self.bump_screen();
+        }
     }
 
     pub(super) fn flush_output(&self, force: bool) {
-        let events = {
+        let (events, flags_changed) = {
             let mut emulator = self.emulator.lock().unwrap();
             if !emulator.flush_sync(Instant::now(), force) {
                 return;
             }
-            emulator.backend_events()
+            let mode_changed =
+                self.update_mode_flags(emulator.render_held(), emulator.mouse_enabled());
+            (emulator.backend_events(), mode_changed)
         };
-        self.handle_events(events);
-        self.bump_revision();
+        let events_changed = self.handle_events(events);
+        if events_changed || flags_changed {
+            self.bump_revision();
+        } else {
+            self.bump_screen();
+        }
     }
 
     pub fn set_scrollback(&self, lines: usize) {
@@ -37,11 +50,15 @@ impl Session {
             emulator.set_scrollback(lines);
             emulator.backend_events()
         };
-        self.handle_events(events);
-        self.bump_revision();
+        if self.handle_events(events) {
+            self.bump_revision();
+        } else {
+            self.bump_screen();
+        }
     }
 
-    fn handle_osc(&self, effects: Vec<super::osc::Effect>) {
+    fn handle_osc(&self, effects: Vec<super::osc::Effect>) -> bool {
+        let mut metadata_changed = false;
         for effect in effects {
             match effect {
                 super::osc::Effect::Notification {
@@ -78,8 +95,14 @@ impl Session {
                         ),
                     }
                 }
-                super::osc::Effect::Title(title) => self.info.lock().unwrap().title = title,
-                super::osc::Effect::Comment(comment) => self.info.lock().unwrap().comment = comment,
+                super::osc::Effect::Title(title) => {
+                    self.info.lock().unwrap().title = title;
+                    metadata_changed = true;
+                }
+                super::osc::Effect::Comment(comment) => {
+                    self.info.lock().unwrap().comment = comment;
+                    metadata_changed = true;
+                }
                 super::osc::Effect::DndAccept(mimes) => {
                     let mut dnd = self.dnd.lock().unwrap();
                     dnd.enabled = true;
@@ -116,12 +139,15 @@ impl Session {
                             info.user_vars.remove(0);
                         }
                     }
+                    metadata_changed = true;
                 }
                 super::osc::Effect::Context(context) => {
                     self.info.lock().unwrap().context = context.map(|context| *context);
+                    metadata_changed = true;
                 }
                 super::osc::Effect::IconName(name) => {
                     self.info.lock().unwrap().icon_name = name;
+                    metadata_changed = true;
                 }
                 super::osc::Effect::Close { external_id } => {
                     let id = self.info.lock().unwrap().id.clone();
@@ -130,21 +156,37 @@ impl Session {
                 super::osc::Effect::Reply(bytes) => self.input(&bytes),
             }
         }
+        metadata_changed
     }
 
-    pub(super) fn handle_events(&self, events: Vec<BackendEvent>) {
+    pub(super) fn handle_events(&self, events: Vec<BackendEvent>) -> bool {
+        let mut metadata_changed = false;
         for event in events {
             match event {
-                BackendEvent::Title(title) => self.info.lock().unwrap().title = title,
+                BackendEvent::Title(title) => {
+                    self.info.lock().unwrap().title = title;
+                    metadata_changed = true;
+                }
                 BackendEvent::Reply(bytes) => self.input(&bytes),
-                BackendEvent::Progress(report) => self.apply_progress(report),
-                BackendEvent::ProgramStatus(report) => self.apply_program_status(report),
-                BackendEvent::SemanticPrompt(report) => self.apply_semantic_prompt(report),
+                BackendEvent::Progress(report) => {
+                    self.apply_progress(report);
+                    metadata_changed = true;
+                }
+                BackendEvent::ProgramStatus(report) => {
+                    self.apply_program_status(report);
+                    metadata_changed = true;
+                }
+                BackendEvent::SemanticPrompt(report) => {
+                    self.apply_semantic_prompt(report);
+                    metadata_changed = true;
+                }
                 BackendEvent::WorkingDirectoryChanged(raw) => {
                     self.info.lock().unwrap().current_cwd = decode_pwd(&raw);
+                    metadata_changed = true;
                 }
                 BackendEvent::MouseShape(shape) => {
                     self.info.lock().unwrap().mouse_shape = shape.name().into();
+                    metadata_changed = true;
                 }
                 BackendEvent::Reset => {
                     let mut status_state = self.status.lock().unwrap();
@@ -161,6 +203,7 @@ impl Session {
                     info.last_command = None;
                     info.last_exit_code = None;
                     status::clear_transient(&mut info);
+                    metadata_changed = true;
                 }
                 BackendEvent::Bell => {
                     self.bells.fetch_add(1, Ordering::Release);
@@ -176,6 +219,7 @@ impl Session {
                         "This terminal rang the bell.",
                         &source_title,
                     );
+                    metadata_changed = true;
                 }
                 BackendEvent::Notification { title, body } => {
                     let (id, source_title) = {
@@ -196,9 +240,13 @@ impl Session {
                         &source_title,
                     );
                 }
-                BackendEvent::Error(error) => self.fail(format!("Ghostty: {error}")),
+                BackendEvent::Error(error) => {
+                    self.fail(format!("Ghostty: {error}"));
+                    metadata_changed = true;
+                }
             }
         }
+        metadata_changed
     }
 
     pub fn drag_drop(&self, uris: &[String]) -> bool {

@@ -67,6 +67,9 @@ pub struct Session {
     pub bells: AtomicU64,
     pub input_epoch: AtomicU64,
     pub check_images: AtomicBool,
+    last_graphics_gen: AtomicU64,
+    last_render_held: AtomicBool,
+    last_mouse_enabled: AtomicBool,
     pub notify: Arc<Notify>,
     events_tx: broadcast::Sender<SessionEvent>,
     has_agent: AtomicBool,
@@ -90,6 +93,23 @@ impl Session {
         self.closed.load(Ordering::Acquire)
     }
 
+    /// Increment revision and wake `WatchViewport` streams without broadcasting
+    /// a `SessionEvent` metadata update when only terminal cell content changed.
+    pub fn bump_screen(&self) {
+        if self.is_closed() {
+            return;
+        }
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        self.notify.notify_waiters();
+    }
+
+    pub(super) fn update_mode_flags(&self, render_held: bool, mouse_enabled: bool) -> bool {
+        let held_changed = self.last_render_held.swap(render_held, Ordering::AcqRel) != render_held;
+        let mouse_changed =
+            self.last_mouse_enabled.swap(mouse_enabled, Ordering::AcqRel) != mouse_enabled;
+        held_changed || mouse_changed
+    }
+
     /// Increment revision, wake all `WatchViewport` streams, and broadcast metadata event.
     pub fn bump_revision(&self) {
         if self.is_closed() {
@@ -101,6 +121,9 @@ impl Session {
             let emu = self.emulator.lock().unwrap();
             (emu.render_held(), emu.mouse_enabled())
         };
+        self.last_render_held.store(render_held, Ordering::Release);
+        self.last_mouse_enabled
+            .store(mouse_enabled, Ordering::Release);
         let info = self.info();
         let _ = self.events_tx.send(SessionEvent {
             session_id: info.id.clone(),
@@ -123,7 +146,46 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use super::pty::utf8_locale_env;
+    use super::{
+        ClipboardRouter, NotificationStore, Session, pty::utf8_locale_env,
+    };
+    use portable_pty::CommandBuilder;
+    use std::sync::{Arc, atomic::Ordering};
+    use tokio::sync::broadcast;
+
+    #[test]
+    fn plain_output_advances_revision_without_broadcasting_session_event() {
+        let (tx, mut rx) = broadcast::channel(32);
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", "sleep 5"]);
+        let session = Session::start(
+            "test-screen".into(),
+            "/tmp".into(),
+            cmd,
+            (None, None),
+            100,
+            None,
+            Arc::new(NotificationStore::default()),
+            Arc::new(ClipboardRouter::default()),
+            tx,
+        )
+        .expect("start session");
+        while rx.try_recv().is_ok() {}
+        let rev_before = session.revision.load(Ordering::Acquire);
+        session.output(b"plain text output\r\n");
+        assert!(session.revision.load(Ordering::Acquire) > rev_before);
+        assert_eq!(
+            rx.try_recv().ok(),
+            None,
+            "plain cell output must not broadcast SessionEvent"
+        );
+        session.output(b"\x1b]0;Updated Title\x07");
+        let event = rx
+            .try_recv()
+            .expect("OSC title change must broadcast SessionEvent");
+        assert_eq!(event.info.unwrap().title, "Updated Title");
+        session.close();
+    }
 
     #[test]
     fn utf8_locale_normalizes_bare_macos_lc_ctype_and_preserves_full_locales() {

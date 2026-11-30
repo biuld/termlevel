@@ -4,7 +4,7 @@
 
 use super::{SessionHandle, convert_hits};
 use crate::{
-    core_client::{CoreClient, convert, viewport_client},
+    core_client::{CoreClient, RpcChannel, convert, viewport_client},
     terminal::{FrameMeta, SearchHit, WindowSnap},
 };
 use std::{
@@ -27,7 +27,6 @@ use tokio::{
     task::JoinHandle,
 };
 use tokio_stream::{StreamExt, wrappers::UnboundedReceiverStream};
-use tonic::transport::Channel;
 
 pub(crate) struct ViewportFrame {
     pub(crate) seq: u64,
@@ -230,7 +229,7 @@ impl SessionHandle {
 
 async fn run_viewport_loop(
     session: Arc<SessionHandle>,
-    channel: Channel,
+    channel: RpcChannel,
     cmd_rx: mpsc::UnboundedReceiver<ViewportCommand>,
     ack_tx: mpsc::UnboundedSender<ViewportCommand>,
     shared: Arc<SharedState>,
@@ -310,7 +309,7 @@ struct DecodedFrame {
 
 async fn decode_frame(
     client: &CoreClient,
-    channel: &Channel,
+    channel: &RpcChannel,
     session_id: &str,
     local_rows: &mut Vec<Vec<ProtoGridRun>>,
     update: ViewportUpdate,

@@ -148,7 +148,7 @@ impl SessionService for SessionSvc {
                             sel.word,
                         );
                         drop(emu);
-                        session.bump_revision();
+                        session.bump_screen();
                     }
                 }
                 Some(Payload::SelectionExtend(sel)) => {
@@ -159,7 +159,7 @@ impl SessionService for SessionSvc {
                             sel.rectangle,
                         );
                         drop(emu);
-                        session.bump_revision();
+                        session.bump_screen();
                     }
                 }
                 Some(Payload::SelectionAll(_)) => {
@@ -167,7 +167,7 @@ impl SessionService for SessionSvc {
                     if !emu.render_held() {
                         emu.select_all();
                         drop(emu);
-                        session.bump_revision();
+                        session.bump_screen();
                     }
                 }
                 Some(Payload::SelectionClear(_)) => {
@@ -175,7 +175,7 @@ impl SessionService for SessionSvc {
                     if !emu.render_held() {
                         emu.clear_selection();
                         drop(emu);
-                        session.bump_revision();
+                        session.bump_screen();
                     }
                 }
                 None => {}

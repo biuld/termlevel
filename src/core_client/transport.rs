@@ -46,106 +46,131 @@ use tower::service_fn;
 
 const DAEMON_CHILD_GUARD_ENV: &str = "TERMLEVEL_DAEMON_CHILD";
 
-pub(crate) fn daemon_client(channel: Channel) -> DaemonServiceClient<Channel> {
-    DaemonServiceClient::new(channel)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+/// Transport channel tagged with whether gRPC payload compression (Zstd) is
+/// enabled. Local Unix sockets stay uncompressed to avoid CPU/buffer overhead;
+/// remote SSH / command stdio tunnels keep Zstd enabled for bandwidth savings.
+#[derive(Clone)]
+pub(crate) struct RpcChannel {
+    channel: Channel,
+    compressed: bool,
 }
 
-pub(crate) fn session_client(channel: Channel) -> SessionServiceClient<Channel> {
-    SessionServiceClient::new(channel)
+impl RpcChannel {
+    pub(crate) fn local(channel: Channel) -> Self {
+        Self {
+            channel,
+            compressed: false,
+        }
+    }
+
+    pub(crate) fn remote(channel: Channel) -> Self {
+        Self {
+            channel,
+            compressed: true,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_compressed(&self) -> bool {
+        self.compressed
+    }
+}
+
+macro_rules! maybe_compress {
+    ($client:expr, $compressed:expr) => {{
+        let c = $client;
+        if $compressed {
+            c.accept_compressed(CompressionEncoding::Zstd)
+                .send_compressed(CompressionEncoding::Zstd)
+        } else {
+            c
+        }
+    }};
+}
+
+pub(crate) fn daemon_client(ch: RpcChannel) -> DaemonServiceClient<Channel> {
+    maybe_compress!(DaemonServiceClient::new(ch.channel), ch.compressed)
+}
+
+pub(crate) fn session_client(ch: RpcChannel) -> SessionServiceClient<Channel> {
+    let c = SessionServiceClient::new(ch.channel)
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES);
+    maybe_compress!(c, ch.compressed)
 }
 
-pub(crate) fn group_client(channel: Channel) -> GroupServiceClient<Channel> {
-    GroupServiceClient::new(channel)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+pub(crate) fn group_client(ch: RpcChannel) -> GroupServiceClient<Channel> {
+    maybe_compress!(GroupServiceClient::new(ch.channel), ch.compressed)
 }
 
-pub(crate) fn terminal_search_client(channel: Channel) -> TerminalSearchServiceClient<Channel> {
-    TerminalSearchServiceClient::new(channel)
+pub(crate) fn terminal_search_client(ch: RpcChannel) -> TerminalSearchServiceClient<Channel> {
+    let c = TerminalSearchServiceClient::new(ch.channel)
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES);
+    maybe_compress!(c, ch.compressed)
 }
 
-pub(crate) fn debug_session_client(channel: Channel) -> DebugSessionServiceClient<Channel> {
-    DebugSessionServiceClient::new(channel)
+pub(crate) fn debug_session_client(ch: RpcChannel) -> DebugSessionServiceClient<Channel> {
+    let c = DebugSessionServiceClient::new(ch.channel)
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES);
+    maybe_compress!(c, ch.compressed)
 }
 
-pub(crate) fn viewport_client(channel: Channel) -> ViewportServiceClient<Channel> {
-    ViewportServiceClient::new(channel)
+pub(crate) fn viewport_client(ch: RpcChannel) -> ViewportServiceClient<Channel> {
+    let c = ViewportServiceClient::new(ch.channel)
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES);
+    maybe_compress!(c, ch.compressed)
 }
 
-pub(super) fn notification_client(channel: Channel) -> NotificationServiceClient<Channel> {
-    NotificationServiceClient::new(channel)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+pub(super) fn notification_client(ch: RpcChannel) -> NotificationServiceClient<Channel> {
+    maybe_compress!(NotificationServiceClient::new(ch.channel), ch.compressed)
 }
 
-pub(super) fn bridge_client(channel: Channel) -> HostBridgeServiceClient<Channel> {
-    HostBridgeServiceClient::new(channel)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+pub(super) fn bridge_client(ch: RpcChannel) -> HostBridgeServiceClient<Channel> {
+    maybe_compress!(HostBridgeServiceClient::new(ch.channel), ch.compressed)
 }
 
 pub(super) fn workspace_lifecycle_client(
-    channel: Channel,
+    ch: RpcChannel,
 ) -> WorkspaceLifecycleServiceClient<Channel> {
-    WorkspaceLifecycleServiceClient::new(channel)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+    maybe_compress!(
+        WorkspaceLifecycleServiceClient::new(ch.channel),
+        ch.compressed
+    )
 }
 
-pub(crate) fn files_client(channel: Channel) -> FilesServiceClient<Channel> {
-    FilesServiceClient::new(channel)
+pub(crate) fn files_client(ch: RpcChannel) -> FilesServiceClient<Channel> {
+    let c = FilesServiceClient::new(ch.channel)
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES);
+    maybe_compress!(c, ch.compressed)
 }
 
-pub(super) fn git_client(channel: Channel) -> GitServiceClient<Channel> {
-    GitServiceClient::new(channel)
+pub(super) fn git_client(ch: RpcChannel) -> GitServiceClient<Channel> {
+    let c = GitServiceClient::new(ch.channel)
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES);
+    maybe_compress!(c, ch.compressed)
 }
 
-pub(super) fn git_ops_client(channel: Channel) -> GitOpsServiceClient<Channel> {
-    GitOpsServiceClient::new(channel)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+pub(super) fn git_ops_client(ch: RpcChannel) -> GitOpsServiceClient<Channel> {
+    maybe_compress!(GitOpsServiceClient::new(ch.channel), ch.compressed)
 }
 
-pub(super) fn git_discovery_client(channel: Channel) -> GitDiscoveryServiceClient<Channel> {
-    GitDiscoveryServiceClient::new(channel)
+pub(super) fn git_discovery_client(ch: RpcChannel) -> GitDiscoveryServiceClient<Channel> {
+    let c = GitDiscoveryServiceClient::new(ch.channel)
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES);
+    maybe_compress!(c, ch.compressed)
 }
 
-pub(super) fn file_search_client(channel: Channel) -> FileSearchServiceClient<Channel> {
-    FileSearchServiceClient::new(channel)
+pub(super) fn file_search_client(ch: RpcChannel) -> FileSearchServiceClient<Channel> {
+    let c = FileSearchServiceClient::new(ch.channel)
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
-        .accept_compressed(CompressionEncoding::Zstd)
-        .send_compressed(CompressionEncoding::Zstd)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES);
+    maybe_compress!(c, ch.compressed)
 }
 
 pub(super) fn use_isolated_test_daemon() -> bool {

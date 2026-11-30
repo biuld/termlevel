@@ -1,7 +1,7 @@
 //! Long-lived gRPC stream tasks owned by each `CoreClient` connection.
 
 use super::{
-    LiveSessionState, SessionHandle,
+    LiveSessionState, RpcChannel, SessionHandle,
     control::{GroupCache, NotificationCache},
     qualify_session_id, session_client, transport,
     watch::daemon as sync_watch,
@@ -19,7 +19,6 @@ use termlevel_protocol::pb::{
 };
 use tokio::{sync::mpsc, task::JoinHandle};
 use tokio_stream::{StreamExt, wrappers::UnboundedReceiverStream};
-use tonic::transport::Channel;
 
 fn mark_connection_closed(host_id: &str, closed: &AtomicBool) {
     if !closed.swap(true, Ordering::AcqRel) {
@@ -30,7 +29,7 @@ fn mark_connection_closed(host_id: &str, closed: &AtomicBool) {
 
 pub(super) async fn attach_workspace_lifecycle(
     host_id: String,
-    channel: Channel,
+    channel: RpcChannel,
     closed: Arc<AtomicBool>,
 ) -> (Option<String>, Option<JoinHandle<()>>) {
     let Ok(resp) = transport::workspace_lifecycle_client(channel)
@@ -53,7 +52,7 @@ pub(super) async fn attach_workspace_lifecycle(
 
 pub(super) fn spawn_input_stream(
     host_id: String,
-    channel: Channel,
+    channel: RpcChannel,
     input_rx: mpsc::UnboundedReceiver<InputCommand>,
     closed: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
@@ -66,7 +65,7 @@ pub(super) fn spawn_input_stream(
 
 pub(super) fn spawn_session_watcher(
     host_id: String,
-    channel: Channel,
+    channel: RpcChannel,
     handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
     live_sessions: Arc<Mutex<HashMap<String, LiveSessionState>>>,
     closed: Arc<AtomicBool>,
@@ -148,7 +147,7 @@ pub(super) fn spawn_session_watcher(
 
 pub(super) fn spawn_group_watcher(
     host_id: String,
-    channel: Channel,
+    channel: RpcChannel,
     groups: Arc<GroupCache>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
@@ -167,7 +166,7 @@ pub(super) fn spawn_group_watcher(
 
 pub(super) fn spawn_notification_watcher(
     host_id: String,
-    channel: Channel,
+    channel: RpcChannel,
     notices: Arc<NotificationCache>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
@@ -184,7 +183,7 @@ pub(super) fn spawn_notification_watcher(
     })
 }
 
-pub(super) fn spawn_host_bridge(channel: Channel) -> JoinHandle<()> {
+pub(super) fn spawn_host_bridge(channel: RpcChannel) -> JoinHandle<()> {
     tokio::spawn(async move {
         let (resp_tx, resp_rx) = mpsc::unbounded_channel::<HostResponse>();
         let Ok(resp) = transport::bridge_client(channel)

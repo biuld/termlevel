@@ -18,9 +18,11 @@ impl Session {
             let changed = emulator.set_colors(foreground.and_then(rgb), background.and_then(rgb));
             (changed, emulator.backend_events())
         };
-        self.handle_events(events);
-        if changed {
+        let events_changed = self.handle_events(events);
+        if events_changed {
             self.bump_revision();
+        } else if changed {
+            self.bump_screen();
         }
     }
 
