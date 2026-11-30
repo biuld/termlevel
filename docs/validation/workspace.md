@@ -562,3 +562,17 @@ Based on commits `baa1b6f`, `98e470e`, `375285d`, and `70c2590` on `master` (mac
 ### Native automation and manual GUI acceptance
 
 - Native macOS AppKit automation (`./scripts/test-native ...`), manual GUI acceptance of Search Everywhere fuzzy file-name opening and Files create/rename/delete dialogs, live Linux `inotify` exhaustion tests, Windows builds/execution, and multi-machine SSH acceptance remain unverified.
+
+## 2026-11-30 · GroupPathDialog active-host default test alignment
+
+Uncommitted fix on top of `64d4d53` (macOS arm64, NSH 0.7.2). Aligned step 3 of `tests/workspace/GroupPath.test.tsx` with commit `bb0516d` (where `GroupPathDialog` defaults to `selectedHostId`, which switches to `prod` after creating a remote group): step 3 now asserts the active-host default (`~/services` on `Prod Box`), switches back to `id:group-host-local`, and verifies local dotfile reveal and drill-in.
+
+### Commands and tests
+
+- `./scripts/nsh check`: passed.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/GroupPath.test.tsx`: **1/1 passed, 0 failed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **538/538 passed, 0 failed** (Rust workspace tests + full headless TSX suite).
+
+### Native automation and manual GUI acceptance
+
+- Native macOS AppKit automation and manual GUI acceptance were not run for this test-only alignment.

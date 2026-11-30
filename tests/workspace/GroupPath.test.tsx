@@ -129,9 +129,12 @@ test("GroupPathDialog unifies local and remote path input with live smart matchi
     await app.waitUntil(() => !app.shows("id:new-group-path"));
     expect(openCalls[1]).toEqual({ cwd: "~/services/billing-api", hostId: "prod" });
 
-    // 3. Auto dotfile reveal when typing leading `.` and drill-in via `>` button.
+    // 3. Reopening follows the active host (Prod Box); switching back to local reveals dotfiles on leading `.` and drills in via `>`.
     await app.press("id:new-group");
     await app.waitFor("id:new-group-path");
+    await app.waitFor("text:~/services");
+    await app.press("id:group-host-local");
+    await app.waitFor("text:~/Projects");
     await app.type("id:group-path-input", "~/.co");
     await app.waitFor("id:group-path-0 >> text:~/.config");
     await app.press("id:group-path-enter-0");
