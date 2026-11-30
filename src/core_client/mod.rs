@@ -33,6 +33,7 @@ use std::{
 use stdio::{HostTarget, ProxyGuard};
 use termlevel_protocol::{
     ImageKey,
+    cache::{ByteLruCache, DEFAULT_IMAGE_CACHE_BYTES, DEFAULT_IMAGE_CACHE_ENTRIES},
     input::Pixels,
     pb::{FetchImageRequest, InputCommand, SessionId},
 };
@@ -109,7 +110,7 @@ pub(crate) struct CoreClient {
     pub(super) last_failure: Mutex<Option<(Instant, SshFailure)>>,
     pub(super) handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
     pub(super) live_sessions: Arc<Mutex<HashMap<String, LiveSessionState>>>,
-    images: Arc<Mutex<HashMap<ImageKey, Arc<Pixels>>>>,
+    images: Arc<Mutex<ByteLruCache<ImageKey, Arc<Pixels>>>>,
     pub(super) notices: Arc<NotificationCache>,
     pub(super) groups: Arc<GroupCache>,
 }
@@ -141,7 +142,10 @@ impl CoreClient {
             last_failure: Mutex::new(None),
             handles: Arc::new(Mutex::new(HashMap::new())),
             live_sessions: Arc::new(Mutex::new(HashMap::new())),
-            images: Arc::new(Mutex::new(HashMap::new())),
+            images: Arc::new(Mutex::new(ByteLruCache::new(
+                DEFAULT_IMAGE_CACHE_ENTRIES,
+                DEFAULT_IMAGE_CACHE_BYTES,
+            ))),
             notices: Arc::new(NotificationCache::default()),
             groups: Arc::new(GroupCache::default()),
         }
@@ -357,11 +361,11 @@ impl CoreClient {
             height: resp.height,
             rgba: resp.rgba.into(),
         });
-        let mut cache = self.images.lock().unwrap();
-        if cache.len() > 256 {
-            cache.clear();
-        }
-        cache.insert(key, pixels.clone());
+        let bytes = pixels.rgba.len();
+        self.images
+            .lock()
+            .unwrap()
+            .insert(key, pixels.clone(), bytes);
         Some(pixels)
     }
 

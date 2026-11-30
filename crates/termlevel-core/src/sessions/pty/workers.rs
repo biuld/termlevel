@@ -104,18 +104,16 @@ pub(super) fn spawn_read_thread(
                     session.flush_output(false);
                     #[cfg(unix)]
                     {
-                        let timeout_ms = session
-                            .emulator
-                            .lock()
-                            .unwrap()
-                            .sync_deadline()
-                            .map_or(-1, |deadline| {
+                        let timeout_ms = session.emulator.lock().unwrap().sync_deadline().map_or(
+                            -1,
+                            |deadline| {
                                 deadline
                                     .saturating_duration_since(Instant::now())
                                     .as_millis()
                                     .clamp(1, i32::MAX as u128)
                                     as libc::c_int
-                            });
+                            },
+                        );
                         wait_for_output(&reader, &wake_rx, timeout_ms);
                     }
                     #[cfg(not(unix))]

@@ -4,7 +4,6 @@
 use crate::bridge::{ClipboardAdapter, ClipboardRouter};
 use std::{
     cell::RefCell,
-    collections::HashMap,
     ops::Range,
     sync::{
         Arc,
@@ -20,6 +19,7 @@ use termlevel_ghostty_vt::{
 };
 use termlevel_protocol::{
     DEFAULT_PALETTE, GridRun, ImageKey, TerminalColor, TerminalSize, TerminalStyle,
+    cache::{ByteLruCache, DEFAULT_IMAGE_CACHE_BYTES, DEFAULT_IMAGE_CACHE_ENTRIES},
     delta::build_accessible_text,
     indexed_color,
     pb::{self, ImageData, SearchHit},
@@ -188,7 +188,7 @@ pub(crate) struct State {
     pub(crate) image_renderer: RenderState,
     pub(crate) frame: Option<(u64, Arc<Frame>)>,
     pub(crate) held_frame: Option<(usize, u64)>,
-    pub(crate) image_store: HashMap<ImageKey, Arc<Pixels>>,
+    pub(crate) image_store: ByteLruCache<ImageKey, Arc<Pixels>>,
     pub(crate) colors: Colors,
     pub(crate) colors_dirty: bool,
     pub(crate) range: Range<usize>,
@@ -275,20 +275,14 @@ impl State {
     }
 
     pub(crate) fn cache_images(&mut self, images: &[ImagePlacement]) {
-        if images.is_empty() {
-            return;
-        }
-        if self.image_store.len() > 256 {
-            self.image_store.clear();
-        }
         for placement in images {
             let key = ImageKey {
                 id: placement.id,
                 generation: placement.generation,
             };
+            let bytes = placement.pixels.rgba.len();
             self.image_store
-                .entry(key)
-                .or_insert_with(|| placement.pixels.clone());
+                .insert(key, placement.pixels.clone(), bytes);
         }
     }
 }

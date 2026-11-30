@@ -404,7 +404,10 @@ mod cadence_tests {
         assert_eq!(state.idle_wait(), IdleWait::Indefinite);
 
         state.blink_deadline = Some(state.now + Duration::from_millis(400));
-        assert_eq!(state.idle_wait(), IdleWait::Timer(Duration::from_millis(400)));
+        assert_eq!(
+            state.idle_wait(),
+            IdleWait::Timer(Duration::from_millis(400))
+        );
     }
 
     #[test]
@@ -428,7 +431,10 @@ mod cadence_tests {
             scrollbar_visible: true,
             ..idle_visible(t0 + Duration::from_millis(790))
         };
-        assert_eq!(state.idle_wait(), IdleWait::Timer(Duration::from_millis(10)));
+        assert_eq!(
+            state.idle_wait(),
+            IdleWait::Timer(Duration::from_millis(10))
+        );
 
         state.now = t0 + Duration::from_millis(850);
         assert_eq!(state.idle_wait(), IdleWait::Vsync);
@@ -444,7 +450,10 @@ mod cadence_tests {
             search_deadline: Some(t0 + Duration::from_millis(15)),
             ..idle_visible(t0)
         };
-        assert_eq!(state.idle_wait(), IdleWait::Timer(Duration::from_millis(15)));
+        assert_eq!(
+            state.idle_wait(),
+            IdleWait::Timer(Duration::from_millis(15))
+        );
 
         state.now = t0 + Duration::from_millis(15);
         assert_eq!(state.idle_wait(), IdleWait::Vsync);

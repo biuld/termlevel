@@ -42,7 +42,7 @@ fn fallback_graphemes_fit_their_ghostty_columns() {
                     let shaped = renderer.shape(&cfg, text, bold, italic);
                     let width = cfg.cw as f64 * if text == "中" { 2.0 } else { 1.0 };
                     let (scale, offset) = shaped.fit(width);
-                    let (left, right) = shaped.horizontal;
+                    let (left, right) = shaped.horizontal_bounds();
                     assert!(scale > 0.0 && scale <= 1.0);
                     assert!(offset + left * scale >= -0.01, "{family} {text}: left");
                     assert!(

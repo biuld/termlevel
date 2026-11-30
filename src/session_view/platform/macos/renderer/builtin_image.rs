@@ -95,3 +95,60 @@ fn image_for_glyph(
         height: glyph.height,
     })
 }
+
+unsafe extern "C-unwind" fn release_pixels(
+    info: *mut std::ffi::c_void,
+    _data: NonNull<std::ffi::c_void>,
+    _size: usize,
+) {
+    if !info.is_null() {
+        // SAFETY: `info` was created via `Arc::into_raw` in `rgba_image`.
+        drop(unsafe { Arc::from_raw(info.cast::<termlevel_protocol::input::Pixels>()) });
+    }
+}
+
+/// Zero-copy `CGImage` backed directly by the shared `Arc<Pixels>` RGBA slice.
+pub(super) fn rgba_image(
+    pixels: &Arc<termlevel_protocol::input::Pixels>,
+    space: &CGColorSpace,
+) -> Option<CFRetained<CGImage>> {
+    let width = usize::try_from(pixels.width).ok()?;
+    let height = usize::try_from(pixels.height).ok()?;
+    let row_bytes = width.checked_mul(4)?;
+    let expected = row_bytes.checked_mul(height)?;
+    if width == 0 || height == 0 || pixels.rgba.len() < expected {
+        return None;
+    }
+    let data = pixels.rgba.as_ptr().cast::<std::ffi::c_void>();
+    let size = expected;
+    let info = Arc::into_raw(Arc::clone(pixels))
+        .cast_mut()
+        .cast::<std::ffi::c_void>();
+    // SAFETY: `Arc<Pixels>` owns `rgba` for the entire lifetime of `CGDataProvider`
+    // and is released by `release_pixels` when CoreGraphics finishes with it.
+    let Some(provider) =
+        (unsafe { CGDataProvider::with_data(info, data, size, Some(release_pixels)) })
+    else {
+        unsafe {
+            drop(Arc::from_raw(
+                info.cast::<termlevel_protocol::input::Pixels>(),
+            ));
+        }
+        return None;
+    };
+    unsafe {
+        CGImage::new(
+            width,
+            height,
+            8,
+            32,
+            row_bytes,
+            Some(space),
+            CGBitmapInfo(CGImageAlphaInfo::Last.0 | CGImageByteOrderInfo::Order32Big.0),
+            Some(&provider),
+            std::ptr::null(),
+            true,
+            CGColorRenderingIntent::RenderingIntentDefault,
+        )
+    }
+}

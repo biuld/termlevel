@@ -18,7 +18,13 @@ use objc2_core_text::{
 };
 #[cfg(debug_assertions)]
 use std::time::Instant;
-use std::{cell::RefCell, collections::HashMap, ptr::NonNull, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    ptr::NonNull,
+    rc::Rc,
+    sync::Arc,
+};
 
 mod builtin_font;
 mod builtin_image;
@@ -31,7 +37,7 @@ use shaping::{FaceFont, LineCache};
 pub(super) struct Shaped {
     pub(super) line: CFRetained<CTLine>,
     pub(super) baseline: f64,
-    pub(super) horizontal: (f64, f64),
+    pub(super) horizontal: Cell<Option<(f64, f64)>>,
     pub(super) advance: f64,
     pub(super) fallback: bool,
 }
@@ -258,6 +264,8 @@ impl Renderer {
             .abs();
         {
             let mut cache = self.cache.borrow_mut();
+            let mut last_color: Option<(nsh_core::Hsla, f64)> = None;
+            CGContext::set_text_matrix(c, FLIPPED_TEXT_MATRIX);
             for (row, spans) in rows_to_draw {
                 let row_y = row as f64 * lh;
                 for span in spans.iter() {
@@ -276,6 +284,7 @@ impl Renderer {
                     {
                         let cell = pixel_rect(context, rect(x, row_y, w, lh));
                         if cache.draw_builtin(context, cell, ch, w, device_scale_x, fg, alpha) {
+                            last_color = Some((fg, alpha));
                             draw_decorations(context, cell, style, span.hyperlink.is_some());
                             continue;
                         }
@@ -283,23 +292,24 @@ impl Renderer {
                     let shaped = cache.shape(cfg, &span.run.text, style.bold, style.italic);
                     let cell = rect(x, row_y, w, lh);
                     let (scale, offset) = shaped.fit(w);
-                    CGContext::save_g_state(c);
-                    CGContext::clip_to_rect(c, cell);
-                    set_color(context, fg, alpha);
-                    if (scale - 1.0).abs() < f64::EPSILON && offset == 0.0 {
-                        CGContext::set_text_matrix(c, FLIPPED_TEXT_MATRIX);
+                    let needs_scale = (scale - 1.0).abs() >= f64::EPSILON || offset != 0.0;
+                    let needs_clip = needs_scale || shaped.fallback || shaped.advance > w + 0.01;
+                    if needs_clip {
+                        CGContext::save_g_state(c);
+                        CGContext::clip_to_rect(c, cell);
+                        set_color(context, fg, alpha);
+                    } else if last_color != Some((fg, alpha)) {
+                        set_color(context, fg, alpha);
+                        last_color = Some((fg, alpha));
+                    }
+                    if !needs_scale {
                         CGContext::set_text_position(c, x, row_y + lh / 2.0 + shaped.baseline);
                         // SAFETY: immutable CTLine and live AppKit drawing context.
                         unsafe {
                             shaped.line.draw(context);
                         }
                     } else {
-                        CGContext::save_g_state(c);
-                        CGContext::translate_ctm(
-                            c,
-                            x + offset,
-                            row_y + lh / 2.0 + shaped.baseline,
-                        );
+                        CGContext::translate_ctm(c, x + offset, row_y + lh / 2.0 + shaped.baseline);
                         CGContext::scale_ctm(c, scale, -scale);
                         CGContext::set_text_matrix(c, IDENTITY_TEXT_MATRIX);
                         CGContext::set_text_position(c, 0.0, 0.0);
@@ -307,10 +317,21 @@ impl Renderer {
                         unsafe {
                             shaped.line.draw(context);
                         }
-                        CGContext::restore_g_state(c);
+                        // CoreGraphics text matrix is outside the graphics state stack.
+                        CGContext::set_text_matrix(c, FLIPPED_TEXT_MATRIX);
                     }
-                    draw_decorations(context, cell, style, span.hyperlink.is_some());
-                    CGContext::restore_g_state(c);
+                    if needs_clip {
+                        CGContext::restore_g_state(c);
+                        // Outer graphics state may have a different fill color than the clipped run.
+                        last_color = None;
+                    }
+                    if style.underline || style.strikethrough || span.hyperlink.is_some() {
+                        if last_color != Some((fg, alpha)) {
+                            set_color(context, fg, alpha);
+                            last_color = Some((fg, alpha));
+                        }
+                        draw_decorations(context, cell, style, span.hyperlink.is_some());
+                    }
                 }
             }
         }
@@ -368,7 +389,7 @@ impl Renderer {
                 let Some(space) = self.rgb_space() else {
                     continue;
                 };
-                let Some(image) = rgba_image(&p.pixels, &space) else {
+                let Some(image) = builtin_image::rgba_image(&p.pixels, &space) else {
                     continue;
                 };
                 self.images.push((p.pixels.clone(), image.clone()));
@@ -448,31 +469,6 @@ fn set_color(c: &CGContext, color: nsh_core::Hsla, alpha: f64) {
 fn fill(c: &CGContext, color: nsh_core::Hsla, alpha: f64, r: CGRect) {
     set_color(c, color, alpha);
     CGContext::fill_rect(Some(c), r);
-}
-
-fn rgba_image(
-    pixels: &termlevel_protocol::input::Pixels,
-    space: &CGColorSpace,
-) -> Option<CFRetained<CGImage>> {
-    let bytes = CFData::from_bytes(&pixels.rgba);
-    let provider = CGDataProvider::with_cf_data(Some(&bytes))?;
-    // Ghostty's owned pixels are straight RGBA. CGImage accepts straight alpha;
-    // no repeated per-frame premultiplication or full terminal raster upload.
-    unsafe {
-        CGImage::new(
-            pixels.width as usize,
-            pixels.height as usize,
-            8,
-            32,
-            pixels.width as usize * 4,
-            Some(space),
-            CGBitmapInfo(CGImageAlphaInfo::Last.0 | CGImageByteOrderInfo::Order32Big.0),
-            Some(&provider),
-            std::ptr::null(),
-            true,
-            CGColorRenderingIntent::RenderingIntentDefault,
-        )
-    }
 }
 
 #[cfg(test)]

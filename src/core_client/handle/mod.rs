@@ -68,10 +68,10 @@ impl SessionHandle {
     pub(crate) fn register_notifier(&self, notify: &Arc<Notify>) {
         let mut listeners = self.wake_listeners.lock().unwrap();
         listeners.retain(|w| w.strong_count() > 0);
-        if !listeners
-            .iter()
-            .any(|w| w.upgrade().is_some_and(|existing| Arc::ptr_eq(&existing, notify)))
-        {
+        if !listeners.iter().any(|w| {
+            w.upgrade()
+                .is_some_and(|existing| Arc::ptr_eq(&existing, notify))
+        }) {
             listeners.push(Arc::downgrade(notify));
         }
     }

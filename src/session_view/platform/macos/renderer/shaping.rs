@@ -182,11 +182,8 @@ impl SharedCache {
                     .expect("attributed string");
             CTLine::with_attributed_string(&attributed)
         };
-        // Measure both advance and ink once. Fallback fonts can supply a
-        // full-width glyph even when Ghostty assigns a single terminal cell.
-        let bounds = unsafe {
-            line.bounds_with_options(objc2_core_text::CTLineBoundsOptions::UseGlyphPathBounds)
-        };
+        // Measure typographic advance once; glyph-path ink bounds are computed
+        // lazily in `Shaped::fit` only for overwide fallback glyphs.
         let advance = unsafe {
             line.typographic_bounds(
                 std::ptr::null_mut(),
@@ -208,11 +205,10 @@ impl SharedCache {
                 !std::ptr::eq(actual_cf, primary_cf) && !CFEqual(Some(actual_cf), Some(primary_cf))
             })
         };
-        let horizontal = (bounds.origin.x, bounds.origin.x + bounds.size.width);
         let shaped = Rc::new(Shaped {
             line,
             baseline: face_font.baseline,
-            horizontal,
+            horizontal: Cell::new(None),
             advance,
             fallback,
         });
@@ -349,6 +345,19 @@ fn system_mono(size: f64) -> CFRetained<CTFont> {
 }
 
 impl Shaped {
+    pub(super) fn horizontal_bounds(&self) -> (f64, f64) {
+        if let Some(cached) = self.horizontal.get() {
+            return cached;
+        }
+        let bounds = unsafe {
+            self.line
+                .bounds_with_options(objc2_core_text::CTLineBoundsOptions::UseGlyphPathBounds)
+        };
+        let pair = (bounds.origin.x, bounds.origin.x + bounds.size.width);
+        self.horizontal.set(Some(pair));
+        pair
+    }
+
     /// Fit an overwide fallback grapheme to its allocated columns while
     /// retaining aspect ratio, grid clipping and the primary font baseline.
     pub(super) fn fit(&self, width: f64) -> (f64, f64) {
@@ -357,7 +366,7 @@ impl Shaped {
         if !self.fallback || self.advance <= width + 0.01 {
             return (1.0, 0.0);
         }
-        let (left, right) = self.horizontal;
+        let (left, right) = self.horizontal_bounds();
         if !left.is_finite() || !right.is_finite() || right <= left || width <= 0.0 {
             return (1.0, 0.0);
         }

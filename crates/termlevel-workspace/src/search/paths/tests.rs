@@ -236,3 +236,30 @@ fn query_paths_stream_delivers_incremental_snapshots_and_completes() {
         Some("pkg/criterion-model.md")
     );
 }
+
+#[test]
+fn cached_scan_reads_share_arc_path_entries_across_readers() {
+    let dir = TempDir::new();
+    fs::write(dir.path().join("alpha.rs"), "").unwrap();
+    fs::write(dir.path().join("beta.rs"), "").unwrap();
+
+    let root = dir.path().to_string_lossy().into_owned();
+    let _ = crate::runtime::runtime()
+        .block_on(Search::query_paths(
+            root,
+            "alpha".into(),
+            PathSearchOptions::default(),
+        ))
+        .unwrap();
+
+    let canonical = fs::canonicalize(dir.path()).unwrap();
+    let session =
+        super::scanner::get_or_start_scan(&super::super::PATH_POOL, canonical, false, false);
+    let (first, _, _, _, _) = session.read_since(0);
+    let (second, _, _, _, _) = session.read_since(0);
+    assert_eq!(first.len(), second.len());
+    assert!(!first.is_empty());
+    for (a, b) in first.iter().zip(second.iter()) {
+        assert!(std::sync::Arc::ptr_eq(a, b));
+    }
+}

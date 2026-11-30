@@ -213,7 +213,9 @@ impl Display {
     }
 
     fn sync_reattached(&self) {
-        if self.surface.ensure_reattached() != crate::core_client::handle::ReattachState::HostReconnected {
+        if self.surface.ensure_reattached()
+            != crate::core_client::handle::ReattachState::HostReconnected
+        {
             return;
         }
         self.session.set_colors(

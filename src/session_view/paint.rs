@@ -43,7 +43,11 @@ pub(super) fn composition_colors(snap: &WindowSnap, cfg: &PaintConfig) -> (Hsla,
     let Some((col, row)) = super::window::cursor_viewport_cell(snap) else {
         return (cfg.foreground, cfg.background);
     };
-    let runs = snap.rows.get(row).map(std::sync::Arc::as_ref).unwrap_or(&[]);
+    let runs = snap
+        .rows
+        .get(row)
+        .map(std::sync::Arc::as_ref)
+        .unwrap_or(&[]);
     let col_idx = col as usize;
     let found = runs
         .iter()

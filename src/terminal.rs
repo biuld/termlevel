@@ -130,7 +130,13 @@ mod test_emulator {
             let rows = snap
                 .rows
                 .into_iter()
-                .map(|row| Arc::from(row.into_iter().map(convert::to_grid_run).collect::<Vec<_>>()))
+                .map(|row| {
+                    Arc::from(
+                        row.into_iter()
+                            .map(convert::to_grid_run)
+                            .collect::<Vec<_>>(),
+                    )
+                })
                 .collect();
             let images = snap
                 .images

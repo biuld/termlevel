@@ -32,7 +32,10 @@ impl GhosttyEmulator {
                     image_renderer: RenderState::new()?,
                     frame: None,
                     held_frame: None,
-                    image_store: HashMap::new(),
+                    image_store: ByteLruCache::new(
+                        DEFAULT_IMAGE_CACHE_ENTRIES,
+                        DEFAULT_IMAGE_CACHE_BYTES,
+                    ),
                     colors,
                     colors_dirty: false,
                     range,
@@ -188,8 +191,8 @@ impl GhosttyEmulator {
     }
 
     pub fn fetch_image(&self, key: ImageKey) -> Option<ImageData> {
-        let state = self.state.borrow();
-        let pixels = state.image_store.get(&key)?;
+        let mut state = self.state.borrow_mut();
+        let pixels = state.image_store.get(&key)?.clone();
         Some(ImageData {
             id: key.id,
             generation: key.generation,

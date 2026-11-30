@@ -32,13 +32,19 @@ const UNSUBSCRIBED_GRACE_MS: u64 = 2_000;
 const COMPLETE_CACHE_TTL: Duration = Duration::from_secs(30);
 const PARTIAL_CACHE_TTL: Duration = Duration::from_secs(10);
 const MAX_CACHED_ROOTS: usize = 8;
+const MAX_SCAN_CACHE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_WALK_THREADS: usize = 4;
 const FLUSH_BATCH_SIZE: usize = 256;
 
-#[derive(Clone)]
 pub(super) struct PathEntry {
     pub(super) path: String,
     pub(super) is_dir: bool,
+}
+
+impl PathEntry {
+    fn approx_bytes(&self) -> usize {
+        std::mem::size_of::<Self>() + std::mem::size_of::<Arc<Self>>() + self.path.capacity() + 16
+    }
 }
 
 #[derive(Clone, Hash, PartialEq, Eq)]
@@ -49,7 +55,8 @@ struct CacheKey {
 }
 
 struct ScanState {
-    entries: Vec<PathEntry>,
+    entries: Vec<Arc<PathEntry>>,
+    approx_bytes: usize,
     done: bool,
     truncated: bool,
     timed_out: bool,
@@ -70,6 +77,7 @@ impl ScanSession {
         Self {
             state: Mutex::new(ScanState {
                 entries: Vec::new(),
+                approx_bytes: 0,
                 done: false,
                 truncated: false,
                 timed_out: false,
@@ -89,7 +97,10 @@ impl ScanSession {
         self.version_tx.receiver_count() > 0
     }
 
-    pub(super) fn read_since(&self, cursor: usize) -> (Vec<PathEntry>, usize, bool, bool, bool) {
+    pub(super) fn read_since(
+        &self,
+        cursor: usize,
+    ) -> (Vec<Arc<PathEntry>>, usize, bool, bool, bool) {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         guard.last_used = Instant::now();
         let slice = if cursor < guard.entries.len() {
@@ -133,15 +144,33 @@ impl ScanSession {
             .last_used
     }
 
-    fn push_batch(&self, items: &mut Vec<PathEntry>) {
+    fn approx_bytes(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .approx_bytes
+    }
+
+    fn push_batch(&self, items: &mut Vec<Arc<PathEntry>>) -> bool {
         if items.is_empty() {
-            return;
+            return false;
         }
-        {
+        let hit_budget = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            guard.entries.append(items);
-        }
+            let mut hit_budget = false;
+            for item in items.drain(..) {
+                let bytes = item.approx_bytes();
+                if guard.approx_bytes.saturating_add(bytes) > MAX_SCAN_CACHE_BYTES {
+                    hit_budget = true;
+                    break;
+                }
+                guard.approx_bytes += bytes;
+                guard.entries.push(item);
+            }
+            hit_budget
+        };
         self.version_tx.send_modify(|v| *v = v.wrapping_add(1));
+        hit_budget
     }
 
     fn finish(&self, truncated: bool, timed_out: bool) {
@@ -233,14 +262,21 @@ pub(super) fn get_or_start_scan(
                 false
             }
         });
-        if guard.len() >= MAX_CACHED_ROOTS
-            && let Some(oldest_key) = guard
+        let mut total_bytes: usize = guard.values().map(|s| s.approx_bytes()).sum();
+        while guard.len() >= MAX_CACHED_ROOTS
+            || (!guard.is_empty() && total_bytes >= MAX_SCAN_CACHE_BYTES)
+        {
+            let Some(oldest_key) = guard
                 .iter()
                 .min_by_key(|(_, s)| s.last_used())
                 .map(|(k, _)| k.clone())
-            && let Some(old) = guard.remove(&oldest_key)
-        {
-            evicted.push(old);
+            else {
+                break;
+            };
+            if let Some(old) = guard.remove(&oldest_key) {
+                total_bytes = total_bytes.saturating_sub(old.approx_bytes());
+                evicted.push(old);
+            }
         }
         let fresh = Arc::new(ScanSession::new());
         guard.insert(key.clone(), Arc::clone(&fresh));
@@ -325,21 +361,29 @@ fn run_two_phase_walk(
 
     struct LocalBatch {
         session: Arc<ScanSession>,
-        items: Vec<PathEntry>,
+        truncated: Arc<AtomicBool>,
+        items: Vec<Arc<PathEntry>>,
     }
 
     impl LocalBatch {
-        fn push(&mut self, entry: PathEntry) {
-            self.items.push(entry);
+        fn push(&mut self, entry: PathEntry) -> bool {
+            self.items.push(Arc::new(entry));
             if self.items.len() >= FLUSH_BATCH_SIZE {
-                self.session.push_batch(&mut self.items);
+                let hit_budget = self.session.push_batch(&mut self.items);
+                if hit_budget {
+                    self.truncated.store(true, Ordering::Release);
+                    return true;
+                }
             }
+            false
         }
     }
 
     impl Drop for LocalBatch {
         fn drop(&mut self) {
-            self.session.push_batch(&mut self.items);
+            if self.session.push_batch(&mut self.items) {
+                self.truncated.store(true, Ordering::Release);
+            }
         }
     }
 
@@ -356,6 +400,7 @@ fn run_two_phase_walk(
             let session_ref = Arc::clone(session);
             let mut local = LocalBatch {
                 session: Arc::clone(session),
+                truncated: Arc::clone(&truncated),
                 items: Vec::with_capacity(FLUSH_BATCH_SIZE),
             };
             let mut ticks = 0u32;
@@ -407,10 +452,12 @@ fn run_two_phase_walk(
                 else {
                     return WalkState::Continue;
                 };
-                local.push(PathEntry {
+                if local.push(PathEntry {
                     path: relative.replace('\\', "/"),
                     is_dir,
-                });
+                }) {
+                    return WalkState::Quit;
+                }
                 WalkState::Continue
             })
         });

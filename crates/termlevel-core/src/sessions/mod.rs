@@ -116,8 +116,10 @@ impl Session {
 
     pub(super) fn update_mode_flags(&self, render_held: bool, mouse_enabled: bool) -> bool {
         let held_changed = self.last_render_held.swap(render_held, Ordering::AcqRel) != render_held;
-        let mouse_changed =
-            self.last_mouse_enabled.swap(mouse_enabled, Ordering::AcqRel) != mouse_enabled;
+        let mouse_changed = self
+            .last_mouse_enabled
+            .swap(mouse_enabled, Ordering::AcqRel)
+            != mouse_enabled;
         held_changed || mouse_changed
     }
 
@@ -157,9 +159,7 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ClipboardRouter, NotificationStore, Session, pty::utf8_locale_env,
-    };
+    use super::{ClipboardRouter, NotificationStore, Session, pty::utf8_locale_env};
     use portable_pty::CommandBuilder;
     use std::sync::{Arc, atomic::Ordering};
     use tokio::sync::broadcast;

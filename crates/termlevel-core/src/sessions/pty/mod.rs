@@ -2,10 +2,10 @@ use super::*;
 
 mod workers;
 #[cfg(unix)]
+use workers::make_wake_pipe;
+#[cfg(unix)]
 pub(super) use workers::signal_wake;
 use workers::{interruptible_reader, spawn_read_thread, spawn_wait_thread, spawn_write_thread};
-#[cfg(unix)]
-use workers::make_wake_pipe;
 
 fn env_nonempty(key: &str) -> Option<String> {
     std::env::var(key)

@@ -2,6 +2,7 @@
 //!
 //! This crate intentionally carries zero UI, NSH, AppKit, PTY or Ghostty dependencies.
 
+pub mod cache;
 pub mod delta;
 pub mod input;
 pub mod window;
