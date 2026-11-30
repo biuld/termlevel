@@ -98,6 +98,30 @@ export function createFileOpController(input: {
   return { active, value, error, busy, open, close, submit };
 }
 
+export function TrashConfirmDialog(props: {
+  open: boolean;
+  path: string | null;
+  dirtyCount: number;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const description = () => {
+    const path = props.path ?? "";
+    if (props.dirtyCount <= 0) return path;
+    const note = props.dirtyCount === 1
+      ? "Unsaved edits in 1 open file will be discarded."
+      : `Unsaved edits in ${props.dirtyCount} open files will be discarded.`;
+    return path ? `${path}\n${note}` : note;
+  };
+  return <AppDialog open={props.open} label="Move to Trash" role="alertdialog" frame="w-[380px]"
+    title="Move this to the Trash?" description={description()} dismiss={props.onCancel}>
+    <DialogActions>
+      <Action onPress={props.onCancel}>Cancel</Action>
+      <Action testID="files-trash" destructive onPress={props.onConfirm}>Move to Trash</Action>
+    </DialogActions>
+  </AppDialog>;
+}
+
 export function FileOpDialogs(props: {
   ctrl: ReturnType<typeof createFileOpController>;
   dirtyCountFor?: (target: string) => number;

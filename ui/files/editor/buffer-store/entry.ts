@@ -35,6 +35,7 @@ export function makeBufferEntry(
   const loading = signal(false);
   const saving = signal(false);
   const readOnly = signal(true);
+  const isOversized = signal(false);
   const fileNote = signal("");
   const previewUrl = signal("");
   const rawPreviewMode = signal(false);
@@ -127,6 +128,7 @@ export function makeBufferEntry(
     diskConflict.set(false);
     diskVersion.update((v) => v + 1);
     readOnly.set(blocked);
+    isOversized.set(file.truncated && !file.binary && !file.lossy);
     fileNote.set(note);
   }
 
@@ -144,6 +146,7 @@ export function makeBufferEntry(
       diskConflict.set(false);
       setSavedAndText("", "");
       readOnly.set(true);
+      isOversized.set(false);
       fileNote.set("This file was deleted.");
       return;
     }
@@ -194,6 +197,7 @@ export function makeBufferEntry(
       if (!isCurrent() || (!force && silent && untracked(dirtySignal))) return;
       setSavedAndText("", "");
       readOnly.set(true);
+      isOversized.set(false);
       rawPreviewMode.set(false);
       diskConflict.set(false);
       fileNote.set(errorMessage(error, "The file cannot be read."));
@@ -266,7 +270,7 @@ export function makeBufferEntry(
     get path() { return currentPath; },
     set path(next: string) { currentPath = next; },
     text, saved, eol, dirty, diskConflict, diskVersion, modifiedMs, savedBytes, loading, saving,
-    readOnly, fileNote, previewUrl, previewMode, lineMarks, cursor, editor,
+    readOnly, isOversized, fileNote, previewUrl, previewMode, lineMarks, cursor, editor,
     syncFromEditor,
     isLoaded: loaded,
     ensureLoaded,

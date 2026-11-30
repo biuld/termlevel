@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { SegmentedControl, SwitchRow } from "../shared/controls";
 import { Type } from "../shared/type";
-import type { ChangedFilesView, DiffLayout, SettingsStore } from "../state";
+import type { ChangedFilesView, DiffLayout, EditorTabSize, SettingsStore } from "../state";
 
 const diffLayoutOptions: readonly { value: DiffLayout; label: string; testID: string; accessibilityLabel: string }[] = [
   { value: "unified", label: "Unified", testID: "setting-diff-layout-unified", accessibilityLabel: "Unified diff layout" },
@@ -13,7 +13,27 @@ const changedFilesViewOptions: readonly { value: ChangedFilesView; label: string
   { value: "list", label: "Flat list", testID: "setting-changed-files-list", accessibilityLabel: "Show commit changed files as a flat list" },
 ];
 
-/** Editor settings: Files tree behavior and Git diff / commit inspector preferences. */
+type TabSizeChoice = "auto" | "2" | "4" | "8";
+
+const tabSizeOptions: readonly { value: TabSizeChoice; label: string; testID: string; accessibilityLabel: string }[] = [
+  { value: "auto", label: "Auto", testID: "setting-editor-tab-size-auto", accessibilityLabel: "Language default tab size" },
+  { value: "2", label: "2", testID: "setting-editor-tab-size-2", accessibilityLabel: "2 spaces tab size" },
+  { value: "4", label: "4", testID: "setting-editor-tab-size-4", accessibilityLabel: "4 spaces tab size" },
+  { value: "8", label: "8", testID: "setting-editor-tab-size-8", accessibilityLabel: "8 spaces tab size" },
+];
+
+function tabSizeToChoice(size: EditorTabSize): TabSizeChoice {
+  return size === null ? "auto" : String(size) as TabSizeChoice;
+}
+
+function choiceToTabSize(choice: TabSizeChoice): EditorTabSize {
+  if (choice === "2") return 2;
+  if (choice === "4") return 4;
+  if (choice === "8") return 8;
+  return null;
+}
+
+/** Editor settings: Files tree behavior, source editor display, and Git diff preferences. */
 export function EditorSettings(props: { settings: SettingsStore }) {
   const s = props.settings;
 
@@ -32,6 +52,30 @@ export function EditorSettings(props: { settings: SettingsStore }) {
         testID="setting-auto-focus-active-file"
         checked={s.autoFocusActiveFile()}
         onChange={(checked) => s.autoFocusActiveFile.set(checked)} />
+    </View>
+
+    <View class="h-px bg-sidebar-border" />
+
+    <View class="gap-3">
+      <Type role="label" tone="muted-foreground">Source Editor</Type>
+      <SwitchRow
+        label="Word wrap"
+        detail="Wrap long lines at the editor viewport width instead of scrolling horizontally."
+        testID="setting-editor-soft-wrap"
+        checked={s.editorSoftWrap()}
+        onChange={(checked) => s.editorSoftWrap.set(checked)} />
+      <SwitchRow
+        label="Show whitespace"
+        detail="Display subtle markers for spaces and tabs in the source editor."
+        testID="setting-editor-show-whitespaces"
+        checked={s.editorShowWhitespaces()}
+        onChange={(checked) => s.editorShowWhitespaces.set(checked)} />
+      <View class="gap-1.5">
+        <Type role="body">Tab size</Type>
+        <Type role="caption">Columns per indentation level; Auto follows the file language.</Type>
+        <SegmentedControl options={tabSizeOptions} value={tabSizeToChoice(s.editorTabSize())}
+          onChange={(choice) => s.editorTabSize.set(choiceToTabSize(choice))} />
+      </View>
     </View>
 
     <View class="h-px bg-sidebar-border" />

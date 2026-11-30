@@ -1,11 +1,12 @@
 import type { Signal } from "nsh";
 import type { EditorDecoration, EditorRef } from "nsh/base";
-import type { FileText } from "../../types";
+import type { FileRangeText, FileText } from "../../types";
 import type { LineEnding } from "./eol";
 
 export interface BufferIO {
   read(path: string): Promise<FileText>;
   save(path: string, text: string, modifiedMs: number, bytes: number): Promise<FileText>;
+  readRange?(path: string, offset: number, maxBytes?: number): Promise<FileRangeText>;
   previewUrl?(path: string): Promise<string>;
 }
 
@@ -29,6 +30,7 @@ export interface BufferEntry {
   loading: Signal<boolean>;
   saving: Signal<boolean>;
   readOnly: Signal<boolean>;
+  isOversized: Signal<boolean>;
   fileNote: Signal<string>;
   previewUrl: Signal<string>;
   previewMode: Signal<boolean>;

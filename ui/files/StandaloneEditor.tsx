@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, computed, effect, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, signal, View } from "nsh";
 import {
   createHostTransportRegistry,
   hostCapabilities,
@@ -22,6 +22,8 @@ import {
   createEditorLeaveGuard,
   EditorDock,
   EditorStatusBar,
+  GoToLineDialog,
+  jumpEditorToLine,
   LeaveDialog,
 } from "./editor";
 
@@ -72,6 +74,14 @@ export function StandaloneEditor(props: {
         if (!transport.saveAbsolute) return Promise.reject(new Error("Standalone editing is unavailable."));
         return transport.saveAbsolute(raw, text, modifiedMs, bytes);
       },
+      readRange: props.files.readRangeAbsolute
+        ? (key, offset, maxBytes) => {
+          const { raw } = splitHostKey(key);
+          const transport = transportFor(key);
+          if (!transport.readRangeAbsolute) return Promise.reject(new Error("Range reading is unavailable."));
+          return transport.readRangeAbsolute(raw, offset, maxBytes);
+        }
+        : undefined,
       previewUrl: (key) => {
         const { raw } = splitHostKey(key);
         const transport = transportFor(key);
@@ -120,7 +130,13 @@ export function StandaloneEditor(props: {
 
   const activeEntry = computed(() => buffers.entry(activePath()));
   const find = createEditorFind();
+  const goToLineOpen = signal(false);
   const pendingAnchors = createPendingAnchorTracker();
+  const editorPrefs = {
+    softWrap: () => store.settings.editorSoftWrap(),
+    tabSize: () => store.settings.editorTabSize(),
+    showWhitespaces: () => store.settings.editorShowWhitespaces(),
+  };
 
   const guard = createEditorLeaveGuard({
     buffers,
@@ -193,6 +209,8 @@ export function StandaloneEditor(props: {
       onTogglePinTab={(id) => store.session.togglePinnedTab(STANDALONE_EDITOR_SCOPE, id)}
       buffers={buffers}
       find={find}
+      editorPrefs={editorPrefs}
+      onGoToLine={() => goToLineOpen.set(true)}
       testPrefix="standalone"
       editorTestID="standalone-editor"
       emptyText="No file open."
@@ -247,10 +265,13 @@ export function StandaloneEditor(props: {
       onPreviewScrollChange={(path, y) => store.session.setPreviewScroll(STANDALONE_EDITOR_SCOPE, path, y)}
       getEditorScroll={(path) => store.session.editorScrollFor(STANDALONE_EDITOR_SCOPE, path)}
       onEditorScrollChange={(path, offset) => store.session.setEditorScroll(STANDALONE_EDITOR_SCOPE, path, offset)} />
-    <EditorStatusBar path={activePath} entry={activeEntry} hostLabel={resolveHostLabel} testID="standalone-statusbar" />
+    <EditorStatusBar path={activePath} entry={activeEntry} hostLabel={resolveHostLabel}
+      onGoToLine={() => goToLineOpen.set(true)} testID="standalone-statusbar" />
     <LeaveDialog open={guard.confirmDiscard} pending={guard.pending}
       dirtyCount={() => buffers.dirtyPaths().length} testPrefix="standalone"
       onKeepEditing={guard.keepEditing} onDiscard={guard.discardAndContinue}
       onSave={() => { void guard.saveAndContinue(); }} />
+    <GoToLineDialog open={goToLineOpen} onClose={() => goToLineOpen.set(false)}
+      onJump={(line, column) => { jumpEditorToLine(activeEntry(), line, column); }} />
   </View>;
 }

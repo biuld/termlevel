@@ -1,7 +1,7 @@
 import { batch, cleanup, Clipboard, computed, effect, signal, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import type { EditorScrollOffset } from "../../state/session";
-import { Action, AppDialog, DialogActions, IconButton } from "../../shared/controls";
+import { IconButton } from "../../shared/controls";
 import { createTrailingDebounce } from "../../shared/async";
 import { errorMessage, pathDirname } from "../../shared/format";
 import type { VirtualTreeRef } from "../../shared/VirtualTree";
@@ -14,14 +14,14 @@ import { isMarker } from "../tree";
 import { startOpenFileWatch } from "../watch";
 import {
   createBufferStore, createEditorFind, createEditorLeaveGuard,
-  EditorDock, EditorStatusBar, HISTORY_TAB, isVirtualTab, LeaveDialog,
+  EditorDock, EditorStatusBar, GoToLineDialog, HISTORY_TAB, isVirtualTab, jumpEditorToLine, LeaveDialog,
 } from "../editor";
 import { matchesPathOrPrefix } from "../editor/buffer-store";
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
 import { openFilesTreeContextMenu } from "./context-menu";
 import { createDirectoryTreeController } from "./directory-tree";
 import { EditorSidebar } from "./EditorSidebar";
-import { createFileOpController, FileOpDialogs } from "./FileOpDialogs";
+import { createFileOpController, FileOpDialogs, TrashConfirmDialog } from "./FileOpDialogs";
 import type { FilesPanelProps } from "./index";
 import { createEditorTabOrder } from "./tab-order";
 import { createTreeRevealController } from "./tree-reveal";
@@ -29,6 +29,7 @@ import { createTreeRevealController } from "./tree-reveal";
 export function FilesPanel(props: FilesPanelProps) {
   const confirmTrash = signal(false);
   const trashPath = signal<string | null>(null);
+  const goToLineOpen = signal(false);
   const treeRef = signal<VirtualTreeRef | null>(null);
   const localPreviewScrolls = new Map<string, number>();
   const localEditorScrolls = new Map<string, EditorScrollOffset>();
@@ -72,6 +73,9 @@ export function FilesPanel(props: FilesPanelProps) {
       save: (path, value, modifiedMs, bytes) => props.transport
         ? props.transport.save(props.root, path, value, modifiedMs, bytes)
         : Promise.reject(new Error("Files are unavailable.")),
+      readRange: props.transport?.readRange
+        ? (path, offset, maxBytes) => props.transport!.readRange!(props.root, path, offset, maxBytes)
+        : undefined,
       previewUrl: props.transport?.previewUrl
         ? (path) => props.transport!.previewUrl!(props.root, path)
         : undefined,
@@ -358,13 +362,13 @@ export function FilesPanel(props: FilesPanelProps) {
     if (session) session.setEditorScroll(sessionScope(), path, offset);
     else localEditorScrolls.set(path, offset);
   };
-  const trashDescription = () => {
-    const path = trashPath() ?? "";
-    const dirty = path ? buffers.matchingDirtyPaths(path).length : 0;
-    if (dirty <= 0) return path;
-    const note = dirty === 1 ? "Unsaved edits in 1 open file will be discarded." : `Unsaved edits in ${dirty} open files will be discarded.`;
-    return path ? `${path}\n${note}` : note;
-  };
+  const editorPrefs = props.workspace
+    ? {
+      softWrap: () => props.workspace!.settings.editorSoftWrap(),
+      tabSize: () => props.workspace!.settings.editorTabSize(),
+      showWhitespaces: () => props.workspace!.settings.editorShowWhitespaces(),
+    }
+    : undefined;
   const confirmMoveToTrash = () => {
     const path = trashPath();
     confirmTrash.set(false);
@@ -425,6 +429,8 @@ export function FilesPanel(props: FilesPanelProps) {
           onTogglePinTab={session ? (id) => session.togglePinnedTab(sessionScope(), id) : undefined}
           buffers={buffers}
           find={find}
+          editorPrefs={editorPrefs}
+          onGoToLine={() => goToLineOpen.set(true)}
           testPrefix="files"
           editorTestID="files-editor"
           emptyText={mode() === "changes"
@@ -472,6 +478,7 @@ export function FilesPanel(props: FilesPanelProps) {
           getEditorScroll={getEditorScroll}
           onEditorScrollChange={setEditorScroll} />
         <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} git={selectedGit}
+          onGoToLine={() => goToLineOpen.set(true)}
           custom={() => gitBridge?.statusFor(tabOrder.activeTabId()) ?? null} />
       </View>
     </View>
@@ -479,14 +486,11 @@ export function FilesPanel(props: FilesPanelProps) {
       dirtyCount={() => buffers.dirtyPaths().length} testPrefix="files"
       onKeepEditing={guard.keepEditing} onDiscard={guard.discardAndContinue}
       onSave={() => { void guard.saveAndContinue(); }} />
-    <AppDialog open={confirmTrash()} label="Move to Trash" role="alertdialog" frame="w-[380px]"
-      title="Move this to the Trash?" description={trashDescription()}
-      dismiss={() => confirmTrash.set(false)}>
-      <DialogActions>
-        <Action onPress={() => confirmTrash.set(false)}>Cancel</Action>
-        <Action testID="files-trash" destructive onPress={confirmMoveToTrash}>Move to Trash</Action>
-      </DialogActions>
-    </AppDialog>
+    <TrashConfirmDialog open={confirmTrash()} path={trashPath()}
+      dirtyCount={trashPath() ? buffers.matchingDirtyPaths(trashPath()!).length : 0}
+      onCancel={() => confirmTrash.set(false)} onConfirm={confirmMoveToTrash} />
     <FileOpDialogs ctrl={fileOps} dirtyCountFor={(target) => buffers.matchingDirtyPaths(target).length} />
+    <GoToLineDialog open={goToLineOpen} onClose={() => goToLineOpen.set(false)}
+      onJump={(line, column) => { jumpEditorToLine(activeEntry(), line, column); }} />
   </View>;
 }

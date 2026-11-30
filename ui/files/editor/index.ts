@@ -3,8 +3,10 @@ export { closeGroup, groupOf, groupsOf, languageLabel, orderPinnedPanels, panels
 export { EditorDock, type CustomTabAdapter, type CustomTabInfo, type EditorDockProps } from "./EditorDock";
 export { createEditorFind, EditorFindBar, type EditorFindState } from "./EditorFindBar";
 export { EditorStatusBar, type CustomStatusInfo } from "./EditorStatusBar";
+export { GoToLineDialog, jumpEditorToLine, parseLineColumnInput } from "./GoToLineDialog";
 export { LeaveDialog, type PendingEditorLeave } from "./LeaveDialog";
 export { createEditorLeaveGuard, type ExternalLeaveSignal } from "./leave-guard";
+export type { EditorDisplayPrefs } from "./MountedEditor";
 export {
   commitTabId,
   diffTabId,

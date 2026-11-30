@@ -31,6 +31,7 @@ export {
   type Appearance,
   type ChangedFilesView,
   type DiffLayout,
+  type EditorTabSize,
   type LinkEditor,
   type LinkRule,
   type RemoteHostConfig,

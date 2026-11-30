@@ -267,6 +267,12 @@ export function createBufferStore(input: {
     invalidatePaths,
     invalidateDirectories,
     invalidateAll,
+    hasReadRange: () => !!input.io().readRange,
+    readRange: (path: string, offset: number, maxBytes?: number) => {
+      const fn = input.io().readRange;
+      if (!fn) return Promise.reject(new Error("Range reading is unavailable."));
+      return fn(path, offset, maxBytes);
+    },
     resolvePreviewUrl: (path: string) => input.io().previewUrl?.(path),
   };
 }

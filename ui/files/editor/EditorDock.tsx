@@ -17,6 +17,7 @@ import { openEditorTabMenu } from "./dock-menu";
 import { ReloadDirtyDialog } from "./EditorConflictBanner";
 import type { EditorFindState } from "./EditorFindBar";
 import { EditorPaneContent } from "./EditorPaneContent";
+import type { EditorDisplayPrefs } from "./MountedEditor";
 import { isVirtualTab } from "./tabs";
 
 export interface CustomTabInfo {
@@ -45,6 +46,8 @@ export interface EditorDockProps {
   onTogglePinTab?: (id: string) => void;
   buffers: BufferStore;
   find: EditorFindState;
+  editorPrefs?: EditorDisplayPrefs;
+  onGoToLine?: () => void;
   testPrefix: "files" | "standalone";
   editorTestID: string;
   emptyText: string;
@@ -321,6 +324,7 @@ export function EditorDock(props: EditorDockProps) {
     return <EditorPaneContent id={id}
       buffers={props.buffers} find={props.find} activePath={props.activePath}
       testPrefix={props.testPrefix} editorTestID={props.editorTestID}
+      editorPrefs={props.editorPrefs} onGoToLine={props.onGoToLine}
       onSelectTab={props.onSelectTab} onOpenTab={props.onOpenTab}
       onOpenMarkdownFileLink={props.onOpenMarkdownFileLink}
       onOpenExternalUrl={props.onOpenExternalUrl}

@@ -10,6 +10,7 @@ export type SidebarPosition = "left" | "right";
 export type LinkEditor = "system" | "files" | "zed" | "custom";
 export type ChangedFilesView = "tree" | "list";
 export type DiffLayout = "unified" | "split";
+export type EditorTabSize = 2 | 4 | 8 | null;
 
 /** A user regex and its replacement template; `$0`/`$1` follow Rust's regex crate. */
 export interface LinkRule {
@@ -62,6 +63,12 @@ export interface SettingsSnapshot {
   diffLayout: DiffLayout;
   /** Preferred layout for History commit changed files (tree or flat list). */
   changedFilesView: ChangedFilesView;
+  /** Wrap long lines at the editor viewport width. */
+  editorSoftWrap: boolean;
+  /** Tab/indent width in columns (`null` uses the language default). */
+  editorTabSize: EditorTabSize;
+  /** Render visible markers for spaces and tabs in source editors. */
+  editorShowWhitespaces: boolean;
   /** How local file links open. */
   openLinkEditor: LinkEditor;
   /** Argv template for the custom editor; `{path}`, `{line}`, `{column}`. */
@@ -173,6 +180,11 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
       : document.autoRevealActiveFile !== false,
     diffLayout: document.diffLayout === "split" ? "split" : "unified",
     changedFilesView: document.changedFilesView === "list" ? "list" : "tree",
+    editorSoftWrap: document.editorSoftWrap === true,
+    editorTabSize: document.editorTabSize === 2 || document.editorTabSize === 4 || document.editorTabSize === 8
+      ? document.editorTabSize
+      : null,
+    editorShowWhitespaces: document.editorShowWhitespaces === true,
     openLinkEditor: typeof document.openLinkEditor === "string" && (linkEditors as readonly string[]).includes(document.openLinkEditor)
       ? document.openLinkEditor as LinkEditor
       : "system",

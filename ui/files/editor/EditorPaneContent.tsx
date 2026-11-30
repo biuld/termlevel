@@ -11,7 +11,8 @@ import type { MarkdownFileOpenRequest } from "../preview-links";
 import type { BufferStore } from "./buffer-store";
 import { EditorConflictBanner } from "./EditorConflictBanner";
 import { EditorFindBar, type EditorFindState, type PreviewFindTarget } from "./EditorFindBar";
-import { MountedEditor } from "./MountedEditor";
+import { LargeFileViewer } from "./LargeFileViewer";
+import { MountedEditor, type EditorDisplayPrefs } from "./MountedEditor";
 
 export interface EditorPaneContentProps {
   id: string;
@@ -20,6 +21,8 @@ export interface EditorPaneContentProps {
   activePath: () => string | null;
   testPrefix: "files" | "standalone";
   editorTestID: string;
+  editorPrefs?: EditorDisplayPrefs;
+  onGoToLine?: () => void;
   onSelectTab: (id: string) => void;
   onOpenTab?: (path: string) => void;
   onOpenMarkdownFileLink?: (request: MarkdownFileOpenRequest, hostId: string) => void | Promise<void>;
@@ -68,7 +71,17 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         <Type role="body" tone="muted-foreground">Loading file…</Type>
       </View>
     </If>
-    <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !!entry()!.fileNote()}>
+    <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && entry()!.isOversized() && props.buffers.hasReadRange()}>
+      <LargeFileViewer
+        id={id}
+        totalBytes={entry()!.savedBytes()}
+        readRange={(offset, maxBytes) => props.buffers.readRange(id, offset, maxBytes)}
+        softWrap={props.editorPrefs?.softWrap()}
+        tabSize={props.editorPrefs?.tabSize()}
+        showWhitespaces={props.editorPrefs?.showWhitespaces()}
+        openWith={allowOpenWith() ? openExternal : undefined} />
+    </If>
+    <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !!entry()!.fileNote() && !(entry()!.isOversized() && props.buffers.hasReadRange())}>
       <View class="flex-1 items-center justify-center gap-2 px-6">
         <Type role="body" tone="muted-foreground" class="text-center">
           {!allowOpenWith() && entry()!.fileNote() === "This file is binary. Open it with the default app."
@@ -118,6 +131,8 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
       <MountedEditor id={id} entry={entry()!}
         testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
         isActive={isActive} find={props.find}
+        prefs={props.editorPrefs}
+        onGoToLine={props.onGoToLine}
         getScroll={props.getEditorScroll ? () => props.getEditorScroll!(id) : undefined}
         onScrollChange={props.onEditorScrollChange ? (offset) => props.onEditorScrollChange!(id, offset) : undefined}
         onSelect={() => props.onSelectTab(id)} />

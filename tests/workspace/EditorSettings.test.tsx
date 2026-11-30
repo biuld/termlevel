@@ -26,6 +26,12 @@ test("editor settings are saved and restored through the Editor page", async () 
     await app.waitUntil(() => JSON.parse(app.storage().settings).diffLayout === "split");
     await app.press("id:setting-changed-files-list");
     await app.waitUntil(() => JSON.parse(app.storage().settings).changedFilesView === "list");
+    await app.press("id:setting-editor-soft-wrap");
+    await app.waitUntil(() => JSON.parse(app.storage().settings).editorSoftWrap === true);
+    await app.press("id:setting-editor-show-whitespaces");
+    await app.waitUntil(() => JSON.parse(app.storage().settings).editorShowWhitespaces === true);
+    await app.press("id:setting-editor-tab-size-2");
+    await app.waitUntil(() => JSON.parse(app.storage().settings).editorTabSize === 2);
     savedSettings = app.storage().settings;
   } finally { app.dispose(); }
 
@@ -42,5 +48,8 @@ test("editor settings are saved and restored through the Editor page", async () 
     expect(doc.autoFocusActiveFile).toBe(false);
     expect(doc.diffLayout).toBe("split");
     expect(doc.changedFilesView).toBe("list");
+    expect(doc.editorSoftWrap).toBe(true);
+    expect(doc.editorShowWhitespaces).toBe(true);
+    expect(doc.editorTabSize).toBe(2);
   } finally { restored.dispose(); }
 });

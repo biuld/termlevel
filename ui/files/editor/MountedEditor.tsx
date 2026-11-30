@@ -1,10 +1,17 @@
 import { cleanup, effect, token, untracked, View } from "nsh";
 import { Editor, type EditorRef } from "nsh/base";
+import { Menu } from "nsh/desktop";
 import { splitHostKey } from "../../hosts";
 import { monoFont } from "../../shared/fonts";
 import type { EditorScrollOffset } from "../../state/session";
 import type { BufferEntry } from "./buffer-store";
 import type { EditorFindState } from "./EditorFindBar";
+
+export interface EditorDisplayPrefs {
+  softWrap: () => boolean;
+  tabSize: () => number | null;
+  showWhitespaces: () => boolean;
+}
 
 /**
  * Wraps the native `Editor` so its `EditorRef` clears immediately on unmount
@@ -16,6 +23,8 @@ export function MountedEditor(props: {
   testID: string;
   isActive: () => boolean;
   find: EditorFindState;
+  prefs?: EditorDisplayPrefs;
+  onGoToLine?: () => void;
   getScroll?: () => EditorScrollOffset | undefined;
   onScrollChange?: (offset: EditorScrollOffset) => void;
   onSelect: () => void;
@@ -77,9 +86,27 @@ export function MountedEditor(props: {
       }}
       readOnly={false} autoFocus={false} fontFamily={monoFont()} fontSize={token("text-body")}
       lineHeight={token("leading-body") + 4} decorations={target.lineMarks()} gutterDecorationsWidth={4}
+      softWrap={props.prefs?.softWrap() ?? false}
+      tabSize={props.prefs?.tabSize() ?? null}
+      showWhitespaces={props.prefs?.showWhitespaces() ?? false}
       search={props.find.search()}
       onFocus={() => { if (!props.isActive()) props.onSelect(); }}
       onBlur={captureScroll}
+      onContextMenu={({ x, y }) => {
+        if (!props.isActive()) props.onSelect();
+        const ref = mounted;
+        if (!ref) return;
+        void Menu.popup([
+          { label: "Cut", shortcut: "mod+x", onSelect: () => ref.run("cut") },
+          { label: "Copy", shortcut: "mod+c", onSelect: () => ref.run("copy") },
+          { label: "Paste", shortcut: "mod+v", onSelect: () => ref.run("paste") },
+          { label: "Select All", shortcut: "mod+a", onSelect: () => ref.run("selectAll") },
+          { type: "separator" as const },
+          { label: "Toggle Comment", shortcut: "mod+/", onSelect: () => ref.run("toggleComment") },
+          { label: "Find…", shortcut: "mod+f", onSelect: () => props.find.openWith() },
+          ...(props.onGoToLine ? [{ label: "Go to Line…", onSelect: () => props.onGoToLine!() }] : []),
+        ], { x, y });
+      }}
       onChange={({ value }) => target.syncFromEditor(value)}
       onSelectionChange={({ selections }) => {
         const primary = selections[selections.length - 1];

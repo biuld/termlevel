@@ -1,5 +1,6 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
+import { parseLineColumnInput } from "../../ui/files/editor";
 import {
   applyLineEnding,
   createBufferStore,
@@ -179,4 +180,46 @@ test("renamePrefix preserves dirty edits on file and folder renames and workspac
   ws.closeFilesPrefix("termlevel", "lib");
   expect(ws.files()["termlevel"].openTabs).toEqual([]);
   expect(ws.files()["termlevel"].selected).toBe(null);
+});
+
+test("Go to Line parser handles line, line:col, and rejects invalid inputs", () => {
+  expect(parseLineColumnInput("42")).toEqual({ line: 42 });
+  expect(parseLineColumnInput(" 42:10 ")).toEqual({ line: 42, column: 10 });
+  expect(parseLineColumnInput("7, 3")).toEqual({ line: 7, column: 3 });
+  expect(parseLineColumnInput("0")).toBe(null);
+  expect(parseLineColumnInput("12:0")).toBe(null);
+  expect(parseLineColumnInput("abc")).toBe(null);
+});
+
+test("buffer store marks oversized files and exposes readRange when supported", async () => {
+  const tabs = signal<string[]>(["huge.log"]);
+  const store = createBufferStore({
+    scopeKey: () => "g\0/proj",
+    openTabs: () => tabs(),
+    activePath: () => "huge.log",
+    reveal: () => null,
+    io: () => ({
+      read: async () => ({ text: "", binary: false, truncated: true, lossy: false, bytes: 5_000_000, modifiedMs: 10 }),
+      save: async () => { throw new Error("read-only"); },
+      readRange: async (_path, offset, maxBytes = 65536) => ({
+        text: `chunk@${offset}`,
+        offset,
+        nextOffset: offset + maxBytes,
+        totalBytes: 5_000_000,
+        modifiedMs: 10,
+        binary: false,
+        eof: false,
+      }),
+    }),
+    notify: () => {},
+  });
+
+  const entry = store.entry("huge.log")!;
+  await entry.load();
+  expect(entry.isOversized()).toBe(true);
+  expect(entry.readOnly()).toBe(true);
+  expect(store.hasReadRange()).toBe(true);
+  const chunk = await store.readRange("huge.log", 1024, 4096);
+  expect(chunk.text).toBe("chunk@1024");
+  expect(chunk.nextOffset).toBe(5120);
 });

@@ -7,6 +7,7 @@ import {
   type Appearance,
   type ChangedFilesView,
   type DiffLayout,
+  type EditorTabSize,
   type LinkEditor,
   type LinkRule,
   type RemoteHostConfig,
@@ -52,6 +53,13 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   const autoFocusActiveFile = signal(initial?.autoFocusActiveFile !== false);
   const diffLayout = signal<DiffLayout>(initial?.diffLayout === "split" ? "split" : "unified");
   const changedFilesView = signal<ChangedFilesView>(initial?.changedFilesView === "list" ? "list" : "tree");
+  const editorSoftWrap = signal(initial?.editorSoftWrap === true);
+  const editorTabSize = signal<EditorTabSize>(
+    initial?.editorTabSize === 2 || initial?.editorTabSize === 4 || initial?.editorTabSize === 8
+      ? initial.editorTabSize
+      : null,
+  );
+  const editorShowWhitespaces = signal(initial?.editorShowWhitespaces === true);
 
   const openLinkEditor = signal<LinkEditor>(initial?.openLinkEditor ?? "system");
   const openLinkCommand = signal(initial?.openLinkCommand ?? "");
@@ -122,6 +130,9 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       autoFocusActiveFile: autoFocusActiveFile(),
       diffLayout: diffLayout(),
       changedFilesView: changedFilesView(),
+      editorSoftWrap: editorSoftWrap(),
+      editorTabSize: editorTabSize(),
+      editorShowWhitespaces: editorShowWhitespaces(),
       openLinkEditor: openLinkEditor(),
       openLinkCommand: openLinkCommand() || null,
       linkSchemes: linkSchemes() || null,
@@ -150,6 +161,9 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     autoFocusActiveFile,
     diffLayout,
     changedFilesView,
+    editorSoftWrap,
+    editorTabSize,
+    editorShowWhitespaces,
     openLinkEditor,
     openLinkCommand,
     linkSchemes,

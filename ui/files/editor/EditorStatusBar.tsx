@@ -1,5 +1,6 @@
 import { computed, Text, token, View } from "nsh";
 import { isRemoteHost, splitHostKey } from "../../hosts";
+import { Hint } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { gitScopeLabel, gitStatusColor } from "../../shared/format";
 import { Type } from "../../shared/type";
@@ -21,6 +22,7 @@ export function EditorStatusBar(props: {
   git?: () => PathGit | undefined;
   custom?: () => CustomStatusInfo | null;
   hostLabel?: (hostId: string) => string | undefined;
+  onGoToLine?: () => void;
   testID?: string;
 }) {
   const custom = computed(() => props.custom?.() ?? null);
@@ -40,7 +42,7 @@ export function EditorStatusBar(props: {
     if (!current) return "";
     if (current.previewMode()) return "Preview";
     if (current.readOnly()) return "Read-only";
-    return "UTF-8";
+    return current.eol() === "\r\n" ? "UTF-8 · CRLF" : "UTF-8";
   });
   const showPosition = computed(() => {
     const current = entry();
@@ -96,11 +98,18 @@ export function EditorStatusBar(props: {
             <Type role="caption" tone="muted-foreground">{modeLabel()}</Type>
           </If>
           <If when={showPosition()}>
-            <Text testID="editor-status-position" class="tabular-nums" style={{
-              fontFamily: monoFont(),
-              fontSize: token("text-caption"),
-              color: token("muted-foreground"),
-            }}>{`Ln ${entry()!.cursor().line}, Col ${entry()!.cursor().column}`}</Text>
+            <View role={props.onGoToLine ? "button" : undefined}
+              accessibilityLabel={props.onGoToLine ? "Go to line" : undefined}
+              tooltip={props.onGoToLine ? <Hint>Go to line…</Hint> : undefined}
+              class={props.onGoToLine ? "rounded-(--radius-control) px-1 hover:bg-control-hover" : undefined}
+              style={props.onGoToLine ? { cursor: "pointer" } : undefined}
+              onPress={props.onGoToLine ? () => props.onGoToLine!() : undefined}>
+              <Text testID="editor-status-position" class="tabular-nums" style={{
+                fontFamily: monoFont(),
+                fontSize: token("text-caption"),
+                color: token("muted-foreground"),
+              }}>{`Ln ${entry()!.cursor().line}, Col ${entry()!.cursor().column}`}</Text>
+            </View>
           </If>
         </View>
       </If>
