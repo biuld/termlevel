@@ -140,7 +140,8 @@ export function WorkspaceApp(props: {
   effect(() => { setColorScheme(settings.appearance()); });
   effect(() => { applyFonts(); });
 
-  let flushPersistence: () => Promise<void> = async () => {};
+  let prepareShutdown: () => Promise<void> = async () => {};
+  let stopDaemonSync = () => {};
   const system = createSystemIntegration({
     store,
     win,
@@ -151,20 +152,21 @@ export function WorkspaceApp(props: {
       showSessionCountInMenuBar: settings.showSessionCountInMenuBar,
       keepSessionsOnQuit: settings.keepSessionsOnQuit,
     },
-    flushPersistence: () => flushPersistence(),
+    prepareShutdown: () => prepareShutdown(),
     onNewTerminal: () => { store.addTab(store.workspaceKey() || null); },
     onOpenSettings: () => settingsOpen.set(true),
   });
 
-  const { flush } = installPersistenceSync({
+  const persistence = installPersistenceSync({
     store,
     settings,
     win,
     persist: !!props.persist,
     preview,
     system,
+    onShutdownStart: () => stopDaemonSync(),
   });
-  flushPersistence = flush;
+  prepareShutdown = persistence.prepareShutdown;
 
   const closingGroup = signal<string | null>(null);
   const choosingPath = signal(false);
@@ -330,12 +332,13 @@ export function WorkspaceApp(props: {
     notify: notifications.publish,
   });
   const selectedHostId = signal<string>(hostMonitor.activeHostId());
-  installDaemonSyncCoordinator({
+  const daemonSync = installDaemonSyncCoordinator({
     store,
     hostMonitor,
     notifications,
     preview,
   });
+  stopDaemonSync = daemonSync.stop;
   const globalRefresh = createGlobalRefresh({
     store,
     preview,

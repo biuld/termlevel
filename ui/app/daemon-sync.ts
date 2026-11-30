@@ -192,10 +192,15 @@ export function supportsNativeDaemonWatch(): boolean {
 
 /**
  * Installs the single push-driven daemon Watch coordinator for `WorkspaceApp`.
- * Returns `true` when native Watch streaming is active (no polling needed).
+ * Call `stop()` before tearing down daemon sessions on app quit so shutdown
+ * removals never strip persisted local tabs/groups or switch hosts.
  */
-export function installDaemonSyncCoordinator(options: DaemonSyncDeps & { preview: boolean }): boolean {
-  if (options.preview || !supportsNativeDaemonWatch()) return false;
+export function installDaemonSyncCoordinator(
+  options: DaemonSyncDeps & { preview: boolean },
+): { active: boolean; stop: () => void } {
+  if (options.preview || !supportsNativeDaemonWatch()) {
+    return { active: false, stop: () => {} };
+  }
   const hostsApi = Hosts as unknown as {
     watchOpen: () => number;
     watchNext: (id: number) => Promise<DaemonSyncBatch>;
@@ -223,5 +228,5 @@ export function installDaemonSyncCoordinator(options: DaemonSyncDeps & { preview
   });
   cleanup(() => watch.stop());
 
-  return true;
+  return { active: true, stop: () => watch.stop() };
 }

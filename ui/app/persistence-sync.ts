@@ -1,6 +1,5 @@
 import { cleanup, effect, platform, untracked } from "nsh";
 import { Application, type currentWindow } from "nsh/desktop";
-import { Sessions } from "termlevel/native";
 import {
   serializeSettingsSnapshot,
   writeSettingsSnapshot,
@@ -19,9 +18,10 @@ function createDebouncedWriter(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastSaved = "";
   let dirty = false;
+  let frozen = false;
 
   async function flush() {
-    if (!enabled) return;
+    if (!enabled || frozen) return;
     if (timer !== undefined) {
       clearTimeout(timer);
       timer = undefined;
@@ -35,6 +35,7 @@ function createDebouncedWriter(
   }
 
   function schedule() {
+    if (frozen) return;
     dirty = true;
     if (timer !== undefined) clearTimeout(timer);
     timer = setTimeout(() => {
@@ -50,7 +51,13 @@ function createDebouncedWriter(
     }
   }
 
-  return { flush, schedule, cancel };
+  function freeze() {
+    frozen = true;
+    dirty = false;
+    cancel();
+  }
+
+  return { flush, schedule, cancel, freeze };
 }
 
 export function installPersistenceSync(options: {
@@ -60,8 +67,9 @@ export function installPersistenceSync(options: {
   persist: boolean;
   preview: boolean;
   system: SystemIntegration;
+  onShutdownStart?: () => void;
 }) {
-  const { store, settings, win, persist, preview, system } = options;
+  const { store, settings, win, persist, preview, system, onShutdownStart } = options;
 
   const settingsWriter = createDebouncedWriter(
     persist,
@@ -76,6 +84,20 @@ export function installPersistenceSync(options: {
 
   async function flush() {
     await Promise.all([settingsWriter.flush(), workspaceWriter.flush()]);
+  }
+
+  // Stop daemon sync, flush the pre-shutdown workspace once, and freeze further
+  // writes so closing local sessions during quit cannot wipe persisted tabs/groups.
+  let shutdownPromise: Promise<void> | null = null;
+  function prepareShutdown(): Promise<void> {
+    if (shutdownPromise) return shutdownPromise;
+    shutdownPromise = (async () => {
+      onShutdownStart?.();
+      await flush();
+      settingsWriter.freeze();
+      workspaceWriter.freeze();
+    })();
+    return shutdownPromise;
   }
 
   if (persist) {
@@ -119,21 +141,13 @@ export function installPersistenceSync(options: {
   // Own application quit interception at the app root so mounted editors never
   // race on global quitRequest state or call Application.quit() out of turn.
   const offQuitRequest = Application.on("quitRequest", () => {
-    if (!preview && !system.keepSessionsOnQuit()) {
-      void system.quitAndCloseAllSessions();
-      return;
-    }
-    if (store.requestAppQuit()) Application.quit();
-    else system.focusWindow();
+    system.quitApp();
   });
 
   const offQuit = Application.on("quit", async () => {
-    await flush();
+    await prepareShutdown();
     if (!preview && !system.keepSessionsOnQuit()) {
-      Sessions.shutdown();
-      for (let attempt = 0; attempt < 25 && !Sessions.settled(); attempt++) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 5));
-      }
+      await system.shutdownSessions();
     }
   });
 
@@ -151,5 +165,5 @@ export function installPersistenceSync(options: {
     offQuit();
   });
 
-  return { flush };
+  return { flush, prepareShutdown };
 }

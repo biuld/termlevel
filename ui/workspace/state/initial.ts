@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { hostHomeDir } from "../../hosts";
+import { hostHomeDir, resolveTabHostId } from "../../hosts";
 import { pathBasename } from "../../shared/format";
 import { nodeIds, panes, type LayoutNode, type TilingState } from "../tiling";
 import { daemonGroupId, normalizeGroupColor, sessionHostId } from "./daemon-sync";
@@ -181,11 +181,23 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
   }
   const layouts = signal<Record<string, TilingState>>(savedLayouts);
   const activeFromSnapshot = snapshot?.activeTabId ? remap.get(snapshot.activeTabId) : undefined;
+  const snapshotFallback = snapshot
+    ? tabs().find((tab) => layoutKey(tab.groupId) === snapshot.workspaceKey)?.id
+      ?? tabs().find((tab) => resolveTabHostId(tab.id, tab.groupId ? groupById.get(tab.groupId) : undefined) === "local")?.id
+      ?? tabs()[0]?.id
+      ?? null
+    : null;
   const initialActiveId = snapshot
-    ? (activeFromSnapshot && tabs().some((tab) => tab.id === activeFromSnapshot) ? activeFromSnapshot : tabs()[0]?.id ?? null)
+    ? (snapshot.activeTabId === null
+      ? null
+      : (activeFromSnapshot && tabs().some((tab) => tab.id === activeFromSnapshot) ? activeFromSnapshot : snapshotFallback))
     : demo
       ? (tabs().some((tab) => tab.id === DEMO_ACTIVE) ? DEMO_ACTIVE : tabs()[0]?.id ?? null)
       : tabs()[0]?.id ?? null;
-  const workspaceKey = signal(layoutKey(tabs().find((tab) => tab.id === initialActiveId)?.groupId));
+  const workspaceKey = signal(
+    snapshot && (!snapshot.workspaceKey || groupIds.has(snapshot.workspaceKey))
+      ? snapshot.workspaceKey
+      : layoutKey(tabs().find((tab) => tab.id === initialActiveId)?.groupId),
+  );
   return { snapshot, groups, tabs, layoutSequence, sequence, NO_LAYOUT, layoutKey, layouts, initialActiveId, workspaceKey };
 }

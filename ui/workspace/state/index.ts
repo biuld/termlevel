@@ -3,6 +3,7 @@ import { Sessions } from "termlevel/native";
 import { geometry, minimum, panes, updateNode, type Pane, type Rect, type Size, type TilingState } from "../tiling";
 import type { EditorPanelMode, GitView, WorkspaceSnapshot } from "../workspace-snapshot";
 import { createRepositoryPreferences } from "../repository-preferences";
+import { groupHostId, resolveTabHostId, sessionHostId } from "../../hosts";
 import { createSessionStore, createSettingsStore, parseSettingsRecord } from "../../state";
 import { swapTerminal } from "./swap-terminal";
 import { createFiles } from "./files";
@@ -198,7 +199,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
         searchTabs.hide("");
         workspaceKey.set("");
         if (!layoutOf("").root) {
-          const first = tabs().find((item) => !item.groupId);
+          const first = tabs().find((item) => !item.groupId && sessionHostId(item.id) === "local");
           if (first) applySelect(first.id, true);
         }
       });
@@ -299,6 +300,15 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   function removeTabs(ids: string[], mode: "close" | "detach" | "removed") {
     const valid = ids.filter((id) => !!tabStructural(id));
     if (!valid.length) return;
+    const currentActive = activeId();
+    const currentWorkspace = workspaceKey();
+    const currentForeground = foreground();
+    const currentHost = currentWorkspace
+      ? groupHostId(group(currentWorkspace))
+      : currentActive
+        ? resolveTabHostId(currentActive, tabStructural(currentActive)?.groupId ? group(tabStructural(currentActive)!.groupId!) : undefined)
+        : "local";
+    const keys = new Set(valid.map((id) => layoutKey(tabStructural(id)?.groupId)));
     for (const id of valid) {
       if (mode === "close") transport?.close(id);
       else if (mode === "detach") transport?.detach?.(id);
@@ -306,23 +316,32 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     }
     batch(() => {
       const closing = new Set(valid);
-      const keys = new Set(valid.map((id) => layoutKey(tabStructural(id)?.groupId)));
       tabs.update((all) => all.filter((t) => !closing.has(t.id)));
       for (const key of keys) tilingOps.pruneLayout(key, closing);
-      // A background shell exiting must not replace the open Editor or Search view.
+      if (currentForeground && closing.has(currentForeground)) foreground.set(null);
+      // A background shell exiting must not replace the open Editor or Search view,
+      // nor disturb another workspace or an unaffected foreground solo terminal.
       if (filesShowing() || editorShowing() || searchShowing()) return;
-      const active = layoutOf(workspaceKey());
+      if (!keys.has(currentWorkspace)) return;
+      if (currentForeground && !closing.has(currentForeground)) return;
+      const active = layoutOf(currentWorkspace);
       const still = panes(active.root);
       if (still.length) {
         const focus = still.find((p) => p.id === active.focusedPaneId) ?? still[0];
         select(focus.sessionId);
         return;
       }
-      const key = workspaceKey();
-      const sibling = recent.find((id) => tabStructural(id) && layoutKey(tabStructural(id)?.groupId) === key)
-        ?? tabs().find((t) => layoutKey(t.groupId) === key)?.id;
+      const sibling = recent.find((id) => tabStructural(id) && layoutKey(tabStructural(id)?.groupId) === currentWorkspace)
+        ?? tabs().find((t) => layoutKey(t.groupId) === currentWorkspace)?.id;
       if (sibling) { select(sibling); return; }
-      const fallback = recent.find((id) => !!tabStructural(id)) ?? tabs()[0]?.id;
+      const onSameHost = (id: string) => {
+        const t = tabStructural(id);
+        return !!t && resolveTabHostId(t.id, t.groupId ? group(t.groupId) : undefined) === currentHost;
+      };
+      const fallback = recent.find(onSameHost)
+        ?? tabs().find((t) => onSameHost(t.id))?.id
+        ?? recent.find((id) => !!tabStructural(id))
+        ?? tabs()[0]?.id;
       if (fallback) select(fallback);
       else { foreground.set(null); workspaceKey.set(""); }
     });

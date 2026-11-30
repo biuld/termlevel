@@ -17,6 +17,7 @@ export interface SystemIntegration extends SystemPreferences {
   focusWindow: () => void;
   quitApp: () => void;
   quitAndCloseAllSessions: () => Promise<void>;
+  shutdownSessions: () => Promise<void>;
 }
 
 const MAX_TRAY_SESSIONS = 12;
@@ -27,11 +28,11 @@ export function createSystemIntegration(options: {
   preview: boolean;
   settingsOpen: Signal<boolean>;
   preferences: SystemPreferences;
-  flushPersistence: () => Promise<void>;
+  prepareShutdown: () => Promise<void>;
   onNewTerminal: () => void;
   onOpenSettings: () => void;
 }): SystemIntegration {
-  const { store, win, preview, settingsOpen, preferences, flushPersistence, onNewTerminal, onOpenSettings } = options;
+  const { store, win, preview, settingsOpen, preferences, prepareShutdown, onNewTerminal, onOpenSettings } = options;
   const { showInMenuBar, showSessionCountInMenuBar, keepSessionsOnQuit } = preferences;
 
   const isMac = platform.os === "macos";
@@ -78,21 +79,32 @@ export function createSystemIntegration(options: {
     win.focus();
   }
 
+  let shutdownSessionsPromise: Promise<void> | null = null;
+  function shutdownSessions(): Promise<void> {
+    if (preview) return Promise.resolve();
+    if (shutdownSessionsPromise) return shutdownSessionsPromise;
+    shutdownSessionsPromise = (async () => {
+      Sessions.shutdown();
+      for (let attempt = 0; attempt < 30 && !Sessions.settled(); attempt++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      }
+    })();
+    return shutdownSessionsPromise;
+  }
+
   function finishQuit() {
-    void flushPersistence().finally(() => {
+    void prepareShutdown().finally(() => {
       Application.quit();
     });
   }
 
   async function finishQuitAndCloseAllSessions() {
-    await flushPersistence();
-    if (!preview) {
-      Sessions.shutdown();
-      for (let attempt = 0; attempt < 30 && !Sessions.settled(); attempt++) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 5));
-      }
+    try {
+      await prepareShutdown();
+      await shutdownSessions();
+    } finally {
+      Application.quit();
     }
-    Application.quit();
   }
 
   function quitApp() {
@@ -202,5 +214,6 @@ export function createSystemIntegration(options: {
     focusWindow,
     quitApp,
     quitAndCloseAllSessions,
+    shutdownSessions,
   };
 }
