@@ -18,6 +18,9 @@ export interface EditorFindState {
   wholeWord: Signal<boolean>;
   regex: Signal<boolean>;
   result: Signal<EditorSearchResult>;
+  resultFor(panelId: string): EditorSearchResult;
+  setResultFor(panelId: string, next: EditorSearchResult, isActive: boolean): void;
+  activatePanel(panelId: string | null): void;
   search: () => EditorSearch | null;
   openWith(initial?: string): void;
   consumeFocus(): boolean;
@@ -34,6 +37,7 @@ export function createEditorFind(): EditorFindState {
   const wholeWord = signal(false);
   const regex = signal(false);
   const result = signal<EditorSearchResult>({ count: 0, current: null });
+  const resultsByPanel = new Map<string, EditorSearchResult>();
   let focusedNonce = -1;
 
   const search = (): EditorSearch | null => {
@@ -48,6 +52,16 @@ export function createEditorFind(): EditorFindState {
 
   return {
     open, focusNonce, query, replacement, showReplace, caseSensitive, wholeWord, regex, result, search,
+    resultFor(panelId: string) {
+      return resultsByPanel.get(panelId) ?? { count: 0, current: null };
+    },
+    setResultFor(panelId: string, next: EditorSearchResult, isActive: boolean) {
+      resultsByPanel.set(panelId, next);
+      if (isActive) result.set(next);
+    },
+    activatePanel(panelId: string | null) {
+      result.set(panelId ? (resultsByPanel.get(panelId) ?? { count: 0, current: null }) : { count: 0, current: null });
+    },
     openWith(initial?: string) {
       if (initial !== undefined && initial !== "") query.set(initial);
       open.set(true);
@@ -62,6 +76,7 @@ export function createEditorFind(): EditorFindState {
     close() {
       open.set(false);
       focusedNonce = -1;
+      resultsByPanel.clear();
     },
   };
 }
@@ -96,6 +111,7 @@ const editorFindTestIDs = {
 /** Floating Find & Replace overlay scoped to the active editor or searchable document preview pane. */
 export function EditorFindBar(props: {
   state: EditorFindState;
+  panelId?: string;
   editor: () => EditorRef | null;
   previewTarget?: () => PreviewFindTarget | null;
   readOnly: () => boolean;
@@ -112,7 +128,10 @@ export function EditorFindBar(props: {
     const current = activeSource();
     if (current !== lastSource) {
       lastSource = current;
-      if (!props.previewTarget?.()) find.result.set({ count: 0, current: null });
+      if (!props.previewTarget?.()) {
+        if (props.panelId) find.activatePanel(props.panelId);
+        else find.result.set({ count: 0, current: null });
+      }
     }
   });
 

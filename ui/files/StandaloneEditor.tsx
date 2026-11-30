@@ -28,12 +28,14 @@ import {
 /** Folder-less multi-tab editor for terminal links, out-of-group files, and file picker opens across hosts. */
 export function StandaloneEditor(props: {
   workspace: Workspace;
+  visible?: boolean;
   files: FilesTransport;
   transports?: HostTransportRegistry;
   hostLabel?: (hostId: string) => string | undefined;
   notify: (level: "info" | "error", title: string, body: string) => void;
 }) {
   const store = props.workspace;
+  const isVisible = () => props.visible !== false;
   const transports = props.transports ?? createHostTransportRegistry({ files: props.files });
   const openTabs = () => store.standaloneEditor().openTabs;
   const activePath = () => store.standaloneEditor().activePath;
@@ -101,6 +103,7 @@ export function StandaloneEditor(props: {
       const handle = startOpenFileWatch({
         transport,
         root: () => "",
+        active: isVisible,
         paths: () => openTabs()
           .map(splitHostKey)
           .filter((item) => item.hostId === hostId)
@@ -121,6 +124,7 @@ export function StandaloneEditor(props: {
 
   const guard = createEditorLeaveGuard({
     buffers,
+    active: isVisible,
     unsavedSignal: store.standaloneUnsaved,
     dirtyPathsSignal: store.standaloneDirtyPaths,
     leaveSignal: store.standaloneLeave,
@@ -128,32 +132,35 @@ export function StandaloneEditor(props: {
     closeTab: store.closeStandaloneTab,
   });
 
-  const unregister = store.registerEditorTarget({
-    save: () => {
-      const path = activePath();
-      if (path) void buffers.save(path);
-    },
-    find: () => {
-      const current = activeEntry();
-      if (current && !current.loading() && !current.fileNote() && !current.readOnly()) {
-        const raw = splitHostKey(current.path).raw;
-        if (current.previewMode() && !isSearchablePreviewKind(previewKind(raw))) {
-          current.previewMode.set(false);
+  effect(() => {
+    if (!isVisible()) return;
+    const unregister = store.registerEditorTarget({
+      save: () => {
+        const path = activePath();
+        if (path) void buffers.save(path);
+      },
+      find: () => {
+        const current = activeEntry();
+        if (current && !current.loading() && !current.fileNote() && !current.readOnly()) {
+          const raw = splitHostKey(current.path).raw;
+          if (current.previewMode() && !isSearchablePreviewKind(previewKind(raw))) {
+            current.previewMode.set(false);
+          }
+          find.openWith();
         }
-        find.openWith();
-      }
-    },
-    closeActiveTab: () => {
-      const path = activePath();
-      if (path) guard.requestCloseTab(path);
-      else store.closeEditor();
-    },
-    refresh: () => {
-      for (const handle of watches.values()) handle.ensureAlive();
-      buffers.invalidateAll();
-    },
+      },
+      closeActiveTab: () => {
+        const path = activePath();
+        if (path) guard.requestCloseTab(path);
+        else store.closeEditor();
+      },
+      refresh: () => {
+        for (const handle of watches.values()) handle.ensureAlive();
+        buffers.invalidateAll();
+      },
+    });
+    cleanup(unregister);
   });
-  cleanup(unregister);
 
   async function run(title: string, action: () => Promise<void>) {
     try {

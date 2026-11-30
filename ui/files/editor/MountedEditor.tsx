@@ -77,7 +77,7 @@ export function MountedEditor(props: {
       }}
       readOnly={false} autoFocus={false} fontFamily={monoFont()} fontSize={token("text-body")}
       lineHeight={token("leading-body") + 4} decorations={target.lineMarks()} gutterDecorationsWidth={4}
-      search={props.isActive() ? props.find.search() : null}
+      search={props.find.search()}
       onFocus={() => { if (!props.isActive()) props.onSelect(); }}
       onBlur={captureScroll}
       onChange={({ value }) => target.syncFromEditor(value)}
@@ -91,7 +91,7 @@ export function MountedEditor(props: {
           target.cursor.set({ line, column });
         }
       }}
-      onSearchChange={({ result }) => { if (props.isActive()) props.find.result.set(result); }}
+      onSearchChange={({ result }) => props.find.setResultFor(props.id, result, props.isActive())}
       onFindWithSelection={({ query }) => {
         props.onSelect();
         props.find.openWith(query);

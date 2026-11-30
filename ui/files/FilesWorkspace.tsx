@@ -7,6 +7,8 @@ import type { Workspace } from "../workspace/state";
 
 export function FilesWorkspace(props: {
   workspace: Workspace;
+  groupId?: string;
+  visible?: boolean;
   preview?: boolean;
   files?: FilesTransport;
   git?: GitTransport;
@@ -14,7 +16,7 @@ export function FilesWorkspace(props: {
 }) {
   const store = props.workspace;
   const transports = createHostTransportRegistry({ files: props.files, git: props.git });
-  const groupId = () => store.workspaceKey();
+  const groupId = () => props.groupId ?? store.workspaceKey();
   const hostId = () => groupHostId(store.group(groupId()));
   const resolvedFiles = (): FilesTransport | undefined => transports.filesFor(hostId());
   const resolvedGit = (): GitTransport | undefined => transports.gitFor(hostId());
@@ -26,6 +28,7 @@ export function FilesWorkspace(props: {
   return <FilesPanel workspace={store}
     session={store.session}
     groupId={groupId()}
+    visible={props.visible}
     preview={props.preview}
     root={store.group(groupId())?.cwd ?? ""}
     showHidden={store.settings.showHiddenFiles()}

@@ -1,0 +1,132 @@
+import { computed, effect, signal, View } from "nsh";
+import { qualifyHostKey, splitHostKey } from "../../hosts";
+import { Action } from "../../shared/controls";
+import { slugifyId } from "../../shared/format";
+import { Type } from "../../shared/type";
+import type { EditorScrollOffset } from "../../state/session";
+import { FilePreview, previewKind } from "../FilePreview";
+import { isSearchablePreviewKind } from "../preview-find";
+import type { PendingAnchorTracker } from "../preview-link-nav";
+import type { MarkdownFileOpenRequest } from "../preview-links";
+import type { BufferStore } from "./buffer-store";
+import { EditorConflictBanner } from "./EditorConflictBanner";
+import { EditorFindBar, type EditorFindState, type PreviewFindTarget } from "./EditorFindBar";
+import { MountedEditor } from "./MountedEditor";
+
+export interface EditorPaneContentProps {
+  id: string;
+  buffers: BufferStore;
+  find: EditorFindState;
+  activePath: () => string | null;
+  testPrefix: "files" | "standalone";
+  editorTestID: string;
+  onSelectTab: (id: string) => void;
+  onOpenTab?: (path: string) => void;
+  onOpenMarkdownFileLink?: (request: MarkdownFileOpenRequest, hostId: string) => void | Promise<void>;
+  onOpenExternalUrl?: (url: string) => void | Promise<void>;
+  onLinkNotice?: (level: "info" | "error", title: string, body: string) => void;
+  linkSchemes?: () => string;
+  pendingAnchors?: PendingAnchorTracker;
+  onOpenWithDefaultApp?: (path: string) => void;
+  canOpenWithDefaultApp?: (path: string) => boolean;
+  getPreviewScroll?: (path: string) => number;
+  onPreviewScrollChange?: (path: string, y: number) => void;
+  getEditorScroll?: (path: string) => EditorScrollOffset | undefined;
+  onEditorScrollChange?: (path: string, offset: EditorScrollOffset) => void;
+}
+
+/** Renders the body of one real-file tab inside `EditorDock` (loading, note, preview, or source editor). */
+export function EditorPaneContent(props: EditorPaneContentProps) {
+  const id = props.id;
+  const { hostId: tabHostId, raw: rawPath } = splitHostKey(id);
+  const slug = slugifyId(id);
+  const entry = computed(() => props.buffers.entry(id));
+  const isActive = () => props.activePath() === id;
+  const allowOpenWith = () => !!props.onOpenWithDefaultApp && (props.canOpenWithDefaultApp?.(id) ?? true);
+  const openExternal = () => props.onOpenWithDefaultApp?.(id);
+  const paneWidth = signal(0);
+  const previewFindTarget = signal<PreviewFindTarget | null>(null);
+  const searchablePreview = () => isSearchablePreviewKind(previewKind(rawPath));
+  const isSvg = rawPath.toLowerCase().endsWith(".svg");
+  const resolvedPreviewUrl = computed(() => {
+    const current = entry();
+    if (!current || !current.previewMode()) return "";
+    if (isSvg && !current.readOnly() && (current.dirty() || !current.previewUrl() || current.diskVersion() > 1)) {
+      return `data:image/svg+xml,${encodeURIComponent(current.text())}`;
+    }
+    return current.previewUrl();
+  });
+  effect(() => { entry()?.ensureLoaded(); });
+
+  return <View class="relative h-full min-h-0 flex-col bg-terminal-background"
+    onLayout={({ bounds }) => {
+      if (paneWidth() !== bounds.size.width) paneWidth.set(bounds.size.width);
+    }}
+    onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
+    <If when={!entry() || !entry()!.isLoaded() || entry()!.loading()}>
+      <View class="flex-1 items-center justify-center">
+        <Type role="body" tone="muted-foreground">Loading file…</Type>
+      </View>
+    </If>
+    <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !!entry()!.fileNote()}>
+      <View class="flex-1 items-center justify-center gap-2 px-6">
+        <Type role="body" tone="muted-foreground" class="text-center">
+          {!allowOpenWith() && entry()!.fileNote() === "This file is binary. Open it with the default app."
+            ? "This binary file cannot be edited on a remote host."
+            : entry()!.fileNote()}
+        </Type>
+        <If when={allowOpenWith()}>
+          <Action testID={isActive() ? `${props.testPrefix}-open-with` : `${props.testPrefix}-open-with-${slug}`}
+            onPress={openExternal}>Open with default app</Action>
+        </If>
+      </View>
+    </If>
+    <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && entry()!.previewMode()}>
+      <FilePreview kind={previewKind(rawPath)}
+        filePath={rawPath}
+        active={isActive()}
+        url={resolvedPreviewUrl()}
+        text={entry()!.text()}
+        getScrollY={props.getPreviewScroll ? () => props.getPreviewScroll!(id) : undefined}
+        onScrollChange={props.onPreviewScrollChange ? (y) => props.onPreviewScrollChange!(id, y) : undefined}
+        resolvePreviewUrl={props.buffers.resolvePreviewUrl
+          ? (target) => props.buffers.resolvePreviewUrl!(qualifyHostKey(tabHostId, target))
+          : undefined}
+        linkSchemes={props.linkSchemes?.()}
+        pendingAnchor={props.pendingAnchors?.forPath(id) ?? null}
+        onConsumePendingAnchor={props.pendingAnchors ? (nonce) => props.pendingAnchors!.consume(id, nonce) : undefined}
+        onOpenTab={props.onOpenTab
+          ? (target) => props.onOpenTab!(qualifyHostKey(tabHostId, target))
+          : undefined}
+        onOpenFileLink={props.onOpenMarkdownFileLink
+          ? (request) => props.onOpenMarkdownFileLink!(request, tabHostId)
+          : undefined}
+        onOpenExternalUrl={props.onOpenExternalUrl}
+        onLinkNotice={props.onLinkNotice}
+        find={props.find}
+        onRegisterFindTarget={(target) => previewFindTarget.set(target)}
+        openWith={allowOpenWith() ? openExternal : undefined} />
+    </If>
+    <If when={!!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
+      <If when={entry()!.diskConflict()}>
+        <EditorConflictBanner
+          saving={entry()!.saving()}
+          onReload={() => props.buffers.reload(id, { force: true })}
+          onOverwrite={() => { void props.buffers.overwriteDisk(id); }}
+          onDismiss={() => entry()!.diskConflict.set(false)} />
+      </If>
+      <MountedEditor id={id} entry={entry()!}
+        testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
+        isActive={isActive} find={props.find}
+        getScroll={props.getEditorScroll ? () => props.getEditorScroll!(id) : undefined}
+        onScrollChange={props.onEditorScrollChange ? (offset) => props.onEditorScrollChange!(id, offset) : undefined}
+        onSelect={() => props.onSelectTab(id)} />
+    </If>
+    <If when={isActive() && !!entry() && !entry()!.readOnly() && (!entry()!.previewMode() || searchablePreview())}>
+      <EditorFindBar state={props.find} panelId={id}
+        editor={() => entry()?.previewMode() ? null : (entry()?.editor() ?? null)}
+        previewTarget={() => (entry()?.previewMode() && searchablePreview()) ? previewFindTarget() : null}
+        readOnly={() => !!entry()?.readOnly()} paneWidth={paneWidth} />
+    </If>
+  </View>;
+}

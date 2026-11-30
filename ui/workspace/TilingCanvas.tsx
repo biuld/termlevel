@@ -1,4 +1,4 @@
-import { cleanup, token, View, type GestureResponderEvent, type JSX, type Signal, type ViewRef } from "nsh";
+import { cleanup, computed, token, View, type GestureResponderEvent, type JSX, type Signal, type ViewRef } from "nsh";
 import { Menu } from "nsh/desktop";
 import { ResizeKeys, Runtime, TerminalMetrics } from "termlevel/native";
 import { monoFont } from "../shared/fonts";
@@ -248,6 +248,11 @@ export function TilingCanvas(props: {
         style={{ width: divider().axis === "row" ? 2 : "100%", height: divider().axis === "row" ? "100%" : 2 }} />
     </View>;
   }
+  const openFileGroupIds = computed(() =>
+    Object.entries(store.files())
+      .filter(([id, view]) => view.open && !!store.group(id))
+      .map(([id]) => id),
+  );
   const hint = () => store.canvasBlocked() ? ""
     : store.resizing() ? "Resize panes with arrow keys · Enter or Escape to finish"
     : store.constrained() ? "Window too small · Showing the focused terminal" : store.layoutMessage();
@@ -292,21 +297,38 @@ export function TilingCanvas(props: {
           : "Cannot place terminal here"}</Type>
       </View>
     </If>
-    <If when={store.editorShowing()}>
-      <View testID="editor-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
+    {/* Keep StandaloneEditor mounted while open so Undo history, buffers, and watches survive view switches. */}
+    <If when={store.standaloneEditor().open}>
+      <View testID="editor-view"
+        class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background"
+        accessibilityElementsHidden={!store.editorShowing()}
+        style={{
+          visibility: store.editorShowing() ? "visible" : "hidden",
+          opacity: store.editorShowing() ? 1 : 0,
+          pointerEvents: store.editorShowing() ? "auto" : "none",
+        }}>
         <If when={props.files}>{(files) =>
-          <StandaloneEditor workspace={store} files={files()} transports={transports}
+          <StandaloneEditor workspace={store} visible={store.editorShowing()} files={files()} transports={transports}
             hostLabel={(hid) => props.hostMonitor?.rowById(hid)?.label ?? store.settings.hosts().find((h) => h.id === hid)?.label ?? hid}
             notify={props.notify} />
         }</If>
         <If when={!props.files}><View class="flex-1 items-center justify-center"><Type role="body" tone="muted-foreground">Editor is unavailable in preview.</Type></View></If>
       </View>
     </If>
-    <If when={store.filesShowing() && !store.editorShowing() && !store.searchShowing()}>
-      <View testID="files-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
-        <FilesWorkspace workspace={store} preview={props.preview} files={props.files} git={props.git} notify={props.notify} />
-      </View>
-    </If>
+    {/* Keep each open group's Editor mounted while open so buffers, Undo stacks, and tree listings survive terminal/group switches. */}
+    <Each of={openFileGroupIds()} key={(id) => id}>{(gid) => {
+      const shown = () => store.workspaceKey() === gid() && store.filesShowing() && !store.editorShowing() && !store.searchShowing();
+      return <View testID={shown() ? "files-view" : `files-view-${gid()}`}
+        class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background"
+        accessibilityElementsHidden={!shown()}
+        style={{
+          visibility: shown() ? "visible" : "hidden",
+          opacity: shown() ? 1 : 0,
+          pointerEvents: shown() ? "auto" : "none",
+        }}>
+        <FilesWorkspace workspace={store} groupId={gid()} visible={shown()} preview={props.preview} files={props.files} git={props.git} notify={props.notify} />
+      </View>;
+    }}</Each>
     <If when={store.searchShowing() && !!props.renderSearchTab}>
       <View testID="search-tab-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
         {props.renderSearchTab?.(store.workspaceKey())}

@@ -41,6 +41,7 @@ export function FilesPanel(props: FilesPanelProps) {
     else localTreeWidth.set(width);
   };
 
+  const isVisible = () => props.visible !== false;
   const mode = (): EditorPanelMode => props.panelMode ?? "files";
   const tabOrder = createEditorTabOrder({
     scopeKey: sessionScope,
@@ -92,6 +93,7 @@ export function FilesPanel(props: FilesPanelProps) {
       transport,
       root: () => props.root,
       paths: () => props.openTabs.filter((id) => !isVirtualTab(id)),
+      active: isVisible,
       onChanged: (paths) => {
         buffers.invalidatePaths(paths);
         debouncedWatchGit.trigger();
@@ -133,8 +135,8 @@ export function FilesPanel(props: FilesPanelProps) {
     openTabs: () => props.openTabs,
     transport: () => props.transport,
     git: () => props.git,
-    watchActive: () => (props.treeOpen && mode() === "files") || props.openTabs.length > 0,
-    gitPaused: () => !!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl()),
+    watchActive: () => isVisible() && ((props.treeOpen && mode() === "files") || props.openTabs.length > 0),
+    gitPaused: () => !isVisible() || (!!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl())),
     liveRepoStatus: () => gitBridge?.liveRepoStatus() ?? null,
     onRefreshExternalGit: debouncedWatchGit.trigger,
     // When open-file watching is active it owns clean-buffer reloads; avoid double-reading
@@ -151,7 +153,7 @@ export function FilesPanel(props: FilesPanelProps) {
   const treeReveal = createTreeRevealController({
     scopeKey,
     autoFocus: () => props.autoFocus ?? props.workspace?.settings.autoFocusActiveFile() ?? true,
-    treeVisible: () => props.treeOpen && mode() === "files" && !!props.transport && !treeCtrl.rootError(),
+    treeVisible: () => isVisible() && props.treeOpen && mode() === "files" && !!props.transport && !treeCtrl.rootError(),
     activeFilePath: tabOrder.activeFilePath,
     revealNonce: () => props.reveal?.nonce,
     expanded: () => props.expanded,
@@ -197,6 +199,7 @@ export function FilesPanel(props: FilesPanelProps) {
 
   const guard = createEditorLeaveGuard({
     buffers,
+    active: isVisible,
     unsavedSignal: props.filesUnsaved,
     dirtyPathsSignal: props.filesDirtyPaths,
     leaveSignal: props.filesLeave as Signal<{ action: "hide" | "close" | "switch" | "quit"; then?: () => void } | null>,
@@ -212,7 +215,8 @@ export function FilesPanel(props: FilesPanelProps) {
     prefix: () => treeCtrl.gitMarks().prefix,
   });
 
-  if (props.registerEditorTarget) {
+  effect(() => {
+    if (!isVisible() || !props.registerEditorTarget) return;
     const unregister = props.registerEditorTarget({
       save: () => {
         const path = tabOrder.activeFilePath();
@@ -246,7 +250,7 @@ export function FilesPanel(props: FilesPanelProps) {
       },
     });
     cleanup(unregister);
-  }
+  });
 
   function choose(id: string) {
     if (!id || isMarker(id)) return;

@@ -12,6 +12,7 @@ export interface FilesPanelProps {
   workspace?: Workspace;
   session?: SessionStore;
   groupId?: string;
+  visible?: boolean;
   preview?: boolean;
   root: string;
   showHidden: boolean;

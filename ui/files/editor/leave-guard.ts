@@ -15,6 +15,7 @@ export interface ExternalLeaveSignal {
  */
 export function createEditorLeaveGuard(input: {
   buffers: BufferStore;
+  active?: () => boolean;
   unsavedSignal: Signal<boolean>;
   dirtyPathsSignal?: Signal<ReadonlySet<string>>;
   leaveSignal: Signal<ExternalLeaveSignal | null>;
@@ -24,18 +25,22 @@ export function createEditorLeaveGuard(input: {
   const confirmDiscard = signal(false);
   const pending = signal<PendingEditorLeave | null>(null);
   let queuedCloseTabs: string[] = [];
+  const isActive = () => input.active ? input.active() : true;
 
   effect(() => {
+    if (!isActive()) return;
     const dirty = input.buffers.dirtyPaths();
     input.unsavedSignal.set(dirty.length > 0);
     input.dirtyPathsSignal?.set(new Set(dirty));
   });
   cleanup(() => {
+    if (!untracked(isActive)) return;
     input.unsavedSignal.set(false);
     input.dirtyPathsSignal?.set(new Set());
   });
 
   effect(() => {
+    if (!isActive()) return;
     const leave = input.leaveSignal();
     if (!leave) return;
     if (leave.action !== "quit" && untracked(() => pending()?.kind === "quit")) return;
