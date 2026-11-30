@@ -54,6 +54,7 @@ impl Session {
                         .filter(|group| Some(*group as u32) != info.pid),
                 });
                 self.has_agent.store(true, Ordering::Release);
+                self.wake_wait_thread();
                 info.status
                     .get_or_insert_with(TerminalStatusInfo::default)
                     .agent_app = Some(report.app.clone());

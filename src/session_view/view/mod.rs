@@ -177,12 +177,27 @@ impl Display {
                 || self.session.input_epoch.load(Ordering::Acquire)
                     != self.local.observed_epoch.get()
                 || self.session.check_images.load(Ordering::Acquire));
+        let blink_deadline = if visible && self.focused.get_untracked() {
+            let snap = self.surface.snap().get_untracked();
+            if snap.frame.cursor.visible && snap.frame.cursor.blinking {
+                let elapsed = now
+                    .saturating_duration_since(self.local.reset.get())
+                    .as_millis() as u64;
+                let rem = 500 - (elapsed % 500);
+                Some(now + Duration::from_millis(rem.max(1)))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         super::FrameCadence {
             now,
             visible,
             active_work,
             last_activity: self.local.last_activity.get(),
             cmd_hover: self.local.cmd_hover.get(),
+            blink_deadline,
             search_deadline: self.search.deadline(),
             scrollbar_activity: self.local.scrollbar_activity.get(),
             scrollbar_visible: self.scrollbar_opacity.get_untracked() > 0.0,
@@ -324,7 +339,9 @@ impl Display {
         });
         let resumed = self.clone();
         effect(move || {
-            if props.visible.get() {
+            let visible = props.visible.get();
+            let _blocked = props.input_blocked.get();
+            if visible {
                 // Showing a pane must not wait for the next tick to see the
                 // current window. This is the one capture outside the frame.
                 resumed.surface.request_capture();
@@ -332,6 +349,7 @@ impl Display {
             } else {
                 resumed.surface.pause();
             }
+            resumed.surface.wake();
         });
         let layout = self.clone();
         effect(move || {

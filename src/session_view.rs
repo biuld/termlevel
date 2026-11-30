@@ -30,11 +30,19 @@ use std::{
 /// output or scroll burst so ProMotion stays locked at up to 120 Hz without
 /// bouncing back down to 60 Hz between chunks.
 const ACTIVE_BURST_HOLD: Duration = Duration::from_millis(150);
-const IDLE_VISIBLE_POLL: Duration = Duration::from_millis(50);
-const IDLE_HIDDEN_POLL: Duration = Duration::from_millis(100);
 const CMD_HOVER_POLL: Duration = Duration::from_millis(32);
 const SCROLLBAR_HOLD: Duration = Duration::from_millis(800);
 const SCROLLBAR_FADE_END: Duration = Duration::from_millis(1000);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum IdleWait {
+    /// Pace on the display link (`next_frame`, up to native 120+ Hz refresh rate).
+    Vsync,
+    /// Sleep on push wakeups up to the next scheduled UI deadline (blink/fade/search/hover).
+    Timer(Duration),
+    /// Sleep purely on push wakeups with zero periodic timer wakeups.
+    Indefinite,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FrameCadence {
@@ -43,64 +51,74 @@ pub(super) struct FrameCadence {
     pub(super) active_work: bool,
     pub(super) last_activity: Option<Instant>,
     pub(super) cmd_hover: bool,
+    pub(super) blink_deadline: Option<Instant>,
     pub(super) search_deadline: Option<Instant>,
     pub(super) scrollbar_activity: Option<Instant>,
     pub(super) scrollbar_visible: bool,
 }
 
 impl FrameCadence {
-    /// Returns `None` when the terminal should pace on the display link
-    /// (`next_frame`, up to the display's native 120+ Hz refresh rate), or
-    /// `Some(wait)` when idle and waiting on push wakeups / housekeeping.
-    fn idle_delay(self) -> Option<Duration> {
+    fn idle_wait(self) -> IdleWait {
         if !self.visible {
-            return Some(IDLE_HIDDEN_POLL);
+            return IdleWait::Indefinite;
         }
         if self.active_work || self.search_deadline.is_some_and(|due| self.now >= due) {
-            return None;
+            return IdleWait::Vsync;
         }
         if let Some(last) = self.scrollbar_activity {
             let age = self.now.saturating_duration_since(last);
             if self.scrollbar_visible && age >= SCROLLBAR_HOLD && age < SCROLLBAR_FADE_END {
-                return None;
+                return IdleWait::Vsync;
             }
         }
         if self
             .last_activity
             .is_some_and(|at| self.now.saturating_duration_since(at) < ACTIVE_BURST_HOLD)
         {
-            return None;
+            return IdleWait::Vsync;
         }
 
-        let mut wait = IDLE_VISIBLE_POLL;
+        let mut wait: Option<Duration> = None;
+        let mut clamp = |d: Duration| {
+            wait = Some(wait.map_or(d, |cur| cur.min(d)));
+        };
         if self.cmd_hover {
-            wait = wait.min(CMD_HOVER_POLL);
+            clamp(CMD_HOVER_POLL);
+        }
+        if let Some(due) = self.blink_deadline {
+            clamp(
+                due.saturating_duration_since(self.now)
+                    .max(Duration::from_millis(1)),
+            );
         }
         if let Some(due) = self.search_deadline {
-            let rem = due
-                .saturating_duration_since(self.now)
-                .max(Duration::from_millis(1));
-            wait = wait.min(rem);
+            clamp(
+                due.saturating_duration_since(self.now)
+                    .max(Duration::from_millis(1)),
+            );
         }
         if let Some(last) = self.scrollbar_activity
             && self.scrollbar_visible
         {
             let fade_start = last + SCROLLBAR_HOLD;
             if fade_start > self.now {
-                wait = wait.min(
+                clamp(
                     fade_start
                         .saturating_duration_since(self.now)
                         .max(Duration::from_millis(1)),
                 );
             }
         }
-        Some(wait)
+        match wait {
+            Some(d) => IdleWait::Timer(d),
+            None => IdleWait::Indefinite,
+        }
     }
 }
 
-async fn wait_for_wake_or_timer(
+async fn wait_for_wake(
     notify: &tokio::sync::Notify,
-    delay: Duration,
+    delay: Option<Duration>,
     should_sleep: impl Fn() -> bool,
 ) {
     let notified = notify.notified();
@@ -109,16 +127,23 @@ async fn wait_for_wake_or_timer(
     if !should_sleep() {
         return;
     }
-    let timeout = timer(delay);
-    let mut timeout = std::pin::pin!(timeout);
-    std::future::poll_fn(|cx| {
-        if notified.as_mut().poll(cx).is_ready() || timeout.as_mut().poll(cx).is_ready() {
-            Poll::Ready(())
-        } else {
-            Poll::Pending
+    match delay {
+        Some(delay) => {
+            let timeout = timer(delay);
+            let mut timeout = std::pin::pin!(timeout);
+            std::future::poll_fn(|cx| {
+                if notified.as_mut().poll(cx).is_ready() || timeout.as_mut().poll(cx).is_ready() {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            })
+            .await;
         }
-    })
-    .await;
+        None => {
+            notified.await;
+        }
+    }
 }
 
 /// Display parameters for a pre-existing real terminal session.
@@ -276,12 +301,14 @@ pub fn SessionTerminal(
             props.default_background.get().as_deref(),
         )
     });
-    let revision = Cell::new(0);
+    let revision = std::rc::Rc::new(Cell::new(0u64));
     let metadata = RefCell::new(None);
     let bells = Cell::new(session.bells.load(Ordering::Acquire));
     let link_hovered = Cell::new(false);
     let refresh = display.clone();
     let wake = display.notifier();
+    let step_session = session.clone();
+    let step_revision = revision.clone();
     let step = move || {
         // The single frame scheduler: pushed viewport frames, pointer work,
         // blink, image animation and search all advance here with zero polling RPCs.
@@ -294,34 +321,43 @@ pub fn SessionTerminal(
         if link_hovered.replace(hovered) != hovered {
             cx.emit(SessionTerminalEvent::LinkHover(hovered));
         }
-        let next = session.revision.load(Ordering::Acquire);
-        if next == revision.get() {
+        let next = step_session.revision.load(Ordering::Acquire);
+        if next == step_revision.get() {
             return;
         }
-        revision.set(next);
-        let next_bells = session.bells.load(Ordering::Acquire);
+        step_revision.set(next);
+        let next_bells = step_session.bells.load(Ordering::Acquire);
         if bells.replace(next_bells) != next_bells {
             cx.emit(SessionTerminalEvent::Bell);
         }
-        let info = session.info();
+        let info = step_session.info();
         if metadata.borrow().as_ref() != Some(&info) {
             *metadata.borrow_mut() = Some(info.clone());
             cx.emit(SessionTerminalEvent::StatusChange(info));
         }
     };
     let cadence_display = display.clone();
+    let sleep_session = session.clone();
     spawn(async move {
+        step();
         loop {
-            match cadence_display.cadence_state(Instant::now()).idle_delay() {
-                None => {
+            match cadence_display.cadence_state(Instant::now()).idle_wait() {
+                IdleWait::Vsync => {
                     let _ = next_frame().await;
                 }
-                Some(wait) => {
-                    wait_for_wake_or_timer(&wake, wait, || {
-                        cadence_display
-                            .cadence_state(Instant::now())
-                            .idle_delay()
-                            .is_some()
+                IdleWait::Timer(wait) => {
+                    wait_for_wake(&wake, Some(wait), || {
+                        sleep_session.revision.load(Ordering::Acquire) == revision.get()
+                            && cadence_display.cadence_state(Instant::now()).idle_wait()
+                                != IdleWait::Vsync
+                    })
+                    .await;
+                }
+                IdleWait::Indefinite => {
+                    wait_for_wake(&wake, None, || {
+                        sleep_session.revision.load(Ordering::Acquire) == revision.get()
+                            && cadence_display.cadence_state(Instant::now()).idle_wait()
+                                == IdleWait::Indefinite
                     })
                     .await;
                 }
@@ -343,6 +379,7 @@ mod cadence_tests {
             active_work: false,
             last_activity: None,
             cmd_hover: false,
+            blink_deadline: None,
             search_deadline: None,
             scrollbar_activity: None,
             scrollbar_visible: false,
@@ -353,18 +390,21 @@ mod cadence_tests {
     fn active_work_and_burst_hold_request_display_vsync() {
         let t0 = Instant::now();
         let mut state = idle_visible(t0);
-        assert_eq!(state.idle_delay(), Some(IDLE_VISIBLE_POLL));
+        assert_eq!(state.idle_wait(), IdleWait::Indefinite);
 
         state.active_work = true;
-        assert_eq!(state.idle_delay(), None);
+        assert_eq!(state.idle_wait(), IdleWait::Vsync);
 
         state.active_work = false;
         state.last_activity = Some(t0);
         state.now = t0 + Duration::from_millis(149);
-        assert_eq!(state.idle_delay(), None);
+        assert_eq!(state.idle_wait(), IdleWait::Vsync);
 
         state.now = t0 + ACTIVE_BURST_HOLD;
-        assert_eq!(state.idle_delay(), Some(IDLE_VISIBLE_POLL));
+        assert_eq!(state.idle_wait(), IdleWait::Indefinite);
+
+        state.blink_deadline = Some(state.now + Duration::from_millis(400));
+        assert_eq!(state.idle_wait(), IdleWait::Timer(Duration::from_millis(400)));
     }
 
     #[test]
@@ -374,9 +414,10 @@ mod cadence_tests {
             visible: false,
             active_work: true,
             last_activity: Some(t0),
+            blink_deadline: Some(t0 + Duration::from_millis(50)),
             ..idle_visible(t0)
         };
-        assert_eq!(state.idle_delay(), Some(IDLE_HIDDEN_POLL));
+        assert_eq!(state.idle_wait(), IdleWait::Indefinite);
     }
 
     #[test]
@@ -387,13 +428,13 @@ mod cadence_tests {
             scrollbar_visible: true,
             ..idle_visible(t0 + Duration::from_millis(790))
         };
-        assert_eq!(state.idle_delay(), Some(Duration::from_millis(10)));
+        assert_eq!(state.idle_wait(), IdleWait::Timer(Duration::from_millis(10)));
 
         state.now = t0 + Duration::from_millis(850);
-        assert_eq!(state.idle_delay(), None);
+        assert_eq!(state.idle_wait(), IdleWait::Vsync);
 
         state.now = t0 + Duration::from_millis(1050);
-        assert_eq!(state.idle_delay(), Some(IDLE_VISIBLE_POLL));
+        assert_eq!(state.idle_wait(), IdleWait::Indefinite);
     }
 
     #[test]
@@ -403,15 +444,15 @@ mod cadence_tests {
             search_deadline: Some(t0 + Duration::from_millis(15)),
             ..idle_visible(t0)
         };
-        assert_eq!(state.idle_delay(), Some(Duration::from_millis(15)));
+        assert_eq!(state.idle_wait(), IdleWait::Timer(Duration::from_millis(15)));
 
         state.now = t0 + Duration::from_millis(15);
-        assert_eq!(state.idle_delay(), None);
+        assert_eq!(state.idle_wait(), IdleWait::Vsync);
 
         let hover = FrameCadence {
             cmd_hover: true,
             ..idle_visible(t0)
         };
-        assert_eq!(hover.idle_delay(), Some(CMD_HOVER_POLL));
+        assert_eq!(hover.idle_wait(), IdleWait::Timer(CMD_HOVER_POLL));
     }
 }

@@ -200,10 +200,16 @@ export function WorkspaceApp(props: {
       // Ignore in mocked headless runs without askpass bindings.
     }
   }
-  if (!preview) {
-    pollSshAuthPrompt();
+  let authFallbackActive = false;
+  function startAuthPromptFallback() {
+    if (preview || authFallbackActive) return;
+    authFallbackActive = true;
     const authTimer = setInterval(pollSshAuthPrompt, 120);
     cleanup(() => clearInterval(authTimer));
+  }
+  if (!preview) {
+    pollSshAuthPrompt();
+    if (!pushDrivenSync) startAuthPromptFallback();
   }
   function respondSshAuthPrompt(id: string, accepted: boolean, response: string | null) {
     try {
@@ -336,8 +342,10 @@ export function WorkspaceApp(props: {
     store,
     hostMonitor,
     notifications,
+    onAuthPromptChanged: pollSshAuthPrompt,
     preview,
   });
+  if (!daemonSync.active) startAuthPromptFallback();
   stopDaemonSync = daemonSync.stop;
   const globalRefresh = createGlobalRefresh({
     store,

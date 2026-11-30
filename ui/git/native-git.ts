@@ -33,6 +33,7 @@ export function createNativeGit(hostId?: string | null): GitTransport {
     },
     startDiscovery: (root, contexts = []) => GitDiscovery.start(root, contexts, host),
     pollDiscovery: (id, revision = 0, offset = 0) => GitDiscovery.poll(id, revision, offset),
+    watchDiscovery: (id) => GitDiscovery.watchNext(id),
     updateDiscovery: (id, contexts) => GitDiscovery.update(id, contexts),
     refreshDiscovery: (id) => GitDiscovery.refresh(id),
     cancelDiscovery: (id) => GitDiscovery.cancel(id),

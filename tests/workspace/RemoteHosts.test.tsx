@@ -402,6 +402,7 @@ test("SSH host UX supports ~/.ssh/config import, pasted ssh commands, interactiv
       "termlevel/native": {
         "Runtime.previewMode": false,
         "Hosts.list": () => Array.from(liveHosts.values()),
+        "Hosts.watchOpen": 0,
         "Hosts.upsert": (spec: { id: string; label: string; target: string }) => {
           liveHosts.set(spec.id, {
             id: spec.id, label: spec.label, kind: "ssh", target: spec.target,
@@ -442,29 +443,22 @@ test("SSH host UX supports ~/.ssh/config import, pasted ssh commands, interactiv
   });
 
   try {
-    // Open Settings -> Hosts via the sidebar HOSTS quick-manage button.
     await app.press("id:sidebar-hosts-manage");
     await app.waitFor("id:hosts-settings");
     await app.press("id:add-ssh-host");
     await app.waitFor("id:ssh-config-suggestions");
-
-    // Pick a ~/.ssh/config alias and verify probe renders structured daemon_not_found error.
     await app.press("id:ssh-config-pick-mbp-lan");
     await app.press("id:host-test");
     await app.waitFor("text:Set binary path");
     await app.press("text:Set binary path");
     await app.waitFor("id:host-advanced-fields");
     await app.press("id:host-cancel");
-
-    // Paste a full `ssh -p 2222 user@host` command and save + connect.
     await app.press("id:add-ssh-host");
     await app.waitFor("id:host-form");
     await app.type("id:host-target-input", "ssh -p 2222 alice@macbookpro.lan");
     await app.press("id:host-save-connect");
     await app.waitFor("id:host-row-macbookpro-lan");
     expect(app.shows("text:ssh alice@macbookpro.lan:2222")).toBe(true);
-
-    // Trigger host_key followed by password prompt via SshAuthDialog.
     promptQueue.push(
       {
         id: "p-hostkey", hostId: "macbookpro-lan", hostLabel: "macbookpro.lan",
@@ -479,18 +473,15 @@ test("SSH host UX supports ~/.ssh/config import, pasted ssh commands, interactiv
         fingerprint: null, keyType: null, keyPath: null, attempt: 2,
       },
     );
-
     await app.waitFor("id:ssh-auth-dialog");
     await app.waitFor("id:ssh-auth-fingerprint");
     expect(app.shows("text:SHA256:testfingerprint123")).toBe(true);
     await app.press("id:ssh-auth-confirm");
-
     await app.waitFor("id:ssh-auth-input");
     expect(app.shows("id:ssh-auth-retry-note")).toBe(true);
     await app.type("id:ssh-auth-input", "hunter2");
     await app.press("id:ssh-auth-submit");
     await app.waitUntil(() => !app.shows("id:ssh-auth-dialog"));
-
     expect(replies).toEqual([
       { id: "p-hostkey", accepted: true, response: "yes" },
       { id: "p-pass", accepted: true, response: "hunter2" },

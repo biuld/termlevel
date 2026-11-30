@@ -71,11 +71,30 @@ export function createRepositoryCatalog(workspace: Workspace, git: GitTransport)
       timer = setTimeout(() => poll(current), more ? 16 : 150);
     } catch (next) { error.set(next instanceof Error ? next.message : String(next)); scanning.set(false); }
   }
+  async function watchLoop(current: number) {
+    while (current === generation && subscription !== null && git.watchDiscovery) {
+      try {
+        const page = await git.watchDiscovery(subscription);
+        if (!page || current !== generation) break;
+        apply(page);
+      } catch (next) {
+        if (current === generation) {
+          error.set(next instanceof Error ? next.message : String(next));
+          scanning.set(false);
+        }
+        break;
+      }
+    }
+  }
   async function start() {
     stop(); revision = -1; offset = 0; building = [];
     repositories.set([]); preferred.set(null); scanning.set(true); error.set("");
     const current = generation;
-    if (git.startDiscovery && git.pollDiscovery) {
+    if (git.startDiscovery && git.watchDiscovery) {
+      const roots = contexts(); contextKey = JSON.stringify(roots);
+      subscription = git.startDiscovery(cwd(), roots);
+      void watchLoop(current);
+    } else if (git.startDiscovery && git.pollDiscovery) {
       const roots = contexts(); contextKey = JSON.stringify(roots);
       subscription = git.startDiscovery(cwd(), roots);
       poll(current);

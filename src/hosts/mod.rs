@@ -182,6 +182,8 @@ pub struct DaemonSyncBatch {
     pub sessions_upserted: Vec<SessionInfo>,
     /// Whether aggregated notifications across local and connected remote hosts changed.
     pub notifications_changed: bool,
+    /// Whether the pending interactive SSH auth prompt queue changed.
+    pub auth_prompt_changed: bool,
 }
 
 impl From<SyncBatch> for DaemonSyncBatch {
@@ -192,6 +194,7 @@ impl From<SyncBatch> for DaemonSyncBatch {
             sessions_removed: b.sessions_removed,
             sessions_upserted: b.sessions_upserted,
             notifications_changed: b.notifications_changed,
+            auth_prompt_changed: b.auth_prompt_changed,
         }
     }
 }

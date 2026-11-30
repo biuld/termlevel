@@ -144,14 +144,20 @@ impl GitDiscoveryService for GitDiscoverySvc {
     ) -> Result<Response<Self::WatchStream>, Status> {
         let req = req.into_inner();
         let host = self.0.clone();
-        let id = GitDiscovery::start(req.root, req.contexts);
-        host.track_discovery(req.client_id.as_deref(), id);
+        let (id, owned) = match req.id.filter(|&id| id != 0) {
+            Some(existing) => (existing, false),
+            None => {
+                let id = GitDiscovery::start(req.root, req.contexts);
+                host.track_discovery(req.client_id.as_deref(), id);
+                (id, true)
+            }
+        };
         let (tx, rx) = mpsc::unbounded_channel();
         tokio::spawn(async move {
-            let _guard = DiscoveryWatchGuard {
+            let _guard = owned.then(|| DiscoveryWatchGuard {
                 host: host.clone(),
                 id,
-            };
+            });
             let mut last_revision = 0u32;
             loop {
                 tokio::select! {

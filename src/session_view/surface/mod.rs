@@ -77,6 +77,7 @@ impl SurfaceController {
             info.id.rsplit('-').next().unwrap_or(&info.id).to_owned()
         };
         let (viewport, initial) = session.subscribe_viewport()?;
+        session.register_notifier(&viewport.notifier());
         let mut window = Window::default();
         window.follow(
             initial.count,

@@ -1,14 +1,15 @@
 //! Client-side handle to a daemon-owned terminal session backed by async gRPC streams.
 
+mod search;
 mod viewport;
 
 pub(crate) use viewport::{ReattachState, ViewportSubscription};
 
 use super::{
-    CoreClient, debug_session_client, qualify_session_id, session_client, terminal_search_client,
+    CoreClient, qualify_session_id, session_client,
     timeout::{
-        CONTROL_RPC_TIMEOUT, INTERACTIVE_RPC_TIMEOUT, SEARCH_RPC_TIMEOUT, SELECTION_RPC_TIMEOUT,
-        block_on_opt, block_on_result,
+        CONTROL_RPC_TIMEOUT, INTERACTIVE_RPC_TIMEOUT, SELECTION_RPC_TIMEOUT, block_on_opt,
+        block_on_result,
     },
 };
 use crate::{
@@ -19,17 +20,17 @@ use nsh_base::TerminalSize;
 use std::{
     path::PathBuf,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 use termlevel_protocol::pb::{
     self, DragDropRequest, Empty, InputCommand, KeyInput, MouseEventRepeat, MouseInput,
-    MouseReportsRequest, PasteCommand, PasteKind, ResizeCommand, SearchQueryRequest,
-    SearchUnicodeBatchRequest, SelectionExtend, SelectionStart, SessionEvent, SessionId,
-    SessionInfo as PbSessionInfo, SetColorsCommand, TerminalSize as PbSize,
-    input_command::Payload as InputPayload,
+    MouseReportsRequest, PasteCommand, PasteKind, ResizeCommand, SelectionExtend, SelectionStart,
+    SessionEvent, SessionId, SessionInfo as PbSessionInfo, SetColorsCommand,
+    TerminalSize as PbSize, input_command::Payload as InputPayload,
 };
+use tokio::sync::Notify;
 
 pub(crate) struct SessionHandle {
     pub(super) id: String,
@@ -41,6 +42,7 @@ pub(crate) struct SessionHandle {
     pub(crate) check_images: AtomicBool,
     pub(super) render_held: AtomicBool,
     pub(super) mouse_enabled: AtomicBool,
+    wake_listeners: Mutex<Vec<Weak<Notify>>>,
 }
 
 impl SessionHandle {
@@ -59,7 +61,31 @@ impl SessionHandle {
             check_images: AtomicBool::new(false),
             render_held: AtomicBool::new(false),
             mouse_enabled: AtomicBool::new(false),
+            wake_listeners: Mutex::new(Vec::new()),
         }
+    }
+
+    pub(crate) fn register_notifier(&self, notify: &Arc<Notify>) {
+        let mut listeners = self.wake_listeners.lock().unwrap();
+        listeners.retain(|w| w.strong_count() > 0);
+        if !listeners
+            .iter()
+            .any(|w| w.upgrade().is_some_and(|existing| Arc::ptr_eq(&existing, notify)))
+        {
+            listeners.push(Arc::downgrade(notify));
+        }
+    }
+
+    pub(crate) fn notify_views(&self) {
+        let mut listeners = self.wake_listeners.lock().unwrap();
+        listeners.retain(|w| {
+            if let Some(notify) = w.upgrade() {
+                notify.notify_one();
+                true
+            } else {
+                false
+            }
+        });
     }
 
     pub(crate) fn apply_session_event(&self, event: SessionEvent) {
@@ -79,6 +105,7 @@ impl SessionHandle {
         let prev = self.revision.load(Ordering::Acquire);
         self.revision
             .store(event.revision.max(prev + 1), Ordering::Release);
+        self.notify_views();
     }
 
     /// Marks a mounted handle as closed after the daemon broadcasts session removal.
@@ -99,6 +126,7 @@ impl SessionHandle {
         let prev = self.revision.load(Ordering::Acquire);
         self.revision
             .store(revision.max(prev + 1), Ordering::Release);
+        self.notify_views();
     }
 
     pub(crate) fn apply_info(&self, info: PbSessionInfo) {
@@ -106,6 +134,7 @@ impl SessionHandle {
         converted.id = qualify_session_id(self.client.host_id(), &self.id);
         *self.info.lock().unwrap() = converted;
         self.revision.fetch_add(1, Ordering::AcqRel);
+        self.notify_views();
     }
 
     pub(crate) fn is_host_connected(&self) -> bool {
@@ -189,10 +218,12 @@ impl SessionHandle {
     pub(crate) fn text_input(&self, text: &str) {
         self.input_epoch.fetch_add(1, Ordering::Release);
         self.send_input(InputPayload::Text(text.to_owned()));
+        self.notify_views();
     }
 
     pub(crate) fn key_input(&self, event: &termlevel_protocol::input::KeyEvent<'_>) {
-        if event.action != termlevel_protocol::input::raw::GHOSTTY_KEY_ACTION_RELEASE {
+        let bump = event.action != termlevel_protocol::input::raw::GHOSTTY_KEY_ACTION_RELEASE;
+        if bump {
             self.input_epoch.fetch_add(1, Ordering::Release);
         }
         self.send_input(InputPayload::Key(KeyInput {
@@ -204,6 +235,9 @@ impl SessionHandle {
             unshifted_codepoint: event.unshifted_codepoint.map(u32::from),
             composing: event.composing,
         }));
+        if bump {
+            self.notify_views();
+        }
     }
 
     pub(crate) fn paste(&self, text: &str) {
@@ -212,6 +246,7 @@ impl SessionHandle {
             text: text.to_owned(),
             kind: PasteKind::Clipboard as i32,
         }));
+        self.notify_views();
     }
 
     pub(crate) fn paste_text(&self, text: &str) {
@@ -220,6 +255,7 @@ impl SessionHandle {
             text: text.to_owned(),
             kind: PasteKind::Text as i32,
         }));
+        self.notify_views();
     }
 
     pub(crate) fn focus_input(&self, focused: bool) {
@@ -354,110 +390,6 @@ impl SessionHandle {
                 .and_then(|r| r.into_inner().value)
         })
         .flatten()
-    }
-
-    pub(crate) fn clear_search(&self) {
-        let Ok(ch) = self.client.live_channel() else {
-            return;
-        };
-        let session_id = self.id.clone();
-        let _ = block_on_opt(self.client.runtime(), SELECTION_RPC_TIMEOUT, async move {
-            terminal_search_client(ch)
-                .clear(SessionId { session_id })
-                .await
-        });
-    }
-
-    pub(crate) fn clear_output_focus(&self) {
-        let Ok(ch) = self.client.live_channel() else {
-            return;
-        };
-        let session_id = self.id.clone();
-        let _ = block_on_opt(self.client.runtime(), SELECTION_RPC_TIMEOUT, async move {
-            terminal_search_client(ch)
-                .clear_output_focus(SessionId { session_id })
-                .await
-        });
-    }
-
-    pub(crate) fn search_ascii_step(&self, query: &str) -> Result<Option<Vec<SearchHit>>, String> {
-        let ch = self.client.live_channel()?;
-        let req = SearchQueryRequest {
-            session_id: self.id.clone(),
-            query: query.to_owned(),
-        };
-        let reply = block_on_result(self.client.runtime(), SEARCH_RPC_TIMEOUT, async move {
-            terminal_search_client(ch)
-                .ascii_step(req)
-                .await
-                .map(|r| r.into_inner())
-                .map_err(|e| e.message().to_owned())
-        })?;
-        Ok(reply.ready.then(|| convert_hits(reply.hits)))
-    }
-
-    pub(crate) fn search_unicode_batch(
-        &self,
-        query: &str,
-        start_row: usize,
-        limit_rows: usize,
-    ) -> Result<(Vec<SearchHit>, usize, usize), String> {
-        let ch = self.client.live_channel()?;
-        let req = SearchUnicodeBatchRequest {
-            session_id: self.id.clone(),
-            query: query.to_owned(),
-            start_row: start_row as u64,
-            limit_rows: limit_rows as u64,
-        };
-        let reply = block_on_result(self.client.runtime(), SEARCH_RPC_TIMEOUT, async move {
-            terminal_search_client(ch)
-                .unicode_batch(req)
-                .await
-                .map(|r| r.into_inner())
-                .map_err(|e| e.message().to_owned())
-        })?;
-        Ok((
-            convert_hits(reply.hits),
-            reply.next_row as usize,
-            reply.total_rows as usize,
-        ))
-    }
-
-    #[cfg(debug_assertions)]
-    pub(crate) fn debug_modes(&self) -> Option<(u8, bool)> {
-        let ch = self.client.live_channel().ok()?;
-        let session_id = self.id.clone();
-        block_on_opt(self.client.runtime(), SELECTION_RPC_TIMEOUT, async move {
-            debug_session_client(ch)
-                .modes(SessionId { session_id })
-                .await
-                .ok()
-                .map(|r| {
-                    let v = r.into_inner();
-                    (v.bits as u8, v.alternate)
-                })
-        })
-        .flatten()
-    }
-
-    #[cfg(debug_assertions)]
-    pub(crate) fn input_probe(&self) -> (u64, u64, u64) {
-        let Ok(ch) = self.client.live_channel() else {
-            return (0, 0, 0);
-        };
-        let session_id = self.id.clone();
-        block_on_opt(self.client.runtime(), SELECTION_RPC_TIMEOUT, async move {
-            debug_session_client(ch)
-                .input_probe(SessionId { session_id })
-                .await
-                .ok()
-                .map(|r| {
-                    let v = r.into_inner();
-                    (v.count, v.wait_ns, v.total_ns)
-                })
-                .unwrap_or((0, 0, 0))
-        })
-        .unwrap_or((0, 0, 0))
     }
 
     pub(crate) fn working_directory(&self) -> PathBuf {

@@ -75,48 +75,55 @@ pub(crate) fn pending_prompt() -> Option<SshAuthPromptInfo> {
 
 /// Resolves a pending SSH authentication prompt by ID.
 pub(crate) fn respond(id: &str, accepted: bool, response: Option<String>) -> bool {
-    let mut state = broker().lock().unwrap_or_else(|e| e.into_inner());
-    let Some(pos) = state.queue.iter().position(|entry| entry.info.id == id) else {
-        return false;
+    let resolved = {
+        let mut state = broker().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(pos) = state.queue.iter().position(|entry| entry.info.id == id) else {
+            return false;
+        };
+        if let Some(entry) = state.queue.remove(pos) {
+            let _ = entry.reply_tx.send(AskpassReply { accepted, response });
+            true
+        } else {
+            false
+        }
     };
-    if let Some(entry) = state.queue.remove(pos) {
-        let _ = entry.reply_tx.send(AskpassReply { accepted, response });
-        return true;
+    if resolved {
+        crate::core_client::watch::daemon::emit_auth_prompt_changed();
     }
-    false
+    resolved
+}
+
+fn cancel_matching(mut predicate: impl FnMut(&PendingPrompt) -> bool) {
+    let removed = {
+        let mut state = broker().lock().unwrap_or_else(|e| e.into_inner());
+        let mut kept = VecDeque::with_capacity(state.queue.len());
+        let mut removed = false;
+        while let Some(entry) = state.queue.pop_front() {
+            if predicate(&entry) {
+                let _ = entry.reply_tx.send(AskpassReply {
+                    accepted: false,
+                    response: None,
+                });
+                removed = true;
+            } else {
+                kept.push_back(entry);
+            }
+        }
+        state.queue = kept;
+        removed
+    };
+    if removed {
+        crate::core_client::watch::daemon::emit_auth_prompt_changed();
+    }
 }
 
 fn clear_session_prompts(session_id: u64) {
-    let mut state = broker().lock().unwrap_or_else(|e| e.into_inner());
-    let mut kept = VecDeque::with_capacity(state.queue.len());
-    while let Some(entry) = state.queue.pop_front() {
-        if entry.session_id == session_id {
-            let _ = entry.reply_tx.send(AskpassReply {
-                accepted: false,
-                response: None,
-            });
-        } else {
-            kept.push_back(entry);
-        }
-    }
-    state.queue = kept;
+    cancel_matching(|entry| entry.session_id == session_id);
 }
 
 /// Cancels any pending SSH authentication prompts belonging to `host_id`.
 pub(crate) fn cancel_host_prompts(host_id: &str) {
-    let mut state = broker().lock().unwrap_or_else(|e| e.into_inner());
-    let mut kept = VecDeque::with_capacity(state.queue.len());
-    while let Some(entry) = state.queue.pop_front() {
-        if entry.info.host_id == host_id {
-            let _ = entry.reply_tx.send(AskpassReply {
-                accepted: false,
-                response: None,
-            });
-        } else {
-            kept.push_back(entry);
-        }
-    }
-    state.queue = kept;
+    cancel_matching(|entry| entry.info.host_id == host_id);
 }
 
 #[derive(Deserialize)]
@@ -320,6 +327,7 @@ impl AskpassSession {
                         info,
                         reply_tx,
                     });
+                crate::core_client::watch::daemon::emit_auth_prompt_changed();
 
                 let reply = reply_rx.await.unwrap_or(AskpassReply {
                     accepted: false,

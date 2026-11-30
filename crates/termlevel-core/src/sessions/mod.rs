@@ -85,12 +85,23 @@ pub struct Session {
     notifications: Arc<NotificationStore>,
     closed: AtomicBool,
     close_wake: (Mutex<bool>, Condvar),
+    #[cfg(unix)]
+    read_wake_tx: Mutex<Option<std::os::fd::OwnedFd>>,
+    #[cfg(unix)]
+    wait_wake_tx: Mutex<Option<std::os::fd::OwnedFd>>,
     workers: Mutex<Vec<thread::JoinHandle<()>>>,
 }
 
 impl Session {
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
+    }
+
+    pub(super) fn wake_wait_thread(&self) {
+        #[cfg(unix)]
+        pty::signal_wake(&self.wait_wake_tx, false);
+        let (_lock, cvar) = &self.close_wake;
+        cvar.notify_all();
     }
 
     /// Increment revision and wake `WatchViewport` streams without broadcasting

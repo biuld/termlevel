@@ -134,6 +134,7 @@ export interface GitTransport {
   dispose?(): void;
   startDiscovery?(root: string, contexts?: string[]): number;
   pollDiscovery?(id: number, revision?: number, offset?: number): GitDiscoveryPage;
+  watchDiscovery?(id: number): Promise<GitDiscoveryPage | null>;
   updateDiscovery?(id: number, contexts: string[]): void;
   refreshDiscovery?(id: number): void;
   cancelDiscovery?(id: number): void;

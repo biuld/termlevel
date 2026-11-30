@@ -46,6 +46,7 @@ function emptyBatch(overrides: Partial<DaemonSyncBatch> = {}): DaemonSyncBatch {
     sessionsRemoved: [],
     sessionsUpserted: [],
     notificationsChanged: false,
+    authPromptChanged: false,
     ...overrides,
   };
 }
@@ -97,6 +98,7 @@ test("DaemonSyncCoordinator projects session open/move/remove, group update/dele
   ];
   let hostRefreshes = 0;
   let noticeRefreshes = 0;
+  let authRefreshes = 0;
   let hostConnected = true;
 
   const state = createDaemonSyncState();
@@ -111,6 +113,7 @@ test("DaemonSyncCoordinator projects session open/move/remove, group update/dele
     notifications: {
       refresh: () => { noticeRefreshes += 1; },
     },
+    onAuthPromptChanged: () => { authRefreshes += 1; },
     readGroups: (hostId: string) => hostId === "mac-studio" ? { revision: 1, groups: remoteGroups } : null,
   };
 
@@ -176,9 +179,11 @@ test("DaemonSyncCoordinator projects session open/move/remove, group update/dele
   applyDaemonSyncBatch(emptyBatch({
     hostsChanged: ["mac-studio"],
     notificationsChanged: true,
+    authPromptChanged: true,
   }), deps, state);
   expect(hostRefreshes).toBe(1);
   expect(noticeRefreshes).toBe(1);
+  expect(authRefreshes).toBe(1);
   expect(state.seenDaemonGroups.has("mac-studio")).toBe(false);
 });
 

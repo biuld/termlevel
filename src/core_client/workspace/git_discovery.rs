@@ -5,29 +5,70 @@ use crate::{
         host_client, normalize_host_id,
         timeout::{CONTROL_RPC_TIMEOUT, block_on_opt, block_on_result},
         transport::git_discovery_client,
+        watch::{WatchBuffer, WatchQueue},
     },
     git_discovery::{ContextRoot, Repositories, Repository},
 };
 use std::{
     collections::HashMap,
     sync::{
-        Mutex, OnceLock,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicU32, Ordering},
     },
 };
 use termlevel_protocol::pb::{
-    self, GitDiscoveryPollRequest, GitDiscoveryStartRequest, GitDiscoveryUpdateRequest, U32Value,
+    self, GitDiscoveryPollRequest, GitDiscoveryStartRequest, GitDiscoveryUpdateRequest,
+    GitDiscoveryWatchRequest, U32Value,
 };
+use tokio::task::JoinHandle;
+use tokio_stream::StreamExt;
+
+#[derive(Default)]
+struct LatestRepoBuffer {
+    latest: Option<Repositories>,
+}
+
+impl WatchBuffer for LatestRepoBuffer {
+    type Batch = Option<Repositories>;
+
+    fn is_empty(&self) -> bool {
+        self.latest.is_none()
+    }
+
+    fn take_batch(&mut self) -> Option<Repositories> {
+        self.latest.take()
+    }
+
+    fn clear(&mut self) {
+        self.latest = None;
+    }
+}
 
 struct DiscoveryBinding {
     host_id: String,
     remote_id: u32,
+    watch_queue: Arc<WatchQueue<LatestRepoBuffer>>,
+    watch_task: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl DiscoveryBinding {
+    fn stop_watch(&self) {
+        self.watch_queue.close();
+        if let Some(task) = self
+            .watch_task
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            task.abort();
+        }
+    }
 }
 
 static NEXT_LOCAL_DISCOVERY: AtomicU32 = AtomicU32::new(1);
-static DISCOVERY_HOSTS: OnceLock<Mutex<HashMap<u32, DiscoveryBinding>>> = OnceLock::new();
+static DISCOVERY_HOSTS: OnceLock<Mutex<HashMap<u32, Arc<DiscoveryBinding>>>> = OnceLock::new();
 
-fn discovery_table() -> &'static Mutex<HashMap<u32, DiscoveryBinding>> {
+fn discovery_table() -> &'static Mutex<HashMap<u32, Arc<DiscoveryBinding>>> {
     DISCOVERY_HOSTS.get_or_init(Default::default)
 }
 
@@ -80,12 +121,16 @@ pub(crate) fn start(root: String, contexts: Vec<String>, host_id: Option<String>
     let Ok((ch, client_id)) = cli.workspace_channel() else {
         return 0;
     };
+    let start_ch = ch.clone();
+    let start_root = root.clone();
+    let start_contexts = contexts.clone();
+    let start_client_id = client_id.clone();
     let remote_id = block_on_opt(cli.runtime(), CONTROL_RPC_TIMEOUT, async move {
-        git_discovery_client(ch)
+        git_discovery_client(start_ch)
             .start(GitDiscoveryStartRequest {
-                root,
-                contexts,
-                client_id,
+                root: start_root,
+                contexts: start_contexts,
+                client_id: start_client_id,
             })
             .await
             .map(|r| r.into_inner().value)
@@ -95,18 +140,46 @@ pub(crate) fn start(root: String, contexts: Vec<String>, host_id: Option<String>
     if remote_id == 0 {
         return 0;
     }
+    let watch_queue = Arc::new(WatchQueue::<LatestRepoBuffer>::default());
+    let bg_queue = watch_queue.clone();
+    let watch_task = cli.runtime().spawn(async move {
+        let req = GitDiscoveryWatchRequest {
+            root,
+            contexts,
+            client_id,
+            id: Some(remote_id),
+        };
+        if let Ok(resp) = git_discovery_client(ch).watch(req).await {
+            let mut stream = resp.into_inner();
+            while let Some(Ok(repos)) = stream.next().await {
+                bg_queue.update(|buf| buf.latest = Some(from_pb(repos)));
+            }
+        }
+        bg_queue.close();
+    });
     let local_id = NEXT_LOCAL_DISCOVERY.fetch_add(1, Ordering::Relaxed);
     discovery_table()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(
             local_id,
-            DiscoveryBinding {
+            Arc::new(DiscoveryBinding {
                 host_id: key,
                 remote_id,
-            },
+                watch_queue,
+                watch_task: Mutex::new(Some(watch_task)),
+            }),
         );
     local_id
+}
+
+pub(crate) async fn watch_next(id: u32) -> Option<Repositories> {
+    let binding = discovery_table()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&id)
+        .cloned()?;
+    binding.watch_queue.next().await
 }
 
 pub(crate) fn poll(id: u32, revision: u32, offset: u32) -> Repositories {
@@ -182,7 +255,10 @@ pub(crate) fn cancel(id: u32) {
         .unwrap_or_else(|e| e.into_inner())
         .remove(&id);
     let (host_id, remote_id) = match binding {
-        Some(b) => (Some(b.host_id), b.remote_id),
+        Some(b) => {
+            b.stop_watch();
+            (Some(b.host_id.clone()), b.remote_id)
+        }
         None => (None, id),
     };
     let Ok(cli) = host_client(host_id.as_deref()) else {

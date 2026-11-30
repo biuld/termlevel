@@ -37,6 +37,7 @@ export interface DaemonSyncDeps {
   store: Workspace;
   hostMonitor?: Pick<HostStatusMonitor, "refreshStatuses" | "rowById">;
   notifications?: Pick<NotificationCenter, "refresh">;
+  onAuthPromptChanged?: () => void;
   readGroups?: (hostId: string) => { revision: number; groups: DaemonGroupMeta[] } | null;
 }
 
@@ -53,7 +54,8 @@ function isBatchEmpty(batchData: DaemonSyncBatch): boolean {
     && batchData.groupsChanged.length === 0
     && batchData.sessionsRemoved.length === 0
     && batchData.sessionsUpserted.length === 0
-    && !batchData.notificationsChanged;
+    && !batchData.notificationsChanged
+    && !batchData.authPromptChanged;
 }
 
 function defaultReadGroups(hostId: string): { revision: number; groups: DaemonGroupMeta[] } | null {
@@ -177,6 +179,10 @@ export function applyDaemonSyncBatch(
   if (batchData.notificationsChanged) {
     notifications?.refresh();
   }
+
+  if (batchData.authPromptChanged) {
+    deps.onAuthPromptChanged?.();
+  }
 }
 
 export function supportsNativeDaemonWatch(): boolean {
@@ -219,8 +225,19 @@ export function installDaemonSyncCoordinator(
     }
   }
 
+  const initialId = hostsApi.watchOpen();
+  if (typeof initialId === "number" && initialId <= 0) {
+    return { active: false, stop: () => {} };
+  }
+  let reusedInitialId = false;
   const watch = startPushWatch({
-    open: () => hostsApi.watchOpen(),
+    open: () => {
+      if (!reusedInitialId) {
+        reusedInitialId = true;
+        return initialId;
+      }
+      return hostsApi.watchOpen();
+    },
     next: (id) => hostsApi.watchNext(id),
     close: (id) => hostsApi.watchClose(id),
     isEmpty: isBatchEmpty,

@@ -16,6 +16,7 @@ function emptyBatch(overrides: Partial<DaemonSyncBatch> = {}): DaemonSyncBatch {
     sessionsRemoved: [],
     sessionsUpserted: [],
     notificationsChanged: false,
+    authPromptChanged: false,
     ...overrides,
   };
 }

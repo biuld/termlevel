@@ -50,6 +50,11 @@ impl GitDiscovery {
         rpc::poll(id, revision, offset)
     }
 
+    /// Awaits the next pushed discovery snapshot without polling; returns `None` once cancelled.
+    pub async fn watch_next(id: u32) -> Option<Repositories> {
+        rpc::watch_next(id).await
+    }
+
     /// Updates contextual roots, coalescing rapid cwd changes and cancelling stale probes.
     pub fn update(id: u32, contexts: Vec<String>) {
         rpc::update(id, contexts)

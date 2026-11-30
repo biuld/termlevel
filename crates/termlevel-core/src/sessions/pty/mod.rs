@@ -1,7 +1,11 @@
 use super::*;
 
 mod workers;
+#[cfg(unix)]
+pub(super) use workers::signal_wake;
 use workers::{interruptible_reader, spawn_read_thread, spawn_wait_thread, spawn_write_thread};
+#[cfg(unix)]
+use workers::make_wake_pipe;
 
 fn env_nonempty(key: &str) -> Option<String> {
     std::env::var(key)
@@ -111,6 +115,10 @@ impl Session {
             .map_err(|e| e.to_string())?;
         drop(pair.slave);
         let pid = child.process_id();
+        #[cfg(unix)]
+        let (read_wake_rx, read_wake_tx) = make_wake_pipe()?;
+        #[cfg(unix)]
+        let (wait_wake_rx, wait_wake_tx) = make_wake_pipe()?;
         let session = Arc::new(Self {
             emulator: Mutex::new(emulator),
             revision: AtomicU64::new(1),
@@ -138,12 +146,22 @@ impl Session {
             notifications,
             closed: AtomicBool::new(false),
             close_wake: (Mutex::new(false), Condvar::new()),
+            #[cfg(unix)]
+            read_wake_tx: Mutex::new(Some(read_wake_tx)),
+            #[cfg(unix)]
+            wait_wake_tx: Mutex::new(Some(wait_wake_tx)),
             workers: Mutex::new(Vec::new()),
         });
 
         session.set_colors(colors.0, colors.1);
+        #[cfg(unix)]
+        let read_thread = spawn_read_thread(session.clone(), reader, read_wake_rx);
+        #[cfg(not(unix))]
         let read_thread = spawn_read_thread(session.clone(), reader);
         let write_thread = spawn_write_thread(session.clone(), writer);
+        #[cfg(unix)]
+        let wait_thread = spawn_wait_thread(session.clone(), wait_wake_rx);
+        #[cfg(not(unix))]
         let wait_thread = spawn_wait_thread(session.clone());
         session
             .workers
@@ -279,6 +297,11 @@ impl Session {
             let (lock, cvar) = &self.close_wake;
             *lock.lock().unwrap() = true;
             cvar.notify_all();
+        }
+        #[cfg(unix)]
+        {
+            signal_wake(&self.read_wake_tx, true);
+            signal_wake(&self.wait_wake_tx, true);
         }
         self.notifications.clear_session_external(&session_id);
         let revision = self.revision.fetch_add(1, Ordering::AcqRel) + 1;

@@ -562,6 +562,7 @@ message GitDiscoveryWatchRequest {
   string root = 1;
   repeated string contexts = 2;
   optional string client_id = 3;
+  optional uint32 id = 4;
 }
 
 service GitDiscoveryService {
