@@ -149,9 +149,9 @@ Paint snapshots no longer rescan the search text. A search call immediately retu
 
 ASCII search uses the stepwise `ghostty_search_feed` / `tick` interface already present in this repository's 1.0.2 `search.h`, preserving native matching across soft wraps and screen tracking; it does not call blocking `ghostty_search_run` on every revision. Each advance performs one feed and at most 32 ticks.
 
-Unicode search keeps Rust lowercase matching, copies at most 64 lines of `GridRun` per pass and matches outside the lock. Output changes invalidate old results, and after 150 ms of quiet a rescan runs in batches; a revision change across batches discards that scan. New output never forces a jump to a search result; only a new query completing for the first time, or a user next/previous action, reveals a result.
+Unicode search keeps Rust lowercase matching over compact `screen_search_row` batches (64 physical rows per pass, extended across soft-wrap continuations) and matches across soft-wrapped logical lines outside the lock. Output changes invalidate old results, and after 150 ms of quiet a rescan runs in batches; a revision change across batches discards that scan. New output never forces a jump to a search result; only a new query completing for the first time, or a user next/previous action, reveals a result.
 
-The export cost of incremental search still depends on hit count. A bounded feed cannot be described as an absolute time guarantee for a whole search. Unicode queries still match within each physical line and do not extend to cross-line semantics. The local find controller holds the `SurfaceController` and session. Workspace output search and its exact reveal are described in [Search architecture](../architecture/search.md).
+The export cost of incremental search still depends on hit count. A bounded feed cannot be described as an absolute time guarantee for a whole search. The local find controller holds the `SurfaceController` and session. Workspace output search and its exact reveal are described in [Search architecture](../architecture/search.md).
 
 ## SurfaceController
 
