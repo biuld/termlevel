@@ -11,15 +11,22 @@ export const interfaceFonts = [
   { id: "Georgia", label: "Georgia" },
 ] as const;
 
-/** Monospace families for the terminal and the toolbar path. */
+/** Monospace families for the terminal and the toolbar path; every choice keeps bundled Sarasa Term SC as its 2:1 CJK fallback. */
 export const monoFonts = [
-  { id: "JetBrains Mono, Sarasa Term SC, ui-monospace", label: "JetBrains Mono" },
-  { id: "Menlo", label: "Menlo" },
-  { id: "Monaco", label: "Monaco" },
-  { id: "Courier New", label: "Courier New" },
-  { id: "Andale Mono", label: "Andale Mono" },
-  { id: "ui-monospace", label: "System Mono" },
+  { id: "JetBrains Mono, Sarasa Term SC, ui-monospace", label: "JetBrains Mono", legacy: "JetBrains Mono" },
+  { id: "Menlo, Sarasa Term SC, ui-monospace", label: "Menlo", legacy: "Menlo" },
+  { id: "Monaco, Sarasa Term SC, ui-monospace", label: "Monaco", legacy: "Monaco" },
+  { id: "Courier New, Sarasa Term SC, ui-monospace", label: "Courier New", legacy: "Courier New" },
+  { id: "Andale Mono, Sarasa Term SC, ui-monospace", label: "Andale Mono", legacy: "Andale Mono" },
+  { id: "ui-monospace, Sarasa Term SC", label: "System Mono", legacy: "ui-monospace" },
 ] as const;
+
+/** Maps a stored font setting (including pre-fallback single-family IDs) to a current preset ID. */
+export function resolveMonoFont(stored: string | null | undefined): string | null {
+  if (!stored) return null;
+  const match = monoFonts.find((font) => font.id === stored || font.legacy === stored);
+  return match ? match.id : null;
+}
 
 export const interfaceFont = signal<string>(interfaceFonts[0].id);
 export const monoFont = signal<string>(theme.cssVars.theme["font-mono"]);

@@ -52,11 +52,11 @@ fn bundled_fonts_resolve_primary_faces_and_cjk_symbol_fallback() {
     register();
     let mut cfg = super::tests::config();
     cfg.family = "JetBrains Mono, Sarasa Term SC, ui-monospace".into();
-    for (bold, italic, face) in [
-        (false, false, "Regular"),
-        (true, false, "Bold"),
-        (false, true, "Italic"),
-        (true, true, "BoldItalic"),
+    for (bold, italic, face, expected_cjk) in [
+        (false, false, "Regular", "Sarasa-Term-SC-Regular"),
+        (true, false, "Bold", "Sarasa-Term-SC-Bold"),
+        (false, true, "Italic", "Sarasa-Term-SC-Regular"),
+        (true, true, "BoldItalic", "Sarasa-Term-SC-Bold"),
     ] {
         let mut renderer = Renderer::default();
         let zero = renderer.shape(&cfg, "0", bold, italic);
@@ -64,12 +64,10 @@ fn bundled_fonts_resolve_primary_faces_and_cjk_symbol_fallback() {
         let cw = zero.advance;
         for text in ["①", "②", "③", "中", "文", "，"] {
             let shaped = renderer.shape(&cfg, text, bold, italic);
-            assert!(
-                font_names(&shaped.line)
-                    .iter()
-                    .all(|name| name.starts_with("Sarasa-Term-SC-")),
-                "{text}: {:?}",
-                font_names(&shaped.line)
+            assert_eq!(
+                font_names(&shaped.line),
+                [expected_cjk],
+                "{text} (bold={bold}, italic={italic})"
             );
             let width = cw
                 * if matches!(text, "①" | "②" | "③") {

@@ -276,18 +276,10 @@ fn make_font(cfg: &PaintConfig, bold: bool, italic: bool) -> CFRetained<CTFont> 
     if fonts.is_empty() {
         fonts.push(system_mono(size));
     }
-    let mut traits = CTFontSymbolicTraits::empty();
-    if bold {
-        traits |= CTFontSymbolicTraits::TraitBold;
-    }
-    if italic {
-        traits |= CTFontSymbolicTraits::TraitItalic;
-    }
     // Apply the same face request to the primary and fallback fonts.
-    let mut fonts = fonts.into_iter().map(|font| unsafe {
-        font.copy_with_symbolic_traits(0.0, std::ptr::null(), traits, traits)
-            .unwrap_or(font)
-    });
+    let mut fonts = fonts
+        .into_iter()
+        .map(|font| apply_face_traits(font, bold, italic));
     let primary = fonts.next().expect("a primary font");
     let descriptors: Vec<_> = fonts
         .map(|font| unsafe { font.font_descriptor() })
@@ -309,6 +301,46 @@ fn make_font(cfg: &PaintConfig, bold: bool, italic: bool) -> CFRetained<CTFont> 
         )
     }
 }
+fn apply_face_traits(font: CFRetained<CTFont>, bold: bool, italic: bool) -> CFRetained<CTFont> {
+    let mut traits = CTFontSymbolicTraits::empty();
+    if bold {
+        traits |= CTFontSymbolicTraits::TraitBold;
+    }
+    if italic {
+        traits |= CTFontSymbolicTraits::TraitItalic;
+    }
+    if traits.is_empty() {
+        return font;
+    }
+    // SAFETY: valid retained CTFont with null transform and matching trait mask.
+    unsafe {
+        if let Some(exact) = font.copy_with_symbolic_traits(0.0, std::ptr::null(), traits, traits) {
+            return exact;
+        }
+        // Fallback CJK fonts such as bundled Sarasa Term SC ship Regular and Bold
+        // without Italic/BoldItalic faces; preserve Bold weight on bold+italic text.
+        if bold && italic {
+            if let Some(bold_only) = font.copy_with_symbolic_traits(
+                0.0,
+                std::ptr::null(),
+                CTFontSymbolicTraits::TraitBold,
+                CTFontSymbolicTraits::TraitBold,
+            ) {
+                return bold_only;
+            }
+            if let Some(italic_only) = font.copy_with_symbolic_traits(
+                0.0,
+                std::ptr::null(),
+                CTFontSymbolicTraits::TraitItalic,
+                CTFontSymbolicTraits::TraitItalic,
+            ) {
+                return italic_only;
+            }
+        }
+    }
+    font
+}
+
 fn system_mono(size: f64) -> CFRetained<CTFont> {
     let font = NSFont::monospacedSystemFontOfSize_weight(size, unsafe { NSFontWeightRegular });
     // SAFETY: NSFont is toll-free bridged to CTFont; transfer its +1 reference.
