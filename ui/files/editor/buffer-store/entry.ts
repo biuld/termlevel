@@ -64,9 +64,10 @@ export function makeBufferEntry(
   });
 
   function syncFromEditor(value: string) {
+    if (value === untracked(rawText)) return;
     rawText.set(value);
     const nextDirty = isDirtyText(value, untracked(saved));
-    dirtySignal.set(nextDirty);
+    if (untracked(dirtySignal) !== nextDirty) dirtySignal.set(nextDirty);
     if (!nextDirty && untracked(diskConflict)) diskConflict.set(false);
   }
 

@@ -327,6 +327,15 @@ export function EditorDock(props: EditorDockProps) {
     const paneWidth = signal(0);
     const previewFindTarget = signal<PreviewFindTarget | null>(null);
     const searchablePreview = () => isSearchablePreviewKind(previewKind(rawPath));
+    const isSvg = rawPath.toLowerCase().endsWith(".svg");
+    const resolvedPreviewUrl = computed(() => {
+      const current = entry();
+      if (!current || !current.previewMode()) return "";
+      if (isSvg && !current.readOnly() && (current.dirty() || !current.previewUrl() || current.diskVersion() > 1)) {
+        return `data:image/svg+xml,${encodeURIComponent(current.text())}`;
+      }
+      return current.previewUrl();
+    });
     effect(() => { entry()?.ensureLoaded(); });
 
     return <View class="relative h-full min-h-0 flex-col bg-terminal-background"
@@ -356,9 +365,7 @@ export function EditorDock(props: EditorDockProps) {
         <FilePreview kind={previewKind(rawPath)}
           filePath={rawPath}
           active={isActive()}
-          url={rawPath.toLowerCase().endsWith(".svg") && !entry()!.readOnly() && (entry()!.dirty() || !entry()!.previewUrl() || entry()!.diskVersion() > 1)
-            ? `data:image/svg+xml,${encodeURIComponent(entry()!.text())}`
-            : entry()!.previewUrl()}
+          url={resolvedPreviewUrl()}
           text={entry()!.text()}
           getScrollY={props.getPreviewScroll ? () => props.getPreviewScroll!(id) : undefined}
           onScrollChange={props.onPreviewScrollChange ? (y) => props.onPreviewScrollChange!(id, y) : undefined}

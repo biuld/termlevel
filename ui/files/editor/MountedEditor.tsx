@@ -83,8 +83,13 @@ export function MountedEditor(props: {
       onChange={({ value }) => target.syncFromEditor(value)}
       onSelectionChange={({ selections }) => {
         const primary = selections[selections.length - 1];
-        if (primary) target.cursor.set({ line: primary.head.line + 1, column: primary.head.column + 1 });
-        scheduleCapture();
+        if (!primary) return;
+        const line = primary.head.line + 1;
+        const column = primary.head.column + 1;
+        const prev = untracked(target.cursor);
+        if (prev.line !== line || prev.column !== column) {
+          target.cursor.set({ line, column });
+        }
       }}
       onSearchChange={({ result }) => { if (props.isActive()) props.find.result.set(result); }}
       onFindWithSelection={({ query }) => {

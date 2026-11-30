@@ -104,9 +104,25 @@ export function FilePreview(props: {
     anchors.schedulePending(req.anchor, () => props.onConsumePendingAnchor?.(req.nonce));
   });
 
+  const debouncedText = signal(props.text);
+  let textTimer: ReturnType<typeof setTimeout> | null = null;
+  let textScope = `${props.kind}\0${props.filePath ?? ""}`;
+  cleanup(() => { if (textTimer) clearTimeout(textTimer); });
+  effect(() => {
+    const next = props.text;
+    const scope = `${props.kind}\0${props.filePath ?? ""}`;
+    if (textTimer) { clearTimeout(textTimer); textTimer = null; }
+    if (scope !== textScope || next === untracked(debouncedText)) {
+      textScope = scope;
+      debouncedText.set(next);
+      return;
+    }
+    textTimer = setTimeout(() => { textTimer = null; debouncedText.set(next); }, 80);
+  });
+
   const parsedDocument = computed<TextViewDocument | null>(() => {
-    if (props.kind === "markdown") return TextView.parse(props.text);
-    if (props.kind === "html") return TextView.parseHtml(props.text);
+    if (props.kind === "markdown") return TextView.parse(debouncedText());
+    if (props.kind === "html") return TextView.parseHtml(debouncedText());
     return null;
   });
 

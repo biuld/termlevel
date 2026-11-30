@@ -335,11 +335,13 @@ export function createPreviewFindController(input: {
 }) {
   const currentIndex = signal(0);
   const scrollNonce = signal(0);
+  const debouncedQuery = signal<PreviewFindQuery | null>(null);
+  let queryTimer: ReturnType<typeof setTimeout> | null = null;
   let lastQueryKey = "";
   let activeMatch: { ref: ViewRef; key: string } | null = null;
   let lastScrolledKey = "";
 
-  const activeQuery = computed<PreviewFindQuery | null>(() => {
+  const rawQuery = computed<PreviewFindQuery | null>(() => {
     const find = input.find();
     if (!find || !input.active() || !input.searchable() || !find.open()) return null;
     const query = find.query();
@@ -352,30 +354,80 @@ export function createPreviewFindController(input: {
     };
   });
 
+  // Debounce rapid typing in large Markdown/HTML previews while keeping clears and
+  // option toggles responsive.
+  effect(() => {
+    const next = rawQuery();
+    if (queryTimer) {
+      clearTimeout(queryTimer);
+      queryTimer = null;
+    }
+    const prev = untracked(debouncedQuery);
+    if (!next || !prev || prev.query === next.query) {
+      debouncedQuery.set(next);
+      return;
+    }
+    queryTimer = setTimeout(() => {
+      queryTimer = null;
+      debouncedQuery.set(next);
+    }, 60);
+  });
+  cleanup(() => {
+    if (queryTimer) {
+      clearTimeout(queryTimer);
+      queryTimer = null;
+    }
+  });
+
   const queryKey = computed(() => {
-    const q = activeQuery();
+    const q = debouncedQuery();
     return q ? `${q.query}\0${q.caseSensitive ? 1 : 0}${q.wholeWord ? 1 : 0}${q.regex ? 1 : 0}` : "";
   });
 
-  const matchCount = computed(() => countDocumentMatches(input.baseDocument(), activeQuery()));
-
+  // Reset active match index before highlighting whenever the query changes.
   effect(() => {
     const key = queryKey();
-    const count = matchCount();
     untracked(() => {
       if (key !== lastQueryKey) {
         lastQueryKey = key;
         currentIndex.set(0);
         lastScrolledKey = "";
-        if (count > 0) scrollNonce.update((n) => n + 1);
-      } else if (count > 0 && currentIndex() >= count) {
+        if (key) scrollNonce.update((n) => n + 1);
+      }
+    });
+  });
+
+  const expectedKey = computed(() => {
+    const qk = queryKey();
+    if (!qk) return "";
+    return `${qk}\0${currentIndex()}\0${scrollNonce()}`;
+  });
+
+  // Single-pass count + highlight over the document (eliminates scanning twice).
+  const highlighted = computed<{ document: TextViewDocument | null; count: number }>(() => {
+    const doc = input.baseDocument();
+    if (!doc) return { document: null, count: 0 };
+    const query = debouncedQuery();
+    if (!query) return { document: doc, count: 0 };
+    return highlightDocumentMatches(doc, query, currentIndex(), input.colors(), expectedKey());
+  });
+
+  const matchCount = () => highlighted().count;
+  const document = () => highlighted().document;
+
+  effect(() => {
+    const count = matchCount();
+    const key = queryKey();
+    untracked(() => {
+      if (count > 0 && currentIndex() >= count) {
         currentIndex.set(0);
         lastScrolledKey = "";
+        scrollNonce.update((n) => n + 1);
       }
       const find = input.find();
       if (find && input.active() && input.searchable()) {
-        const cur = count > 0 ? Math.min(currentIndex(), count - 1) : null;
-        find.result.set({ count, current: cur });
+        const cur = key && count > 0 ? Math.min(currentIndex(), count - 1) : null;
+        find.result.set({ count: key ? count : 0, current: cur });
       }
     });
   });
@@ -397,24 +449,6 @@ export function createPreviewFindController(input: {
   });
   cleanup(() => { input.onRegisterTarget(null); activeMatch = null; });
 
-  const expectedKey = computed(() => {
-    const qk = queryKey();
-    const count = matchCount();
-    if (!qk || count === 0) return "";
-    const idx = Math.min(currentIndex(), count - 1);
-    return `${qk}\0${idx}\0${scrollNonce()}`;
-  });
-
-  const document = computed<TextViewDocument | null>(() => {
-    const doc = input.baseDocument();
-    if (!doc) return null;
-    const query = activeQuery();
-    const count = matchCount();
-    if (!query || count === 0) return doc;
-    const idx = Math.min(currentIndex(), count - 1);
-    return highlightDocumentMatches(doc, query, idx, input.colors(), expectedKey()).document;
-  });
-
   const tryScroll = (ref: ViewRef, key: string) => {
     if (!key || key !== untracked(expectedKey) || key === lastScrolledKey) return;
     void input.scrollToMatch(ref).then((ok) => {
@@ -424,7 +458,7 @@ export function createPreviewFindController(input: {
 
   effect(() => {
     const key = expectedKey();
-    if (!key) { lastScrolledKey = ""; return; }
+    if (!key || untracked(matchCount) === 0) { lastScrolledKey = ""; return; }
     if (activeMatch && activeMatch.key === key) {
       const target = activeMatch;
       queueMicrotask(() => {
