@@ -390,6 +390,8 @@ pub(crate) async fn delete(
 
 /// Stream bounded media bytes from a remote daemon in 256 KiB chunks and cache
 /// them in a local temp directory so NSH's `Image`/`Video` view can load a `file://` URL.
+/// Checks `Stat` against the local preview cache first so unchanged remote media avoids
+/// re-streaming bytes over SSH.
 pub(crate) async fn preview_remote(
     host_id: String,
     root: String,
@@ -397,7 +399,15 @@ pub(crate) async fn preview_remote(
 ) -> Result<String, String> {
     let cache_host = host_id.clone();
     let cache_path = format!("{root}/{path}");
-    let (mime, modified_ms, total_bytes, data) =
+    if let Ok(meta) = stat(root.clone(), path.clone(), Some(host_id.clone())).await
+        && meta.exists
+        && meta.kind == "file"
+        && let Some(url) =
+            preview_cache::lookup_url(&cache_host, &cache_path, meta.modified_ms, meta.bytes)
+    {
+        return Ok(url);
+    }
+    let (mime, modified_ms, total_bytes, pending) =
         run_async_on(Some(host_id), move |ch, _| async move {
             let mut stream = files_client(ch)
                 .read_bytes_stream(FilesBytesRequest {
@@ -408,53 +418,49 @@ pub(crate) async fn preview_remote(
                 .await
                 .map_err(|e| e.message().to_owned())?
                 .into_inner();
-            collect_bytes_stream(&mut stream).await
+            collect_bytes_stream_to_file(&mut stream).await
         })
         .await?;
-    preview_cache::store_and_url(
-        &cache_host,
-        &cache_path,
-        &mime,
-        modified_ms,
-        total_bytes,
-        &data,
-    )
+    pending.commit(&cache_host, &cache_path, &mime, modified_ms, total_bytes)
 }
 
 /// Stream bounded media bytes by absolute remote path and return a local `file://` URL.
+/// Checks `StatAbsolute` against the local preview cache first to skip unchanged transfers.
 pub(crate) async fn preview_remote_absolute(
     host_id: String,
     path: String,
 ) -> Result<String, String> {
     let cache_host = host_id.clone();
     let cache_path = path.clone();
-    let (mime, modified_ms, total_bytes, data) =
+    if let Ok(meta) = stat_absolute(path.clone(), Some(host_id.clone())).await
+        && meta.exists
+        && meta.kind == "file"
+        && let Some(url) =
+            preview_cache::lookup_url(&cache_host, &cache_path, meta.modified_ms, meta.bytes)
+    {
+        return Ok(url);
+    }
+    let (mime, modified_ms, total_bytes, pending) =
         run_async_on(Some(host_id), move |ch, _| async move {
             let mut stream = files_client(ch)
                 .read_bytes_absolute_stream(AbsoluteBytesRequest { path, max_bytes: 0 })
                 .await
                 .map_err(|e| e.message().to_owned())?
                 .into_inner();
-            collect_bytes_stream(&mut stream).await
+            collect_bytes_stream_to_file(&mut stream).await
         })
         .await?;
-    preview_cache::store_and_url(
-        &cache_host,
-        &cache_path,
-        &mime,
-        modified_ms,
-        total_bytes,
-        &data,
-    )
+    pending.commit(&cache_host, &cache_path, &mime, modified_ms, total_bytes)
 }
 
-async fn collect_bytes_stream(
+async fn collect_bytes_stream_to_file(
     stream: &mut tonic::Streaming<termlevel_protocol::pb::FileBytesChunk>,
-) -> Result<(String, u64, u64, Vec<u8>), String> {
+) -> Result<(String, u64, u64, preview_cache::PendingPreviewFile), String> {
     let mut mime = String::new();
     let mut modified_ms = 0u64;
     let mut total_bytes = 0u64;
-    let mut data = Vec::new();
+    let mut written_bytes = 0u64;
+    let mut pending = preview_cache::PendingPreviewFile::create()?;
     while let Some(item) = stream.next().await {
         let chunk = item.map_err(|e| e.message().to_owned())?;
         if mime.is_empty() && !chunk.mime.is_empty() {
@@ -466,13 +472,16 @@ async fn collect_bytes_stream(
         if chunk.total_bytes > 0 {
             total_bytes = chunk.total_bytes;
         }
-        data.extend_from_slice(&chunk.data);
+        if !chunk.data.is_empty() {
+            pending.write_chunk(&chunk.data)?;
+            written_bytes = written_bytes.saturating_add(chunk.data.len() as u64);
+        }
         if chunk.eof {
             break;
         }
     }
     if total_bytes == 0 {
-        total_bytes = data.len() as u64;
+        total_bytes = written_bytes;
     }
-    Ok((mime, modified_ms, total_bytes, data))
+    Ok((mime, modified_ms, total_bytes, pending))
 }
