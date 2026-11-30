@@ -1,8 +1,10 @@
+import { signal } from "nsh";
 import { expect, test } from "nsh/test";
 import { fileGitTone, gitOverlay, gitScope, groupFilePath, isPathIgnored, parentDirectories } from "../../ui/files/git-status";
+import { createDirectoryTreeController } from "../../ui/files/FilesPanel/directory-tree";
 import { buildFileTree, rowTitle } from "../../ui/files/tree";
-import type { GitChange } from "../../ui/git/git-types";
-import type { DirectoryListing } from "../../ui/files/types";
+import type { GitChange, GitTransport } from "../../ui/git/git-types";
+import type { DirectoryListing, FilesTransport } from "../../ui/files/types";
 
 function change(path: string, status: string, staged = false): GitChange {
   return {
@@ -135,4 +137,74 @@ test("gitignore matching propagates to descendants without prefix collisions and
   expect(tree.items[1].label).toBe("target\u200b!");
   expect(tree.items[1].children?.[0].label).toBe("debug\u200b!");
   expect(tree.items[2].label).toBe("readme.md");
+});
+
+test("directory tree queries git check-ignore incrementally per newly loaded directory", async () => {
+  const ignoredBatches: string[][] = [];
+  const expanded = signal<string[]>([]);
+  const files: FilesTransport = {
+    list: async (_root, directory) => {
+      if (directory === "") {
+        return {
+          entries: [
+            { name: "src", kind: "directory", hidden: false },
+            { name: "target", kind: "directory", hidden: false },
+          ],
+          truncated: false,
+          unreadable: null,
+        };
+      }
+      if (directory === "src") {
+        return {
+          entries: [{ name: "main.ts", kind: "file", hidden: false }],
+          truncated: false,
+          unreadable: null,
+        };
+      }
+      return { entries: [], truncated: false, unreadable: null };
+    },
+    read: async () => ({ text: "", binary: false, truncated: false, lossy: false, bytes: 0, modifiedMs: 0 }),
+    save: async (_r, _p, text) => ({ text, binary: false, truncated: false, lossy: false, bytes: text.length, modifiedMs: 1 }),
+    absolute: async (root, path) => path ? `${root}/${path}` : root,
+    terminalDirectory: async (root) => root,
+    reveal: async () => {},
+    openWithDefaultApp: async () => {},
+    trash: async () => {},
+  };
+  const git = {
+    status: async () => ({ repo: true, root: "/repo", branch: "main", detached: false, ahead: 0, behind: 0, changes: [], truncated: false }),
+    ignored: async (_root: string, paths: string[]) => {
+      ignoredBatches.push([...paths]);
+      return paths.filter((p) => p === "target/");
+    },
+  } as unknown as GitTransport;
+
+  const ctrl = createDirectoryTreeController({
+    scopeKey: () => "g\0/repo",
+    root: () => "/repo",
+    expanded: () => expanded(),
+    showHidden: () => false,
+    openTabs: () => [],
+    transport: () => files,
+    git: () => git,
+    watchActive: () => true,
+    gitPaused: () => true,
+    liveRepoStatus: () => ({ repo: true, root: "/repo", branch: "main", detached: false, ahead: 0, behind: 0, changes: [], truncated: false }),
+    onRefreshExternalGit: () => {},
+    onInvalidateDirectories: () => {},
+    onInvalidateAllBuffers: () => {},
+    onCloseTab: () => {},
+    onScopeSwitched: () => {},
+  });
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  await settle();
+  expect(ignoredBatches).toEqual([["src/", "target/"]]);
+  expect(ctrl.ignoredPaths().has("target")).toBe(true);
+
+  // Expanding `src` only queries `src/main.ts` without re-sending root entries.
+  expanded.set(["src"]);
+  await settle();
+  expect(ignoredBatches).toEqual([["src/", "target/"], ["src/main.ts"]]);
+  expect(ctrl.ignoredPaths().has("target")).toBe(true);
 });

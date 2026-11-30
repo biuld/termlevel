@@ -127,6 +127,8 @@ export interface GitDiscoveryPage {
 
 /** Git data for group views. The native transport runs the system CLI; the preview transport is deterministic. */
 export interface GitTransport {
+  /** Owning host ID ("local" or configured SSH host ID) for cross-host cache isolation. */
+  hostId?: string;
   fork?(): GitTransport;
   cancel?(channel?: string): void;
   dispose?(): void;
@@ -147,6 +149,7 @@ export interface GitTransport {
   resumeHistory?(root: string, scope: string, count: number): Promise<boolean>;
   matchRefs?(query: string): Promise<string[]>;
   commit(root: string, oid: string): Promise<GitCommitDetail>;
+  commitFileDiff?(root: string, oid: string, path: string): Promise<string>;
   formatPatch?(root: string, oids: string[]): Promise<string>;
   exportPatch?(root: string, oids: string[], suggestedName: string): Promise<string | null>;
   fetch(root: string): Promise<string>;

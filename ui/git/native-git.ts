@@ -17,6 +17,7 @@ export function createNativeGit(hostId?: string | null): GitTransport {
     return owner ??= GitQueries.open(host);
   };
   return {
+    hostId: host ?? "local",
     fork: () => createNativeGit(host),
     cancel: (channel) => {
       if (channel) { if (owner !== null) GitQueries.cancelRead(owner, channel); return; }
@@ -61,6 +62,7 @@ export function createNativeGit(hostId?: string | null): GitTransport {
     resumeHistory: (root, scope, count) => Git.resumeHistory(root, scope, count, lease()),
     matchRefs: (query) => Git.matchRefs(query, lease()),
     commit: (root, oid) => Git.commit(root, oid, lease()),
+    commitFileDiff: (root, oid, path) => Git.commitFileDiff(root, oid, path, lease()),
     formatPatch: (root, oids) => Git.formatPatch(root, oids, lease()),
     exportPatch: (root, oids, suggestedName) => Git.exportPatch(root, oids, suggestedName, lease()),
     fetch: (root) => GitOps.fetch(root, host),

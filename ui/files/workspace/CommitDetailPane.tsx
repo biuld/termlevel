@@ -7,7 +7,7 @@ import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import type { GitCommitDetail, GitTransport } from "../../git/git-types";
 import { scopedGit } from "../../git/scoped-git";
-import { fileLineStats, patchForFile, statusColor } from "../../git/HistoryPanel/common";
+import { fileLineStats, patchForFile, patchLineStats, statusColor } from "../../git/HistoryPanel/common";
 import { LineDelta } from "../../git/HistoryPanel/CommitChangedFiles";
 
 /** Right-aligned toolbar buttons rendered in DockArea's tab bar for a Commit Diff tab. */
@@ -29,26 +29,50 @@ export function CommitDetailToolbar(props: {
 }
 
 const COMMIT_DETAIL_CACHE_CAP = 16;
+const COMMIT_FILE_DIFF_CACHE_CAP = 32;
 const commitDetailCache = new Map<string, Promise<GitCommitDetail>>();
+const commitFileDiffCache = new Map<string, Promise<string>>();
 
-function loadCachedCommit(git: GitTransport, repoRoot: string, oid: string): Promise<GitCommitDetail> {
-  const key = `${repoRoot}\0${oid}`;
-  const hit = commitDetailCache.get(key);
+function hostKey(git: GitTransport): string {
+  return git.hostId ?? "local";
+}
+
+function lruGetOrLoad<T>(
+  cache: Map<string, Promise<T>>,
+  cap: number,
+  key: string,
+  loader: () => Promise<T>,
+): Promise<T> {
+  const hit = cache.get(key);
   if (hit) {
-    commitDetailCache.delete(key);
-    commitDetailCache.set(key, hit);
+    cache.delete(key);
+    cache.set(key, hit);
     return hit;
   }
-  const pending = git.commit(repoRoot, oid).catch((err) => {
-    if (commitDetailCache.get(key) === pending) commitDetailCache.delete(key);
+  const pending = loader().catch((err) => {
+    if (cache.get(key) === pending) cache.delete(key);
     throw err;
   });
-  commitDetailCache.set(key, pending);
-  if (commitDetailCache.size > COMMIT_DETAIL_CACHE_CAP) {
-    const oldest = commitDetailCache.keys().next().value;
-    if (oldest !== undefined) commitDetailCache.delete(oldest);
+  cache.set(key, pending);
+  if (cache.size > cap) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
   }
   return pending;
+}
+
+function loadCachedCommit(git: GitTransport, repoRoot: string, oid: string): Promise<GitCommitDetail> {
+  const key = `${hostKey(git)}\0${repoRoot}\0${oid}`;
+  return lruGetOrLoad(commitDetailCache, COMMIT_DETAIL_CACHE_CAP, key, () => git.commit(repoRoot, oid));
+}
+
+function loadCachedCommitFileDiff(git: GitTransport, repoRoot: string, oid: string, path: string): Promise<string> {
+  const key = `${hostKey(git)}\0${repoRoot}\0${oid}\0${path}`;
+  return lruGetOrLoad(commitFileDiffCache, COMMIT_FILE_DIFF_CACHE_CAP, key, () => git.commitFileDiff!(repoRoot, oid, path));
+}
+
+function isBinaryPatch(patch: string): boolean {
+  return patch.includes("\nBinary files ") || patch.startsWith("Binary files ") || patch.includes("\nGIT binary patch");
 }
 
 /** Self-contained commit file diff tab so multiple commit diffs can be compared side by side. */
@@ -60,7 +84,9 @@ export function CommitDetailPane(props: {
   layout: () => DiffLayout;
 }) {
   const git = props.git ? scopedGit(props.git) : undefined;
+  const useSingleFileRpc = !!props.path && !!git?.commitFileDiff;
   const detail = signal<GitCommitDetail | null>(null);
+  const singlePatch = signal<string | null>(null);
   const loading = signal(true);
   const error = signal("");
   let disposed = false;
@@ -74,6 +100,19 @@ export function CommitDetailPane(props: {
     }
     untracked(() => {
       loading.set(true);
+      if (useSingleFileRpc && props.path) {
+        void loadCachedCommitFileDiff(git, props.repoRoot, props.oid, props.path).then((nextPatch) => {
+          if (disposed) return;
+          singlePatch.set(nextPatch);
+          error.set("");
+        }).catch((err) => {
+          if (disposed) return;
+          error.set(errorMessage(err, "Could not load commit diff."));
+        }).finally(() => {
+          if (!disposed) loading.set(false);
+        });
+        return;
+      }
       void loadCachedCommit(git, props.repoRoot, props.oid).then((next) => {
         if (disposed) return;
         detail.set(next);
@@ -87,34 +126,47 @@ export function CommitDetailPane(props: {
     });
   });
 
+  const ready = computed(() => useSingleFileRpc ? singlePatch() !== null : detail() !== null);
+  const shortOid = computed(() => detail()?.commit.short ?? props.oid.slice(0, 7));
   const targetPath = computed(() => props.path ?? detail()?.files[0]?.path ?? null);
   const targetFile = computed(() => detail()?.files.find((f) => f.path === targetPath()) ?? null);
-  const stats = computed(() => {
-    const item = detail();
-    const file = targetFile();
-    return item && file ? fileLineStats(file, item.patch) : null;
-  });
   const patch = computed(() => {
+    if (useSingleFileRpc) {
+      const raw = singlePatch() ?? "";
+      return isBinaryPatch(raw) ? "" : raw;
+    }
     const item = detail();
     const path = targetPath();
     if (!item) return "";
     return path ? patchForFile(item.patch, path) : item.patch;
   });
+  const stats = computed(() => {
+    if (useSingleFileRpc) {
+      const raw = singlePatch();
+      if (raw === null || !raw) return null;
+      if (isBinaryPatch(raw)) return { additions: 0, deletions: 0, binary: true };
+      const counts = patchLineStats(raw);
+      return { ...counts, binary: false };
+    }
+    const item = detail();
+    const file = targetFile();
+    return item && file ? fileLineStats(file, item.patch) : null;
+  });
 
   return <View class="h-full min-h-0 flex-col bg-terminal-background">
-    <If when={loading() && !detail()}>
+    <If when={loading() && !ready()}>
       <View class="flex-1 items-center justify-center"><Type role="body" tone="muted-foreground">Loading commit diff…</Type></View>
     </If>
     <If when={!!error()}>
       <View class="flex-1 items-center justify-center px-6"><Type role="body" tone="muted-foreground">{error()}</Type></View>
     </If>
-    <If when={detail()}>{(item) =>
+    <If when={ready() && !error()}>
       <View class="h-full min-h-0 flex-col">
         <View class="h-7 shrink-0 flex-row items-center gap-2 border-b border-border px-3">
           <Icon name="gitCommit" size={12} color={token("icon")} />
-          <Type role="mono" family="mono" tone="subtle-foreground" class="shrink-0">{item().commit.short}</Type>
+          <Type role="mono" family="mono" tone="subtle-foreground" class="shrink-0">{shortOid()}</Type>
           <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
-            overflow="ellipsis-middle">{targetPath() ?? item().commit.subject}</Type>
+            overflow="ellipsis-middle">{targetPath() ?? detail()?.commit.subject ?? ""}</Type>
           <If when={!!stats()}>
             <LineDelta additions={stats()!.additions} deletions={stats()!.deletions} binary={stats()!.binary} />
           </If>
@@ -126,7 +178,7 @@ export function CommitDetailPane(props: {
           </If>
         </View>
         <If when={!!patch()}>
-          <Each of={[`${item().commit.oid}:${targetPath() ?? ""}:${props.layout()}`]} key={(v) => v}>{() =>
+          <Each of={[`${props.oid}:${targetPath() ?? ""}:${props.layout()}`]} key={(v) => v}>{() =>
             <DiffView testID={`commit-diff-${props.layout()}`} patch={patch()} layout={props.layout()} softWrap contextLines={3}
               fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
               class="min-h-0 flex-1" />
@@ -138,6 +190,6 @@ export function CommitDetailPane(props: {
           </View>
         </If>
       </View>
-    }</If>
+    </If>
   </View>;
 }

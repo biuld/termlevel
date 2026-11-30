@@ -37,10 +37,10 @@ export function createDirectoryTreeController(input: {
   const rootError = signal("");
   const generations = new Map<string, number>();
   const verifiedTabs = new Set<string>();
+  const dirIgnoreCache = new Map<string, { sig: string; ignored: ReadonlySet<string> }>();
   let pendingListings: Record<string, DirectoryListing> = {};
   let flushScheduled = false;
   let ignoreGeneration = 0;
-  let lastIgnoreKey = "";
   let refreshGit = () => {};
   let applyExternalGitStatus = (_repo: GitRepoStatus | null) => {};
   let dirWatch: AsyncWatchHandle | null = null;
@@ -117,9 +117,9 @@ export function createDirectoryTreeController(input: {
     dirWatch?.ensureAlive();
     pendingListings = {};
     verifiedTabs.clear();
+    dirIgnoreCache.clear();
     listings.set({});
     generations.clear();
-    lastIgnoreKey = "";
     ignoreRefreshTick.update((tick) => tick + 1);
     input.onInvalidateAllBuffers();
     rootError.set("");
@@ -134,8 +134,24 @@ export function createDirectoryTreeController(input: {
     if (!input.gitPaused()) refreshGit();
   }
 
+  function invalidateIgnoreSubtree(directories: readonly string[]) {
+    for (const dir of directories) {
+      if (dir === "") {
+        dirIgnoreCache.clear();
+        return;
+      }
+      const prefix = `${dir}/`;
+      for (const cachedDir of [...dirIgnoreCache.keys()]) {
+        if (cachedDir === dir || cachedDir.startsWith(prefix)) {
+          dirIgnoreCache.delete(cachedDir);
+        }
+      }
+    }
+  }
+
   function reloadDirectory(directory: string) {
     generations.delete(directory);
+    invalidateIgnoreSubtree([directory]);
     void load(directory);
     ignoreRefreshTick.update((tick) => tick + 1);
     if (input.gitPaused()) input.onRefreshExternalGit();
@@ -158,11 +174,11 @@ export function createDirectoryTreeController(input: {
       seenScope = scope;
       pendingListings = {};
       verifiedTabs.clear();
+      dirIgnoreCache.clear();
       listings.set({});
       watchNotes.set({});
       gitMarks.set(emptyGitOverlay());
       ignoredPaths.set(new Set());
-      lastIgnoreKey = "";
       ignoreGeneration++;
       generations.clear();
       rootError.set("");
@@ -197,6 +213,7 @@ export function createDirectoryTreeController(input: {
       root: () => root,
       absolute: () => transport.absolute(root, ""),
       paused: input.gitPaused,
+      intervalMs: () => (transport.watchOpen ? 10000 : 3000),
       onOverlay: (overlay) => gitMarks.set(overlay),
     });
     refreshGit = tracker.refresh;
@@ -213,44 +230,77 @@ export function createDirectoryTreeController(input: {
     if (live) untracked(() => applyExternalGitStatus(live));
   });
 
+  function rebuildIgnoredUnion() {
+    const union = new Set<string>();
+    for (const cached of dirIgnoreCache.values()) {
+      for (const item of cached.ignored) union.add(item);
+    }
+    if (!sameStringSet(untracked(ignoredPaths), union)) ignoredPaths.set(union);
+  }
+
   effect(() => {
     const root = input.root();
     const git = input.git();
     const inRepo = gitMarks().prefix !== null;
     const allListings = listings();
-    const tick = ignoreRefreshTick();
+    ignoreRefreshTick();
     if (!inRepo || !git?.ignored) {
-      lastIgnoreKey = "";
+      dirIgnoreCache.clear();
       ignoreGeneration++;
       if (untracked(ignoredPaths).size > 0) ignoredPaths.set(new Set());
       return;
     }
-    const candidates: string[] = [];
-    for (const [dir, listing] of Object.entries(allListings)) {
-      if (listing.unreadable) continue;
-      for (const entry of listing.entries) {
-        const id = dir ? `${dir}/${entry.name}` : entry.name;
-        candidates.push(entry.kind === "directory" ? `${id}/` : id);
+    let pruned = false;
+    for (const cachedDir of [...dirIgnoreCache.keys()]) {
+      if (!(cachedDir in allListings) || allListings[cachedDir].unreadable) {
+        dirIgnoreCache.delete(cachedDir);
+        pruned = true;
       }
     }
-    candidates.sort();
-    const key = `${root}\0${tick}\0${candidates.join("\0")}`;
-    if (key === lastIgnoreKey) return;
-    lastIgnoreKey = key;
-    if (candidates.length === 0) {
-      if (untracked(ignoredPaths).size > 0) ignoredPaths.set(new Set());
+    const dirtyDirs: Array<{ dir: string; sig: string; paths: string[] }> = [];
+    for (const [dir, listing] of Object.entries(allListings)) {
+      if (listing.unreadable) continue;
+      const paths: string[] = [];
+      for (const entry of listing.entries) {
+        const id = dir ? `${dir}/${entry.name}` : entry.name;
+        paths.push(entry.kind === "directory" ? `${id}/` : id);
+      }
+      const sig = `${root}\0${paths.join("\0")}`;
+      if (dirIgnoreCache.get(dir)?.sig === sig) continue;
+      dirtyDirs.push({ dir, sig, paths });
+    }
+    if (dirtyDirs.length === 0) {
+      if (pruned) rebuildIgnoredUnion();
+      return;
+    }
+    const deltaCandidates: string[] = [];
+    for (const item of dirtyDirs) {
+      if (item.paths.length === 0) {
+        dirIgnoreCache.set(item.dir, { sig: item.sig, ignored: new Set() });
+      } else {
+        for (const p of item.paths) deltaCandidates.push(p);
+      }
+    }
+    if (deltaCandidates.length === 0) {
+      rebuildIgnoredUnion();
       return;
     }
     const tokenId = ++ignoreGeneration;
     const checkIgnored = git.ignored;
-    void checkIgnored(root, candidates).then((matched) => {
+    void checkIgnored(root, deltaCandidates).then((matched) => {
       if (!alive || tokenId !== ignoreGeneration || untracked(input.root) !== root) return;
-      const next = new Set<string>();
-      for (const item of matched) {
-        const clean = item.replace(/\/+$/, "");
-        if (clean) next.add(clean);
+      const byDir = new Map<string, Set<string>>();
+      for (const item of dirtyDirs) byDir.set(item.dir, new Set());
+      for (const raw of matched) {
+        const clean = raw.replace(/\/+$/, "");
+        if (!clean) continue;
+        const parent = pathDirname(clean);
+        byDir.get(parent)?.add(clean);
       }
-      if (!sameStringSet(untracked(ignoredPaths), next)) ignoredPaths.set(next);
+      for (const item of dirtyDirs) {
+        dirIgnoreCache.set(item.dir, { sig: item.sig, ignored: byDir.get(item.dir) ?? new Set() });
+      }
+      rebuildIgnoredUnion();
     }).catch(() => {
       // Keep the last ignored paths on transient failure.
     });
@@ -267,6 +317,7 @@ export function createDirectoryTreeController(input: {
       active: input.watchActive,
       onChanged: (directories) => {
         input.onInvalidateDirectories(directories);
+        invalidateIgnoreSubtree(directories);
         const open = new Set(input.expanded());
         for (const directory of directories) {
           if (directory === "" || open.has(directory)) void load(directory);

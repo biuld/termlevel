@@ -115,6 +115,7 @@ export function startGitStatus(input: {
   root: () => string;
   absolute: () => Promise<string>;
   paused?: () => boolean;
+  intervalMs?: () => number;
   onOverlay: (overlay: GitOverlay) => void;
 }): { refresh: () => void; applyRepoStatus: (repo: GitRepoStatus | null) => void; stop: () => void } {
   if (!input.status) return { refresh: () => {}, applyRepoStatus: () => {}, stop: () => {} };
@@ -173,7 +174,7 @@ export function startGitStatus(input: {
       if (stopped) return;
       if (lifecycle() === "active" && !input.paused?.()) {
         load();
-        schedule(3000);
+        schedule(Math.max(1000, input.intervalMs?.() ?? 3000));
       }
     }, delay);
   };
@@ -196,6 +197,7 @@ export function startGitStatus(input: {
 
 function overlaySignature(overlay: GitOverlay): string {
   const prefixTag = overlay.prefix === null ? "none" : `repo:${overlay.prefix}`;
+  if (overlay.files.size === 0 && overlay.folderStatus.size === 0) return `${prefixTag}\0`;
   const files = [...overlay.files.entries()]
     .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
     .map(([path, mark]) => `${path}:${mark.status}:${mark.staged ? 1 : 0}:${mark.unstaged ? 1 : 0}:${mark.untracked ? 1 : 0}:${mark.conflicted ? 1 : 0}:${mark.deleted ? 1 : 0}`)
