@@ -154,6 +154,8 @@ pub struct SessionTerminalProps {
     pub accessibility_label: Prop<Option<SharedString>>,
     /// Theme classes for the native cursor.
     pub cursor_class: Prop<Option<SharedString>>,
+    /// Preferred default cursor style (`block`, `hollow`, `underline`, or `bar`).
+    pub cursor_style: Prop<Option<SharedString>>,
     /// Theme default foreground for terminal color query replies.
     pub default_foreground: Prop<Option<SharedString>>,
     /// Theme default background for terminal color query replies.

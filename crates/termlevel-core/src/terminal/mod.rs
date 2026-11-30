@@ -82,6 +82,8 @@ impl WindowSnap {
                 g: u32::from(rgb.g),
                 b: u32::from(rgb.b),
             }),
+            wide_tail: c.wide_tail,
+            password_input: c.password_input,
         }
     }
 

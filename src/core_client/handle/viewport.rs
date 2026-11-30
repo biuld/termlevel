@@ -348,8 +348,8 @@ async fn decode_frame(
         blinking: c.blinking,
         style: c.style,
         position: c.has_position.then_some((c.col as u16, c.row as u16)),
-        password_input: false,
-        wide_tail: false,
+        password_input: c.password_input,
+        wide_tail: c.wide_tail,
     };
     let cursor_color = c.color.map(|rgb| Rgb {
         r: rgb.r as u8,

@@ -7,7 +7,7 @@ use crate::{
     sessions::{MouseReport, SessionHandle},
     terminal::SearchHit,
 };
-use nsh_base::{TerminalColor, TerminalSize, input, theme};
+use nsh_base::{TerminalSize, input, theme};
 use nsh_core::element::desktop::{MenuItem, popup_menu_at};
 use nsh_core::prelude::*;
 use std::{
@@ -63,6 +63,7 @@ pub(super) struct Display {
 }
 
 mod chrome;
+mod cursor;
 mod interaction;
 mod links;
 mod native;
@@ -345,130 +346,32 @@ impl Display {
                 layout.surface.request_capture();
             }
         });
-        let (down, movement, up, right, wheel) = (
-            self.clone(),
-            self.clone(),
-            self.clone(),
-            self.clone(),
-            self.clone(),
-        );
         let dropped = self.clone();
-        let selection_claim = self.clone();
-        let (selection_move, selection_end, selection_cancel) =
-            (self.clone(), self.clone(), self.clone());
         let viewport = self.viewport;
-        let cw = self.cell_width;
-        let snap = self.surface.snap();
-        let cursor_display = self.clone();
-        let cursor = computed(move || {
-            if cursor_display.composing.get() {
-                return None;
-            }
-            let snap = cursor_display.surface.snap().get();
-            let c = snap.frame.cursor;
-            if !c.visible {
-                return None;
-            }
-            let (col, row) = window::cursor_viewport_cell(&snap)?;
-            Some((col, row, c.style, c.blinking, snap.frame.cursor_color))
-        });
-        let cursor_ref = self.cursor_ref;
-        let focus = self.focused;
-        let blink = self.blink;
-        let hover = self.hover;
-        let hover_leave = self.clone();
         let first_layout = Cell::new(true);
-        view().overflow_hidden()
-            .on_file_drop(move |event: &FileDropEvent| {
-                if !props.visible.get_untracked() || props.input_blocked.get_untracked()
-                    || dropped.composing.get_untracked()
-                    || dropped.session.info().state != "running" {
-                    return;
-                }
-                let Some(uris) = super::file_drop::drop_uris(&event.uris) else { return; };
-                if !dropped.session.capabilities().can_accept_local_file_drop {
-                    cx.emit(super::SessionTerminalEvent::FileDropBlocked);
-                    return;
-                }
-                cx.emit(super::SessionTerminalEvent::FocusRequest(true));
-                input.focus();
-                dropped.surface.request_follow();
-                if dropped.session.drag_drop(&uris) {
-                    return;
-                }
-                let Some(text) = super::file_drop::paste_paths(&event.uris) else { return; };
-                dropped.session.paste_text(&text);
-            })
+        view()
+            .overflow_hidden()
+            .on_file_drop(move |event: &FileDropEvent| dropped.handle_file_drop(event, cx))
             .font_family(move || family(props))
             .text_size(move || Length::from(props.font_size.get()))
             .text_color(move || default_color(props.default_foreground, theme().foreground))
-            .on_press(move |_: &PressEvent| { cx.emit(super::SessionTerminalEvent::FocusRequest(true)); input.focus(); })
-            .child(view().flex_1().min_h(px(0.0)).overflow_hidden()
-                .on_layout(move |b: &Bounds<Points>| {
-                    viewport.set(b.size);
-                    if first_layout.replace(false) && props.active.get_untracked() { input.focus(); }
-                })
-                .child(view().test_id(&format!("terminal-grid-{}", self.session.info().id))
-                    .absolute().top_0().left_0().overflow_hidden()
-                    .w(move || px(snap.get().frame.cols as f32 * cw.get().0))
-                    .h(move || px(snap.get().frame.rows as f32 * props.line_height.get().0))
-                    .on_press_down(move |e: &PressEvent| {
-                        cx.emit(super::SessionTerminalEvent::FocusRequest(true));
-                        input.focus();
-                        down.press(e, cx);
-                    })
-                    .claim_touches(TouchClaim::on_move().ask(move |request: &ClaimRequest| {
-                        if selection_claim.local.drag.get().is_some() { request.claim(); }
-                    })).keep_touches(true)
-                    .on_responder_move(move |e: &ResponderEvent| selection_move.selection_motion(e.location))
-                    .on_responder_release(move |e: &ResponderEvent| selection_end.selection_release(e))
-                    .on_responder_terminate(move |_: &ResponderEvent| selection_cancel.cancel_drag())
-                    .on_mouse_move(move |e: &MouseEvent| movement.motion(e))
-                    .on_mouse_leave(move |_: &MouseEvent| hover_leave.surface.queue_hover(None))
-                    .on_mouse_up(move |e: &MouseEvent| up.release(e))
-                    .on_context_menu(move |e: &ContextMenuEvent| {
-                        if right.context_menu(e, cx) {
-                            return;
+            .on_press(move |_: &PressEvent| {
+                cx.emit(super::SessionTerminalEvent::FocusRequest(true));
+                input.focus();
+            })
+            .child(
+                view()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_hidden()
+                    .on_layout(move |b: &Bounds<Points>| {
+                        viewport.set(b.size);
+                        if first_layout.replace(false) && props.active.get_untracked() {
+                            input.focus();
                         }
-                        use termlevel_protocol::input::raw::*;
-                        let event = right.mouse_event(
-                            GHOSTTY_MOUSE_ACTION_PRESS,
-                            Some(GHOSTTY_MOUSE_BUTTON_RIGHT),
-                            e.modifiers,
-                            e.position,
-                            true,
-                        );
-                        let _ = right.report_mouse(e.modifiers.shift, &[(event, 1)]);
                     })
-                    .on_wheel(move |e: &WheelEvent| wheel.wheel(e))
-                    .child(self.native_paint())
-                    .child(canvas(move || paint::semantics(&snap.get(), cw.get().0, props.line_height.get().0))
-                        .absolute().inset_0().pointer_events(PointerEvents::None))
-                    .child(when(move || cursor.get().is_some(), move || {
-                        view().element_ref(&cursor_ref).absolute()
-                            .left(move || px(cursor.get().map_or(0.0, |c| c.0 as f32 * cw.get().0)))
-                            .top(move || px(cursor.get().map_or(0.0, |c| c.1 as f32 * props.line_height.get().0
-                                + if c.2 == termlevel_protocol::input::raw::GHOSTTY_CURSOR_STYLE_UNDERLINE {
-                                    (props.line_height.get().0 - 2.0).max(0.0) } else { 0.0 })))
-                            .w(move || px(if cursor.get().is_some_and(|c| c.2 == termlevel_protocol::input::raw::GHOSTTY_CURSOR_STYLE_BAR) { 2.0 } else { cw.get().0 }))
-                            .h(move || px(if cursor.get().is_some_and(|c| c.2 == termlevel_protocol::input::raw::GHOSTTY_CURSOR_STYLE_UNDERLINE) { 2.0 } else { props.line_height.get().0 }))
-                            .bg(move || cursor.get().and_then(|c| c.4)
-                                .map(|c| AdaptiveColor::from(paint::resolve_color(TerminalColor::Rgb(c.r, c.g, c.b))))
-                                .unwrap_or_else(|| default_color(props.default_foreground, theme().foreground)))
-                            .opacity(move || if cursor.get().is_some_and(|c| c.3) && focus.get() && !blink.get() { 0.0_f32 } else { 0.5_f32 })
-                            .pointer_events(PointerEvents::None).app_class(props.cursor_class)
-                    }))
-                    .child(dynamic(move || {
-                        hover.get().map(|resolved| {
-                            link_overlay(
-                                &resolved,
-                                cw.get().0,
-                                props.line_height.get().0,
-                                default_color(props.default_foreground, theme().foreground),
-                            )
-                        })
-                    }))
-                    .child(self.sink(cx))))
+                    .child(self.grid_view(cx)),
+            )
             .child(self.scrollbar(cx))
     }
 }

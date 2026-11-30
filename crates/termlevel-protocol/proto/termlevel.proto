@@ -479,6 +479,8 @@ message CursorSnapshot {
   uint32 col = 5;
   uint32 row = 6;
   optional Rgb color = 7;
+  bool wide_tail = 8;
+  bool password_input = 9;
 }
 
 message ImagePlacement {

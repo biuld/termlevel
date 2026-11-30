@@ -101,7 +101,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   const expanded = signal(snapshot?.expanded ?? true);
   const savedWidth = snapshot?.sidebarWidth;
   const sidebarWidth = signal(savedWidth != null ? Math.min(288, Math.max(176, savedWidth)) : token("width-sidebar"));
-  const { fontSize, scrollback, openLinkEditor, openLinkCommand, linkSchemes, linkUrls, linkPaths, linkRules, linkSettingsJson } = settings;
+  const { fontSize, scrollback, cursorStyle, openLinkEditor, openLinkCommand, linkSchemes, linkUrls, linkPaths, linkRules, linkSettingsJson } = settings;
   const { clipboardRead } = session;
 
   const tabStructural = (id: string) => tabsById().get(id);
@@ -404,7 +404,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
 
   return {
     settings, session,
-    tabs, groups, activeId, activeTab, expanded, sidebarWidth, fontSize, scrollback, clipboardRead, workspaceKey, snapshot: snapshotFile,
+    tabs, groups, activeId, activeTab, expanded, sidebarWidth, fontSize, scrollback, cursorStyle, clipboardRead, workspaceKey, snapshot: snapshotFile,
     openLinkEditor, openLinkCommand, linkSchemes, linkUrls, linkPaths, linkRules, linkSettingsJson,
     ...repositories, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles, revealFileInGroup, revealDirectoryInGroup,
     searchTabs: searchTabs.tabs, searchShowing, openSearchTab, showSearchTab, closeSearchTab, updateSearchTab,

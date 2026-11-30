@@ -1,6 +1,136 @@
 use super::*;
 
 impl Display {
+    pub(super) fn handle_file_drop(
+        &self,
+        event: &FileDropEvent,
+        cx: Scope<super::SessionTerminalEvent>,
+    ) {
+        if !self.props.visible.get_untracked()
+            || self.props.input_blocked.get_untracked()
+            || self.composing.get_untracked()
+            || self.session.info().state != "running"
+        {
+            return;
+        }
+        let Some(uris) = super::super::file_drop::drop_uris(&event.uris) else {
+            return;
+        };
+        if !self.session.capabilities().can_accept_local_file_drop {
+            cx.emit(super::SessionTerminalEvent::FileDropBlocked);
+            return;
+        }
+        cx.emit(super::SessionTerminalEvent::FocusRequest(true));
+        self.input.focus();
+        self.surface.request_follow();
+        if self.session.drag_drop(&uris) {
+            return;
+        }
+        let Some(text) = super::super::file_drop::paste_paths(&event.uris) else {
+            return;
+        };
+        self.session.paste_text(&text);
+    }
+
+    pub(super) fn grid_view(
+        &self,
+        cx: Scope<super::SessionTerminalEvent>,
+    ) -> impl IntoElement + use<> {
+        let props = self.props;
+        let input = self.input;
+        let cw = self.cell_width;
+        let snap = self.surface.snap();
+        let (down, movement, up, right, wheel) = (
+            self.clone(),
+            self.clone(),
+            self.clone(),
+            self.clone(),
+            self.clone(),
+        );
+        let selection_claim = self.clone();
+        let (selection_move, selection_end, selection_cancel) =
+            (self.clone(), self.clone(), self.clone());
+        let cursor_display = self.clone();
+        let cursor = computed(move || {
+            if cursor_display.composing.get() {
+                return None;
+            }
+            let snap = cursor_display.surface.snap().get();
+            let preferred = cursor::CursorShape::parse(props.cursor_style.get().as_deref());
+            cursor::resolve(&snap, cursor_display.focused.get(), preferred)
+        });
+        let cursor_ref = self.cursor_ref;
+        let focus = self.focused;
+        let blink = self.blink;
+        let hover = self.hover;
+        let hover_leave = self.clone();
+        view()
+            .test_id(&format!("terminal-grid-{}", self.session.info().id))
+            .absolute()
+            .top_0()
+            .left_0()
+            .overflow_hidden()
+            .w(move || px(snap.get().frame.cols as f32 * cw.get().0))
+            .h(move || px(snap.get().frame.rows as f32 * props.line_height.get().0))
+            .on_press_down(move |e: &PressEvent| {
+                cx.emit(super::SessionTerminalEvent::FocusRequest(true));
+                input.focus();
+                down.press(e, cx);
+            })
+            .claim_touches(TouchClaim::on_move().ask(move |request: &ClaimRequest| {
+                if selection_claim.local.drag.get().is_some() {
+                    request.claim();
+                }
+            }))
+            .keep_touches(true)
+            .on_responder_move(move |e: &ResponderEvent| {
+                selection_move.selection_motion(e.location)
+            })
+            .on_responder_release(move |e: &ResponderEvent| selection_end.selection_release(e))
+            .on_responder_terminate(move |_: &ResponderEvent| selection_cancel.cancel_drag())
+            .on_mouse_move(move |e: &MouseEvent| movement.motion(e))
+            .on_mouse_leave(move |_: &MouseEvent| hover_leave.surface.queue_hover(None))
+            .on_mouse_up(move |e: &MouseEvent| up.release(e))
+            .on_context_menu(move |e: &ContextMenuEvent| {
+                if right.context_menu(e, cx) {
+                    return;
+                }
+                use termlevel_protocol::input::raw::*;
+                let event = right.mouse_event(
+                    GHOSTTY_MOUSE_ACTION_PRESS,
+                    Some(GHOSTTY_MOUSE_BUTTON_RIGHT),
+                    e.modifiers,
+                    e.position,
+                    true,
+                );
+                let _ = right.report_mouse(e.modifiers.shift, &[(event, 1)]);
+            })
+            .on_wheel(move |e: &WheelEvent| wheel.wheel(e))
+            .child(self.native_paint())
+            .child(
+                canvas(move || {
+                    paint::semantics(&snap.get(), cw.get().0, props.line_height.get().0)
+                })
+                .absolute()
+                .inset_0()
+                .pointer_events(PointerEvents::None),
+            )
+            .child(cursor::cursor_element(
+                cursor, cursor_ref, cw, props, focus, blink,
+            ))
+            .child(dynamic(move || {
+                hover.get().map(|resolved| {
+                    link_overlay(
+                        &resolved,
+                        cw.get().0,
+                        props.line_height.get().0,
+                        default_color(props.default_foreground, theme().foreground),
+                    )
+                })
+            }))
+            .child(self.sink(cx))
+    }
+
     pub(super) fn wheel_rows(e: &WheelEvent, lh: f32) -> f32 {
         let (_, dy) = e.delta.xy();
         if e.delta.precise() {

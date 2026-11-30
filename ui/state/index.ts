@@ -39,5 +39,6 @@ export {
   type SettingsSnapshot,
   type SidebarPosition,
   type TabDropAction,
+  type TerminalCursorStyle,
   type TerminalIdentity,
 } from "./settings-schema";

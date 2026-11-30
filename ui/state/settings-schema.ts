@@ -4,6 +4,7 @@ import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 export const SETTINGS_VERSION = 1;
 
 export type TerminalIdentity = "termlevel" | "ghostty";
+export type TerminalCursorStyle = "block" | "hollow" | "underline" | "bar";
 export type TabDropAction = "group" | "split";
 export type Appearance = "system" | "light" | "dark";
 export type SidebarPosition = "left" | "right";
@@ -45,6 +46,7 @@ export interface SettingsSnapshot {
   fontSize: number | null;
   scrollback: number | null;
   terminalIdentity: TerminalIdentity;
+  cursorStyle: TerminalCursorStyle;
   workingIndicator: WorkingIndicatorKind;
   tabDropAction: TabDropAction;
   /** Show every notification as a macOS banner; the app still asks the system. */
@@ -86,6 +88,7 @@ export interface SettingsSnapshot {
 }
 
 const appearances: readonly string[] = ["system", "light", "dark"];
+const cursorStyles: readonly string[] = ["block", "hollow", "underline", "bar"];
 const workingIndicators: readonly string[] = ["bars", "vinyl", "wave", "beat"];
 
 function object(value: unknown): Record<string, unknown> | null {
@@ -166,6 +169,9 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     fontSize: finite(document.fontSize),
     scrollback: finite(document.scrollback),
     terminalIdentity: document.terminalIdentity === "ghostty" ? "ghostty" : "termlevel",
+    cursorStyle: typeof document.cursorStyle === "string" && cursorStyles.includes(document.cursorStyle)
+      ? document.cursorStyle as TerminalCursorStyle
+      : "block",
     workingIndicator: typeof document.workingIndicator === "string" && workingIndicators.includes(document.workingIndicator)
       ? document.workingIndicator as WorkingIndicatorKind
       : "bars",

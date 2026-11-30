@@ -14,6 +14,7 @@ import {
   type SettingsSnapshot,
   type SidebarPosition,
   type TabDropAction,
+  type TerminalCursorStyle,
   type TerminalIdentity,
 } from "./settings-schema";
 
@@ -34,6 +35,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   const sidebarPosition = signal<SidebarPosition>(initial?.sidebarPosition ?? "left");
   const workingIndicator = signal<WorkingIndicatorKind>(initial?.workingIndicator ?? "bars");
   const terminalIdentity = signal<TerminalIdentity>(initial?.terminalIdentity ?? "termlevel");
+  const cursorStyle = signal<TerminalCursorStyle>(initial?.cursorStyle ?? "block");
   const tabDropAction = signal<TabDropAction>(initial?.tabDropAction ?? "group");
 
   const savedFont = initial?.fontSize;
@@ -120,6 +122,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       fontSize: fontSize(),
       scrollback: scrollback(),
       terminalIdentity: terminalIdentity(),
+      cursorStyle: cursorStyle(),
       workingIndicator: workingIndicator(),
       tabDropAction: tabDropAction(),
       systemNotifications: systemNotifications(),
@@ -152,6 +155,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     fontSize,
     scrollback,
     terminalIdentity,
+    cursorStyle,
     tabDropAction,
     systemNotifications,
     showInMenuBar,

@@ -185,6 +185,17 @@ test("terminal identity defaults safely for old or unknown settings", () => {
   expect(parseSnapshot(JSON.stringify({ version: 1, terminalIdentity: "ghostty" }))!.terminalIdentity).toBe("ghostty");
 });
 
+test("cursor style defaults safely and round-trips Block / Hollow / Underline / Bar", () => {
+  for (const cursorStyle of [undefined, null, "unknown", 4]) {
+    expect(parseSettingsSnapshot(JSON.stringify({ version: 1, cursorStyle }))!.cursorStyle).toBe("block");
+  }
+  for (const cursorStyle of ["block", "hollow", "underline", "bar"] as const) {
+    const parsed = parseSettingsSnapshot(JSON.stringify({ version: 1, cursorStyle }))!;
+    expect(parsed.cursorStyle).toBe(cursorStyle);
+    expect(parseSettingsSnapshot(serializeSettingsSnapshot(parsed))!.cursorStyle).toBe(cursorStyle);
+  }
+});
+
 test("working indicator defaults safely for old or unknown settings", () => {
   for (const workingIndicator of [undefined, null, "unknown", "dashes", "spectrum", 4]) {
     expect(parseSnapshot(JSON.stringify({ version: 1, workingIndicator }))!.workingIndicator).toBe("bars");

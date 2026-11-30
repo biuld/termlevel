@@ -9,7 +9,7 @@ import { HostsSettings } from "./HostsSettings";
 import { LinksSettings } from "./LinksSettings";
 import { SystemSettings, type SystemSettingsModel } from "./SystemSettings";
 
-import type { Appearance, SettingsStore, SidebarPosition, TabDropAction, TerminalIdentity } from "../state";
+import type { Appearance, SettingsStore, SidebarPosition, TabDropAction, TerminalCursorStyle, TerminalIdentity } from "../state";
 
 const pages = [
   { id: "appearance", label: "Appearance" },
@@ -43,6 +43,13 @@ const tabDropOptions: readonly { value: TabDropAction; label: string; testID: st
 const terminalIdentityOptions: readonly { value: TerminalIdentity; label: string; testID: string; accessibilityLabel: string }[] = [
   { value: "termlevel", label: "Termlevel (default)", testID: "terminal-identity-termlevel", accessibilityLabel: "Termlevel default identity" },
   { value: "ghostty", label: "Ghostty compatibility", testID: "terminal-identity-ghostty", accessibilityLabel: "Ghostty compatibility identity" },
+];
+
+const cursorStyleOptions: readonly { value: TerminalCursorStyle; label: string; testID: string; accessibilityLabel: string }[] = [
+  { value: "block", label: "Block", testID: "cursor-style-block", accessibilityLabel: "Block cursor style" },
+  { value: "hollow", label: "Hollow", testID: "cursor-style-hollow", accessibilityLabel: "Hollow block cursor style" },
+  { value: "underline", label: "Underline", testID: "cursor-style-underline", accessibilityLabel: "Underline cursor style" },
+  { value: "bar", label: "Bar", testID: "cursor-style-bar", accessibilityLabel: "Bar cursor style" },
 ];
 
 const workingIndicators: { id: WorkingIndicatorKind; label: string; detail: string }[] = [
@@ -204,6 +211,12 @@ export function SettingsDialog(props: {
                 <Step testID="scrollback-less" label="Fewer scrollback lines" onPress={() => s.scrollback.update((n) => Math.max(props.scrollbackMin, n - props.scrollbackStep))}>−</Step>
                 <Type role="mono" class="w-16 text-center">{s.scrollback().toLocaleString("en-US")}</Type>
                 <Step testID="scrollback-more" label="More scrollback lines" onPress={() => s.scrollback.update((n) => Math.min(props.scrollbackMax, n + props.scrollbackStep))}>+</Step>
+              </View>
+              <View class="gap-1">
+                <Type role="body">Cursor style</Type>
+                <Type role="caption">Default cursor shape. Programs can still override it with DECSCUSR; unfocused block cursors render hollow.</Type>
+                <SegmentedControl options={cursorStyleOptions} value={s.cursorStyle()}
+                  onChange={(style) => s.cursorStyle.set(style)} />
               </View>
               <View class="gap-1">
                 <Type role="body">Terminal identity</Type>

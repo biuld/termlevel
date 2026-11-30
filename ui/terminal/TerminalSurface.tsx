@@ -162,7 +162,7 @@ export function TerminalSurface(props: {
         }}
         fontFamily={monoFont()} fontSize={store.fontSize()} scrollbarWidth={token("width-terminal-scrollbar")} scrollbarInset={token("inset-terminal-scrollbar")}
         lineHeight={store.fontSize() + token("line-gap-terminal")}
-        cursorClass="bg-terminal-cursor/55"
+        cursorStyle={store.cursorStyle()}
         defaultForeground={token("terminal-foreground")} defaultBackground={token("terminal-background")}
         class="min-h-0 flex-1 bg-terminal-background text-terminal-foreground px-(--padding-terminal) pb-(--padding-terminal)"
         onSearchChange={({ result }) => {
