@@ -25,6 +25,7 @@
 | 2026-11-29 | Open History entries, preserved preview/editor scroll state, and centered Auto-focus / Locate active file |
 | 2026-11-30 | Markdown and HTML preview link navigation (anchors, local files and external URLs) |
 | 2026-11-30 | In-place find inside Markdown and HTML previews |
+| 2026-11-30 | Editor architecture, performance, data safety, and large-file viewer overhaul |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -485,3 +486,31 @@ Based on uncommitted changes on `bb5aa34` (macOS arm64, NSH 0.7.2). Added `searc
 ### Unverified
 
 - Native macOS AppKit visual acceptance of `search-match` / `search-match-active` highlight contrast in Light and Dark themes, live `⌘F` focus handoff, and scroll positioning inside documents mixing Mermaid cards, figures, and code blocks remains unverified.
+
+## 2026-11-30 · Editor architecture, performance, data safety, and large-file viewer overhaul
+
+Based on commits `cb7a47b`..`9213055` on top of `007360a` (macOS arm64, NSH 0.7.2). Addressed editor architecture, performance, and data-safety issues across seven focused commits:
+
+1. `cb7a47b`: Split `ui/files/editor/buffer-store/` (`entry.ts`, `eol.ts`, `index.ts`, `types.ts`) and `dock-menu.ts`; added CRLF detection/normalization/restoration, inline `EditorConflictBanner` (`Reload from disk` / `Overwrite disk`) + dirty reload confirmation dialog, in-place buffer and tab migration across file/folder renames (`renamePrefix` / `renameFilesPath`), dirty warnings and prefix-closing on Delete/Trash, pinned-tab eviction protection in `addCappedTab`, host-prefix stripping for `MountedEditor` `language`, `\u200b` stripping for `VirtualTree` `accessibilityLabel`, and root `New file` / `New folder` buttons in `EditorSidebar`.
+2. `7913c68`: Updated `src/core_client/workspace/preview_cache.rs` and `files.rs` so remote media previews query `Stat` / `StatAbsolute` against the local LRU cache before streaming bytes, and stream misses directly to a temp file before atomic commit.
+3. `5a69943`: Split `crates/termlevel-workspace/src/files/file_watch/` (`mod.rs`, `resolve.rs`, `tests.rs`), filtering parent-directory events by target path and cached `(identity, len, modified_ms)` metadata so sibling churn does not wake unrelated open files or force unnecessary re-arms, and deduplicated `WatchDirs` vs `WatchFiles` clean-buffer reloads in `FilesPanel`.
+4. `5b39f9e`: Switched `directory-tree.ts` to incremental per-directory `git check-ignore` caching, backed off idle `startGitStatus` polling to 10 s when directory watching is active, exposed `GitTransport.commitFileDiff` / `hostId`, and wired `CommitDetailPane` to single-file `CommitFileDiff` RPCs with host-scoped LRU caches.
+5. `b733c6e`: Merged `preview-find.ts` counting and highlighting into a single debounced pass, added 80 ms live-edit debouncing in `FilePreview.tsx`, memoized SVG data URIs in `EditorDock`, deduplicated cursor updates in `MountedEditor`, and removed per-keystroke `scrollOffset()` IPC scheduling from `onSelectionChange`.
+6. `93e41fe`: Kept open group `FilesWorkspace` instances and `StandaloneEditor` mounted while `open` (hidden via `visibility: "hidden"` with watches, Git polling, leave guards, and global shortcuts gated on visibility), extracted `EditorPaneContent.tsx`, and added per-panel Find result caching with simultaneous split-pane search highlights.
+7. `9213055`: Added paginated read-only `LargeFileViewer` backed by `FilesService.ReadRange` / `ReadRangeAbsolute`, persisted `editorSoftWrap`, `editorTabSize`, and `editorShowWhitespaces` in `SettingsStore` and `Settings → Editor`, added source-editor right-click context menu, and added clickable `Ln X, Col Y` → `GoToLineDialog`.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`1.3 MB js, 4.2 MB bytecode, 1291 assets`).
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `cargo test --workspace`: passed across all workspace crates and doc-tests (`termlevel-core` 12/12, `ghostty-vt` 29/29 + 3 doc-tests, `termlevel-protocol` 4/4, `termlevel-native` 105/105 incl. `preview_cache` 3/3, `termlevel-workspace` 91/91 incl. `file_watch` 3/3, `termleveld` 2/2).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **537 passed, 1 failed** (JUnit log at `artifacts/headless-tests.xml`).
+  - All Files and Editor suites passed (`BufferStore.test.ts` 6/6, `LeaveGuard.test.tsx` 6/6, `MultiTab.test.tsx` 3/3, `FileOps.test.tsx` 1/1, `StandaloneEditor.test.tsx` 4/4, `Tree.test.tsx` 9/9, `GitStatus.test.tsx` 8/8, `UnifiedWorkspace.test.tsx` 1/1, `PreviewFind.test.tsx` 3/3, `Preview.test.tsx` 11/11, `PreviewLinks.test.tsx` 3/3, `PreviewImages.test.ts` 5/5, `EditorSettings.test.tsx` 1/1, `FilesEntry.test.tsx` 1/1, `Actions.test.tsx`, `OpenAt.test.tsx`, `RevealInTree.test.tsx`, `RemoteFiles.test.tsx`, `DockLayout.test.ts`).
+  - **Existing unrelated failure**: `tests/workspace/GroupPath.test.tsx › GroupPathDialog unifies local and remote path input with live smart matching, Tab completion, and listing cache` failed (`id:group-path-0 >> text:~/.config` never appeared while `GroupPathDialog` remained on `Prod Box`); untouched by these commits and left visible without modifying assertions.
+- Line-count check (`find ui src crates ...`): 0 hand-authored source files exceed 500 lines.
+
+### Unverified
+
+- Native macOS AppKit automation (`./scripts/test-native ...`) and sustained manual GUI acceptance of persistent hidden-mount Undo/Redo preservation, large-file chunk scrolling, disk-conflict banner actions, CRLF round-trip editing, source-editor context menu, and VoiceOver announcements on `VirtualTree` remain unverified.
