@@ -31,6 +31,7 @@
 | 2026-11-18 | Built-in terminal graphic glyphs |
 | 2026-11-29 | Multi-host orchestration layer, remote link probing, and StandaloneEditor routing |
 | 2026-11-29 | Multi-host convergence: remote home dir, same-host group boundaries, file-drop guard, bounded sync RPCs, and remote folder browser |
+| 2026-11-30 | Chinese support, wide-character cursors, and cursor styles |
 
 ## 2026-11-12 · First Alacritty core integration
 
@@ -702,3 +703,25 @@ Uncommitted changes on top of `4a931e9` (macOS arm64, NSH 0.7.2). Replaced the f
 ### Native automation and manual GUI acceptance
 
 - Native AppKit foreground automation (`./scripts/test-native scroll --foreground`) and live 120 Hz ProMotion display verification (`NSH_FPS=1` frame rate / frame-time budget under sustained scroll and TUI streaming) were not run and remain for manual / native acceptance.
+
+## 2026-11-30 · Chinese support, wide-character cursors, and cursor styles
+
+Implemented across commits `5883ccb`, `560eb42`, `5720c2b`, `b203239`, `2dcb736`, `ba7ccb1`, and `e826972` on `master` (macOS arm64, NSH 0.7.2, libghostty-vt 1.0.2, on top of `6afc29b`). Added wide-character (`2 * cell_width`) cursor tracking (`CursorSnapshot.wide_tail` / `password_input`) and `Block` / `Hollow` / `Underline` / `Bar` cursor styles with `Settings -> Terminal` persistence; fixed macOS IME `Option+key` deferral, `Double Shift` IME suppression + `doubleShiftSearch` toggle, and dialog/find/search `Escape` & IME composition guards; improved IME preedit horizontal right-edge shift and cursor-cell contrast; preserved bold weight on bold-italic `Sarasa Term SC` fallback and kept `Sarasa Term SC` fallback across all monospace font presets; added Chinese punctuation link delimiters and accurate `span.cells` column mapping; switched Unicode terminal find to compact `screen_search_row` batches so soft-wrapped Chinese/Unicode matches succeed; and improved wide-character selection (CJK word boundaries, rectangular wide-tail highlight, intra-wide-cell click-jitter tolerance) and PTY UTF-8 locale normalization for bare macOS GUI `LC_CTYPE=UTF-8`. See [terminal architecture](../architecture/terminal.md), [terminal design](../design/terminal.md), and [roadmap](../roadmap.md).
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `./scripts/nsh check`: passed (0 errors).
+- `./scripts/nsh build`: passed (`1.3 MB js, 4.2 MB bytecode, 1291 assets`; existing `assets/agents/grok.svg` `<foreignObject>` warning unchanged).
+- `git diff --check`: passed.
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: **262 / 262 passed, 0 failed** (first run inside the sandbox hit 7 Unix-socket `PermissionDenied` / `termleveld` listen failures; rerun outside the sandbox passed all crates: `termlevel-native` 116/116, `termlevel-workspace` 91/91, `termlevel-ghostty-vt` 33/33 including 3 doctests, `termlevel-core` 15/15, `termlevel-protocol` 4/4, `termleveld` 2/2, `termlevel-ghostty-vt-sys` 1/1).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **555 / 555 passed, 0 failed** (5m 54s; run outside the sandbox for real-daemon Unix socket and macOS pasteboard access). Includes `tests/terminal/Find.test.tsx`, `tests/terminal/Selection.test.tsx` (4/4), `tests/workspace/Snapshot.test.tsx` (13/13), `tests/workspace/Search.test.tsx` (15/15), `tests/workspace/Persistence.test.tsx`, and all embedded Rust unit tests. Report: `artifacts/headless-tests.xml`.
+
+### Native automation
+
+- Native AppKit foreground automation (`./scripts/test-native ...`) was not run in this batch.
+
+### Manual GUI acceptance
+
+- Interactive macOS GUI verification remains unverified: real system Chinese IME candidate window positioning and switching, visual inspection of `Block` / `Hollow` / `Underline` / `Bar` cursors over wide CJK characters in Dark and Light themes, `Option+key` shell navigation under an active Chinese input source, `Double Shift` behavior during IME Shift toggling, long preedit clamping near the right terminal edge, bold+italic CJK glyph fallback rendering, and interactive CJK word / rectangular selection feel.
