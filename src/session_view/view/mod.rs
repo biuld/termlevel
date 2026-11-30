@@ -74,7 +74,11 @@ mod tests;
 use chrome::link_overlay;
 pub(super) use search::Search;
 #[cfg(test)]
-use {interaction::release_action, links::file_link, native::whole_rows};
+use {
+    interaction::{release_action, release_action_in_snap},
+    links::file_link,
+    native::whole_rows,
+};
 
 impl Display {
     pub fn new(session: Arc<SessionHandle>, props: SessionTerminalProps) -> Result<Self, String> {

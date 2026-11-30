@@ -1,5 +1,58 @@
 use super::{Error, Formatter, Result, Terminal, buffer, check, point, ptr, sys};
 
+/// Word-selection boundaries combining Ghostty's default ASCII/box delimiters
+/// with CJK punctuation and full-width space so double-clicking Chinese phrases
+/// stops cleanly at punctuation.
+const WORD_BOUNDARY_CODEPOINTS: &[u32] = &[
+    ' ' as u32,
+    '\t' as u32,
+    '\'' as u32,
+    '"' as u32,
+    '│' as u32,
+    '`' as u32,
+    '|' as u32,
+    ':' as u32,
+    ';' as u32,
+    ',' as u32,
+    '(' as u32,
+    ')' as u32,
+    '[' as u32,
+    ']' as u32,
+    '{' as u32,
+    '}' as u32,
+    '<' as u32,
+    '>' as u32,
+    '\u{3000}' as u32, // full-width space
+    '，' as u32,
+    '。' as u32,
+    '、' as u32,
+    '；' as u32,
+    '：' as u32,
+    '！' as u32,
+    '？' as u32,
+    '（' as u32,
+    '）' as u32,
+    '【' as u32,
+    '】' as u32,
+    '《' as u32,
+    '》' as u32,
+    '「' as u32,
+    '」' as u32,
+    '『' as u32,
+    '』' as u32,
+    '〔' as u32,
+    '〕' as u32,
+    '〈' as u32,
+    '〉' as u32,
+    '“' as u32,
+    '”' as u32,
+    '‘' as u32,
+    '’' as u32,
+    '·' as u32,
+    '—' as u32,
+    '…' as u32,
+];
+
 pub(crate) unsafe fn link_from_ref(reference: &sys::GhosttyGridRef) -> Result<Option<String>> {
     let bytes = buffer(|data, len, written| unsafe {
         sys::ghostty_grid_ref_hyperlink_uri(reference, data, len, written)
@@ -74,7 +127,8 @@ impl Terminal {
             let options = sys::GhosttyTerminalSelectWordOptions {
                 size: size_of::<sys::GhosttyTerminalSelectWordOptions>(),
                 ref_: reference,
-                ..Default::default()
+                boundary_codepoints: WORD_BOUNDARY_CODEPOINTS.as_ptr(),
+                boundary_codepoints_len: WORD_BOUNDARY_CODEPOINTS.len(),
             };
             check(sys::ghostty_terminal_select_word(
                 self.handle.0,

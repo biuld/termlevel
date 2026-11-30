@@ -231,7 +231,8 @@ impl Display {
         // a queued intermediate endpoint must not resurrect the selection after
         // a click clears it.
         self.surface.queue_drag(None);
-        let action = release_action(started, at);
+        let snap = self.surface.snap().get_untracked();
+        let action = release_action_in_snap(&snap, started, at);
         if self.session.render_held() {
             self.local.drag.set(None);
             return;
@@ -351,7 +352,45 @@ fn button(b: MouseButton) -> u32 {
     }
 }
 
+/// Normalizes a column within a wide non-ASCII grapheme to its head column so a
+/// slight click jitter between the left and right half of a Chinese character
+/// still clears selection instead of starting a 1-character drag.
+fn canonical_wide_cell(snap: &crate::terminal::WindowSnap, cell: (u16, usize)) -> (u16, usize) {
+    let Some(view_row) = cell.1.checked_sub(snap.origin) else {
+        return cell;
+    };
+    let Some(runs) = snap.rows.get(view_row) else {
+        return cell;
+    };
+    let col = cell.0 as usize;
+    if let Some(run) = runs
+        .iter()
+        .find(|run| run.col <= col && col < run.col + run.cells)
+        && !run.run.text.is_ascii()
+        && run.cells > 1
+    {
+        return (run.col as u16, cell.1);
+    }
+    cell
+}
+
+pub(super) fn release_action_in_snap(
+    snap: &crate::terminal::WindowSnap,
+    start: Option<(u16, usize)>,
+    at: (u16, usize),
+) -> Option<bool> {
+    let start = start?;
+    if start == at
+        || (start.1 == at.1 && canonical_wide_cell(snap, start) == canonical_wide_cell(snap, at))
+    {
+        Some(false)
+    } else {
+        Some(true)
+    }
+}
+
 /// Resolve a host selection at the release cell.
+#[cfg(test)]
 pub(super) fn release_action(start: Option<(u16, usize)>, at: (u16, usize)) -> Option<bool> {
     match start {
         Some(start) if start == at => Some(false),

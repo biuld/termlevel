@@ -474,3 +474,16 @@ fn tracked_scroll_anchor_follows_content_and_is_clamped_after_eviction() -> Resu
     assert_eq!(t.scroll_anchor_row()?, None);
     Ok(())
 }
+
+#[test]
+fn select_word_stops_at_cjk_punctuation_and_ascii_delimiters() -> Result<()> {
+    let mut t = Terminal::new(40, 2)?;
+    t.write("你好，世界！(hello)".as_bytes())?;
+    t.select_word(0, 0)?;
+    assert_eq!(t.selection_text()?.as_deref(), Some("你好"));
+    t.select_word(6, 0)?;
+    assert_eq!(t.selection_text()?.as_deref(), Some("世界"));
+    t.select_word(14, 0)?;
+    assert_eq!(t.selection_text()?.as_deref(), Some("hello"));
+    Ok(())
+}

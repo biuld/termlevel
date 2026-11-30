@@ -54,7 +54,7 @@ pub(super) fn grid_runs_from(
     let mut spans: Vec<GridRun> = Vec::new();
     let mut last_ascii = false;
     let mut cached_style: Option<(termlevel_ghostty_vt::Style, TerminalStyle)> = None;
-    for cell in cells {
+    for (index, cell) in cells.iter().enumerate() {
         if matches!(
             cell.wide,
             raw::GHOSTTY_CELL_WIDE_SPACER_TAIL | raw::GHOSTTY_CELL_WIDE_SPACER_HEAD
@@ -75,6 +75,13 @@ pub(super) fn grid_runs_from(
         } else {
             1
         };
+        // A rectangular selection touching only the tail column of a wide
+        // grapheme must still highlight that grapheme visually.
+        let selected = cell.selected
+            || (cell.wide == raw::GHOSTTY_CELL_WIDE_WIDE
+                && cells.get(index + 1).is_some_and(|next| {
+                    next.wide == raw::GHOSTTY_CELL_WIDE_SPACER_TAIL && next.selected
+                }));
         let text = if cell.text.is_empty() {
             " "
         } else {
@@ -85,7 +92,7 @@ pub(super) fn grid_runs_from(
             && last_ascii
             && let Some(last) = spans.last_mut()
             && last.style == style
-            && last.selected == cell.selected
+            && last.selected == selected
             && last.hyperlink == cell.hyperlink
             && last.col + last.cells == col
         {
@@ -94,7 +101,7 @@ pub(super) fn grid_runs_from(
         } else {
             spans.push(GridRun {
                 col,
-                selected: cell.selected,
+                selected,
                 hyperlink: cell.hyperlink.clone(),
                 cells: width,
                 text: text.to_owned(),
@@ -116,4 +123,41 @@ pub(super) fn grid_runs_from(
         }
     }
     spans
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bridge::ClipboardRouter;
+    use crate::window::Window;
+
+    #[test]
+    fn rectangular_selection_on_wide_tail_highlights_the_wide_run() {
+        let mut emu = GhosttyEmulator::try_new(
+            TerminalSize::new(12, 2),
+            10,
+            Arc::new(ClipboardRouter::default()),
+        )
+        .expect("create emulator");
+        // "你好" -> "你" at cols 0..2 (tail col 1), "好" at cols 2..4 (tail col 3).
+        emu.feed("你好\r\n世界".as_bytes());
+        // Rectangular selection covering only col 1..=2 (tail of "你" and head of "好").
+        emu.select((1, 0), (2, 1), true, false);
+        let snap = emu
+            .begin_window(&mut Window::default(), false, None)
+            .unwrap()
+            .finish()
+            .unwrap();
+        let row0 = &snap.rows[0];
+        let ni = row0.iter().find(|r| r.text == "你").unwrap();
+        let hao = row0.iter().find(|r| r.text == "好").unwrap();
+        assert!(
+            ni.selected,
+            "wide run whose tail is selected must highlight"
+        );
+        assert!(
+            hao.selected,
+            "wide run whose head is selected must highlight"
+        );
+    }
 }

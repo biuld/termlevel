@@ -120,3 +120,39 @@ impl Session {
         self.notify.notify_waiters();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::pty::utf8_locale_env;
+
+    #[test]
+    fn utf8_locale_normalizes_bare_macos_lc_ctype_and_preserves_full_locales() {
+        // Explicit full UTF-8 locale is preserved untouched.
+        assert!(utf8_locale_env(None, None, Some("zh_CN.UTF-8".into())).is_empty());
+        assert!(
+            utf8_locale_env(None, Some("zh_CN.UTF-8".into()), Some("zh_CN.UTF-8".into()))
+                .is_empty()
+        );
+        // Bare macOS GUI `LC_CTYPE=UTF-8` with no `LANG` is normalized to full UTF-8.
+        assert_eq!(
+            utf8_locale_env(None, Some("UTF-8".into()), None),
+            vec![
+                ("LC_CTYPE", "en_US.UTF-8".into()),
+                ("LANG", "en_US.UTF-8".into()),
+            ]
+        );
+        // Bare `LC_CTYPE=UTF-8` alongside explicit `LANG=zh_CN.UTF-8` inherits `LANG`.
+        assert_eq!(
+            utf8_locale_env(None, Some("UTF-8".into()), Some("zh_CN.UTF-8".into())),
+            vec![("LC_CTYPE", "zh_CN.UTF-8".into())]
+        );
+        // Legacy `C` locale is upgraded to `en_US.UTF-8`.
+        assert_eq!(
+            utf8_locale_env(Some("C".into()), None, Some("C".into())),
+            vec![
+                ("LC_ALL", "en_US.UTF-8".into()),
+                ("LANG", "en_US.UTF-8".into()),
+            ]
+        );
+    }
+}

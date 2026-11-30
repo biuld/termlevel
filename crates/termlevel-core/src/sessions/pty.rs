@@ -8,32 +8,46 @@ fn env_nonempty(key: &str) -> Option<String> {
         .filter(|value| !value.trim().is_empty())
 }
 
-fn locale_is_utf8(value: &str) -> bool {
-    let value = value.trim().to_ascii_lowercase();
-    value == "utf-8" || value == "utf8" || value.ends_with(".utf-8") || value.ends_with(".utf8")
+fn locale_is_full_utf8(value: &str) -> bool {
+    let base = value.trim().split('@').next().unwrap_or("");
+    let lower = base.to_ascii_lowercase();
+    (lower.ends_with(".utf-8") || lower.ends_with(".utf8")) && !lower.starts_with('.')
 }
 
 pub(crate) fn utf8_locale_env(
     lc_all: Option<String>,
     lc_ctype: Option<String>,
     lang: Option<String>,
-) -> Vec<(&'static str, &'static str)> {
+) -> Vec<(&'static str, String)> {
+    let preferred = lang
+        .as_deref()
+        .filter(|value| locale_is_full_utf8(value))
+        .unwrap_or("en_US.UTF-8");
     let effective = lc_all
         .as_deref()
         .or(lc_ctype.as_deref())
         .or(lang.as_deref());
-    if effective.is_some_and(locale_is_utf8) {
+    // macOS GUI apps commonly inherit bare `LC_CTYPE=UTF-8` with `LANG` unset,
+    // which breaks Linux hosts when forwarded over SSH. Require a full locale
+    // (e.g. `zh_CN.UTF-8` or `en_US.UTF-8`) before leaving the environment as-is.
+    if effective.is_some_and(locale_is_full_utf8)
+        && lang.as_deref().is_some_and(locale_is_full_utf8)
+    {
         return Vec::new();
     }
     let mut assigned = Vec::new();
-    if lc_all.is_some() {
-        assigned.push(("LC_ALL", "en_US.UTF-8"));
+    if let Some(val) = lc_all.as_deref()
+        && !locale_is_full_utf8(val)
+    {
+        assigned.push(("LC_ALL", preferred.to_owned()));
     }
-    if lc_ctype.is_some() {
-        assigned.push(("LC_CTYPE", "en_US.UTF-8"));
+    if let Some(val) = lc_ctype.as_deref()
+        && !locale_is_full_utf8(val)
+    {
+        assigned.push(("LC_CTYPE", preferred.to_owned()));
     }
-    if !lang.as_deref().is_some_and(locale_is_utf8) {
-        assigned.push(("LANG", "en_US.UTF-8"));
+    if !lang.as_deref().is_some_and(locale_is_full_utf8) {
+        assigned.push(("LANG", preferred.to_owned()));
     }
     assigned
 }
