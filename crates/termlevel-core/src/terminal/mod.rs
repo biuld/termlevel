@@ -64,10 +64,13 @@ pub struct WindowSnap {
     pub alternate: bool,
     pub rows: Vec<Vec<GridRun>>,
     pub images: Vec<ImagePlacement>,
-    pub text: String,
 }
 
 impl WindowSnap {
+    pub fn accessible_text(&self) -> String {
+        build_accessible_text(&self.rows, self.frame.cols as usize)
+    }
+
     pub fn pb_cursor(&self) -> pb::CursorSnapshot {
         let c = self.frame.cursor;
         pb::CursorSnapshot {
@@ -157,7 +160,7 @@ impl WindowCapture {
                     frame
                         .lines
                         .get(row - active)
-                        .map(|line| line.cells.as_slice())
+                        .map(|line| line.cells.as_ref())
                 } else {
                     history.get(row - origin).map(Vec::as_slice)
                 };
@@ -166,7 +169,6 @@ impl WindowCapture {
                     .unwrap_or_default()
             })
             .collect();
-        let text = build_accessible_text(&rows, frame.cols as usize);
         Some(WindowSnap {
             frame_id,
             frame,
@@ -175,7 +177,6 @@ impl WindowCapture {
             alternate,
             rows,
             images,
-            text,
         })
     }
 }

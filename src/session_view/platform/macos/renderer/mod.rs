@@ -260,7 +260,7 @@ impl Renderer {
             let mut cache = self.cache.borrow_mut();
             for (row, spans) in rows_to_draw {
                 let row_y = row as f64 * lh;
-                for span in spans {
+                for span in spans.iter() {
                     let style = span.run.style;
                     if style.hidden || span.run.text.is_empty() || span.cells == 0 {
                         continue;

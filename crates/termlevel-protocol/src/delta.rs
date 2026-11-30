@@ -10,6 +10,7 @@ use crate::{
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
+    sync::Arc,
 };
 
 const COLOR_INDEXED_TAG: u32 = 1 << 24;
@@ -302,6 +303,80 @@ pub fn apply_delta(
     }
 }
 
+/// Apply a `ViewportUpdate` delta directly into shared immutable row slices
+/// (`Arc<[T]>`), reusing unchanged rows via `Arc::clone` with zero string copies.
+#[must_use]
+pub fn apply_delta_arc<T, F>(
+    previous: &[Arc<[T]>],
+    rows_count: usize,
+    styles: &[PackedStyle],
+    delta: Option<&Delta>,
+    mut map_run: F,
+) -> Vec<Arc<[T]>>
+where
+    F: FnMut(GridRun) -> T,
+{
+    let unpacked_styles: Vec<TerminalStyle> = styles.iter().map(unpack_style).collect();
+    let empty_row: Arc<[T]> = Arc::from([]);
+    let mut unpack_row = |packed: &PackedRow| -> Arc<[T]> {
+        if packed.runs.is_empty() {
+            return Arc::clone(&empty_row);
+        }
+        let runs: Vec<T> = packed
+            .runs
+            .iter()
+            .map(|r| {
+                map_run(GridRun {
+                    col: r.col as usize,
+                    cells: r.cells as usize,
+                    text: r.text.clone(),
+                    style: unpacked_styles
+                        .get(r.style_index as usize)
+                        .copied()
+                        .unwrap_or_default(),
+                    selected: r.selected,
+                    hyperlink: r.hyperlink.clone(),
+                })
+            })
+            .collect();
+        Arc::from(runs)
+    };
+
+    match delta {
+        Some(Delta::Full(full)) => {
+            let mut out: Vec<Arc<[T]>> = full.rows.iter().map(&mut unpack_row).collect();
+            out.resize_with(rows_count, || Arc::clone(&empty_row));
+            out
+        }
+        Some(Delta::Patch(patch)) => {
+            let mut out: Vec<Arc<[T]>> = (0..rows_count).map(|_| Arc::clone(&empty_row)).collect();
+            let shift = patch.scroll_delta;
+            for (dst, slot) in out.iter_mut().enumerate() {
+                let src = dst as i64 + i64::from(shift);
+                if src >= 0 && (src as usize) < previous.len() {
+                    *slot = Arc::clone(&previous[src as usize]);
+                }
+            }
+            for dirty in &patch.dirty {
+                let idx = dirty.row as usize;
+                if idx < out.len() {
+                    out[idx] = dirty
+                        .content
+                        .as_ref()
+                        .map(&mut unpack_row)
+                        .unwrap_or_else(|| Arc::clone(&empty_row));
+                }
+            }
+            out
+        }
+        None => {
+            let mut out = previous.to_vec();
+            out.resize_with(rows_count, || Arc::clone(&empty_row));
+            out
+        }
+    }
+}
+
 /// Reconstruct accessible plain text from hydrated viewport rows (saves wire bandwidth).
 pub fn build_accessible_text(rows: &[Vec<GridRun>], cols: usize) -> String {
     let mut text = String::with_capacity(rows.len() * (cols + 1));
@@ -387,5 +462,18 @@ mod tests {
             build_accessible_text(&client3, 80),
             "line 1\nline 2\nline 3 edited\nline 4"
         );
+
+        // Zero-copy Arc<[GridRun]> path must share pointers for unchanged and scrolled rows.
+        let arc1 = apply_delta_arc(&[], 4, &styles1, Some(&delta1), |r| r);
+        let arc2 = apply_delta_arc(&arc1, 4, &styles2, Some(&delta2), |r| r);
+        assert!(Arc::ptr_eq(&arc1[0], &arc2[0]));
+        assert!(Arc::ptr_eq(&arc1[1], &arc2[1]));
+        assert!(Arc::ptr_eq(&arc1[2], &arc2[2]));
+        assert!(!Arc::ptr_eq(&arc1[3], &arc2[3]));
+        let arc3 = apply_delta_arc(&arc2, 4, &styles3, Some(&delta3), |r| r);
+        assert!(Arc::ptr_eq(&arc2[1], &arc3[0]));
+        assert!(Arc::ptr_eq(&arc2[2], &arc3[1]));
+        assert!(Arc::ptr_eq(&arc2[3], &arc3[2]));
+        assert!(!Arc::ptr_eq(&arc2[0], &arc3[3]));
     }
 }

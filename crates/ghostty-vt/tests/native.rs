@@ -22,7 +22,7 @@ fn erased_cell_backgrounds_survive_active_hold_and_history_snapshots() -> Result
         let frame = renderer.capture(&mut terminal)?;
         for (row, line) in frame.lines.iter().enumerate() {
             assert_eq!(line.cells.len(), 8);
-            for cell in &line.cells {
+            for cell in line.cells.iter() {
                 assert_eq!(
                     cell.style.background, expected,
                     "active row {row} col {}",
@@ -41,7 +41,7 @@ fn erased_cell_backgrounds_survive_active_hold_and_history_snapshots() -> Result
         assert!(
             held.lines
                 .iter()
-                .flat_map(|r| &r.cells)
+                .flat_map(|r| r.cells.iter())
                 .all(|c| c.style.background == expected)
         );
         terminal.write(b"\x1b[?2026l")?;

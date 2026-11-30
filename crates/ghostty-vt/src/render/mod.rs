@@ -33,6 +33,9 @@ pub struct RenderState {
     images: graphics::Images,
     owner: Weak<()>,
     hold_generation: u64,
+    cached_cols: u16,
+    cached_rows_count: u16,
+    cached_rows: Vec<([u64; 2], Arc<[Cell]>)>,
     image_cache: std::collections::HashMap<(u32, u64), Arc<crate::Pixels>>,
 }
 // SAFETY: render snapshots and the default allocator have no thread affinity;
@@ -48,6 +51,9 @@ impl RenderState {
             images: graphics::Images::new()?,
             owner: Weak::new(),
             hold_generation: 0,
+            cached_cols: 0,
+            cached_rows_count: 0,
+            cached_rows: Vec::new(),
             image_cache: Default::default(),
         })
     }
@@ -57,6 +63,7 @@ impl RenderState {
         let generation = terminal.render_hold_generation();
         if !self.owner.ptr_eq(&owner) || self.hold_generation != generation {
             self.state = State::new()?;
+            self.cached_rows.clear();
             if !self.owner.ptr_eq(&owner) {
                 self.image_cache.clear();
             }
@@ -112,6 +119,7 @@ impl RenderState {
         check(unsafe { sys::ghostty_terminal_scroll_viewport(terminal.handle.0, scroll(row)) })?;
         let result = (|| {
             self.sync_owner(terminal)?;
+            self.cached_rows.clear();
             check(unsafe { sys::ghostty_render_state_update(self.state.0, terminal.handle.0) })?;
             let images = unsafe {
                 graphics::read_images(
@@ -149,6 +157,7 @@ impl RenderState {
     ) -> Result<Frame> {
         if self.hold_generation != *generation {
             self.state = State::new()?;
+            self.cached_rows.clear();
         }
         // SAFETY: caller owns serialized access to the live terminal.
         check(unsafe { sys::ghostty_render_state_update(self.state.0, terminal) })?;
@@ -203,7 +212,14 @@ impl RenderState {
                 (&mut self.rows.0 as *mut sys::GhosttyRenderStateRowIterator).cast(),
             ))?;
         }
+        let can_reuse_cache = dirty != sys::GHOSTTY_RENDER_STATE_DIRTY_FULL
+            && self.cached_cols == cols
+            && self.cached_rows_count == rows;
+        if !can_reuse_cache {
+            self.cached_rows.clear();
+        }
         let mut lines = Vec::with_capacity(rows as usize);
+        let mut next_cache = Vec::with_capacity(rows as usize);
         let mut stack_utf8 = [0u8; 64];
         // SAFETY: iter is bound to this state, which is not updated during traversal.
         while unsafe { sys::ghostty_render_state_row_iterator_next(self.rows.0) } {
@@ -227,83 +243,105 @@ impl RenderState {
                     sys::GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY,
                     (&mut row_dirty as *mut bool).cast(),
                 ))?;
-                check(sys::ghostty_render_state_row_get(
-                    self.rows.0,
-                    sys::GHOSTTY_RENDER_STATE_ROW_DATA_CELLS,
-                    (&mut self.cells.0 as *mut sys::GhosttyRenderStateRowCells).cast(),
-                ))?;
             }
-            let mut row = Vec::with_capacity(cols as usize);
-            // SAFETY: populated for the current row; no state update in this loop.
-            while unsafe { sys::ghostty_render_state_row_cells_next(self.cells.0) } {
-                let mut style = sys::GhosttyStyle::default();
-                let mut selected = false;
-                let mut raw_cell = 0;
-                let mut wide = sys::GHOSTTY_CELL_WIDE_NARROW;
-                // SAFETY: each typed destination matches its fixed key.
-                unsafe {
-                    check(sys::ghostty_render_state_row_cells_get(
-                        self.cells.0,
-                        sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE,
-                        (&mut style as *mut sys::GhosttyStyle).cast(),
-                    ))?;
-                    check(sys::ghostty_render_state_row_cells_get(
-                        self.cells.0,
-                        sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED,
-                        (&mut selected as *mut bool).cast(),
-                    ))?;
-                    check(sys::ghostty_render_state_row_cells_get(
-                        self.cells.0,
-                        sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW,
-                        (&mut raw_cell as *mut sys::GhosttyCell).cast(),
-                    ))?;
-                    check(sys::ghostty_cell_get(
-                        raw_cell,
-                        sys::GHOSTTY_CELL_DATA_WIDE,
-                        (&mut wide as *mut sys::GhosttyCellWide).cast(),
-                    ))?;
-                }
-                let text = read_cell_text(self.cells.0, &mut stack_utf8)?;
-                let column =
-                    u16::try_from(row.len()).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?;
-                let mut has_link = false;
-                // SAFETY: fixed bool key and a cell from this render state.
+            let cached = if can_reuse_cache && !row_dirty && id.bits != [0, 0] {
+                self.cached_rows
+                    .iter()
+                    .find(|(cached_id, _)| *cached_id == id.bits)
+                    .map(|(_, cells)| Arc::clone(cells))
+            } else {
+                None
+            };
+            let cells: Arc<[Cell]> = if let Some(reused) = cached {
+                reused
+            } else {
+                // SAFETY: current row is selected; populate reusable cells iterator.
                 check(unsafe {
-                    sys::ghostty_cell_get(
-                        raw_cell,
-                        sys::GHOSTTY_CELL_DATA_HAS_HYPERLINK,
-                        (&mut has_link as *mut bool).cast(),
+                    sys::ghostty_render_state_row_get(
+                        self.rows.0,
+                        sys::GHOSTTY_RENDER_STATE_ROW_DATA_CELLS,
+                        (&mut self.cells.0 as *mut sys::GhosttyRenderStateRowCells).cast(),
                     )
                 })?;
-                let hyperlink = if has_link {
-                    // SAFETY: terminal is exclusively borrowed for this frame.
+                let mut row = Vec::with_capacity(cols as usize);
+                // SAFETY: populated for the current row; no state update in this loop.
+                while unsafe { sys::ghostty_render_state_row_cells_next(self.cells.0) } {
+                    let mut style = sys::GhosttyStyle::default();
+                    let mut selected = false;
+                    let mut raw_cell = 0;
+                    let mut wide = sys::GHOSTTY_CELL_WIDE_NARROW;
+                    // SAFETY: each typed destination matches its fixed key.
                     unsafe {
-                        selection::link_at(
-                            terminal,
-                            column,
-                            y as usize,
-                            sys::GHOSTTY_POINT_TAG_VIEWPORT,
+                        check(sys::ghostty_render_state_row_cells_get(
+                            self.cells.0,
+                            sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE,
+                            (&mut style as *mut sys::GhosttyStyle).cast(),
+                        ))?;
+                        check(sys::ghostty_render_state_row_cells_get(
+                            self.cells.0,
+                            sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED,
+                            (&mut selected as *mut bool).cast(),
+                        ))?;
+                        check(sys::ghostty_render_state_row_cells_get(
+                            self.cells.0,
+                            sys::GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW,
+                            (&mut raw_cell as *mut sys::GhosttyCell).cast(),
+                        ))?;
+                        check(sys::ghostty_cell_get(
+                            raw_cell,
+                            sys::GHOSTTY_CELL_DATA_WIDE,
+                            (&mut wide as *mut sys::GhosttyCellWide).cast(),
+                        ))?;
+                    }
+                    let text = read_cell_text(self.cells.0, &mut stack_utf8)?;
+                    let column =
+                        u16::try_from(row.len()).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?;
+                    let mut has_link = false;
+                    // SAFETY: fixed bool key and a cell from this render state.
+                    check(unsafe {
+                        sys::ghostty_cell_get(
+                            raw_cell,
+                            sys::GHOSTTY_CELL_DATA_HAS_HYPERLINK,
+                            (&mut has_link as *mut bool).cast(),
                         )
-                    }?
-                } else {
-                    None
-                };
-                row.push(Cell {
-                    column,
-                    text,
-                    wide,
-                    selected,
-                    hyperlink,
-                    style: Style::try_from(style)?.with_cell_background(raw_cell)?,
-                });
+                    })?;
+                    let hyperlink = if has_link {
+                        // SAFETY: terminal is exclusively borrowed for this frame.
+                        unsafe {
+                            selection::link_at(
+                                terminal,
+                                column,
+                                y as usize,
+                                sys::GHOSTTY_POINT_TAG_VIEWPORT,
+                            )
+                        }?
+                    } else {
+                        None
+                    };
+                    row.push(Cell {
+                        column,
+                        text,
+                        wide,
+                        selected,
+                        hyperlink,
+                        style: Style::try_from(style)?.with_cell_background(raw_cell)?,
+                    });
+                }
+                Arc::from(row)
+            };
+            if id.bits != [0, 0] {
+                next_cache.push((id.bits, Arc::clone(&cells)));
             }
             lines.push(Row {
                 viewport_y: y,
                 id: id.bits,
                 dirty: row_dirty,
-                cells: row,
+                cells,
             });
         }
+        self.cached_cols = cols;
+        self.cached_rows_count = rows;
+        self.cached_rows = next_cache;
         let frame = Frame {
             cols,
             rows,
@@ -391,4 +429,26 @@ fn read_cell_text(cells: sys::GhosttyRenderStateRowCells, stack: &mut [u8; 64]) 
     }
     bytes.truncate(retry.len);
     String::from_utf8(bytes).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_rows_reuse_cached_cell_slices_across_partial_updates() -> Result<()> {
+        let mut terminal = Terminal::new(20, 4)?;
+        terminal.write(b"row-0\r\nrow-1\r\nrow-2\r\nrow-3")?;
+        let mut renderer = RenderState::new()?;
+        let first = renderer.capture(&mut terminal)?;
+        // Edit only row 3 (bottom row); rows 0..3 stay clean and must reuse Arc<[Cell]>.
+        terminal.write(b"\x1b[4;1Hrow-3-edited")?;
+        let second = renderer.capture(&mut terminal)?;
+        assert!(Arc::ptr_eq(&first.lines[0].cells, &second.lines[0].cells));
+        assert!(Arc::ptr_eq(&first.lines[1].cells, &second.lines[1].cells));
+        assert!(Arc::ptr_eq(&first.lines[2].cells, &second.lines[2].cells));
+        assert!(!Arc::ptr_eq(&first.lines[3].cells, &second.lines[3].cells));
+        assert_eq!(second.lines[3].cells[6].text, "e");
+        Ok(())
+    }
 }

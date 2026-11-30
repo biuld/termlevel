@@ -299,9 +299,11 @@ fn fractional_backgrounds_are_solid_across_wide_runs_rows_and_backing_scales() {
                 .finish();
             if mode == "0" {
                 for row in &mut Arc::make_mut(&mut snap).rows {
-                    for span in row {
+                    let mut spans = row.to_vec();
+                    for span in &mut spans {
                         span.selected = true;
                     }
+                    *row = Arc::from(spans);
                 }
             }
             assert!(snap.rows.iter().all(|row| row.len() >= 2));

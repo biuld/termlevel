@@ -1,4 +1,5 @@
 use crate::{Error, Result, check, sys};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color {
@@ -110,7 +111,7 @@ pub struct Row {
     pub viewport_y: i32,
     pub id: [u64; 2],
     pub dirty: bool,
-    pub cells: Vec<Cell>,
+    pub cells: Arc<[Cell]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

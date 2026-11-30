@@ -5,7 +5,7 @@
 use super::{SessionHandle, convert_hits};
 use crate::{
     core_client::{CoreClient, RpcChannel, convert, viewport_client},
-    terminal::{FrameMeta, SearchHit, WindowSnap},
+    terminal::{FrameMeta, GridRun, SearchHit, WindowSnap, build_accessible_text_rows},
 };
 use std::{
     sync::{
@@ -15,8 +15,8 @@ use std::{
     time::Duration,
 };
 use termlevel_protocol::{
-    GridRun as ProtoGridRun, ImageKey, Rgb,
-    delta::{apply_delta, build_accessible_text},
+    ImageKey, Rgb,
+    delta::apply_delta_arc,
     input::{Cursor, ImagePlacement},
     pb::{
         ViewportCommand, ViewportSeek, ViewportSubscribe, ViewportUpdate, viewport_command::Payload,
@@ -250,7 +250,7 @@ async fn run_viewport_loop(
     };
 
     let mut stream = resp.into_inner();
-    let mut local_rows: Vec<Vec<ProtoGridRun>> = Vec::new();
+    let mut local_rows: Vec<Arc<[GridRun]>> = Vec::new();
     while let Some(item) = stream.next().await {
         let update = match item {
             Ok(u) => u,
@@ -311,16 +311,17 @@ async fn decode_frame(
     client: &CoreClient,
     channel: &RpcChannel,
     session_id: &str,
-    local_rows: &mut Vec<Vec<ProtoGridRun>>,
+    local_rows: &mut Vec<Arc<[GridRun]>>,
     update: ViewportUpdate,
 ) -> DecodedFrame {
-    *local_rows = apply_delta(
+    *local_rows = apply_delta_arc(
         local_rows,
         update.rows as usize,
         &update.styles,
         update.delta.as_ref(),
+        convert::to_grid_run,
     );
-    let text = build_accessible_text(local_rows, update.cols as usize);
+    let text = build_accessible_text_rows(local_rows, update.cols as usize);
 
     let mut images = Vec::with_capacity(update.images.len());
     for p in update.images {
@@ -354,15 +355,7 @@ async fn decode_frame(
         }
     }
 
-    let rows = local_rows
-        .iter()
-        .map(|row| {
-            row.iter()
-                .cloned()
-                .map(convert::to_grid_run)
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let rows = local_rows.clone();
 
     let c = update.cursor.unwrap_or_default();
     let cursor = Cursor {

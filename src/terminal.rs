@@ -1,6 +1,7 @@
 //! Client-side viewport types rendered by `session_view` (zero VT/PTY deps in production).
 
 use nsh_base::TerminalRun;
+use std::sync::Arc;
 pub(crate) use termlevel_protocol::{
     Rgb, SCROLLBACK_MAX, SCROLLBACK_MIN, SCROLLBACK_STEP, indexed_color,
     input::{Cursor, ImagePlacement},
@@ -39,9 +40,33 @@ pub(crate) struct WindowSnap {
     pub origin: usize,
     pub count: usize,
     pub alternate: bool,
-    pub rows: Vec<Vec<GridRun>>,
+    pub rows: Vec<Arc<[GridRun]>>,
     pub images: Vec<ImagePlacement>,
     pub text: String,
+}
+
+/// Reconstructs accessible plain text directly from shared client `GridRun` rows.
+pub(crate) fn build_accessible_text_rows(rows: &[Arc<[GridRun]>], cols: usize) -> String {
+    let mut text = String::with_capacity(rows.len() * (cols + 1));
+    for (index, runs) in rows.iter().enumerate() {
+        if index > 0 {
+            text.push('\n');
+        }
+        let row_start = text.len();
+        let mut col = 0;
+        for span in runs.iter() {
+            text.extend(std::iter::repeat_n(' ', span.col.saturating_sub(col)));
+            if span.run.style.hidden {
+                text.extend(std::iter::repeat_n(' ', span.cells));
+            } else {
+                text.push_str(&span.run.text);
+            }
+            col = span.col + span.cells;
+        }
+        let trimmed = text[row_start..].trim_end_matches(' ').len();
+        text.truncate(row_start + trimmed);
+    }
+    text
 }
 
 impl PartialEq for WindowSnap {
@@ -101,10 +126,11 @@ mod test_emulator {
                 .unwrap()
                 .finish()
                 .unwrap();
+            let text = snap.accessible_text();
             let rows = snap
                 .rows
                 .into_iter()
-                .map(|row| row.into_iter().map(convert::to_grid_run).collect())
+                .map(|row| Arc::from(row.into_iter().map(convert::to_grid_run).collect::<Vec<_>>()))
                 .collect();
             let images = snap
                 .images
@@ -157,7 +183,7 @@ mod test_emulator {
                 alternate: snap.alternate,
                 rows,
                 images,
-                text: snap.text,
+                text,
             })
         }
 

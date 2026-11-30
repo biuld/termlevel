@@ -101,7 +101,7 @@ pub(super) fn resolve(
         return None;
     }
     let (col, row) = window::cursor_viewport_cell(snap)?;
-    let runs = snap.rows.get(row).map(Vec::as_slice).unwrap_or(&[]);
+    let runs = snap.rows.get(row).map(std::sync::Arc::as_ref).unwrap_or(&[]);
     let (start_col, cells) = cell_span(runs, col, c.wide_tail);
     let shape = resolve_shape(c.style, preferred, focused);
     Some(CursorLayout {
