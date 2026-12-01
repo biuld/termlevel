@@ -155,7 +155,7 @@ Right-clicking a group badge opens `GroupEditor` next to the header.
 | Groups | `group-purple` and the others, plus their `-muted`, `-line` and `gap-group-guide` |
 | Git status | `git-modified`, `git-added`, `git-deleted`, `git-conflicted`, `git-ignored` |
 | Terminal | `terminal-background`, `terminal-foreground`, `terminal-cursor`, `font-mono` |
-| Search | `search-surface`, `search-field`, `search-scope-selected`, `search-icon*`, `search-match`, `search-selection-border`, `width-search-panel`, `height-search-*` |
+| Search | `search-surface`, `search-field`, `search-scope-selected`, `search-icon*`, `search-match`, `search-match-solid`, `search-match-active`, `search-selection-border`, `width-search-panel`, `height-search-*` |
 | Fonts and density | `font-sans`, `text-*`, `leading-*`, `height-*`, `padding-terminal` |
 | Radius | `radius-control`, `radius-tab`, `radius-panel`, `radius-dialog`, `radius-overlay` |
 

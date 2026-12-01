@@ -26,6 +26,7 @@
 | 2026-11-30 | Markdown and HTML preview link navigation (anchors, local files and external URLs) |
 | 2026-11-30 | In-place find inside Markdown and HTML previews |
 | 2026-11-30 | Editor architecture, performance, data safety, and large-file viewer overhaul |
+| 2026-12-01 | High-contrast opaque highlight tokens for Markdown and HTML preview find |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -514,3 +515,17 @@ Based on commits `cb7a47b`..`9213055` on top of `007360a` (macOS arm64, NSH 0.7.
 ### Unverified
 
 - Native macOS AppKit automation (`./scripts/test-native ...`) and sustained manual GUI acceptance of persistent hidden-mount Undo/Redo preservation, large-file chunk scrolling, disk-conflict banner actions, CRLF round-trip editing, source-editor context menu, and VoiceOver announcements on `VirtualTree` remain unverified.
+
+## 2026-12-01 · High-contrast opaque highlight tokens for Markdown and HTML preview find
+
+Based on uncommitted changes on `0a72857` (macOS arm64, NSH 0.7.2). NSH 0.7.2 `TextView`'s `Inline::Highlight` computes automatic foreground ink (`ink_on`) from RGB luminance without accounting for alpha, which caused translucent `search-match` / `search-match-active` tokens to pair illegible ink with faint/muddy composited highlights. Added opaque `search-match-solid` (`#cfe3fc` light, `#26436e` dark) and updated `search-match-active` to opaque high-contrast warm orange (`#ff9632` light, `#f0942b` dark) in `theme.json`, wired `ui/files/FilePreview.tsx` to `search-match-solid` / `search-match-active`, kept translucent `search-match` untouched for list/picker overlays, and updated `tests/files/PreviewFind.test.tsx`, `docs/architecture/files.md`, and `docs/design/ui.md`.
+
+### Commands
+
+- `./scripts/nsh build`: passed (`1.3 MB js, 4.2 MB bytecode, 1291 assets`, regenerated `.nsh/types` with `search-match-solid`).
+- `./scripts/nsh check`: passed.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/PreviewFind.test.tsx`: **3/3 passed**.
+
+### Unverified
+
+- Manual GUI visual acceptance of Light and Dark preview find contrast in the native macOS app remains for user verification.

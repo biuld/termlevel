@@ -337,7 +337,7 @@ export function FilePreview(props: {
     baseDocument,
     colors: () => {
       colorScheme();
-      return { match: token("search-match"), active: token("search-match-active") };
+      return { match: token("search-match-solid"), active: token("search-match-active") };
     },
     onRegisterTarget: (target) => props.onRegisterFindTarget?.(target),
     scrollToMatch: (ref) => textScroll.scrollToAnchor(ref, false, 56),

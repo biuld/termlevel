@@ -6,7 +6,7 @@ import {
 } from "../../ui/files/preview-find";
 
 const options = { platform: "macos" as const, width: 1100, height: 720 };
-const colors = { match: "#0870e429", active: "#f5c45199" };
+const colors = { match: "#cfe3fc", active: "#ff9632" };
 
 function collectHighlights(inlines: readonly TextViewInline[] | undefined, out: Array<{ color?: string; text: string }>) {
   if (!inlines) return;
