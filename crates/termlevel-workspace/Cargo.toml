@@ -17,9 +17,6 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "m
 tokio-stream = "0.1"
 tonic = { version = "0.13", default-features = false, features = ["codegen", "prost", "router", "transport", "zstd"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-notify = { version = "=8.2.0", default-features = false, features = ["macos_kqueue"] }
-
 [target.'cfg(target_os = "linux")'.dependencies]
 notify = { version = "=8.2.0", default-features = false }
 

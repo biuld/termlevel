@@ -78,6 +78,7 @@ impl BidiResource for DirWatchResource {
                     }
                 }
                 lock(&pending_acks).clear();
+                queue.close();
             }))
         })
     }
@@ -128,6 +129,7 @@ impl BidiResource for FileWatchResource {
                     }
                 }
                 lock(&pending_acks).clear();
+                queue.close();
             }))
         })
     }

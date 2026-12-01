@@ -1,13 +1,20 @@
 //! Shared filesystem watching engine backed by Tokio and a multiplexed OS watcher.
 //!
-//! Owns the process-wide shared OS watcher (`notify` `macos_kqueue` on macOS,
-//! `inotify` on Linux, `ReadDirectoryChangesW` on Windows — all non-recursive),
-//! inode identity tracking for atomic-save re-attachment, Tokio-based event
-//! coalescing, and executor-agnostic async delivery.
+//! Owns the process-wide shared OS watcher (native non-recursive `kqueue`
+//! `EVFILT_VNODE` on macOS, `notify` `inotify` on Linux, and `ReadDirectoryChangesW`
+//! on Windows), inode identity tracking for atomic-save and directory re-attachment,
+//! Tokio-based event coalescing, and executor-agnostic async delivery.
 
+#[cfg(target_os = "macos")]
+mod fsevents_macos;
+#[cfg(target_os = "macos")]
+mod kqueue_macos;
 mod multiplexer;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod notify_backend;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -18,12 +25,74 @@ use std::os::unix::fs::MetadataExt;
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, sleep_until};
 
-pub(crate) use multiplexer::{PathWatcher, shared_watcher_stats};
+#[cfg(target_os = "macos")]
+pub(crate) use fsevents_macos::RootWatcher;
+pub(crate) use multiplexer::PathWatcher;
+
+/// Returns `(os_watched_targets, active_watcher_subscriptions)` across shared watchers.
+pub(crate) fn shared_watcher_stats() -> (u32, u32) {
+    let (paths, subs) = multiplexer::shared_watcher_stats();
+    #[cfg(target_os = "macos")]
+    {
+        let (roots, root_subs) = fsevents_macos::root_watcher_stats();
+        (paths + roots, subs + root_subs)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        (paths, subs)
+    }
+}
 
 #[cfg(unix)]
 pub(crate) type FileIdentity = (u64, u64);
 #[cfg(not(unix))]
 pub(crate) type FileIdentity = ();
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum WatchEventKind {
+    /// Content or directory-entry mutation on the path itself.
+    Modified,
+    /// Metadata-only attribute update (e.g. `NOTE_ATTRIB` on a watched file).
+    Metadata,
+    /// Explicit child creation (reported by backends that emit child paths).
+    Create { is_dir: bool },
+    /// Path deletion or volume revocation.
+    Remove { is_dir: bool },
+    /// Path rename or move.
+    Rename,
+    /// Backend overflow / full rescan required.
+    Rescan,
+    /// Fatal or transient watcher error.
+    Error(String),
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+#[derive(Clone, Debug)]
+pub(crate) struct WatchEvent {
+    pub(crate) kind: WatchEventKind,
+    pub(crate) paths: Vec<PathBuf>,
+    /// True when the OS backend detached the underlying watch (e.g. vnode delete/rename).
+    pub(crate) watch_retired: bool,
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+impl WatchEvent {
+    pub(crate) fn need_rescan(&self) -> bool {
+        matches!(self.kind, WatchEventKind::Rescan | WatchEventKind::Error(_))
+    }
+
+    pub(crate) fn is_structural(&self) -> bool {
+        matches!(
+            self.kind,
+            WatchEventKind::Create { .. }
+                | WatchEventKind::Remove { .. }
+                | WatchEventKind::Rename
+                | WatchEventKind::Rescan
+                | WatchEventKind::Error(_)
+        )
+    }
+}
 
 pub(crate) fn lock<'a, T>(mutex: &'a Mutex<T>) -> std::sync::MutexGuard<'a, T> {
     mutex
@@ -39,15 +108,6 @@ pub(crate) fn file_identity(meta: &std::fs::Metadata) -> FileIdentity {
 #[cfg(not(unix))]
 #[allow(dead_code)]
 pub(crate) fn file_identity(_meta: &std::fs::Metadata) -> FileIdentity {}
-
-#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-pub(crate) fn is_noise(event: &notify::Event) -> bool {
-    matches!(
-        event.kind,
-        notify::EventKind::Access(_)
-            | notify::EventKind::Modify(notify::event::ModifyKind::Metadata(_))
-    )
-}
 
 /// Thread-safe handle registry shared by watch subscription modules.
 pub(crate) struct SlotRegistry<T> {
@@ -105,8 +165,6 @@ impl EventQueue {
         let ready = Arc::new(Mutex::new(BTreeSet::new()));
         let notify = Arc::new(Notify::new());
         let task_ready = Arc::clone(&ready);
-        let task_notify = Arc::new(());
-        let _ = task_notify;
         let wake = Arc::clone(&notify);
 
         crate::runtime::runtime().spawn(async move {

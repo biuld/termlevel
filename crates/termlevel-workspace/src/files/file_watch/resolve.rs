@@ -1,26 +1,34 @@
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+use std::time::UNIX_EPOCH;
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use crate::fs_watch::{self, FileIdentity};
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-use super::super::{content, path};
+use super::super::path;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct FileSnapshot {
     pub(super) identity: Option<FileIdentity>,
     pub(super) len: u64,
-    pub(super) modified_ms: u64,
+    pub(super) modified_ns: u128,
 }
 
 impl FileSnapshot {
     #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     pub(super) fn from_meta(meta: &std::fs::Metadata) -> Self {
+        let modified_ns = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|dur| dur.as_nanos())
+            .unwrap_or(0);
         Self {
             identity: Some(fs_watch::file_identity(meta)),
             len: meta.len(),
-            modified_ms: content::modified_ms(meta),
+            modified_ns,
         }
     }
 
@@ -28,7 +36,7 @@ impl FileSnapshot {
         Self {
             identity: None,
             len: 0,
-            modified_ms: 0,
+            modified_ns: 0,
         }
     }
 
@@ -48,6 +56,15 @@ pub(super) struct ParentWatchTarget {
     pub(super) target_path: PathBuf,
     #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     pub(super) link_path: Option<PathBuf>,
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+impl ParentWatchTarget {
+    /// Path to `stat` when verifying whether this target changed after a parent event.
+    /// Probing `link_path` (when present) follows symlinks so retargeted links are caught too.
+    pub(super) fn probe_path(&self) -> &Path {
+        self.link_path.as_deref().unwrap_or(&self.target_path)
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]

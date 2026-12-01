@@ -153,3 +153,54 @@ test("startAsyncWatch.ensureAlive leaves healthy streams untouched and reconnect
   handle.stop();
   expect(closed).toEqual([1, 2]);
 });
+
+test("startAsyncWatch self-heals on unexpected stream EOF when active", async () => {
+  let nextId = 0;
+  const opened: number[] = [];
+  const received: string[][] = [];
+  const waiters = new Map<number, (items: string[]) => void>();
+  let active = true;
+
+  const handle = startAsyncWatch({
+    open: () => {
+      const id = ++nextId;
+      opened.push(id);
+      return id;
+    },
+    set: async () => {},
+    next: (id) => new Promise<string[]>((resolve) => {
+      waiters.set(id, resolve);
+    }),
+    close: (id) => {
+      const resolve = waiters.get(id);
+      if (resolve) {
+        waiters.delete(id);
+        resolve([]);
+      }
+    },
+    key: () => "root\0dir",
+    active: () => active,
+    onChanged: (items) => received.push(items),
+  });
+
+  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  expect(opened).toEqual([1]);
+
+  // Drop stream unexpectedly without calling ensureAlive().
+  const drop = waiters.get(1)!;
+  waiters.delete(1);
+  drop([]);
+
+  // Wait past the initial 1 s reconnect backoff so the watch self-heals automatically.
+  await new Promise<void>((resolve) => setTimeout(resolve, 1150));
+  expect(opened).toEqual([1, 2]);
+
+  const deliver = waiters.get(2)!;
+  waiters.delete(2);
+  deliver(["docs"]);
+  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  expect(received).toEqual([["docs"]]);
+
+  active = false;
+  handle.stop();
+});

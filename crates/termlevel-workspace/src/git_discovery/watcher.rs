@@ -2,12 +2,7 @@
 
 use super::*;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-use crate::fs_watch::{FileIdentity, PathWatcher};
-#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-use notify::{
-    EventKind,
-    event::{CreateKind, ModifyKind, RemoveKind},
-};
+use crate::fs_watch::{self, FileIdentity, PathWatcher, WatchEvent, WatchEventKind};
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use std::collections::{HashMap, HashSet};
 
@@ -68,8 +63,15 @@ impl Watches {
             );
         }
         let wanted_set: HashSet<PathBuf> = paths.iter().cloned().collect();
-        let wanted: HashMap<PathBuf, Option<FileIdentity>> =
-            paths.into_iter().map(|path| (path, None)).collect();
+        let wanted: HashMap<PathBuf, Option<FileIdentity>> = paths
+            .into_iter()
+            .map(|path| {
+                let id = std::fs::metadata(&path)
+                    .ok()
+                    .map(|meta| fs_watch::file_identity(&meta));
+                (path, id)
+            })
+            .collect();
 
         let watches = slot.get_or_insert_with(|| Self {
             watcher: PathWatcher::default(),
@@ -84,27 +86,27 @@ impl Watches {
         let failed = watches
             .watcher
             .sync(&wanted, move || {
-                Box::new(move |event: notify::Result<notify::Event>| {
-                    let structural = event.as_ref().is_ok_and(|event| match event.kind {
-                        EventKind::Create(CreateKind::Folder)
-                        | EventKind::Remove(RemoveKind::Folder) => true,
-                        EventKind::Modify(ModifyKind::Data(_))
-                        | EventKind::Modify(ModifyKind::Name(_)) => {
+                Box::new(move |event: WatchEvent| {
+                    let structural = match event.kind {
+                        WatchEventKind::Create { is_dir: true }
+                        | WatchEventKind::Remove { is_dir: true }
+                        | WatchEventKind::Rescan
+                        | WatchEventKind::Error(_) => true,
+                        WatchEventKind::Modified | WatchEventKind::Rename => {
                             let known = lock_unpoison(&callback_known);
                             event.paths.iter().any(|path| {
                                 known.contains(path)
                                     || path.file_name().is_some_and(|name| name == ".git")
                             })
                         }
-                        EventKind::Create(_) | EventKind::Remove(_) => event
+                        WatchEventKind::Create { is_dir: false }
+                        | WatchEventKind::Remove { is_dir: false } => event
                             .paths
                             .iter()
                             .any(|path| path.file_name().is_some_and(|name| name == ".git")),
-                        _ => event.need_rescan(),
-                    });
-                    if (structural || event.is_err())
-                        && let Some(scope) = weak.upgrade()
-                    {
+                        WatchEventKind::Metadata => false,
+                    };
+                    if structural && let Some(scope) = weak.upgrade() {
                         worker::schedule_from_watch(&scope);
                     }
                 })

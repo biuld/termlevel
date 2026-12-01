@@ -8,9 +8,10 @@ export interface AsyncWatchHandle {
 
 /**
  * Shared async-push watch runner for native Tokio-backed watch subscriptions.
- * Suspends cleanly with zero JS polling timers while idle, buffers events
- * arriving while the app or surface is inactive, and flushes immediately on
- * becoming active again.
+ * Suspends cleanly with zero JS polling timers while idle, updates live while
+ * the window is visible (active or side-by-side inactive), buffers events while
+ * backgrounded or hidden, flushes immediately on return, and self-heals on
+ * stream disconnect.
  */
 export function startAsyncWatch<TResult = void>(input: {
   open: () => number;
@@ -30,9 +31,31 @@ export function startAsyncWatch<TResult = void>(input: {
   let applied = "";
   let setFailed = false;
   let pumpAlive = true;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectDelayMs = 1000;
   const buffered = new Set<string>();
 
-  const isActive = () => lifecycle() === "active" && (input.active?.() ?? true);
+  // Deliver live updates both when focused ("active") and when visible side-by-side ("inactive");
+  // pause and buffer only when the app is backgrounded or the surface itself is hidden.
+  const isActive = () => lifecycle() !== "background" && (input.active?.() ?? true);
+
+  const clearReconnectTimer = () => {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
+
+  const scheduleReconnect = () => {
+    if (stopped || reconnectTimer !== null) return;
+    const delay = reconnectDelayMs;
+    reconnectDelayMs = Math.min(reconnectDelayMs * 2, 5000);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (stopped || !isActive()) return;
+      ensureAlive();
+    }, delay);
+  };
 
   const sync = (force = false) => {
     if (stopped) return;
@@ -48,11 +71,14 @@ export function startAsyncWatch<TResult = void>(input: {
       if (stopped || watchId !== id || input.key() !== key) return;
       applied = key;
       setFailed = false;
+      reconnectDelayMs = 1000;
+      clearReconnectTimer();
       input.onSet?.(result);
     }).catch(() => {
       if (watchId !== id) return;
       applied = "";
       setFailed = true;
+      scheduleReconnect();
     }).finally(() => {
       if (watchId !== id) return;
       setting = false;
@@ -75,12 +101,16 @@ export function startAsyncWatch<TResult = void>(input: {
       try {
         changed = await input.next(watchId);
       } catch {
-        if (!stopped && watchId === id) pumpAlive = false;
+        if (!stopped && watchId === id) {
+          pumpAlive = false;
+          scheduleReconnect();
+        }
         return;
       }
       if (stopped || watchId !== id) return;
       if (changed.length === 0) {
         pumpAlive = false;
+        scheduleReconnect();
         return;
       }
       if (isActive()) deliver(changed);
@@ -90,6 +120,7 @@ export function startAsyncWatch<TResult = void>(input: {
 
   const ensureAlive = () => {
     if (stopped) return;
+    clearReconnectTimer();
     if (pumpAlive && !setFailed) return;
     if (!pumpAlive) {
       const oldId = id;
@@ -114,7 +145,9 @@ export function startAsyncWatch<TResult = void>(input: {
   });
 
   effect(() => {
-    if (isActive() && buffered.size > 0) {
+    if (!isActive()) return;
+    if (!pumpAlive || setFailed) ensureAlive();
+    if (buffered.size > 0) {
       const ready = [...buffered];
       buffered.clear();
       deliver(ready);
@@ -127,6 +160,7 @@ export function startAsyncWatch<TResult = void>(input: {
     stop: () => {
       stopped = true;
       pumpAlive = false;
+      clearReconnectTimer();
       buffered.clear();
       input.close(id);
     },

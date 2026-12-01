@@ -138,7 +138,7 @@ export function makeBufferEntry(
     if (silent && (untracked(dirtySignal) || untracked(saving))) return;
     loaded.set(true);
     const path = currentPath;
-    if (isDeleted?.(path)) {
+    if (!silent && isDeleted?.(path)) {
       generation++;
       loading.set(false);
       previewUrl.set("");
@@ -200,7 +200,7 @@ export function makeBufferEntry(
       isOversized.set(false);
       rawPreviewMode.set(false);
       diskConflict.set(false);
-      fileNote.set(errorMessage(error, "The file cannot be read."));
+      fileNote.set(isDeleted?.(path) ? "This file was deleted." : errorMessage(error, "The file cannot be read."));
     } finally {
       if (isCurrent() && !silent) loading.set(false);
     }

@@ -46,7 +46,7 @@ export function createDirectoryTreeController(input: {
   let dirWatch: AsyncWatchHandle | null = null;
   let seenScope = "";
   let alive = true;
-  const debouncedLocalGit = createTrailingDebounce(300, () => {
+  const debouncedLocalGit = createTrailingDebounce(150, () => {
     if (!alive) return;
     if (input.gitPaused()) input.onRefreshExternalGit();
     else refreshGit();
@@ -316,13 +316,16 @@ export function createDirectoryTreeController(input: {
       expanded: input.expanded,
       active: input.watchActive,
       onChanged: (directories) => {
-        input.onInvalidateDirectories(directories);
-        invalidateIgnoreSubtree(directories);
-        const open = new Set(input.expanded());
-        for (const directory of directories) {
-          if (directory === "" || open.has(directory)) void load(directory);
+        const realDirs = directories.filter((directory) => !directory.includes("\0"));
+        if (realDirs.length > 0) {
+          input.onInvalidateDirectories(realDirs);
+          invalidateIgnoreSubtree(realDirs);
+          const open = new Set(input.expanded());
+          for (const directory of realDirs) {
+            if (directory === "" || open.has(directory)) void load(directory);
+          }
+          ignoreRefreshTick.update((tick) => tick + 1);
         }
-        ignoreRefreshTick.update((tick) => tick + 1);
         if (input.gitPaused()) input.onRefreshExternalGit();
         else debouncedLocalGit.trigger();
       },

@@ -85,7 +85,7 @@ export function FilesPanel(props: FilesPanelProps) {
 
   let fileWatch: AsyncWatchHandle | null = null;
   let gitBridge: ReturnType<typeof createWorkspaceGitBridge> | null = null;
-  const debouncedWatchGit = createTrailingDebounce(300, () => {
+  const debouncedWatchGit = createTrailingDebounce(150, () => {
     if (gitBridge && (gitBridge.changesState() || gitBridge.historyCtrl())) gitBridge.notifyFilesChanged();
     else dirTree?.refreshGitStatus();
   });
@@ -141,7 +141,7 @@ export function FilesPanel(props: FilesPanelProps) {
     openTabs: () => props.openTabs,
     transport: () => props.transport,
     git: () => props.git,
-    watchActive: () => isVisible() && ((props.treeOpen && mode() === "files") || props.openTabs.length > 0),
+    watchActive: () => isVisible() && (props.treeOpen || props.openTabs.length > 0),
     gitPaused: () => !isVisible() || (!!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl())),
     liveRepoStatus: () => gitBridge?.liveRepoStatus() ?? null,
     onRefreshExternalGit: debouncedWatchGit.trigger,

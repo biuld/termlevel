@@ -264,3 +264,39 @@ test("buffer store defers loading while hidden and loads active tab lazily on re
   await Promise.resolve();
   expect(reads).toEqual(["a.md", "b.md"]);
 });
+
+test("silent watch reload recovers a recreated file even before stale isDeleted clears", async () => {
+  const disk = makeDisk({ "revived.ts": { text: "v1\n", modifiedMs: 100 } });
+  const tabs = signal<string[]>(["revived.ts"]);
+  let deletedFlag = false;
+  const store = createBufferStore({
+    scopeKey: () => "g\0/proj",
+    openTabs: () => tabs(),
+    activePath: () => "revived.ts",
+    reveal: () => null,
+    isDeleted: () => deletedFlag,
+    io: () => disk.io,
+    notify: () => {},
+  });
+
+  const entry = store.entry("revived.ts")!;
+  await entry.load();
+  expect(entry.text()).toBe("v1\n");
+
+  // File is deleted on disk and marked deleted by git status.
+  disk.files.delete("revived.ts");
+  deletedFlag = true;
+  store.invalidatePaths(["revived.ts"]);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(entry.fileNote()).toBe("This file was deleted.");
+
+  // File is recreated on disk before the debounced git status clears `deletedFlag`.
+  disk.files.set("revived.ts", { text: "reborn\n", modifiedMs: 200 });
+  store.invalidatePaths(["revived.ts"]);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(entry.fileNote()).toBe("");
+  expect(entry.readOnly()).toBe(false);
+  expect(entry.text()).toBe("reborn\n");
+});
