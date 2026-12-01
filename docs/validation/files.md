@@ -27,6 +27,7 @@
 | 2026-11-30 | In-place find inside Markdown and HTML previews |
 | 2026-11-30 | Editor architecture, performance, data safety, and large-file viewer overhaul |
 | 2026-12-01 | High-contrast opaque highlight tokens for Markdown and HTML preview find |
+| 2026-12-02 | HTML id/name anchors and custom heading IDs in Markdown and HTML previews |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -529,3 +530,22 @@ Based on uncommitted changes on `0a72857` (macOS arm64, NSH 0.7.2). NSH 0.7.2 `T
 ### Unverified
 
 - Manual GUI visual acceptance of Light and Dark preview find contrast in the native macOS app remains for user verification.
+
+## 2026-12-02 · HTML id/name anchors and custom heading IDs in Markdown and HTML previews
+
+Based on uncommitted changes on `7604422` (macOS arm64, NSH 0.7.2). Extracted preview anchor handling into `ui/files/preview-anchors/` (`index.ts`, `keys.ts`, `preprocess.ts`, `inject.ts`), re-exported from `ui/files/preview-links.ts`, and wired `parsePreviewDocument` into `ui/files/FilePreview.tsx`. Preserved HTML `id`/`name` anchors (`<a id="..."></a>`, `<a name="..."></a>`, `<span>`, `<div>`, `<p>`, table-cell anchors, etc.) via a pre-parse `<tl-anchor />` `MarkdownExtension` pass that skips fenced code blocks, inline code spans, `<pre>`/`<code>`/`<script>`/`<style>`, and HTML comments while keeping native `<a href>` and `<span style>` parsing intact, merged standalone anchor lines into following blocks without extra spacing, and added `{#id}` custom heading ID extraction alongside table/list/details anchor injection. Updated `tests/files/PreviewLinks.test.tsx`, `tests/files/fixtures/MarkdownLinksFixture.tsx`, `docs/architecture/files.md`, and `docs/design/ui.md`.
+
+### Commands
+
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`1.3 MB js, 4.3 MB bytecode, 1291 assets`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/PreviewLinks.test.tsx`: **4/4 passed** (including HTML `id`/`name` anchors, `{#id}` custom heading IDs, code/comment exclusion, native `<a href>`/`<span style>` preservation, and headless UI scrolling from Markdown table links to `<a id="c03"></a>`, table-cell `<a id="c04"></a>`, and `{#custom-target}`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/Preview.test.tsx`: **11/11 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/PreviewFind.test.tsx`: **3/3 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/PreviewImages.test.ts`: **5/5 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/StandaloneEditor.test.tsx`: **4/4 passed**.
+- Line-count check across all new and edited source/test files: max 497 lines (`ui/files/FilePreview.tsx`), all under the 500-line limit.
+
+### Unverified
+
+- Native macOS AppKit GUI acceptance of clicking in-document HTML `<a id="..."></a>` links inside long real Markdown documents remains for manual verification.

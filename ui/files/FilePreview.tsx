@@ -16,7 +16,7 @@ import {
   rewriteDocumentImages,
 } from "./preview-images";
 import { createPreviewAnchorRegistry, dispatchMarkdownLink } from "./preview-link-nav";
-import { injectDocumentAnchors, type MarkdownFileOpenRequest } from "./preview-links";
+import { injectDocumentAnchors, parsePreviewDocument, type MarkdownFileOpenRequest } from "./preview-links";
 import {
   collectMermaidBlocks,
   createStandaloneMermaidState,
@@ -121,8 +121,9 @@ export function FilePreview(props: {
   });
 
   const parsedDocument = computed<TextViewDocument | null>(() => {
-    if (props.kind === "markdown") return TextView.parse(debouncedText());
-    if (props.kind === "html") return TextView.parseHtml(debouncedText());
+    if (props.kind === "markdown" || props.kind === "html") {
+      return parsePreviewDocument(props.kind, debouncedText());
+    }
     return null;
   });
 

@@ -1,10 +1,13 @@
 import { expect, open, test } from "nsh/test";
-import { TextView } from "nsh/base";
+import { TextView, type TextViewBlock, type TextViewInline } from "nsh/base";
 import {
   classifyMarkdownLink,
   injectDocumentAnchors,
+  inlinePlainText,
   lookupAnchorTarget,
   normalizeAnchorKey,
+  parsePreviewDocument,
+  preprocessHtmlAnchors,
   slugifyHeading,
 } from "../../ui/files/preview-links";
 
@@ -187,6 +190,130 @@ test("injectDocumentAnchors marks headings and footnotes and lookupAnchorTarget 
   expect(normalizeAnchorKey("#User-Content-Foo")).toBe("foo");
 });
 
+function collectAnchorKeys(blocks: readonly TextViewBlock[]): string[] {
+  const keys: string[] = [];
+  const scanInlines = (inlines: readonly TextViewInline[] | undefined) => {
+    if (!inlines) return;
+    for (const node of inlines) {
+      if (node.type === "custom" && node.name === "anchor") {
+        keys.push(...(node.attributes?.keys ?? "").split("\n").filter(Boolean));
+      } else if ("content" in node && node.content) {
+        scanInlines(node.content);
+      }
+    }
+  };
+  for (const block of blocks) {
+    if (block.type === "custom" && block.name === "anchor") {
+      keys.push(...(block.attributes?.keys ?? "").split("\n").filter(Boolean));
+    } else if (block.type === "paragraph" || block.type === "heading") {
+      scanInlines(block.content);
+    } else if (block.type === "blockquote") {
+      keys.push(...collectAnchorKeys(block.children));
+    } else if (block.type === "list") {
+      for (const item of block.items) keys.push(...collectAnchorKeys(item.children));
+    } else if (block.type === "table") {
+      for (const cell of block.head) scanInlines(cell.content);
+      for (const row of block.rows ?? []) for (const cell of row) scanInlines(cell.content);
+    } else if (block.type === "details") {
+      scanInlines(block.summary);
+      keys.push(...collectAnchorKeys(block.children));
+    }
+  }
+  return keys;
+}
+
+test("parsePreviewDocument and injectDocumentAnchors preserve HTML id/name anchors, custom heading IDs, and native HTML markup", () => {
+  const md = [
+    '<a id="c03"></a>',
+    "### C03 详细判据",
+    "",
+    '<a name="c04"></a>',
+    "",
+    '<a id="c05" name="alt-5" />',
+    "### <a id='c06'></a> C06 标题",
+    "",
+    "### C07 标题 {#c07}",
+    "",
+    "### Keep `{#literal}`",
+    "",
+    "| ID | Desc |",
+    "| --- | --- |",
+    '| <a id="c08"></a>C08 | row |',
+    "",
+    '- <a id="c09"></a>**C09** item',
+    "",
+    '<a href="https://example.com" id="ext-link">![badge](https://img.example/b.svg)</a>',
+    "",
+    '<span id="red-note" style="color:#ff0000">Red</span>',
+    "",
+    '<p id="p-anchor">Paragraph</p>',
+    "",
+    "Inline code `<a id=\"ignored-inline\"></a>` stays literal.",
+    "",
+    "<!--",
+    '<a id="ignored-comment"></a>',
+    "-->",
+    "",
+    "```html",
+    '<a id="ignored-fence"></a>',
+    "```",
+  ].join("\n");
+
+  const doc = injectDocumentAnchors(parsePreviewDocument("markdown", md));
+  const keys = collectAnchorKeys(doc.blocks);
+
+  for (const expected of ["c03", "c03-详细判据", "c04", "c05", "alt-5", "c06", "c06-标题", "c07", "c07-标题", "c08", "c09", "ext-link", "red-note", "p-anchor"]) {
+    expect(keys).toContain(expected);
+  }
+  for (const ignored of ["ignored-inline", "ignored-comment", "ignored-fence", "literal"]) {
+    expect(keys).not.toContain(ignored);
+  }
+
+  // Standalone <a id="c03"></a> directly above a heading keeps it as a heading block without extra paragraphs.
+  const firstHeading = doc.blocks[0];
+  expect(firstHeading?.type).toBe("heading");
+  if (firstHeading?.type === "heading") {
+    expect(inlinePlainText(firstHeading.content)).toBe("C03 详细判据");
+  }
+
+  // Leading space after inline heading anchor and trailing {#c07} syntax are stripped cleanly.
+  const headings = doc.blocks.filter((b): b is Extract<TextViewBlock, { type: "heading" }> => b.type === "heading");
+  expect(headings.map((h) => inlinePlainText(h.content))).toEqual([
+    "C03 详细判据",
+    "C06 标题",
+    "C07 标题",
+    "Keep {#literal}",
+  ]);
+
+  // Native <a href> with Markdown image and <span style="color:..."> stay intact.
+  const linkParagraph = doc.blocks.find(
+    (b): b is Extract<TextViewBlock, { type: "paragraph" }> =>
+      b.type === "paragraph" && b.content.some((n) => n.type === "link"),
+  );
+  const linkNode = linkParagraph?.content.find((n): n is Extract<TextViewInline, { type: "link" }> => n.type === "link");
+  expect(linkNode?.url).toBe("https://example.com");
+  expect(linkNode?.content[0]?.type).toBe("image");
+
+  const spanParagraph = doc.blocks.find(
+    (b): b is Extract<TextViewBlock, { type: "paragraph" }> =>
+      b.type === "paragraph" && b.content.some((n) => n.type === "textStyle"),
+  );
+  const styleNode = spanParagraph?.content.find((n): n is Extract<TextViewInline, { type: "textStyle" }> => n.type === "textStyle");
+  expect(styleNode?.color).toBe("#ff0000");
+
+  // HTML documents preserve id/name anchors too.
+  const htmlDoc = injectDocumentAnchors(
+    parsePreviewDocument("html", '<div id="html-top"><a id="html-c01"></a><p id="html-p">Hi</p></div>'),
+  );
+  const htmlKeys = collectAnchorKeys(htmlDoc.blocks);
+  expect(htmlKeys).toContain("html-top");
+  expect(htmlKeys).toContain("html-c01");
+  expect(htmlKeys).toContain("html-p");
+
+  // Code blocks and <pre> remain untouched in raw preprocessing output.
+  expect(preprocessHtmlAnchors('<pre>\n<a id="raw-pre"></a>\n</pre>', "markdown")).toBe('<pre>\n<a id="raw-pre"></a>\n</pre>');
+});
+
 test("Markdown preview handles in-document anchors, cross-file links, line jumps, external URLs, and blocked links", async () => {
   const openedExternal: Array<{ url: string; schemes: string | null }> = [];
   const app = await open("./fixtures/MarkdownLinksFixture.tsx", {
@@ -212,6 +339,20 @@ test("Markdown preview handles in-document anchors, cross-file links, line jumps
     // 1. In-document anchor link scrolls down, then # scrolls back to top.
     const topY = app.layout("id:file-text-preview")!.y;
     await app.press("text:Jump to bottom");
+    await app.waitUntil(() => app.layout("id:file-text-preview")!.y < topY - 250);
+    await app.press("text:Back to top");
+    await app.waitUntil(() => Math.abs(app.layout("id:file-text-preview")!.y - topY) < 20);
+
+    // 1b. Table links to HTML <a id="c03"></a>, table-cell <a id="c04"></a>, and {#custom-target} scroll down.
+    await app.press("text:C03");
+    await app.waitUntil(() => app.layout("id:file-text-preview")!.y < topY - 250);
+    await app.press("text:Back to top");
+    await app.waitUntil(() => Math.abs(app.layout("id:file-text-preview")!.y - topY) < 20);
+    await app.press("text:C04");
+    await app.waitUntil(() => app.layout("id:file-text-preview")!.y < topY - 250);
+    await app.press("text:Back to top");
+    await app.waitUntil(() => Math.abs(app.layout("id:file-text-preview")!.y - topY) < 20);
+    await app.press("text:Custom ID");
     await app.waitUntil(() => app.layout("id:file-text-preview")!.y < topY - 250);
     await app.press("text:Back to top");
     await app.waitUntil(() => Math.abs(app.layout("id:file-text-preview")!.y - topY) < 20);
