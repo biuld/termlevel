@@ -1,4 +1,7 @@
-import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchScopeTab, TerminalHit } from "./types";
+import type {
+  OutputMatch, PathMatch, RecentFileHit, SearchDirectoryScope, SearchHostOption,
+  SearchMatch, SearchScopeTab, TerminalHit,
+} from "./types";
 
 export type Scope = SearchScopeTab;
 
@@ -37,4 +40,38 @@ export function previewRows<T>(groups: Map<string, T[]>, limit: number) {
     if (!found) break;
   }
   return [...groups.values()].flatMap((group) => group.filter((item) => selected.has(item)));
+}
+
+export function sameSearchHost(a: SearchHostOption | undefined, b: SearchHostOption | undefined): boolean {
+  return a === b || (
+    !!a && !!b && a.id === b.id && a.label === b.label && a.isLocal === b.isLocal
+    && a.state === b.state && !!a.daemonStale === !!b.daemonStale
+  );
+}
+
+export function sameDirScope(a: SearchDirectoryScope | undefined, b: SearchDirectoryScope | undefined): boolean {
+  return a === b || (
+    !!a && !!b && a.id === b.id && a.kind === b.kind && a.label === b.label
+    && a.detail === b.detail && a.root === b.root && a.groupId === b.groupId
+  );
+}
+
+export function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+export function sameTerminalHits(a: readonly TerminalHit[], b: readonly TerminalHit[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.id !== y.id || x.title !== y.title || x.group !== y.group || x.cwd !== y.cwd
+      || x.host !== y.host || x.hostId !== y.hostId || x.groupColor !== y.groupColor
+      || !!x.pinned !== !!y.pinned || x.status !== y.status
+    ) {
+      return false;
+    }
+  }
+  return true;
 }

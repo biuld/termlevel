@@ -1,4 +1,4 @@
-import { Overlay, signal, token, View, type GestureResponderEvent } from "nsh";
+import { computed, Overlay, signal, token, View, type GestureResponderEvent } from "nsh";
 import { DialogKeys, overlaySurfaceClass } from "../shared/controls";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import {
@@ -8,7 +8,7 @@ import {
 import { SearchWorkspace } from "./SearchWorkspace";
 import type {
   OutputTransport, RecentFileHit, SearchDirectoryScope, SearchHandoffState,
-  SearchHostOption, SearchPreviewTransport, SearchTransport, TerminalHit,
+  SearchHostOption, SearchPreviewTransport, SearchTransport, TerminalHit, TerminalStatusInfo,
 } from "./types";
 
 type ResizeEdge = "e" | "w" | "s" | "n" | "se" | "sw";
@@ -39,6 +39,7 @@ export interface SearchPanelProps {
   openResult?: (path: string, line: number, column: number) => void;
 
   describeTerminal: (id: string) => TerminalHit | undefined;
+  terminalStatus?: (id: string) => TerminalStatusInfo | undefined;
   windowHeight: number;
   windowWidth: number;
   close: () => void;
@@ -48,7 +49,7 @@ export interface SearchPanelProps {
 
 export function SearchPanel(props: SearchPanelProps) {
   const customSize = signal<PanelSize | null>(rememberedPanelSize());
-  const measuredHeight = signal(0);
+  let measuredHeight = 0;
   const composing = signal(false);
 
   const hosts = (): SearchHostOption[] => {
@@ -60,6 +61,7 @@ export function SearchPanel(props: SearchPanelProps) {
       state: "connected",
     }];
   };
+  const hasMultipleHosts = computed(() => (props.hosts?.length ?? 0) > 1);
 
   const defaultScopes = (): SearchDirectoryScope[] => {
     if (!props.groupId || !props.root) return [];
@@ -87,9 +89,14 @@ export function SearchPanel(props: SearchPanelProps) {
     if (custom != null) return Math.max(140, custom - 140);
     return undefined;
   };
-  const topPosition = () => {
-    const h = fixedHeight() ?? (measuredHeight() || DEFAULT_PANEL_HEIGHT);
-    return Math.max(8, Math.round((props.windowHeight - h) / 2));
+  // Anchor the top edge from the target/custom panel height so dynamic result
+  // growth and shrinkage never jump the input bar vertically while typing.
+  const topPosition = () => Math.max(8, Math.round((props.windowHeight - size().height) / 2));
+  const listHeightCap = () => {
+    if (fixedHeight() != null) return undefined;
+    const chrome = hasMultipleHosts() ? 176 : 148;
+    const available = props.windowHeight - topPosition() - 8 - chrome;
+    return Math.min(token("height-search-results-max"), Math.max(120, available));
   };
 
   function ResizeGrip(gripProps: {
@@ -105,7 +112,7 @@ export function SearchPanel(props: SearchPanelProps) {
         x: event.pageX,
         y: event.pageY,
         width: current.width,
-        height: fixedHeight() ?? (measuredHeight() || current.height),
+        height: fixedHeight() ?? (measuredHeight || current.height),
       };
     };
     const move = (event: GestureResponderEvent) => {
@@ -134,7 +141,7 @@ export function SearchPanel(props: SearchPanelProps) {
 
   return <Overlay testID="search-panel" role="dialog" accessibilityLabel="Search everywhere"
     onPressOutside={props.close} onCancel={() => { if (!composing()) props.close(); }}
-    onLayout={({ bounds }) => { if (!fixedHeight()) measuredHeight.set(bounds.size.height); }}
+    onLayout={({ bounds }) => { if (!fixedHeight()) measuredHeight = bounds.size.height; }}
     class={`relative overflow-hidden ${overlaySurfaceClass}`}
     style={{
       width: panelWidth(),
@@ -154,9 +161,11 @@ export function SearchPanel(props: SearchPanelProps) {
       outputForHost={props.outputForHost ?? (() => props.output)}
       searchTerminals={props.searchTerminalsForHost ?? ((_hid, q) => props.searchTerminals?.(q) ?? [])}
       describeTerminal={props.describeTerminal}
+      terminalStatus={props.terminalStatus}
       indicator={props.indicator}
       containerWidth={panelWidth()}
       maxListHeight={maxListHeight()}
+      listHeightCap={listHeightCap()}
       onConnectHost={props.onConnectHost}
       onOpenTerminal={props.openTerminal}
       onOpenFile={props.onOpenFile ?? ((_hid, _scope, path, line, col) => props.openResult?.(path, line, col))}

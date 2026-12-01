@@ -302,3 +302,54 @@ test("streaming Files path search delivers early hits and Stop keeps arrived mat
     app.dispose();
   }
 });
+
+test("multi-agent OSC 7501 and title updates do not restart search lanes or jump panel top", async () => {
+  const app = await open("./fixtures/SearchOscChurn.tsx", options);
+  try {
+    await openSearch(app);
+    const initialTop = app.layout("id:search-panel")?.y;
+    expect(typeof initialTop).toBe("number");
+
+    await app.type("id:search-files-query", "needle");
+    await app.waitFor("text:2 matches in 2 files · termlevel");
+    await app.waitFor("id:search-result-0");
+
+    const settledTop = app.layout("id:search-panel")?.y;
+    expect(settledTop).toBe(initialTop);
+
+    const beforeCounts = app.texts().find((t) => t.startsWith("path:"));
+    expect(beforeCounts).toBeDefined();
+
+    // Burst OSC 7501 updates on the active terminal and background terminals,
+    // plus background terminal title updates.
+    for (let i = 0; i < 6; i++) {
+      await app.keyboard.press("mod+shift+1");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    const afterCounts = app.texts().find((t) => t.startsWith("path:"));
+    expect(afterCounts).toBe(beforeCounts);
+    expect(app.shows("id:search-result-0")).toBe(true);
+    expect(app.layout("id:search-panel")?.y).toBe(initialTop);
+  } finally {
+    app.dispose();
+  }
+});
+
+test("visible terminal rows still reflect live OSC 7501 transitions while search stays open", async () => {
+  const app = await open("./fixtures/SearchOscChurn.tsx", options);
+  try {
+    await openSearch(app);
+    await app.waitFor("id:search-terminal-preview");
+    await app.waitFor("text:Working · 40%");
+
+    await app.keyboard.press("mod+shift+2");
+    await app.waitFor("text:Needs approval");
+    await app.waitFor("text:codex · Apply patch? · +1 pending");
+
+    await app.keyboard.press("mod+shift+3");
+    await app.waitFor("text:Done");
+  } finally {
+    app.dispose();
+  }
+});

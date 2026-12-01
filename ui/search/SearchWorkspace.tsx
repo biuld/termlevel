@@ -9,14 +9,14 @@ import { mergeOpenFilePathHits, parseGlobs, preferPrefixesForScope } from "./ope
 import { PREVIEW_WIDTH_THRESHOLD } from "./panel-size";
 import { createPathStreamLane, createQueryLane, createStreamLane } from "./query-lane";
 import { SearchRowView } from "./result-rows";
-import type { Row } from "./rows";
+import { sameDirScope, sameSearchHost, sameStringList, sameTerminalHits, type Row } from "./rows";
 import { SearchFooter, formatSearchStatus } from "./SearchFooter";
 import { SearchHeader } from "./SearchHeader";
 import { SearchPreviewPane } from "./SearchPreviewPane";
 import type {
   OutputTransport, RecentFileHit, SearchDirectoryScope, SearchHandoffState,
   SearchHostOption, SearchOptions, SearchPreviewTransport, SearchScopeTab,
-  SearchTransport, TerminalHit,
+  SearchTransport, TerminalHit, TerminalStatusInfo,
 } from "./types";
 
 export interface SearchWorkspaceProps {
@@ -31,9 +31,11 @@ export interface SearchWorkspaceProps {
   outputForHost?: (hostId: string) => OutputTransport | undefined;
   searchTerminals: (hostId: string, query: string) => TerminalHit[];
   describeTerminal: (id: string) => TerminalHit | undefined;
+  terminalStatus?: (id: string) => TerminalStatusInfo | undefined;
   indicator: WorkingIndicatorKind;
   containerWidth?: number;
   maxListHeight?: number;
+  listHeightCap?: number;
   onConnectHost?: (hostId: string) => void;
   onOpenTerminal: (id: string) => void;
   onOpenFile: (hostId: string, scope: SearchDirectoryScope | undefined, path: string, line: number, column: number) => void;
@@ -76,21 +78,23 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   const effectiveWidth = () => props.containerWidth ?? measuredWidth();
   const showPreview = () => effectiveWidth() > PREVIEW_WIDTH_THRESHOLD;
 
-  const activeHost = computed(() =>
-    props.hosts.find((host) => host.id === activeHostId()) ?? props.hosts[0],
+  const activeHost = computed(
+    () => props.hosts.find((host) => host.id === activeHostId()) ?? props.hosts[0],
+    { equals: sameSearchHost },
   );
-  const isRemoteHost = () => !(activeHost()?.isLocal ?? true);
-  const hostDisconnected = () => {
+  const isRemoteHost = computed(() => !(activeHost()?.isLocal ?? true));
+  const hostDisconnected = computed(() => {
     const st = activeHost()?.state;
     return !activeHost()?.isLocal && (st === "disconnected" || st === "error");
-  };
+  });
 
   const dirScopes = computed(() => props.dirScopesForHost(activeHostId()));
   const activeDirScope = computed(() => {
     const listScopes = dirScopes();
     const chosenId = selectedScopeByHost()[activeHostId()];
     return listScopes.find((item) => item.id === chosenId) ?? listScopes[0];
-  });
+  }, { equals: sameDirScope });
+  const activeDirRoot = computed(() => activeDirScope()?.root ?? "");
   const activeTransport = computed(() => hostDisconnected() ? undefined : props.transportForHost(activeHostId()));
   const activeOutput = computed(() => hostDisconnected() ? undefined : props.outputForHost?.(activeHostId()));
   const activePreview = computed(() => hostDisconnected() ? undefined : props.previewForHost?.(activeHostId()));
@@ -102,9 +106,9 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     return host && !host.isLocal ? `${dir} · ${host.label}` : dir;
   };
 
-  const hasFileSearch = () => !hostDisconnected() && !!activeDirScope()?.root && !!activeTransport();
-  const hasPathSearch = () => hasFileSearch()
-    && (!!activeTransport()?.queryPathsStream || !!activeTransport()?.queryPathsCancelable || !!activeTransport()?.queryPaths);
+  const hasFileSearch = computed(() => !hostDisconnected() && !!activeDirRoot() && !!activeTransport());
+  const hasPathSearch = computed(() => hasFileSearch()
+    && (!!activeTransport()?.queryPathsStream || !!activeTransport()?.queryPathsCancelable || !!activeTransport()?.queryPaths));
   const filesTabActive = computed(() => scope() === "all" || scope() === "files");
   const textTabActive = computed(() => scope() === "all" || scope() === "text");
   const outputTabActive = computed(() => scope() === "all" || scope() === "output");
@@ -133,15 +137,18 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     scope() === "all" || scope() === "terminals"
       ? props.searchTerminals(activeHostId(), query())
       : [],
-  );
+  { equals: sameTerminalHits });
 
-  const preferPrefixes = computed(() => preferPrefixesForScope(activeDirScope(), dirScopes()));
+  const preferPrefixes = computed(
+    () => preferPrefixesForScope(activeDirScope(), dirScopes()),
+    { equals: sameStringList },
+  );
 
   // Lane 2: Files & Folders streaming path search (80ms local / 120ms remote, shared background scan + Stop).
   const pathLane = createPathStreamLane(() => {
     const text = query().trim();
     const transport = activeTransport();
-    const root = activeDirScope()?.root ?? "";
+    const root = activeDirRoot();
     const flags = options();
     const prefixes = preferPrefixes();
     if (!text || !filesTabActive() || !hasPathSearch() || !transport || !root) return;
@@ -177,7 +184,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   const textLane = createStreamLane(() => {
     const text = query();
     const transport = activeTransport();
-    const root = activeDirScope()?.root ?? "";
+    const root = activeDirRoot();
     const flags = options();
     const inc = parseGlobs(includeGlobsText());
     const exc = parseGlobs(excludeGlobsText());
@@ -389,6 +396,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     selectedId={selected}
     query={query}
     indicator={props.indicator}
+    terminalStatus={props.terminalStatus}
     onActivate={(id) => { selected.set(id); activateRow(id); }}
     onChooseScope={chooseScope} />;
 
@@ -398,7 +406,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     (sum, row) => sum + (row.kind === "header" || row.kind === "more" || row.kind === "hint" ? sectionHeight : rowHeight), 0,
   ) + 12;
   const floatingListHeight = () => {
-    const cap = props.maxListHeight ?? token("height-search-results-max");
+    const cap = props.maxListHeight ?? props.listHeightCap ?? token("height-search-results-max");
     return Math.min(cap, Math.max(rowHeight, contentHeight()));
   };
 
@@ -466,7 +474,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
         <If when={showPreview()}>
           <View class="min-h-0 shrink-0" style={{ width: "44%", minWidth: 320 }}>
             <SearchPreviewPane mode={props.mode} row={selectedRow()} hostId={activeHostId()} isRemote={isRemoteHost()}
-              root={activeDirScope()?.root ?? ""} preview={activePreview()}
+              root={activeDirRoot()} preview={activePreview()} terminalStatus={props.terminalStatus}
               onActivate={() => activateRow()} />
           </View>
         </If>

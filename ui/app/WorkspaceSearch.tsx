@@ -45,6 +45,7 @@ function buildBindings(props: {
   const { store } = props;
   const searchCache = new Map<string, SearchTransport>();
   const previewCache = new Map<string, SearchPreviewTransport>();
+  const outputCache = new Map<string, OutputTransport>();
 
   const hostLabelForId = (hostId?: string): string | undefined => {
     if (!hostId || hostId === "local") return undefined;
@@ -95,7 +96,7 @@ function buildBindings(props: {
   };
 
   const describeTerminal = (id: string): TerminalHit | undefined => {
-    const tab = store.tab(id);
+    const tab = store.tabStructural(id);
     if (!tab) return;
     const hid = tabHostId(id, tab.groupId);
     const groupObj = tab.groupId ? store.group(tab.groupId) : undefined;
@@ -107,10 +108,11 @@ function buildBindings(props: {
       host: hostLabelForId(hid),
       hostId: hid,
       groupColor: tab.groupId ? groupObj?.color ?? "purple" : undefined,
-      status: tab.status,
       pinned: tab.pinned,
     };
   };
+
+  const terminalStatus = (id: string) => store.tabRuntime(id).status;
 
   // Freeze terminal scan order for stable output and list navigation.
   const allSessionIds = () => [...new Set([...store.recentTerminals(), ...store.tabs().map((tab) => tab.id)])];
@@ -242,26 +244,31 @@ function buildBindings(props: {
 
   const outputForHost = (hostId: string): OutputTransport | undefined => {
     if (props.preview) return undefined;
+    const key = hostId || "local";
+    let cached = outputCache.get(key);
+    if (cached) return cached;
     const cancelHostFn = (OutputSearch as unknown as { cancelHost?: (hid: string | null) => void }).cancelHost;
-    return {
+    cached = {
       query: (query) => {
-        const ids = sessionIdsForHost(hostId);
+        const ids = sessionIdsForHost(key);
         if (ids.length === 0) return Promise.resolve({ matches: [], partial: false });
         return OutputSearch.query(ids, query);
       },
       cancel: () => {
-        if (typeof cancelHostFn === "function") cancelHostFn(hostId === "local" ? null : hostId);
+        if (typeof cancelHostFn === "function") cancelHostFn(key === "local" ? null : key);
         else OutputSearch.cancel();
       },
       open: async (hit) => {
-        if (!store.tab(hit.sessionId)) throw new Error("This terminal is closed.");
+        if (!store.tabStructural(hit.sessionId)) throw new Error("This terminal is closed.");
         await OutputSearch.reveal(hit.sessionId, hit.id);
       },
     };
+    outputCache.set(key, cached);
+    return cached;
   };
 
   const onOpenTerminal = (id: string) => {
-    if (!store.tab(id)) return;
+    if (!store.tabStructural(id)) return;
     store.select(id);
     props.close?.();
   };
@@ -302,6 +309,7 @@ function buildBindings(props: {
     hosts,
     initialHostId,
     describeTerminal,
+    terminalStatus,
     searchTerminalsForHost,
     dirScopesForHost,
     recentFilesForScope,
@@ -353,6 +361,7 @@ export function WorkspaceSearch(props: {
     outputForHost={bindings.outputForHost}
     searchTerminalsForHost={bindings.searchTerminalsForHost}
     describeTerminal={bindings.describeTerminal}
+    terminalStatus={bindings.terminalStatus}
     windowHeight={props.windowHeight}
     windowWidth={props.windowWidth}
     indicator={props.indicator}
@@ -397,6 +406,7 @@ export function WorkspaceSearchTab(props: {
     outputForHost={bindings.outputForHost}
     searchTerminals={bindings.searchTerminalsForHost}
     describeTerminal={bindings.describeTerminal}
+    terminalStatus={bindings.terminalStatus}
     indicator={props.indicator}
     onConnectHost={bindings.onConnectHost}
     onOpenTerminal={bindings.onOpenTerminal}

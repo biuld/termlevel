@@ -1,5 +1,6 @@
 import { cleanup, effect, Scroll, signal, token, View } from "nsh";
 import { Button } from "nsh/base";
+import type { TerminalStatusInfo } from "termlevel/native";
 import { Icon } from "../shared/icons";
 import { MaterialFileIcon } from "../shared/material-icons";
 import { Type } from "../shared/type";
@@ -20,6 +21,7 @@ export function SearchPreviewPane(props: {
   isRemote: boolean;
   root: string;
   preview?: SearchPreviewTransport;
+  terminalStatus?: (id: string) => TerminalStatusInfo | undefined;
   onActivate: () => void;
 }) {
   const isTab = () => props.mode === "tab";
@@ -134,6 +136,13 @@ export function SearchPreviewPane(props: {
     return null;
   };
 
+  const terminalDetail = () => {
+    const row = props.row;
+    if (row?.kind !== "terminal") return "";
+    const st = props.terminalStatus ? props.terminalStatus(row.hit.id) : row.hit.status;
+    return st?.detail ?? "";
+  };
+
   return <View testID="search-preview-pane" class="min-h-0 min-w-0 flex-1 flex-col border-l border-border"
     classList={{
       "bg-terminal-background": isTab(),
@@ -174,11 +183,11 @@ export function SearchPreviewPane(props: {
             ? [props.row.hit.group, props.row.hit.host, props.row.hit.cwd].filter(Boolean).join(" · ")
             : ""}
         </Type>
-        <If when={props.row?.kind === "terminal" && !!props.row.hit.status?.detail}>
+        <If when={!!terminalDetail()}>
           <View class="rounded-(--radius-tab) border border-border p-2.5"
             classList={{ "bg-sidebar": isTab(), "bg-search-field": !isTab() }}>
             <Type role="caption" tone="foreground">
-              {props.row?.kind === "terminal" ? props.row.hit.status?.detail ?? "" : ""}
+              {terminalDetail()}
             </Type>
           </View>
         </If>

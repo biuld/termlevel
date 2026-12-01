@@ -7,7 +7,7 @@ import type { GroupColor } from "../shared/theme";
 
 export type {
   PathMatch, PathSearchOptions, PathSearchResults, PathSearchStreamChunk,
-  SearchMatch, SearchOptions, SearchRange, SearchResults, SearchStreamChunk,
+  SearchMatch, SearchOptions, SearchRange, SearchResults, SearchStreamChunk, TerminalStatusInfo,
 } from "termlevel/native";
 
 export type SearchScopeTab = "all" | "terminals" | "files" | "text" | "output";

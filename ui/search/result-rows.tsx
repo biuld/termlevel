@@ -1,5 +1,6 @@
 import { Text, token, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
+import type { TerminalStatusInfo } from "termlevel/native";
 import { Hint } from "../shared/controls";
 import { interfaceFont } from "../shared/fonts";
 import { Icon, type IconName } from "../shared/icons";
@@ -88,9 +89,10 @@ function RowTag(props: { label: string; accent?: boolean; mode?: "floating" | "t
 
 export function TerminalResultRow(props: {
   hit: TerminalHit; active: boolean; query: string; badge?: string; indicator: WorkingIndicatorKind;
+  terminalStatus?: (id: string) => TerminalStatusInfo | undefined;
   mode?: "floating" | "tab"; open: () => void;
 }) {
-  const status = () => props.hit.status;
+  const status = () => props.terminalStatus ? props.terminalStatus(props.hit.id) : props.hit.status;
   const progress = () => status()?.progress;
   const percent = () => progress()?.percent;
   const activity = () => [status()?.label, percent() == null ? "" : `${percent()}%`].filter(Boolean).join(" · ");
@@ -289,6 +291,7 @@ export function SearchRowView(props: {
   selectedId: () => string;
   query: () => string;
   indicator: WorkingIndicatorKind;
+  terminalStatus?: (id: string) => TerminalStatusInfo | undefined;
   onActivate: (id: string) => void;
   onChooseScope: (scope: SearchScopeTab) => void;
 }) {
@@ -312,7 +315,7 @@ export function SearchRowView(props: {
     }</If>
     <If when={terminal()}>{(value) =>
       <TerminalResultRow hit={value().hit} active={active()} query={props.query()} badge={value().badge}
-        indicator={props.indicator} mode={props.mode} open={activate} />
+        indicator={props.indicator} terminalStatus={props.terminalStatus} mode={props.mode} open={activate} />
     }</If>
     <If when={recentFile()}>{(value) =>
       <RecentFileRow file={value().file} index={value().index} active={active()} mode={props.mode} open={activate} />

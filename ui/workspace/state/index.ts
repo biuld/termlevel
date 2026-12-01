@@ -114,7 +114,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   const groupTitle = (id: string | null) => id ? group(id)?.title.trim() || "Untitled group" : "~";
   const activeTab = computed(() => {
     const id = activeId();
-    return id ? tab(id) : undefined;
+    return id ? tabStructural(id) : undefined;
   });
   const paneMinimum = computed(() => ({
     width: (cellWidth() || fontSize()) * 40 + token("padding-terminal") * 2,
