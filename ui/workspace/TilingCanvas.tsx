@@ -104,7 +104,7 @@ export function TilingCanvas(props: {
         })),
       ] },
       ...(remote ? [{ label: "Detach terminal", onSelect: () => store.detachTab(id) }] : []),
-      { label: "Close terminal", onSelect: () => store.closeTab(id) },
+      { label: "Close terminal", destructive: true, onSelect: () => store.closeTab(id) },
     ]);
   }
   function SessionPane(row: { id: string }) {

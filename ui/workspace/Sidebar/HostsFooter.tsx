@@ -29,7 +29,7 @@ export function HostsFooter(props: {
 
   function openHostMenu(item: HostRowItem, position?: { x: number; y: number }) {
     const canSpawn = item.kind === "local" || item.state === "connected";
-    const items: Array<{ label: string; disabled?: boolean; onSelect: () => void } | { type: "separator" }> = [
+    const items: Array<{ label: string; disabled?: boolean; destructive?: boolean; onSelect: () => void } | { type: "separator" }> = [
       ...(item.kind === "local" && props.onOpenHomeWorkspace
         ? [{ label: "Open ~ workspace", onSelect: props.onOpenHomeWorkspace }]
         : []),
@@ -44,6 +44,7 @@ export function HostsFooter(props: {
       if (item.state === "connected") {
         items.push({
           label: "Disconnect",
+          destructive: true,
           disabled: props.preview,
           onSelect: () => monitor.disconnectHost(item),
         });

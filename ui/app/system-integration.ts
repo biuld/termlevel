@@ -197,7 +197,7 @@ export function createSystemIntegration(options: {
         },
         { type: "separator" },
         { label: "Quit Termlevel", onSelect: quitApp },
-        { label: "Quit and Close All Sessions", onSelect: () => { void quitAndCloseAllSessions(); } },
+        { label: "Quit and Close All Sessions", destructive: true, onSelect: () => { void quitAndCloseAllSessions(); } },
       ],
     });
   });

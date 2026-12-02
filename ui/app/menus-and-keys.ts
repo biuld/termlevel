@@ -77,7 +77,7 @@ export function installMenusAndKeys(options: {
         { role: "hide" }, { role: "hideOthers" }, { role: "showAll" },
         { type: "separator" },
         { role: "quit" },
-        { label: "Quit and Close All Sessions", shortcut: "mod+alt+q", onSelect: () => { void system.quitAndCloseAllSessions(); } },
+        { label: "Quit and Close All Sessions", shortcut: "mod+alt+q", destructive: true, onSelect: () => { void system.quitAndCloseAllSessions(); } },
       ] },
       { label: "File", submenu: [
         { label: "New terminal", shortcut: "mod+t", onSelect: actions.newTerminal },
