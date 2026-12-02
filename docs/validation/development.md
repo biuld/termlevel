@@ -104,3 +104,19 @@ The first test run, `artifacts/nsh-0.7.2.log` with `artifacts/nsh-0.7.2.xml`, re
 ### Not covered
 
 NSH native automation (`./scripts/test-native`) and manual GUI acceptance were not run for this upgrade. The release's macOS timer fix and the Windows-only fixes were not exercised.
+
+## 2026-12-02 · NSH 0.7.2 → 0.8.0 upgrade
+
+Uncommitted changes on `c0cc279` (macOS arm64, NSH 0.8.0). `Cargo.toml`, `scripts/bootstrap` and `scripts/nsh` move the CLI and every `nsh-*` crate from 0.7.2 to 0.8.0, and documentation version pins were updated to match; no Rust or TSX source change was required. `cargo update -p nsh-core -p nsh-base -p nsh-platform-macos` moved `nsh-base`, `nsh-core`, `nsh-engine`, `nsh-macros`, `nsh-platform-apple` and `nsh-platform-macos` to 0.8.0 in `Cargo.lock` and dropped `nsh-updater` along with its transitive dependencies.
+
+### Commands and tests
+
+- `./scripts/bootstrap` downloaded `nsh-macos-arm64.tar.gz`, verified its SHA-256 checksum, and reported `nsh 0.8.0 (9a8afff)`.
+- `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check` and `sh -n scripts/nsh scripts/bootstrap` exited 0.
+- `./scripts/nsh build` exited 0 (`termlevel-native` 3m 43s, `App.tsx` 1.3 MB js / 4.3 MB bytecode / 1291 assets; existing Grok SVG `<foreignObject>` warning remains), and `./scripts/nsh check` exited 0.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/nsh-0.8.0-headless.xml` passed **580/580** in 7 minutes 4 seconds (including initial NSH 0.8.0 headless runner build); log `artifacts/nsh-0.8.0-headless.log`, JUnit `artifacts/nsh-0.8.0-headless.xml`. The pre-existing `a call into Rust failed: termlevel_native::session_view::SessionTerminal has no ref of this method's type` warning still appears in passing shutdown-persistence cases.
+- Confirmed `ui/app/persistence-sync.ts` explicitly sets `Application.setQuitMode("platform")` and `closeOnPress: false` on macOS, preserving hide-on-close behavior under NSH 0.8.0's updated default quit mode.
+
+### Not covered
+
+Foreground native automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual GUI acceptance were not run for this upgrade.

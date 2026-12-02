@@ -82,7 +82,7 @@ Every session is a real PTY. Rust owns the process and the terminal state, using
 - macOS 14 or newer.
 - Xcode Command Line Tools.
 - Rust 1.97 or newer.
-- [NSH](https://github.com/longbridge/nsh) **0.7.2**. The bootstrap script installs the pinned version into the project and verifies its SHA-256 checksum.
+- [NSH](https://github.com/longbridge/nsh) **0.8.0**. The bootstrap script installs the pinned version into the project and verifies its SHA-256 checksum.
 - Git 2.20 or newer for the Git views. The terminal itself does not need Git.
 - Network access for the first build: Cargo dependencies and the checksum-verified prebuilt libghostty-vt archive are downloaded then.
 
@@ -97,7 +97,7 @@ cd termlevel
 ./scripts/nsh run --window-size 1200x780
 ```
 
-`./scripts/bootstrap` installs NSH 0.7.2 under `.tools/`. If that installation already exists and is intact, `./scripts/nsh run` can be used directly. A global NSH 0.7.2 installation is also accepted.
+`./scripts/bootstrap` installs NSH 0.8.0 under `.tools/`. If that installation already exists and is intact, `./scripts/nsh run` can be used directly. A global NSH 0.8.0 installation is also accepted.
 
 The first mixed-project build downloads Rust dependencies and the prebuilt Ghostty archive, so it takes longer than later runs. No manual Node or npm installation is required.
 

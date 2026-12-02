@@ -128,7 +128,7 @@ Record validation with the revision or uncommitted state, the command, the resul
 
 ## Tooling and generated files
 
-Call NSH through `./scripts/nsh` only. `./scripts/bootstrap` installs the pinned NSH release and verifies its SHA-256 checksum. The CLI, `nsh-core`, `nsh-base` and `nsh-platform-macos` are pinned to 0.7.2 and must stay aligned. Rust, macOS and Git requirements are listed in the [product README](../README.md). `./scripts/nsh run` and `./scripts/nsh test` build `termleveld` before launching, and `./scripts/nsh package --target macos` builds and bundles `termleveld` into `Termlevel.app/Contents/MacOS/termleveld` and re-signs the app bundle.
+Call NSH through `./scripts/nsh` only. `./scripts/bootstrap` installs the pinned NSH release and verifies its SHA-256 checksum. The CLI, `nsh-core`, `nsh-base` and `nsh-platform-macos` are pinned to 0.8.0 and must stay aligned. Rust, macOS and Git requirements are listed in the [product README](../README.md). `./scripts/nsh run` and `./scripts/nsh test` build `termleveld` before launching, and `./scripts/nsh package --target macos` builds and bundles `termleveld` into `Termlevel.app/Contents/MacOS/termleveld` and re-signs the app bundle.
 
 Daily Ghostty builds use the official prebuilt library with a fixed checksum and do not need Zig. Offline overrides and binding regeneration are documented in [crates/ghostty-vt-sys](../crates/ghostty-vt-sys/README.md) and [crates/ghostty-vt](../crates/ghostty-vt/README.md).
 
