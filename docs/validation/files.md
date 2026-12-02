@@ -585,3 +585,31 @@ No foreground AppKit acceptance or manual GUI acceptance was performed. The Rust
   - `hosts::link_probe::tests::remote_probe_resolves_paths_and_symlinks_over_proxy_daemon`
 - Follow-up: `unset TERMLEVEL_DAEMON_CHILD && cargo test -p termlevel-native --lib -- --test-threads=1`: **120 passed, 0 failed** (exit 0), including all five tests above. Log: `artifacts/file-watch-2026-12-02/native-rust-serial.log`. This serial pass does not erase the complete suite's startup-timeout failures or establish their cause.
 - Relative links and English-prose checks passed for the changed documentation; no documentation-map update was needed because no document was added or removed.
+
+
+## 2026-12-02 · Standalone editor watch ownership across tab changes
+
+Baseline: `a6253f0` with the uncommitted standalone watch lifecycle fix, two regression tests and their fixtures, and the associated architecture/validation updates. No unrelated working-tree changes.
+
+### Reproduction and focused checks
+
+- The standalone editor retained a per-host watch handle in a map after its enclosing effect reran on tab changes. The rerun disposed the nested effects responsible for synchronizing subscribed paths and flushing hidden changes, leaving later tabs unwatched.
+- Updated the simulated transport to honor the actual subscribed path set and independent watch IDs instead of delivering every emitted path unconditionally.
+- Before the fix, `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/StandaloneEditor.test.tsx --junit artifacts/file-watch-followup-2026-12-02/before.xml`: **4 passed, 1 failed** (exit 1). The new second-Markdown-tab test timed out waiting for `Updated guide preview`; the original guide remained visible. Logs: `artifacts/file-watch-followup-2026-12-02/before.log` and `before.xml` in the same directory.
+- After assigning each host a stable keyed watch scope, the same file passed **5/5** (exit 0). Logs: `artifacts/file-watch-followup-2026-12-02/after.log` and `after.xml`.
+- Added `tests/files/StandaloneWatch.test.tsx` using a real isolated PTY shell, native Files transport, gRPC watch streams, and rendered preview assertions. The corrected fixture passed **1/1** (exit 0), covering new tabs, in-place writes, atomic replacement, and writes while hidden. Log: `artifacts/file-watch-followup-2026-12-02/real-shell-after.log`; JUnit: `real-shell-after.xml` in the same directory. This run used the headless renderer, not foreground AppKit automation.
+- The initial real-shell fixture attempt failed **0/1** because its control buttons lacked layout dimensions (`no pressable view matches id:watch-open-first`); retained in `artifacts/file-watch-followup-2026-12-02/real-shell.log`. Adding dimensions fixed the test harness without changing product assertions.
+- `./scripts/nsh test tests/files ...` could not discover tests because that directory has no `App.tsx` (exit 1, no tests executed); retained in `artifacts/file-watch-followup-2026-12-02/files.log`. Validation continued with the repository-wide entry point.
+- `./scripts/nsh check` and `./scripts/nsh build`: passed (exit 0). Logs: `artifacts/file-watch-followup-2026-12-02/check.log` and `build.log`. Existing warnings remain for the compiler's manifest dependency check and the Grok SVG's native-unsupported `foreignObject` content.
+
+### Complete headless suite
+
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/file-watch-followup-2026-12-02/full.xml`: **574 passed, 0 failed** (exit 0, 3m 26s). Log: `artifacts/file-watch-followup-2026-12-02/full.log`; JUnit: `full.xml` in the same directory.
+- Includes the extended real-shell test that switches back to the first Markdown tab, updates it, returns to the second, and then verifies hidden-update delivery. The second-tab simulated-transport regression and all existing Files, workspace, and Rust tests passed.
+- Documentation relative links, English prose, source-file line limits, and `git diff --check`: passed. No documentation file was added or removed.
+
+### Foreground native automation
+
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/StandaloneWatch.test.tsx --target macos --junit artifacts/file-watch-followup-2026-12-02/native.xml`: **1 passed, 0 failed** (exit 0; 4m 2s initial development-host build, 14.8s test execution). Log: `artifacts/file-watch-followup-2026-12-02/native.log`; JUnit: `native.xml` in the same directory.
+- A foreground AppKit window verified real PTY writes through native Files/gRPC subscriptions into rendered Markdown, including a second opened file, atomic replacement, returning to and updating the first file, and updating the second while the editor was hidden before showing it again.
+- Manual GUI acceptance and real remote SSH host transitions were not performed. These tests do not establish that every possible missed-refresh cause has been eliminated.

@@ -88,3 +88,24 @@ test("the standalone editor opens relative Markdown links with anchors in Previe
     expect(app.texts()).toContain("Reached details.");
   } finally { app.dispose(); }
 });
+
+
+test("standalone watches newly opened Markdown tabs and flushes hidden updates", async () => {
+  const app = await open("./fixtures/StandaloneEditorFixture.tsx", options);
+  try {
+    await app.waitFor("id:standalone-editor");
+    await app.press("id:standalone-preview-toggle");
+    await app.press("text:Guide");
+    await app.waitFor("text:Reached details.");
+    await app.press("id:standalone-update-guide");
+    await app.waitFor("text:Updated guide preview");
+    expect(app.shows("id:file-text-preview")).toBe(true);
+
+    await app.press("id:tab-prototype");
+    await app.waitUntil(() => !app.shows("id:editor-view"));
+    await app.press("id:standalone-external-update");
+    await app.press("id:standalone-editor-tab");
+    await app.press("id:editor-tab--tmp-notes-md");
+    await app.waitFor("text:Standalone live reload");
+  } finally { app.dispose(); }
+});

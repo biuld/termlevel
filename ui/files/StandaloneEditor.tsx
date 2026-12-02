@@ -99,35 +99,6 @@ export function StandaloneEditor(props: {
     for (const key of openTabs()) hosts.add(splitHostKey(key).hostId);
     return [...hosts].sort();
   });
-  effect(() => {
-    const hosts = activeHosts();
-    const keep = new Set(hosts);
-    for (const [hostId, handle] of [...watches.entries()]) {
-      if (!keep.has(hostId)) {
-        handle.stop();
-        watches.delete(hostId);
-      }
-    }
-    for (const hostId of hosts) {
-      if (watches.has(hostId)) continue;
-      const transport = transports.filesFor(hostId) ?? props.files;
-      const handle = startOpenFileWatch({
-        transport,
-        root: () => "",
-        active: isVisible,
-        paths: () => openTabs()
-          .map(splitHostKey)
-          .filter((item) => item.hostId === hostId)
-          .map((item) => item.raw),
-        onChanged: (rawPaths) => buffers.invalidatePaths(rawPaths.map((p) => qualifyHostKey(hostId, p))),
-      });
-      watches.set(hostId, handle);
-    }
-  });
-  cleanup(() => {
-    for (const handle of watches.values()) handle.stop();
-    watches.clear();
-  });
 
   const activeEntry = computed(() => buffers.entry(activePath()));
   const find = createEditorFind();
@@ -200,6 +171,27 @@ export function StandaloneEditor(props: {
   const canUseLocalAction = (key: string) => hostCapabilities(splitHostKey(key).hostId).canRevealInFinder;
 
   return <View testID="standalone-editor-panel" class="h-full min-h-0 flex-col">
+    {/* Each host owns its watch effects for the lifetime of that keyed item.
+        An outer effect would dispose those effects whenever the tab list changes. */}
+    <Each of={activeHosts()} key={(hostId) => hostId}>{(hostId) => {
+      const host = hostId();
+      const handle = startOpenFileWatch({
+        transport: transports.filesFor(host) ?? props.files,
+        root: () => "",
+        active: isVisible,
+        paths: () => openTabs()
+          .map(splitHostKey)
+          .filter((item) => item.hostId === host)
+          .map((item) => item.raw),
+        onChanged: (rawPaths) => buffers.invalidatePaths(rawPaths.map((p) => qualifyHostKey(host, p))),
+      });
+      watches.set(host, handle);
+      cleanup(() => {
+        watches.delete(host);
+        handle.stop();
+      });
+      return null;
+    }}</Each>
     <EditorDock
       scopeKey={() => STANDALONE_EDITOR_SCOPE}
       visible={isVisible}
