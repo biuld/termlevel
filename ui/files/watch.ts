@@ -11,17 +11,37 @@ export function startDirectoryWatch(input: {
   active?: () => boolean;
   onChanged: (directories: string[]) => void;
   onFailures: (notes: WatchNote[]) => void;
+  /** Reconcile newly subscribed directories, or all requested directories after reconnect. */
+  onReady?: (directories: string[]) => void;
 }): AsyncWatchHandle {
   const { watchOpen, watchSet, watchNext, watchClose } = input.transport;
   if (!watchOpen || !watchSet || !watchNext || !watchClose) return NOOP_WATCH;
+  let readyRoot: string | null = null;
+  let readyPaths = new Set<string>();
   return startAsyncWatch({
-    open: watchOpen,
+    open: () => {
+      readyRoot = null;
+      readyPaths = new Set();
+      return watchOpen();
+    },
     set: (id) => watchSet(id, input.root(), ["", ...input.expanded()]),
     next: watchNext,
     close: watchClose,
     key: () => `${input.root()}\0${["", ...input.expanded()].sort().join("\0")}`,
     active: input.active,
-    onSet: input.onFailures,
+    onSet: (notes) => {
+      const root = input.root();
+      const paths = ["", ...input.expanded()];
+      const unchanged = root === readyRoot && paths.length === readyPaths.size
+        && paths.every((path) => readyPaths.has(path));
+      const reconcile = unchanged || root !== readyRoot
+        ? paths
+        : paths.filter((path) => !readyPaths.has(path));
+      readyRoot = root;
+      readyPaths = new Set(paths);
+      input.onFailures(notes);
+      if (reconcile.length > 0) input.onReady?.(reconcile);
+    },
     onChanged: input.onChanged,
   });
 }

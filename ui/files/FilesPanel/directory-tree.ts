@@ -315,6 +315,12 @@ export function createDirectoryTreeController(input: {
       root: () => root,
       expanded: input.expanded,
       active: input.watchActive,
+      onReady: (directories) => {
+        // The initial listing can predate subscription setup, and reconnects
+        // cannot replay every mutation made while the old stream was down.
+        invalidateIgnoreSubtree(directories);
+        for (const directory of directories) void load(directory);
+      },
       onChanged: (directories) => {
         const realDirs = directories.filter((directory) => !directory.includes("\0"));
         if (realDirs.length > 0) {

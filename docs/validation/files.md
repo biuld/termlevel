@@ -613,3 +613,49 @@ Baseline: `a6253f0` with the uncommitted standalone watch lifecycle fix, two reg
 - `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/StandaloneWatch.test.tsx --target macos --junit artifacts/file-watch-followup-2026-12-02/native.xml`: **1 passed, 0 failed** (exit 0; 4m 2s initial development-host build, 14.8s test execution). Log: `artifacts/file-watch-followup-2026-12-02/native.log`; JUnit: `native.xml` in the same directory.
 - A foreground AppKit window verified real PTY writes through native Files/gRPC subscriptions into rendered Markdown, including a second opened file, atomic replacement, returning to and updating the first file, and updating the second while the editor was hidden before showing it again.
 - Manual GUI acceptance and real remote SSH host transitions were not performed. These tests do not establish that every possible missed-refresh cause has been eliminated.
+
+
+## 2026-12-02 · Expanded-directory listing reconciliation and watch recovery
+
+Baseline: `56a5961` with the uncommitted directory-watch readiness/recovery fix, its regression tests and fixture, and associated documentation. No unrelated working-tree changes.
+
+### Reproduction
+
+- Directory listings could finish before the corresponding watch-set acknowledgement. A file created in that interval could generate only a Git refresh marker because its parent was not subscribed yet. Completing the subscription did not reload that listing. Reconnects likewise restored watches without reconciling files created during the outage.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/DirectoryWatch.test.tsx --junit artifacts/directory-watch-2026-12-02/before.xml`: **0 passed, 2 failed** (exit 1). Both setup-gap and reconnect-gap cases retained stale listings. Log: `artifacts/directory-watch-2026-12-02/before.log`.
+- The real-shell reproduction delayed only the subdirectory watch-set call while leaving native file operations, FSEvents, and gRPC active. A real `touch` generated a native `"\0git"` event before the subdirectory subscription completed. Releasing the subscription still left the tree showing `Empty folder`: `DirectoryWatchLive.test.tsx`, **0 passed, 1 failed** (exit 1), waiting for `file-src-during-md`. Logs: `artifacts/directory-watch-2026-12-02/live-before-corrected.log` and `live-before-corrected.xml`.
+- The first real-shell fixture attempt used the wrong empty-folder text selector and failed before creating the file (**0/1**, exit 1). It is retained in `artifacts/directory-watch-2026-12-02/live-before.log` and `live-before.xml`; correcting the selector produced the genuine reproduction above.
+- Additional regressions reproduced recovery cancellation when expanded paths changed after EOF (**2 passed, 1 failed**, `reconnect-change-before.log/xml`) and when an acknowledgement arrived after EOF (**0 passed, 1 failed**, `late-ack-before.log/xml`). Both failed because only the original watch was opened; recovery never opened a second one. All paths are under `artifacts/directory-watch-2026-12-02/`.
+
+### Focused validation and build
+
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/DirectoryWatch.test.tsx --junit artifacts/directory-watch-2026-12-02/focused-all.xml`: **4 passed, 0 failed** (exit 0). Includes setup-gap reconciliation without re-reading unrelated root listings, reconnect-gap reconciliation, expansion during recovery, and late-ack recovery. Log: `artifacts/directory-watch-2026-12-02/focused-all.log`.
+- Real-shell headless checks passed **1/1**, including subsequent creates and hidden updates. Logs: `artifacts/directory-watch-2026-12-02/live-after.log` and `final-live.log`; corresponding JUnit files have the same stems.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/GitStatus.test.tsx --junit artifacts/directory-watch-2026-12-02/git-status.xml`: **8 passed, 0 failed** (exit 0). Log: `artifacts/directory-watch-2026-12-02/git-status.log`.
+- `./scripts/nsh check` and `./scripts/nsh build`: passed (exit 0). Logs: `artifacts/directory-watch-2026-12-02/final-check.log` and `build.log`. Existing warnings remain for the compiler's manifest dependency check and the Grok SVG's native-unsupported `foreignObject` content.
+
+### Native automation
+
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/DirectoryWatchLive.test.tsx --target macos --junit artifacts/directory-watch-2026-12-02/native.xml`: **1 passed, 0 failed** (exit 0; 13.0s test execution). Log: `artifacts/directory-watch-2026-12-02/native.log`.
+- A foreground AppKit Files panel showed the file created during the delayed-subscription interval after acknowledgement, then displayed subsequent real-shell creates and a file created while hidden. No manual Refresh was used.
+
+### Manual acceptance and limits
+
+Manual GUI acceptance, real remote SSH disconnects, Linux/Windows runtime execution, and sustained large-tree load were not performed. The tests establish the specific reproduced setup/recovery gaps, not every possible cause of delayed file-list updates.
+
+### Complete suite and final checks
+
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/directory-watch-2026-12-02/full.xml`: **579 passed, 0 failed** (exit 0, 3m 33s). Log: `artifacts/directory-watch-2026-12-02/full.log`; JUnit: `full.xml` in the same directory.
+- Includes all four new recovery/reconciliation cases, the real-shell directory-tree test, existing editor watch regressions, and shared watch reconnect tests.
+- Documentation relative links, English prose, source-file line limits, and `git diff --check`: passed. No document was added or removed.
+
+### Follow-up clarification, state coverage, and live observation
+
+- The user clarified that their intermittent failure occurred after a directory had already been expanded and a prior file edit had updated, and that both later file creation and Markdown preview changes could require manual Refresh. The setup/reconnect reproductions above do not establish the cause of that steady-state report. It remains unresolved; this change must not be presented as fixing every reported refresh failure.
+- Added `tests/files/DirectoryWatchState.test.tsx`, separate from the foreground-native test because `setLifecycle` is headless-only. A non-Git temporary folder is fully subscribed before opening a Markdown preview; real shell edits and sibling creation are tested while active, inactive, backgrounded and active again, followed by switching between Markdown tabs. Fixture counters verify that both directory and file pushes arrived.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/DirectoryWatchState.test.tsx --junit artifacts/watch-state-2026-12-02/final-state.xml`: **1 passed, 0 failed** (exit 0). Log: `artifacts/watch-state-2026-12-02/final-state.log`. This additional case was added after the 579-test full run recorded above.
+- The initial steady-state test failed before reaching its watch assertions because it selected a row before the listing rendered (**0/1**, exit 1; `artifacts/watch-state-2026-12-02/steady.log`). Waiting for the initial row fixed the fixture; `steady-wait.log/xml` records the subsequent **1/1** pass before the test was moved to its own file.
+- Re-ran the foreground-native directory test with the final expanded fixture: **1 passed, 0 failed** (exit 0; 10.7s test execution). Command: `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/DirectoryWatchLive.test.tsx --target macos --junit artifacts/watch-state-2026-12-02/final-native.xml`. Log: `artifacts/watch-state-2026-12-02/final-native.log`.
+- Live read-only diagnostics found that the running daemon held a watch descriptor for the reported document with the same inode as disk and no file-task admission backlog at the sampled instant. Independent gRPC probes tested both the containing directory root and the application's shared Projects root. Ordinary temporary creation and macOS `clonefile` creation produced directory pushes; the user confirmed the ordinary probe appeared without Refresh. These successful observations do not explain an earlier intermittent failure.
+- Diagnostic metadata/event logs and the temporary Rust probe project remain local under ignored `artifacts/watch-runtime-probe/`; no document content was logged. The original document was not changed. All three uniquely named diagnostic files were removed, and the remaining read-only probe was stopped at the user's request. No production daemon source was changed.
+- Manual GUI reproduction of the reported intermittent failure remains outstanding. Simulated lifecycle coverage is not evidence that every native background/focus transition is correct.

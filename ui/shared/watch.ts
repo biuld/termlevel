@@ -72,7 +72,7 @@ export function startAsyncWatch<TResult = void>(input: {
       applied = key;
       setFailed = false;
       reconnectDelayMs = 1000;
-      clearReconnectTimer();
+      if (pumpAlive) clearReconnectTimer();
       input.onSet?.(result);
     }).catch(() => {
       if (watchId !== id) return;
@@ -141,7 +141,10 @@ export function startAsyncWatch<TResult = void>(input: {
 
   effect(() => {
     input.key();
-    sync();
+    // A closed native queue can acknowledge set() without restoring its stream.
+    // Changing the watched paths must reopen it rather than cancel recovery.
+    if (!pumpAlive) ensureAlive();
+    else sync();
   });
 
   effect(() => {
