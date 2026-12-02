@@ -38,6 +38,27 @@ fn wait_for_dir(id: u32, directory: &str, timeout: Duration) -> bool {
 }
 
 #[test]
+fn repeated_writes_on_an_open_handle_wake_markdown_preview() {
+    let dir = make_temp_dir("file-watch-stream");
+    let file = dir.join("notes.md");
+    fs::write(&file, "# Initial\n").unwrap();
+    let id = open();
+    install(id, dir.to_str().unwrap(), &["notes.md".into()]);
+    let mut handle = fs::OpenOptions::new().append(true).open(&file).unwrap();
+    for revision in 0..5 {
+        writeln!(handle, "Update {revision}").unwrap();
+        handle.sync_all().unwrap();
+        assert!(
+            wait_for_file(id, "notes.md", Duration::from_secs(2)),
+            "open handle write {revision} must trigger a reload"
+        );
+    }
+    close(id);
+    drop(handle);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn sibling_file_churn_in_parent_dir_does_not_wake_unrelated_open_files() {
     let dir = make_temp_dir("file-watch-sibling");
     let open_file = dir.join("open.txt");

@@ -47,14 +47,6 @@ pub(super) fn arm(subscription: &Subscription, root: &str, paths: &[String]) {
         }
     };
 
-    #[cfg(target_os = "macos")]
-    if let Some(root_dir) = &canonical_root {
-        arm_group_macos(subscription, root_dir, paths);
-        return;
-    } else {
-        lock(&subscription.root_watcher).clear();
-    }
-
     let mut wanted_files: HashMap<PathBuf, Vec<String>> = HashMap::new();
     let mut wanted_parents: HashMap<PathBuf, Vec<ParentWatchTarget>> = HashMap::new();
     let mut wanted_paths: HashMap<PathBuf, Option<FileIdentity>> = HashMap::new();
@@ -109,95 +101,6 @@ pub(super) fn arm(subscription: &Subscription, root: &str, paths: &[String]) {
             }
             publish(subscription, wanted_files, wanted_parents, snapshots);
         }
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn arm_group_macos(subscription: &Subscription, root_dir: &std::path::Path, paths: &[String]) {
-    lock(&subscription.watcher).clear();
-    if paths.is_empty() {
-        lock(&subscription.root_watcher).clear();
-        publish(subscription, HashMap::new(), HashMap::new(), HashMap::new());
-        return;
-    }
-
-    let mut wanted_files: HashMap<PathBuf, Vec<String>> = HashMap::new();
-    let mut snapshots: HashMap<String, FileSnapshot> = HashMap::new();
-    for entry in paths {
-        if subscription.closed.load(Ordering::Acquire) {
-            return;
-        }
-        let Some(target) = resolve_group_target(root_dir, entry) else {
-            continue;
-        };
-        if let Some((file, _, snapshot)) = target.file {
-            push_unique(&mut wanted_files, file, entry);
-            snapshots.insert(entry.clone(), snapshot);
-        } else {
-            push_unique(&mut wanted_files, target.target_path, entry);
-            snapshots.insert(entry.clone(), FileSnapshot::missing());
-        }
-        if let Some(link) = target.link_path {
-            push_unique(&mut wanted_files, link, entry);
-        }
-    }
-
-    if wanted_files.is_empty() {
-        lock(&subscription.root_watcher).clear();
-        publish(subscription, HashMap::new(), HashMap::new(), HashMap::new());
-        return;
-    }
-
-    let state = Arc::clone(&subscription.state);
-    let queue = Arc::clone(&subscription.queue);
-    if lock(&subscription.root_watcher)
-        .watch_root(root_dir, move || {
-            Box::new(move |batch| record_macos(&state, &queue, batch))
-        })
-        .is_err()
-    {
-        publish(subscription, HashMap::new(), HashMap::new(), HashMap::new());
-        return;
-    }
-    publish(subscription, wanted_files, HashMap::new(), snapshots);
-}
-
-#[cfg(target_os = "macos")]
-fn record_macos(state: &Mutex<State>, queue: &EventQueue, batch: &[WatchEvent]) {
-    let ids = {
-        let mut state = lock(state);
-        let mut matched = Vec::new();
-        let mut rescan = false;
-        for event in batch {
-            if event.need_rescan() {
-                rescan = true;
-                break;
-            }
-            let metadata_only = matches!(event.kind, WatchEventKind::Metadata);
-            for path in &event.paths {
-                let Some(ids) = state.watched_files.get(path).cloned() else {
-                    continue;
-                };
-                let current = FileSnapshot::probe(path);
-                for id in ids {
-                    if metadata_only && state.snapshots.get(&id) == Some(&current) {
-                        continue;
-                    }
-                    state.snapshots.insert(id.clone(), current.clone());
-                    matched.push(id);
-                }
-            }
-        }
-        if rescan {
-            mark_all(&mut state)
-        } else {
-            matched.sort();
-            matched.dedup();
-            matched
-        }
-    };
-    if !ids.is_empty() {
-        queue.mark(ids);
     }
 }
 

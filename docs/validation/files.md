@@ -549,3 +549,39 @@ Based on uncommitted changes on `7604422` (macOS arm64, NSH 0.7.2). Extracted pr
 ### Unverified
 
 - Native macOS AppKit GUI acceptance of clicking in-document HTML `<a id="..."></a>` links inside long real Markdown documents remains for manual verification.
+
+
+## 2026-12-02 · Repeated writes to an open Markdown file
+
+Baseline: `b219d3b` with the uncommitted file-watch fix; no unrelated working-tree changes. Reviewed the FSEvents change in `5a565bb0eb73506793b0b6af331ff8e13216aa9a`.
+
+### Reproduction and Rust verification
+
+- Added `repeated_writes_on_an_open_handle_wake_markdown_preview`: keep one append handle open, write and sync five successive updates, and wait for an open-file event after each write without reinstalling the subscription. This exercises real macOS filesystem events, not rendered Markdown or preview-mode fixtures.
+- Before the fix, `cargo test -p termlevel-workspace repeated_writes_on_an_open_handle -- --nocapture` failed at `open handle write 1 must trigger a reload` (0 passed, 1 failed; output in the task tool transcript). FSEvents delivered the first write but suppressed the next while the same handle remained open.
+- After the fix, `cargo test -p termlevel-workspace -- --nocapture`: **95 passed, 0 failed**, plus 0 doc-tests (exit 0). This includes repeated open-handle writes, atomic replacement followed by in-place writes, zero-byte truncation, delete/recreate, sibling noise filtering, and directory FSEvents coverage. Log: `artifacts/file-watch-2026-12-02/rust.log`.
+- The first sandboxed pre-fix file-watch run failed all three existing tests because native watchers were unavailable; the same three tests passed with native filesystem access before changing the implementation. These environmental failures are separate from the new regression's pre-fix failure.
+
+### Checks and build
+
+- `./scripts/nsh check`: passed with native/network access (exit 0, one compiler warning); log: `artifacts/file-watch-2026-12-02/check-native-access.log`. The initial sandboxed attempt failed to download the pinned Ghostty archive; retained in `artifacts/file-watch-2026-12-02/check.log`.
+- `./scripts/nsh build`: passed (exit 0); log: `artifacts/file-watch-2026-12-02/build.log`. Existing asset warning: `assets/agents/grok.svg` contains native-unsupported `foreignObject` content.
+- `cargo fmt --all -- --check` and `git diff --check`: passed.
+- `cargo clippy -p termlevel-workspace --all-targets -- -D warnings`: failed (exit 101) on the unchanged `src/search/walk.rs:427` (`clippy::needless_bool`); also reports the existing unused `regex` manifest dependency. Log: `artifacts/file-watch-2026-12-02/clippy.log`.
+
+### Native automation and manual acceptance
+
+No foreground AppKit acceptance or manual GUI acceptance was performed. The Rust regression proves event delivery, not a real PTY command updating a rendered Markdown preview end to end. Sustained user workflows, remote Linux/Windows watching, and packaged-app acceptance remain unverified.
+
+### Complete NSH suite and serial follow-up
+
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/file-watch-2026-12-02/headless.xml`: **572 tests, 567 passed, 5 failed** (exit 1). Log: `artifacts/file-watch-2026-12-02/headless.log`; JUnit: `artifacts/file-watch-2026-12-02/headless.xml`.
+- All file-watch tests and both group/standalone Markdown preview live-reload UI tests passed. Those UI tests use simulated file transports; they do not prove real-shell-to-renderer acceptance.
+- Five tests failed with `isolated termleveld failed to listen` at `src/core_client/tests.rs:56`:
+  - `core_client::tests::remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect`
+  - `core_client::watch::tests::daemon_watch_pushes_cross_client_group_session_and_remote_notification_events`
+  - `core_client::tests::closing_session_from_one_client_marks_other_clients_mounted_handle_closed`
+  - `hosts::policy::tests::late_connecting_remote_host_receives_active_policies`
+  - `hosts::link_probe::tests::remote_probe_resolves_paths_and_symlinks_over_proxy_daemon`
+- Follow-up: `unset TERMLEVEL_DAEMON_CHILD && cargo test -p termlevel-native --lib -- --test-threads=1`: **120 passed, 0 failed** (exit 0), including all five tests above. Log: `artifacts/file-watch-2026-12-02/native-rust-serial.log`. This serial pass does not erase the complete suite's startup-timeout failures or establish their cause.
+- Relative links and English-prose checks passed for the changed documentation; no documentation-map update was needed because no document was added or removed.

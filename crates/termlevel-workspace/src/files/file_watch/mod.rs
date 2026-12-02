@@ -1,12 +1,10 @@
 //! Open-file watch strategy built on `crate::fs_watch`.
 //!
-//! - On macOS with a workspace `root` (group Files), shares the workspace's
-//!   persistent `FSEventStream` (`RootWatcher`) — zero extra file descriptors,
-//!   zero stream restarts when tabs change, O(1) exact path matching, and
-//!   automatic survival across atomic saves, deletes, and recreates.
-//! - For StandaloneEditor (`root == ""`) and on Linux/Windows, watches each open
-//!   file directly alongside its parent directory via `PathWatcher`, filtering
-//!   sibling churn and re-attaching server-side when `(dev, ino)` changes.
+//! Watches each open file directly alongside its parent directory via
+//! `PathWatcher` (macOS kqueue, Linux inotify, Windows ReadDirectoryChangesW),
+//! filtering sibling churn and re-attaching server-side when `(dev, ino)` changes.
+//! macOS FSEvents alone can suppress successive writes while a writer keeps the
+//! file open, so workspace and standalone editors both use vnode watches.
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 mod dispatch;
@@ -23,8 +21,6 @@ use std::time::Duration;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use tokio::sync::Notify;
 
-#[cfg(target_os = "macos")]
-use crate::fs_watch::RootWatcher;
 use crate::fs_watch::{EventQueue, PathWatcher, SlotRegistry, lock};
 
 use resolve::{FileSnapshot, ParentWatchTarget};
@@ -58,8 +54,6 @@ struct Subscription {
     state: Arc<Mutex<State>>,
     queue: Arc<EventQueue>,
     watcher: Mutex<PathWatcher>,
-    #[cfg(target_os = "macos")]
-    root_watcher: Mutex<RootWatcher>,
     #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     rearm_notify: Arc<Notify>,
 }
@@ -84,8 +78,6 @@ pub fn open() -> u32 {
         })),
         queue: Arc::new(EventQueue::new(WINDOW)),
         watcher: Mutex::new(PathWatcher::default()),
-        #[cfg(target_os = "macos")]
-        root_watcher: Mutex::new(RootWatcher::default()),
         #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
         rearm_notify: Arc::clone(&rearm_notify),
     });
@@ -125,8 +117,6 @@ pub fn close(id: u32) {
 
 fn clear_watchers(subscription: &Subscription) {
     lock(&subscription.watcher).clear();
-    #[cfg(target_os = "macos")]
-    lock(&subscription.root_watcher).clear();
 }
 
 pub async fn next(id: u32) -> Vec<String> {

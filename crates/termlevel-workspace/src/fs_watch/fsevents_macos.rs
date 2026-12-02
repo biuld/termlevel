@@ -2,9 +2,9 @@
 //! `FSEventStream` + libdispatch (`FSEventStreamSetDispatchQueue`).
 //!
 //! One persistent `FSEventStream` is shared per canonical workspace root across
-//! all subscribers (`WatchDirs` and group-scoped `WatchFiles`), using 0 file
-//! descriptors per watched file/folder and never restarting when expanded
-//! folders or open tabs change. Uses `kFSEventStreamCreateFlagFileEvents` and
+//! directory subscribers (`WatchDirs`), using 0 file descriptors per watched
+//! folder and never restarting when expanded folders change. Open-file
+//! subscriptions use kqueue so successive writes on open handles are observed. Uses `kFSEventStreamCreateFlagFileEvents` and
 //! `kFSEventStreamCreateFlagNoDefer` for low-latency path-level events.
 
 use std::collections::{HashMap, HashSet};
