@@ -65,6 +65,8 @@ export interface SettingsSnapshot {
   autoFocusActiveFile: boolean;
   /** Preferred diff layout for working-tree and commit diffs. */
   diffLayout: DiffLayout;
+  /** Treat whitespace-only line differences as unchanged in diffs. */
+  diffIgnoreWhitespace: boolean;
   /** Preferred layout for History commit changed files (tree or flat list). */
   changedFilesView: ChangedFilesView;
   /** Wrap long lines at the editor viewport width. */
@@ -188,6 +190,7 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
       ? document.autoFocusActiveFile !== false
       : document.autoRevealActiveFile !== false,
     diffLayout: document.diffLayout === "split" ? "split" : "unified",
+    diffIgnoreWhitespace: document.diffIgnoreWhitespace === true,
     changedFilesView: document.changedFilesView === "list" ? "list" : "tree",
     editorSoftWrap: document.editorSoftWrap === true,
     editorTabSize: document.editorTabSize === 2 || document.editorTabSize === 4 || document.editorTabSize === 8

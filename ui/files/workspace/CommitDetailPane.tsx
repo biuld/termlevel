@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, signal, Text, token, untracked, View } from "nsh";
-import { DiffView, type DiffLayout } from "nsh/base";
-import { IconButton } from "../../shared/controls";
+import { DiffView, Toggle, type DiffLayout, type DiffViewRef } from "nsh/base";
+import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { errorMessage } from "../../shared/format";
 import { Icon } from "../../shared/icons";
@@ -9,6 +9,7 @@ import type { GitCommitDetail, GitTransport } from "../../git/git-types";
 import { scopedGit } from "../../git/scoped-git";
 import { fileLineStats, patchForFile, patchLineStats, statusColor } from "../../git/HistoryPanel/common";
 import { LineDelta } from "../../git/HistoryPanel/CommitChangedFiles";
+import { createDiffScrollTracker } from "./diff-scroll";
 
 /** Right-aligned toolbar buttons rendered in DockArea's tab bar for a Commit Diff tab. */
 export function CommitDetailToolbar(props: {
@@ -82,15 +83,21 @@ export function CommitDetailPane(props: {
   oid: string;
   path?: string;
   layout: () => DiffLayout;
+  ignoreWhitespace?: () => boolean;
+  onToggleIgnoreWhitespace?: () => void;
+  getScrollY?: () => number;
+  onScrollChange?: (y: number) => void;
+  diffRef?: (ref: DiffViewRef) => void;
 }) {
   const git = props.git ? scopedGit(props.git) : undefined;
+  const scroll = createDiffScrollTracker({ getScrollY: props.getScrollY, onScrollChange: props.onScrollChange });
   const useSingleFileRpc = !!props.path && !!git?.commitFileDiff;
   const detail = signal<GitCommitDetail | null>(null);
   const singlePatch = signal<string | null>(null);
   const loading = signal(true);
   const error = signal("");
   let disposed = false;
-  cleanup(() => { disposed = true; });
+  cleanup(() => { disposed = true; scroll.dispose(); });
 
   effect(() => {
     if (!git) {
@@ -167,6 +174,17 @@ export function CommitDetailPane(props: {
           <Type role="mono" family="mono" tone="subtle-foreground" class="shrink-0">{shortOid()}</Type>
           <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
             overflow="ellipsis-middle">{targetPath() ?? detail()?.commit.subject ?? ""}</Type>
+          <If when={!!props.onToggleIgnoreWhitespace}>
+            <Toggle testID="commit-diff-ignore-whitespace" accessibilityLabel="Ignore whitespace"
+              pressed={props.ignoreWhitespace?.() ?? false}
+              tooltip={<Hint placement="bottom">Ignore whitespace changes</Hint>}
+              onChange={() => props.onToggleIgnoreWhitespace?.()}
+              class="h-5 shrink-0 items-center justify-center rounded-(--radius-control) px-2 hover:bg-control-hover aria-pressed:bg-control-selected focus-visible:ring-2 ring-ring">
+              <Type role="caption" tone={props.ignoreWhitespace?.() ? "foreground" : "muted-foreground"}>
+                Ignore WS
+              </Type>
+            </Toggle>
+          </If>
           <If when={!!stats()}>
             <LineDelta additions={stats()!.additions} deletions={stats()!.deletions} binary={stats()!.binary} />
           </If>
@@ -178,11 +196,18 @@ export function CommitDetailPane(props: {
           </If>
         </View>
         <If when={!!patch()}>
-          <Each of={[`${props.oid}:${targetPath() ?? ""}:${props.layout()}`]} key={(v) => v}>{() =>
-            <DiffView testID={`commit-diff-${props.layout()}`} patch={patch()} layout={props.layout()} softWrap contextLines={3}
-              fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
-              class="min-h-0 flex-1" />
-          }</Each>
+          <View class="min-h-0 flex-1 flex-col" onWheel={scroll.onWheel}>
+            <Each of={[`${props.oid}:${targetPath() ?? ""}:${props.layout()}`]} key={(v) => v}>{() =>
+              <DiffView testID={`commit-diff-${props.layout()}`}
+                ref={(node) => { scroll.attachRef(node); props.diffRef?.(node); }}
+                patch={patch()} layout={props.layout()}
+                ignoreWhitespace={props.ignoreWhitespace?.() ?? false}
+                softWrap contextLines={3}
+                onScroll={scroll.onScroll}
+                fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
+                class="min-h-0 flex-1" />
+            }</Each>
+          </View>
         </If>
         <If when={!patch()}>
           <View class="flex-1 items-center justify-center px-6">

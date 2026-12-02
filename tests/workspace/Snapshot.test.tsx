@@ -303,6 +303,7 @@ test("standalone settings snapshot parses, round-trips, and migrates legacy work
   expect(migrated.showHiddenFiles).toBe(false);
   expect(migrated.autoFocusActiveFile).toBe(true);
   expect(migrated.diffLayout).toBe("unified");
+  expect(migrated.diffIgnoreWhitespace).toBe(false);
   expect(migrated.changedFilesView).toBe("tree");
 
   const migratedLegacyReveal = parseSettingsSnapshot(JSON.stringify({
@@ -324,11 +325,13 @@ test("standalone settings snapshot parses, round-trips, and migrates legacy work
     showHiddenFiles: true,
     autoFocusActiveFile: false,
     diffLayout: "split",
+    diffIgnoreWhitespace: true,
     changedFilesView: "list",
   }));
   expect(customSettings?.showHiddenFiles).toBe(true);
   expect(customSettings?.autoFocusActiveFile).toBe(false);
   expect(customSettings?.diffLayout).toBe("split");
+  expect(customSettings?.diffIgnoreWhitespace).toBe(true);
   expect(customSettings?.changedFilesView).toBe("list");
 
   const roundTripped = parseSettingsSnapshot(serializeSettingsSnapshot(migrated));

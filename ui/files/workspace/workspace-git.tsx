@@ -52,6 +52,8 @@ export function createWorkspaceGitBridge(input: {
   const changesState = signal<ChangesState | null>(null);
   const historyCtrl = signal<HistoryController | null>(null);
   const diffLayout = () => input.workspace.settings.diffLayout();
+  const diffIgnoreWhitespace = () => input.workspace.settings.diffIgnoreWhitespace();
+  const toggleDiffIgnoreWhitespace = () => input.workspace.settings.diffIgnoreWhitespace.update((v) => !v);
   const inspectorOpen = () => session.historyInspectorOpen(input.scope());
   const setInspectorOpen = (open: boolean) => session.setHistoryInspectorOpen(input.scope(), open);
   const inspectorWidth = () => session.historyInspectorWidth(input.scope());
@@ -286,6 +288,10 @@ export function createWorkspaceGitBridge(input: {
         return <ChangeDiffPane git={input.git}
           repoRoot={diff.repoRoot} path={diff.path}
           layout={diffLayout}
+          ignoreWhitespace={diffIgnoreWhitespace}
+          onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
+          getScrollY={() => session.diffScrollFor(input.scope(), id)}
+          onScrollChange={(y) => session.setDiffScroll(input.scope(), id, y)}
           mode={() => session.pinnedDiffMode(input.scope(), id)}
           onMode={(next) => session.setPinnedDiffMode(input.scope(), id, next)}
           isUntracked={() => changesState()?.status()?.changes.some((c) => c.path === diff.path && c.untracked) ?? false}
@@ -296,7 +302,11 @@ export function createWorkspaceGitBridge(input: {
       if (commit) {
         return <CommitDetailPane git={input.git}
           repoRoot={commit.repoRoot} oid={commit.oid} path={commit.path}
-          layout={diffLayout} />;
+          layout={diffLayout}
+          ignoreWhitespace={diffIgnoreWhitespace}
+          onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
+          getScrollY={() => session.diffScrollFor(input.scope(), id)}
+          onScrollChange={(y) => session.setDiffScroll(input.scope(), id, y)} />;
       }
       return null;
     },

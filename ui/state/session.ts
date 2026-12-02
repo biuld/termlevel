@@ -48,6 +48,7 @@ export function createSessionStore() {
   const lastPanelModes = new Map<string, string>();
   const previewScrollOffsets = new Map<string, Map<string, number>>();
   const editorScrollOffsets = new Map<string, Map<string, EditorScrollOffset>>();
+  const diffScrollOffsets = new Map<string, Map<string, number>>();
 
   function prefsFor(scope: string): DockPreferences {
     return dockPreferences()[scope] ?? DEFAULT_DOCK_PREFERENCES;
@@ -133,6 +134,27 @@ export function createSessionStore() {
     return editorScrollOffsets.get(scope)?.get(path);
   }
 
+  function diffScrollFor(scope: string, tabId: string): number {
+    return diffScrollOffsets.get(scope)?.get(tabId) ?? 0;
+  }
+
+  function setDiffScroll(scope: string, tabId: string, y: number) {
+    const clamped = Number.isFinite(y) ? Math.max(0, y) : 0;
+    let map = diffScrollOffsets.get(scope);
+    if (clamped <= 0) {
+      if (map) {
+        map.delete(tabId);
+        if (map.size === 0) diffScrollOffsets.delete(scope);
+      }
+      return;
+    }
+    if (!map) {
+      map = new Map<string, number>();
+      diffScrollOffsets.set(scope, map);
+    }
+    map.set(tabId, clamped);
+  }
+
   function setEditorScroll(scope: string, path: string, offset: EditorScrollOffset) {
     const x = Number.isFinite(offset.x) ? Math.max(0, offset.x) : 0;
     const y = Number.isFinite(offset.y) ? Math.max(0, offset.y) : 0;
@@ -200,10 +222,17 @@ export function createSessionStore() {
   function setTabOrder(scope: string, state: TabOrderState) {
     tabOrders.set(scope, { ordered: [...state.ordered], activeVirtual: state.activeVirtual });
     prunePinnedTabs(scope, state.ordered);
+    const openSet = new Set(state.ordered);
+    const diffMap = diffScrollOffsets.get(scope);
+    if (diffMap) {
+      for (const tabId of [...diffMap.keys()]) {
+        if (!openSet.has(tabId)) diffMap.delete(tabId);
+      }
+      if (diffMap.size === 0) diffScrollOffsets.delete(scope);
+    }
     // Prune diff mode overrides for tabs that have been closed.
     const existingModes = dockPreferences()[scope]?.pinnedDiffModes;
     if (!existingModes || Object.keys(existingModes).length === 0) return;
-    const openSet = new Set(state.ordered);
     let changed = false;
     const kept: Record<string, PinnedDiffMode> = {};
     for (const [tabId, mode] of Object.entries(existingModes)) {
@@ -313,6 +342,7 @@ export function createSessionStore() {
     lastPanelModes.delete(scope);
     previewScrollOffsets.delete(scope);
     editorScrollOffsets.delete(scope);
+    diffScrollOffsets.delete(scope);
     previewModes.update((all) => {
       if (!(scope in all)) return all;
       const copy = { ...all };
@@ -343,6 +373,8 @@ export function createSessionStore() {
     setPreviewScroll,
     editorScrollFor,
     setEditorScroll,
+    diffScrollFor,
+    setDiffScroll,
     pinnedTabsFor,
     togglePinnedTab,
     prunePinnedTabs,

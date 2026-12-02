@@ -56,6 +56,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   const showHiddenFiles = signal(initial?.showHiddenFiles === true);
   const autoFocusActiveFile = signal(initial?.autoFocusActiveFile !== false);
   const diffLayout = signal<DiffLayout>(initial?.diffLayout === "split" ? "split" : "unified");
+  const diffIgnoreWhitespace = signal(initial?.diffIgnoreWhitespace === true);
   const changedFilesView = signal<ChangedFilesView>(initial?.changedFilesView === "list" ? "list" : "tree");
   const editorSoftWrap = signal(initial?.editorSoftWrap === true);
   const editorTabSize = signal<EditorTabSize>(
@@ -135,6 +136,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       showHiddenFiles: showHiddenFiles(),
       autoFocusActiveFile: autoFocusActiveFile(),
       diffLayout: diffLayout(),
+      diffIgnoreWhitespace: diffIgnoreWhitespace(),
       changedFilesView: changedFilesView(),
       editorSoftWrap: editorSoftWrap(),
       editorTabSize: editorTabSize(),
@@ -168,6 +170,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     showHiddenFiles,
     autoFocusActiveFile,
     diffLayout,
+    diffIgnoreWhitespace,
     changedFilesView,
     editorSoftWrap,
     editorTabSize,

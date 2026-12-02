@@ -88,6 +88,12 @@ export function EditorSettings(props: { settings: SettingsStore }) {
         <SegmentedControl options={diffLayoutOptions} value={s.diffLayout()}
           onChange={(layout) => s.diffLayout.set(layout)} />
       </View>
+      <SwitchRow
+        label="Ignore whitespace"
+        detail="Treat lines that differ only in spaces or tabs as unchanged in diffs."
+        testID="setting-diff-ignore-whitespace"
+        checked={s.diffIgnoreWhitespace()}
+        onChange={(checked) => s.diffIgnoreWhitespace.set(checked)} />
       <View class="gap-1.5">
         <Type role="body">Commit changed files</Type>
         <Type role="caption">Choose how changed files are listed in the Git History commit inspector.</Type>

@@ -1,12 +1,13 @@
 import { cleanup, effect, signal, token, untracked, View } from "nsh";
-import { Button, DiffView, type DiffLayout } from "nsh/base";
-import { IconButton } from "../../shared/controls";
+import { Button, DiffView, Toggle, type DiffLayout, type DiffViewRef } from "nsh/base";
+import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { errorMessage } from "../../shared/format";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import type { GitTransport } from "../../git/git-types";
 import { scopedGit } from "../../git/scoped-git";
+import { createDiffScrollTracker } from "./diff-scroll";
 
 /** Right-aligned toolbar buttons rendered in DockArea's tab bar for a Diff tab. */
 export function ChangeDiffToolbar(props: {
@@ -26,6 +27,11 @@ export function ChangeDiffPane(props: {
   repoRoot: string;
   path: string;
   layout: () => DiffLayout;
+  ignoreWhitespace?: () => boolean;
+  onToggleIgnoreWhitespace?: () => void;
+  getScrollY?: () => number;
+  onScrollChange?: (y: number) => void;
+  diffRef?: (ref: DiffViewRef) => void;
   mode?: () => "head" | "unstaged" | "staged";
   onMode?: (mode: "head" | "unstaged" | "staged") => void;
   isUntracked?: () => boolean;
@@ -33,6 +39,7 @@ export function ChangeDiffPane(props: {
   active: () => boolean;
 }) {
   const git = props.git ? scopedGit(props.git) : undefined;
+  const scroll = createDiffScrollTracker({ getScrollY: props.getScrollY, onScrollChange: props.onScrollChange });
   const localMode = signal<"head" | "unstaged" | "staged">("head");
   const mode = () => props.mode ? props.mode() : localMode();
   const untrackedFile = () => props.isUntracked?.() ?? false;
@@ -47,7 +54,7 @@ export function ChangeDiffPane(props: {
   let disposed = false;
   let gen = 0;
   let loadedKey = "";
-  cleanup(() => { disposed = true; gen++; });
+  cleanup(() => { disposed = true; gen++; scroll.dispose(); });
 
   effect(() => {
     const requestMode = effectiveMode();
@@ -88,6 +95,17 @@ export function ChangeDiffPane(props: {
       <If when={untrackedFile()}>
         <Type testID="changes-diff-untracked-badge" role="caption" tone="git-added">Untracked</Type>
       </If>
+      <If when={!!props.onToggleIgnoreWhitespace}>
+        <Toggle testID="diff-ignore-whitespace" accessibilityLabel="Ignore whitespace"
+          pressed={props.ignoreWhitespace?.() ?? false}
+          tooltip={<Hint placement="bottom">Ignore whitespace changes</Hint>}
+          onChange={() => props.onToggleIgnoreWhitespace?.()}
+          class="h-5 shrink-0 items-center justify-center rounded-(--radius-control) px-2 hover:bg-control-hover aria-pressed:bg-control-selected focus-visible:ring-2 ring-ring">
+          <Type role="caption" tone={props.ignoreWhitespace?.() ? "foreground" : "muted-foreground"}>
+            Ignore WS
+          </Type>
+        </Toggle>
+      </If>
       <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
         <Each of={["head", "unstaged", "staged"] as const}>{(item) =>
           <Button testID={`diff-scope-${item()}`} selected={mode() === item()} onPress={() => setMode(item())}
@@ -119,11 +137,18 @@ export function ChangeDiffPane(props: {
       </View>
     </If>
     <If when={!error() && !!patch()}>
-      <Each of={[`${props.path}:${effectiveMode()}:${props.layout()}`]} key={(v) => v}>{() =>
-        <DiffView testID={`changes-diff-${props.layout()}`} patch={patch()} layout={props.layout()} softWrap contextLines={3}
-          fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
-          class="min-h-0 flex-1" />
-      }</Each>
+      <View class="min-h-0 flex-1 flex-col" onWheel={scroll.onWheel}>
+        <Each of={[`${props.path}:${effectiveMode()}:${props.layout()}`]} key={(v) => v}>{() =>
+          <DiffView testID={`changes-diff-${props.layout()}`}
+            ref={(node) => { scroll.attachRef(node); props.diffRef?.(node); }}
+            patch={patch()} layout={props.layout()}
+            ignoreWhitespace={props.ignoreWhitespace?.() ?? false}
+            softWrap contextLines={3}
+            onScroll={scroll.onScroll}
+            fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
+            class="min-h-0 flex-1" />
+        }</Each>
+      </View>
     </If>
   </View>;
 }
