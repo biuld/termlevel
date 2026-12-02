@@ -19,12 +19,14 @@ mod macos;
 mod paths;
 
 use std::collections::{HashMap, HashSet};
+#[cfg(target_os = "macos")]
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use tokio::sync::Notify;
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -57,15 +59,19 @@ struct State {
     request: String,
     #[cfg(target_os = "macos")]
     canonical_root: Option<PathBuf>,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    known_children: HashMap<PathBuf, Option<HashSet<OsString>>>,
+    #[cfg(target_os = "macos")]
+    pending_dirs: Vec<PathBuf>,
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     root: String,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     directories: Vec<String>,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     rearm_epoch: u64,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     armed_epoch: u64,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     has_unattached: bool,
     watched: HashMap<PathBuf, Vec<String>>,
     failures: Vec<WatchNote>,
@@ -80,12 +86,12 @@ struct Subscription {
     watcher: Mutex<RootWatcher>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     watcher: Mutex<PathWatcher>,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     rearm_notify: Arc<Notify>,
 }
 
 pub fn open() -> u32 {
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     let rearm_notify = Arc::new(Notify::new());
     let subscription = Arc::new(Subscription {
         closed: AtomicBool::new(false),
@@ -94,15 +100,19 @@ pub fn open() -> u32 {
             request: String::new(),
             #[cfg(target_os = "macos")]
             canonical_root: None,
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(target_os = "macos")]
+            known_children: HashMap::new(),
+            #[cfg(target_os = "macos")]
+            pending_dirs: Vec::new(),
+            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
             root: String::new(),
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
             directories: Vec::new(),
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
             rearm_epoch: 0,
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
             armed_epoch: 0,
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
             has_unattached: false,
             watched: HashMap::new(),
             failures: Vec::new(),
@@ -112,11 +122,11 @@ pub fn open() -> u32 {
         watcher: Mutex::new(RootWatcher::default()),
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         watcher: Mutex::new(PathWatcher::default()),
-        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
         rearm_notify: Arc::clone(&rearm_notify),
     });
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         let weak = Arc::downgrade(&subscription);
         crate::runtime::runtime().spawn(async move {
@@ -128,7 +138,13 @@ pub fn open() -> u32 {
                 if sub.closed.load(Ordering::Acquire) {
                     break;
                 }
-                let _ = crate::runtime::spawn_blocking(move || paths::rearm_if_needed(&sub)).await;
+                let _ = crate::runtime::spawn_blocking(move || {
+                    #[cfg(target_os = "macos")]
+                    macos::rearm_if_needed(&sub);
+                    #[cfg(any(target_os = "linux", target_os = "windows"))]
+                    paths::rearm_if_needed(&sub);
+                })
+                .await;
             }
         });
     }
@@ -142,7 +158,7 @@ pub fn close(id: u32) {
     };
     subscription.closed.store(true, Ordering::Release);
     subscription.queue.close();
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     subscription.rearm_notify.notify_waiters();
     if let Ok(_guard) = subscription.install_lock.try_lock() {
         #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
@@ -180,7 +196,7 @@ pub fn install(id: u32, root: &str, directories: &[String]) -> Vec<WatchNote> {
     request_key.sort();
     let request = format!("{root}\0{}", request_key.join("\0"));
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     let start_epoch = {
         let state = lock(&subscription.state);
         if state.request == request && state.armed_epoch == state.rearm_epoch {
@@ -188,7 +204,7 @@ pub fn install(id: u32, root: &str, directories: &[String]) -> Vec<WatchNote> {
         }
         state.rearm_epoch
     };
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let state = lock(&subscription.state);
         if state.request == request {
@@ -220,7 +236,7 @@ pub fn install(id: u32, root: &str, directories: &[String]) -> Vec<WatchNote> {
     }
     let mut state = lock(&subscription.state);
     state.request = request;
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         state.root = root.to_owned();
         state.directories = kept;

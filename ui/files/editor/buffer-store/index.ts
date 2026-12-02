@@ -237,20 +237,22 @@ export function createBufferStore(input: {
     const map = untracked(entries);
     for (const path of paths) {
       const item = map.get(path);
-      if (item && item.isLoaded() && !item.dirty()) void item.load({ silent: true });
+      if (item && item.isLoaded() && (!item.dirty() || item.saving())) void item.load({ silent: true });
     }
   }
 
   function invalidateDirectories(directories: readonly string[]) {
     const changed = new Set(directories);
     for (const [path, item] of untracked(entries)) {
-      if (item.isLoaded() && changed.has(pathDirname(path)) && !item.dirty()) void item.load({ silent: true });
+      if (item.isLoaded() && changed.has(pathDirname(path)) && (!item.dirty() || item.saving())) {
+        void item.load({ silent: true });
+      }
     }
   }
 
   function invalidateAll() {
     for (const item of untracked(entries).values()) {
-      if (item.isLoaded() && !item.dirty()) void item.load({ silent: true });
+      if (item.isLoaded() && (!item.dirty() || item.saving())) void item.load({ silent: true });
     }
   }
 

@@ -41,7 +41,14 @@ pub(super) fn arm(subscription: &Subscription, root: &str, paths: &[String]) {
             Ok(canonical) => Some(canonical),
             Err(_) => {
                 clear_watchers(subscription);
-                publish(subscription, HashMap::new(), HashMap::new(), HashMap::new());
+                publish(
+                    subscription,
+                    HashMap::new(),
+                    HashMap::new(),
+                    #[cfg(target_os = "macos")]
+                    Vec::new(),
+                    HashMap::new(),
+                );
                 return;
             }
         }
@@ -50,6 +57,8 @@ pub(super) fn arm(subscription: &Subscription, root: &str, paths: &[String]) {
     let mut wanted_files: HashMap<PathBuf, Vec<String>> = HashMap::new();
     let mut wanted_parents: HashMap<PathBuf, Vec<ParentWatchTarget>> = HashMap::new();
     let mut wanted_paths: HashMap<PathBuf, Option<FileIdentity>> = HashMap::new();
+    #[cfg(target_os = "macos")]
+    let mut tracked_targets: Vec<ParentWatchTarget> = Vec::new();
     let mut snapshots: HashMap<String, FileSnapshot> = HashMap::new();
 
     for entry in paths {
@@ -70,20 +79,36 @@ pub(super) fn arm(subscription: &Subscription, root: &str, paths: &[String]) {
         } else {
             snapshots.insert(entry.clone(), FileSnapshot::missing());
         }
+        let watch_target = ParentWatchTarget {
+            id: entry.clone(),
+            target_path: target.target_path.clone(),
+            link_path: target.link_path.clone(),
+            confined_root: canonical_root.clone(),
+        };
+        #[cfg(target_os = "macos")]
+        tracked_targets.push(watch_target.clone());
         for parent in target.parents {
             let parent_id = std::fs::metadata(&parent)
                 .ok()
                 .map(|meta| crate::fs_watch::file_identity(&meta));
             wanted_paths.entry(parent.clone()).or_insert(parent_id);
-            push_parent_target(
-                &mut wanted_parents,
-                parent,
-                ParentWatchTarget {
-                    id: entry.clone(),
-                    target_path: target.target_path.clone(),
-                    link_path: target.link_path.clone(),
-                },
-            );
+            push_parent_target(&mut wanted_parents, parent, watch_target.clone());
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(root_dir) = &canonical_root
+            && !tracked_targets.is_empty()
+        {
+            let state = Arc::clone(&subscription.state);
+            let queue = Arc::clone(&subscription.queue);
+            let rearm_notify = Arc::clone(&subscription.rearm_notify);
+            let _ = lock(&subscription.root_watcher).watch_root(root_dir, move || {
+                Box::new(move |batch| record_root_batch(&state, &queue, &rearm_notify, batch))
+            });
+        } else {
+            lock(&subscription.root_watcher).clear();
         }
     }
 
@@ -93,13 +118,32 @@ pub(super) fn arm(subscription: &Subscription, root: &str, paths: &[String]) {
     match lock(&subscription.watcher).sync(&wanted_paths, move || {
         Box::new(move |event| record_path(&state, &queue, &rearm_notify, event))
     }) {
-        Err(_) => publish(subscription, HashMap::new(), HashMap::new(), HashMap::new()),
+        Err(_) => publish(
+            subscription,
+            HashMap::new(),
+            HashMap::new(),
+            #[cfg(target_os = "macos")]
+            tracked_targets,
+            snapshots,
+        ),
         Ok(failed) => {
             for (path, _) in failed {
-                wanted_files.remove(&path);
+                if let Some(ids) = wanted_files.remove(&path) {
+                    let current = FileSnapshot::probe(&path);
+                    for id in ids {
+                        snapshots.insert(id, current.clone());
+                    }
+                }
                 wanted_parents.remove(&path);
             }
-            publish(subscription, wanted_files, wanted_parents, snapshots);
+            publish(
+                subscription,
+                wanted_files,
+                wanted_parents,
+                #[cfg(target_os = "macos")]
+                tracked_targets,
+                snapshots,
+            );
         }
     }
 }
@@ -138,7 +182,12 @@ fn record_path(state: &Mutex<State>, queue: &EventQueue, rearm_notify: &Notify, 
                         rearm = true;
                     }
                     for target in targets {
-                        let current = FileSnapshot::probe(target.probe_path());
+                        if target.target_path.parent() != Some(path.as_path())
+                            && target.target_path.parent().is_some_and(|p| p.is_dir())
+                        {
+                            rearm = true;
+                        }
+                        let current = target.probe();
                         let prev = state.snapshots.get(&target.id);
                         if prev == Some(&current) {
                             continue;
@@ -159,7 +208,7 @@ fn record_path(state: &Mutex<State>, queue: &EventQueue, rearm_notify: &Notify, 
                         if !is_target {
                             continue;
                         }
-                        let current = FileSnapshot::probe(target.probe_path());
+                        let current = target.probe();
                         if state
                             .snapshots
                             .get(&target.id)
@@ -169,6 +218,71 @@ fn record_path(state: &Mutex<State>, queue: &EventQueue, rearm_notify: &Notify, 
                         }
                         state.snapshots.insert(target.id.clone(), current);
                         matched.push(target.id);
+                    }
+                }
+            }
+            if rearm {
+                state.rearm_epoch = state.rearm_epoch.wrapping_add(1);
+            }
+            matched.sort();
+            matched.dedup();
+            (matched, rearm)
+        }
+    };
+    if should_rearm {
+        rearm_notify.notify_one();
+    }
+    if !ids.is_empty() {
+        queue.mark(ids);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn record_root_batch(
+    state: &Mutex<State>,
+    queue: &EventQueue,
+    rearm_notify: &Notify,
+    batch: &[WatchEvent],
+) {
+    let (ids, should_rearm) = {
+        let mut state = lock(state);
+        if batch.iter().any(WatchEvent::need_rescan) {
+            (mark_all(&mut state), true)
+        } else {
+            let targets = state.tracked_targets.clone();
+            let mut matched = Vec::new();
+            let mut rearm = false;
+            for event in batch {
+                let structural = event.is_structural();
+                for path in &event.paths {
+                    for target in &targets {
+                        let exact = target.target_path == *path
+                            || target.link_path.as_deref() == Some(path.as_path());
+                        let ancestor = target.target_path.starts_with(path)
+                            || target
+                                .link_path
+                                .as_deref()
+                                .is_some_and(|link| link.starts_with(path));
+                        if !exact && !ancestor {
+                            continue;
+                        }
+                        let current = target.probe();
+                        let prev = state.snapshots.get(&target.id);
+                        let needs_kqueue = current.identity.is_some()
+                            && !state.watched_files.contains_key(&target.target_path);
+                        if prev == Some(&current) {
+                            if (structural || ancestor) && needs_kqueue {
+                                rearm = true;
+                            }
+                            continue;
+                        }
+                        let identity_changed =
+                            prev.is_none_or(|old| old.identity != current.identity);
+                        if structural || identity_changed || needs_kqueue {
+                            rearm = true;
+                        }
+                        state.snapshots.insert(target.id.clone(), current);
+                        matched.push(target.id.clone());
                     }
                 }
             }
@@ -203,6 +317,8 @@ fn mark_all(state: &mut State) -> Vec<String> {
                 .map(|target| target.id.clone()),
         )
         .collect();
+    #[cfg(target_os = "macos")]
+    ids.extend(state.tracked_targets.iter().map(|target| target.id.clone()));
     ids.sort();
     ids.dedup();
     ids

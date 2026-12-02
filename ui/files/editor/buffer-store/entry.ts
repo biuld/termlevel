@@ -45,6 +45,7 @@ export function makeBufferEntry(
   const loaded = signal(false);
   let generation = 0;
   let disposed = false;
+  let pendingSilentReload = false;
 
   const isDirtyText = (value: string, baseline: string) =>
     value.length !== baseline.length || value !== baseline;
@@ -134,8 +135,17 @@ export function makeBufferEntry(
 
   async function load(options?: { silent?: boolean; force?: boolean }) {
     const force = options?.force === true;
-    const silent = !force && options?.silent === true && untracked(loaded) && !untracked(loading);
+    const requestedSilent = !force && options?.silent === true;
+    if (requestedSilent) {
+      if (untracked(saving) || untracked(loading)) {
+        pendingSilentReload = true;
+        return;
+      }
+      if (untracked(dirtySignal)) return;
+    }
+    const silent = requestedSilent && untracked(loaded);
     if (silent && (untracked(dirtySignal) || untracked(saving))) return;
+    pendingSilentReload = false;
     loaded.set(true);
     const path = currentPath;
     if (!silent && isDeleted?.(path)) {
@@ -203,6 +213,10 @@ export function makeBufferEntry(
       fileNote.set(isDeleted?.(path) ? "This file was deleted." : errorMessage(error, "The file cannot be read."));
     } finally {
       if (isCurrent() && !silent) loading.set(false);
+      if (isCurrent() && pendingSilentReload && !untracked(dirtySignal) && !untracked(saving)) {
+        pendingSilentReload = false;
+        void load({ silent: true });
+      }
     }
   }
 
@@ -232,6 +246,10 @@ export function makeBufferEntry(
       return false;
     } finally {
       saving.set(false);
+      if (!disposed && pendingSilentReload && !untracked(dirtySignal)) {
+        pendingSilentReload = false;
+        void load({ silent: true });
+      }
     }
   }
 
@@ -285,7 +303,7 @@ export function makeBufferEntry(
       dirtySignal.set(false);
       diskConflict.set(false);
     },
-    dispose: () => { disposed = true; generation++; },
+    dispose: () => { disposed = true; pendingSilentReload = false; generation++; },
   };
 
   return entry;

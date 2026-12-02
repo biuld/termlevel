@@ -279,3 +279,151 @@ fn fsevents_covers_collapsed_subdirs_git_metadata_and_filters_build_noise() {
     watch::close(watch_id);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn apfs_clone_and_hardlink_creation_refresh_expanded_directory() {
+    let dir = make_temp_dir("dir-watch-clone-hardlink");
+    let src = dir.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let origin = src.join("origin.txt");
+    fs::write(&origin, "hello clone\n").unwrap();
+
+    let watch_id = watch::open();
+    let root = dir.to_str().unwrap();
+    let notes = watch::install(watch_id, root, &[String::new(), "src".to_owned()]);
+    assert!(notes.is_empty());
+
+    // 1. APFS CoW clone (`cp -c` / `clonefile(2)`) — may emit FLAG_ITEM_CLONED without Created.
+    let cloned = src.join("cloned.txt");
+    let cp_status = std::process::Command::new("/bin/cp")
+        .args(["-c"])
+        .arg(&origin)
+        .arg(&cloned)
+        .status();
+    if cp_status.is_ok_and(|s| s.success()) {
+        assert!(
+            wait_for_dir(watch_id, "src", Duration::from_secs(2)),
+            "APFS clonefile creation must refresh expanded directory"
+        );
+    }
+
+    // 2. Hardlink creation (`ln`) — emits hardlink / inode-meta flags rather than ItemCreated.
+    std::thread::sleep(Duration::from_millis(80));
+    let _ = watch::poll(watch_id);
+    fs::hard_link(&origin, src.join("linked.txt")).unwrap();
+    assert!(
+        wait_for_dir(watch_id, "src", Duration::from_secs(2)),
+        "hardlink creation must refresh expanded directory"
+    );
+
+    watch::close(watch_id);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn missing_expanded_directory_reattaches_when_created_later() {
+    let dir = make_temp_dir("dir-watch-late-dir");
+    let watch_id = watch::open();
+    let root = dir.to_str().unwrap();
+    let notes = watch::install(watch_id, root, &[String::new(), "late_dir".to_owned()]);
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].directory, "late_dir");
+
+    fs::create_dir(dir.join("late_dir")).unwrap();
+    assert!(
+        wait_for_dir(watch_id, "late_dir", Duration::from_secs(2)),
+        "recreated expanded directory should attach and notify without client re-install"
+    );
+
+    std::thread::sleep(Duration::from_millis(100));
+    let _ = watch::poll(watch_id);
+    fs::write(dir.join("late_dir/fresh.txt"), "hi\n").unwrap();
+    assert!(
+        wait_for_dir(watch_id, "late_dir", Duration::from_secs(2)),
+        "new file inside late-created expanded directory must refresh that directory"
+    );
+
+    watch::close(watch_id);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn concurrent_atomic_saves_and_parent_dir_recreation_do_not_drop_open_file_events() {
+    let dir = make_temp_dir("file-watch-recreate-parent");
+    let nested = dir.join("nested/sub");
+    fs::create_dir_all(&nested).unwrap();
+    let file_a = nested.join("a.txt");
+    let file_b = nested.join("b.txt");
+    fs::write(&file_a, "a1\n").unwrap();
+    fs::write(&file_b, "b1\n").unwrap();
+
+    let id = open();
+    let root = dir.to_str().unwrap();
+    install(
+        id,
+        root,
+        &["nested/sub/a.txt".to_owned(), "nested/sub/b.txt".to_owned()],
+    );
+
+    // 1. Concurrent atomic replacements on two watched siblings in the same folder.
+    let tmp_a = nested.join(".a.tmp");
+    let tmp_b = nested.join(".b.tmp");
+    fs::write(&tmp_a, "a2\n").unwrap();
+    fs::write(&tmp_b, "b2\n").unwrap();
+    fs::rename(&tmp_a, &file_a).unwrap();
+    fs::rename(&tmp_b, &file_b).unwrap();
+
+    let until = Instant::now() + Duration::from_secs(3);
+    let mut saw_a = false;
+    let mut saw_b = false;
+    while Instant::now() < until && !(saw_a && saw_b) {
+        for changed in poll(id) {
+            if changed == "nested/sub/a.txt" {
+                saw_a = true;
+            }
+            if changed == "nested/sub/b.txt" {
+                saw_b = true;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        saw_a && saw_b,
+        "both concurrently replaced open files must notify (saw_a={saw_a}, saw_b={saw_b})"
+    );
+
+    // 2. Delete the entire ancestor directory, let re-arm run while missing, then recreate.
+    std::thread::sleep(Duration::from_millis(100));
+    let _ = poll(id);
+    fs::remove_dir_all(dir.join("nested")).unwrap();
+    assert!(
+        wait_for_file(id, "nested/sub/a.txt", Duration::from_secs(2)),
+        "deleting ancestor dir must wake open file"
+    );
+
+    // Allow background re-arm to finish while `nested/sub` does not exist.
+    std::thread::sleep(Duration::from_millis(120));
+    let _ = poll(id);
+
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(&file_a, "a3 reborn\n").unwrap();
+    assert!(
+        wait_for_file(id, "nested/sub/a.txt", Duration::from_secs(3)),
+        "recreating ancestor dir and file must wake open file without client re-install"
+    );
+
+    // 3. Follow-up in-place write on an open handle must also trigger after ancestor recreate.
+    std::thread::sleep(Duration::from_millis(150));
+    let _ = poll(id);
+    let mut handle = fs::OpenOptions::new().append(true).open(&file_a).unwrap();
+    writeln!(handle, "a4 append").unwrap();
+    handle.sync_all().unwrap();
+    assert!(
+        wait_for_file(id, "nested/sub/a.txt", Duration::from_secs(2)),
+        "in-place append after ancestor recreate must trigger kqueue reload"
+    );
+
+    drop(handle);
+    close(id);
+    let _ = fs::remove_dir_all(&dir);
+}

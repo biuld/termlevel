@@ -55,15 +55,18 @@ export function MountedEditor(props: {
     mounted = null;
   });
 
+  const initialText = untracked(target.text);
   return <View class="min-h-0 flex-1 flex-col"
     onWheel={() => {
       userInteracted = true;
       pendingRestore = null;
     }}>
     <Editor testID={props.testID}
-      class="min-h-0 flex-1" defaultValue={untracked(target.text)} language={splitHostKey(props.id).raw}
+      class="min-h-0 flex-1" defaultValue={initialText} language={splitHostKey(props.id).raw}
       ref={(ref) => {
         mounted = ref;
+        const latest = untracked(target.text);
+        if (latest !== initialText) ref.setValue(latest);
         if (pendingRestore) ref.setScrollOffset(pendingRestore);
         target.editor.set(ref);
       }}

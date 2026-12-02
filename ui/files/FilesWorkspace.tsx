@@ -1,3 +1,4 @@
+import { computed } from "nsh";
 import type { GitTransport } from "../git/git-types";
 import { createHostTransportRegistry, groupHostId } from "../hosts";
 import type { NotifyFn } from "../shared/notify";
@@ -16,10 +17,11 @@ export function FilesWorkspace(props: {
 }) {
   const store = props.workspace;
   const transports = createHostTransportRegistry({ files: props.files, git: props.git });
-  const groupId = () => props.groupId ?? store.workspaceKey();
-  const hostId = () => groupHostId(store.group(groupId()));
-  const resolvedFiles = (): FilesTransport | undefined => transports.filesFor(hostId());
-  const resolvedGit = (): GitTransport | undefined => transports.gitFor(hostId());
+  const groupId = computed(() => props.groupId ?? store.workspaceKey());
+  const hostId = computed(() => groupHostId(store.group(groupId())));
+  const root = computed(() => store.group(groupId())?.cwd ?? "");
+  const resolvedFiles = computed<FilesTransport | undefined>(() => transports.filesFor(hostId()));
+  const resolvedGit = computed<GitTransport | undefined>(() => transports.gitFor(hostId()));
   const state = () => store.files()[groupId()];
   const reveal = () => {
     const request = store.filesRevealState();
@@ -30,7 +32,7 @@ export function FilesWorkspace(props: {
     groupId={groupId()}
     visible={props.visible}
     preview={props.preview}
-    root={store.group(groupId())?.cwd ?? ""}
+    root={root()}
     showHidden={store.settings.showHiddenFiles()}
     treeOpen={state()?.treeOpen !== false}
     autoFocus={store.settings.autoFocusActiveFile()}

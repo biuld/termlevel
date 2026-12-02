@@ -53,17 +53,36 @@ export function startOpenFileWatch(input: {
   paths: () => readonly string[];
   active?: () => boolean;
   onChanged: (paths: string[]) => void;
+  /** Reconcile newly subscribed files, or all open files after reconnect. */
+  onReady?: (paths: string[]) => void;
 }): AsyncWatchHandle {
   const { fileWatchOpen, fileWatchSet, fileWatchNext, fileWatchClose } = input.transport;
   if (!fileWatchOpen || !fileWatchSet || !fileWatchNext || !fileWatchClose) return NOOP_WATCH;
+  let readyRoot: string | null = null;
+  let readyPaths = new Set<string>();
   return startAsyncWatch({
-    open: fileWatchOpen,
+    open: () => {
+      readyRoot = null;
+      readyPaths = new Set();
+      return fileWatchOpen();
+    },
     set: (id) => fileWatchSet(id, input.root(), [...input.paths()]),
     next: fileWatchNext,
     close: fileWatchClose,
     key: () => `${input.root()}\0${[...input.paths()].sort().join("\0")}`,
     active: () => (input.active?.() ?? true) && input.paths().length > 0,
-    rearmOnChange: true,
+    onSet: () => {
+      const root = input.root();
+      const paths = [...input.paths()];
+      const unchanged = root === readyRoot && paths.length === readyPaths.size
+        && paths.every((path) => readyPaths.has(path));
+      const reconcile = unchanged || root !== readyRoot
+        ? paths
+        : paths.filter((path) => !readyPaths.has(path));
+      readyRoot = root;
+      readyPaths = new Set(paths);
+      if (reconcile.length > 0) input.onReady?.(reconcile);
+    },
     onChanged: input.onChanged,
   });
 }

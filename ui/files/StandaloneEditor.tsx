@@ -183,6 +183,7 @@ export function StandaloneEditor(props: {
           .map(splitHostKey)
           .filter((item) => item.hostId === host)
           .map((item) => item.raw),
+        onReady: (rawPaths) => buffers.invalidatePaths(rawPaths.map((p) => qualifyHostKey(host, p))),
         onChanged: (rawPaths) => buffers.invalidatePaths(rawPaths.map((p) => qualifyHostKey(host, p))),
       });
       watches.set(host, handle);

@@ -32,11 +32,13 @@ type DispatchQueue = *mut c_void;
 const CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 const FS_EVENT_STREAM_EVENT_ID_SINCE_NOW: FSEventStreamEventId = 0xFFFF_FFFF_FFFF_FFFF;
 const FS_EVENT_STREAM_CREATE_FLAG_NO_DEFER: FSEventStreamCreateFlags = 0x0000_0002;
+const FS_EVENT_STREAM_CREATE_FLAG_WATCH_ROOT: FSEventStreamCreateFlags = 0x0000_0004;
 const FS_EVENT_STREAM_CREATE_FLAG_FILE_EVENTS: FSEventStreamCreateFlags = 0x0000_0010;
 
 const FLAG_MUST_SCAN_SUBDIRS: u32 = 0x0000_0001;
 const FLAG_USER_DROPPED: u32 = 0x0000_0002;
 const FLAG_KERNEL_DROPPED: u32 = 0x0000_0004;
+const FLAG_EVENT_IDS_WRAPPED: u32 = 0x0000_0008;
 const FLAG_HISTORY_DONE: u32 = 0x0000_0010;
 const FLAG_ROOT_CHANGED: u32 = 0x0000_0020;
 const FLAG_MOUNT: u32 = 0x0000_0040;
@@ -47,11 +49,14 @@ const FLAG_ITEM_INODE_META_MOD: u32 = 0x0000_0400;
 const FLAG_ITEM_RENAMED: u32 = 0x0000_0800;
 const FLAG_ITEM_MODIFIED: u32 = 0x0000_1000;
 const FLAG_ITEM_IS_DIR: u32 = 0x0002_0000;
+const FLAG_ITEM_IS_HARDLINK: u32 = 0x0010_0000;
+const FLAG_ITEM_IS_LAST_HARDLINK: u32 = 0x0020_0000;
 const FLAG_ITEM_CLONED: u32 = 0x0040_0000;
 
 const RESCAN_FLAGS: u32 = FLAG_MUST_SCAN_SUBDIRS
     | FLAG_USER_DROPPED
     | FLAG_KERNEL_DROPPED
+    | FLAG_EVENT_IDS_WRAPPED
     | FLAG_ROOT_CHANGED
     | FLAG_MOUNT
     | FLAG_UNMOUNT;
@@ -188,7 +193,9 @@ impl FsStreamHandle {
             release: Some(release_context),
             copy_description: None,
         };
-        let flags = FS_EVENT_STREAM_CREATE_FLAG_FILE_EVENTS | FS_EVENT_STREAM_CREATE_FLAG_NO_DEFER;
+        let flags = FS_EVENT_STREAM_CREATE_FLAG_FILE_EVENTS
+            | FS_EVENT_STREAM_CREATE_FLAG_NO_DEFER
+            | FS_EVENT_STREAM_CREATE_FLAG_WATCH_ROOT;
         // SAFETY: all pointers are valid; `FSEventStreamCreate` copies `context` and retains `cf_array`.
         let stream = unsafe {
             FSEventStreamCreate(
@@ -271,7 +278,9 @@ extern "C" fn fsevents_callback(
         let cstr = unsafe { CStr::from_ptr(raw_path) };
         let path = PathBuf::from(OsStr::from_bytes(cstr.to_bytes()));
 
-        if (flags & RESCAN_FLAGS) != 0 {
+        // `flags == 0` (`kFSEventStreamEventFlagNone`) signals a coalesced directory-level
+        // change in `path`; treat it as a rescan hint rather than dropping it as noise.
+        if flags == 0 || (flags & RESCAN_FLAGS) != 0 {
             batch.push(WatchEvent {
                 kind: WatchEventKind::Rescan,
                 paths: vec![path],
@@ -285,9 +294,15 @@ extern "C" fn fsevents_callback(
             WatchEventKind::Rename
         } else if (flags & FLAG_ITEM_REMOVED) != 0 {
             WatchEventKind::Remove { is_dir }
-        } else if (flags & FLAG_ITEM_CREATED) != 0 {
+        } else if (flags
+            & (FLAG_ITEM_CREATED
+                | FLAG_ITEM_CLONED
+                | FLAG_ITEM_IS_HARDLINK
+                | FLAG_ITEM_IS_LAST_HARDLINK))
+            != 0
+        {
             WatchEventKind::Create { is_dir }
-        } else if (flags & (FLAG_ITEM_MODIFIED | FLAG_ITEM_CLONED)) != 0 {
+        } else if (flags & FLAG_ITEM_MODIFIED) != 0 {
             WatchEventKind::Modified
         } else if (flags & FLAG_ITEM_INODE_META_MOD) != 0 {
             WatchEventKind::Metadata

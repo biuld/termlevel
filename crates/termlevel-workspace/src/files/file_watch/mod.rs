@@ -21,6 +21,8 @@ use std::time::Duration;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use tokio::sync::Notify;
 
+#[cfg(target_os = "macos")]
+use crate::fs_watch::RootWatcher;
 use crate::fs_watch::{EventQueue, PathWatcher, SlotRegistry, lock};
 
 use resolve::{FileSnapshot, ParentWatchTarget};
@@ -45,6 +47,8 @@ struct State {
     armed_epoch: u64,
     watched_files: HashMap<PathBuf, Vec<String>>,
     watched_parents: HashMap<PathBuf, Vec<ParentWatchTarget>>,
+    #[cfg(target_os = "macos")]
+    tracked_targets: Vec<ParentWatchTarget>,
     snapshots: HashMap<String, FileSnapshot>,
 }
 
@@ -54,6 +58,8 @@ struct Subscription {
     state: Arc<Mutex<State>>,
     queue: Arc<EventQueue>,
     watcher: Mutex<PathWatcher>,
+    #[cfg(target_os = "macos")]
+    root_watcher: Mutex<RootWatcher>,
     #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     rearm_notify: Arc<Notify>,
 }
@@ -74,10 +80,14 @@ pub fn open() -> u32 {
             armed_epoch: 0,
             watched_files: HashMap::new(),
             watched_parents: HashMap::new(),
+            #[cfg(target_os = "macos")]
+            tracked_targets: Vec::new(),
             snapshots: HashMap::new(),
         })),
         queue: Arc::new(EventQueue::new(WINDOW)),
         watcher: Mutex::new(PathWatcher::default()),
+        #[cfg(target_os = "macos")]
+        root_watcher: Mutex::new(RootWatcher::default()),
         #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
         rearm_notify: Arc::clone(&rearm_notify),
     });
@@ -117,6 +127,8 @@ pub fn close(id: u32) {
 
 fn clear_watchers(subscription: &Subscription) {
     lock(&subscription.watcher).clear();
+    #[cfg(target_os = "macos")]
+    lock(&subscription.root_watcher).clear();
 }
 
 pub async fn next(id: u32) -> Vec<String> {
@@ -228,9 +240,11 @@ fn publish(
     subscription: &Subscription,
     watched_files: HashMap<PathBuf, Vec<String>>,
     watched_parents: HashMap<PathBuf, Vec<ParentWatchTarget>>,
+    #[cfg(target_os = "macos")] tracked_targets: Vec<ParentWatchTarget>,
     snapshots: HashMap<String, FileSnapshot>,
 ) {
-    let active: HashSet<String> = watched_files
+    #[allow(unused_mut)]
+    let mut active: HashSet<String> = watched_files
         .values()
         .flatten()
         .cloned()
@@ -241,11 +255,35 @@ fn publish(
                 .map(|target| target.id.clone()),
         )
         .collect();
+    #[cfg(target_os = "macos")]
     {
+        for target in &tracked_targets {
+            active.insert(target.id.clone());
+        }
+    }
+    let changed = {
         let mut state = lock(&subscription.state);
+        // Diff previously-known snapshots before updating so mutations occurring
+        // during a re-arm / vnode-retirement window are never silently absorbed.
+        let mut changed = Vec::new();
+        for (id, next_snapshot) in &snapshots {
+            if let Some(prev_snapshot) = state.snapshots.get(id)
+                && prev_snapshot != next_snapshot
+            {
+                changed.push(id.clone());
+            }
+        }
         state.watched_files = watched_files;
         state.watched_parents = watched_parents;
+        #[cfg(target_os = "macos")]
+        {
+            state.tracked_targets = tracked_targets;
+        }
         state.snapshots = snapshots;
-    }
+        changed
+    };
     subscription.queue.retain_active(active);
+    if !changed.is_empty() {
+        subscription.queue.mark(changed);
+    }
 }

@@ -99,6 +99,7 @@ export function FilesPanel(props: FilesPanelProps) {
       root: () => props.root,
       paths: () => props.openTabs.filter((id) => !isVirtualTab(id)),
       active: isVisible,
+      onReady: (paths) => buffers.invalidatePaths(paths),
       onChanged: (paths) => {
         buffers.invalidatePaths(paths);
         debouncedWatchGit.trigger();
@@ -141,12 +142,11 @@ export function FilesPanel(props: FilesPanelProps) {
     openTabs: () => props.openTabs,
     transport: () => props.transport,
     git: () => props.git,
-    watchActive: () => isVisible() && (props.treeOpen || props.openTabs.length > 0),
+    watchActive: () => isVisible() && (props.treeOpen || props.openTabs.length > 0 || mode() !== "files"),
     gitPaused: () => !isVisible() || (!!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl())),
     liveRepoStatus: () => gitBridge?.liveRepoStatus() ?? null,
     onRefreshExternalGit: debouncedWatchGit.trigger,
-    // When open-file watching is active it owns clean-buffer reloads; avoid double-reading
-    // the same file from both WatchDirs and WatchFiles.
+    // Open-file watch owns clean-buffer reloads when available; avoid double reads.
     onInvalidateDirectories: (directories) => {
       if (!props.transport?.fileWatchOpen) buffers.invalidateDirectories(directories);
     },
