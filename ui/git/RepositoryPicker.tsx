@@ -281,7 +281,7 @@ export function RepositoryPicker(props: {
       placement="bottom" align="start" offset={6} margin={8}
       popupClass={`w-(--width-repository-picker) ${overlaySurfaceClass}`}
       popupStyle={{ boxShadow: [{ x: 0, y: 12, blur: 32, color: token("panel-shadow") }] }}
-      trigger={<Button testID="git-repository-selector" accessibilityLabel="Select Git repository"
+      trigger={<Button testID="git-repository-selector" accessibilityLabel="Select Git repository" hasPopup expanded={open()}
         tooltip={props.selected() ? <RefHint placement="bottom" label={props.selected()!} /> : undefined}
         class="min-w-0 shrink flex-row items-center justify-center gap-1 rounded-(--radius-control) px-2 py-1 hover:bg-control-hover">
         <Type role="label" class="min-w-0" lines={1} overflow="ellipsis-middle">

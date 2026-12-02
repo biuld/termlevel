@@ -119,7 +119,7 @@ export function NotificationRow(props: {
             </Button>
           </If>
           <If when={canExpand()}>
-            <Button testID={`expand-${props.entry.id}`} accessibilityLabel={`${expanded() ? "Collapse" : "Expand"} ${props.entry.title} notification`}
+            <Button testID={`expand-${props.entry.id}`} expanded={expanded()} accessibilityLabel={`${expanded() ? "Collapse" : "Expand"} ${props.entry.title} notification`}
               onPress={() => expanded.set(!expanded())} class="shrink-0 rounded-(--radius-control) px-1.5 py-1 hover:bg-control-hover focus-visible:ring-2 ring-ring">
               <Type role="caption">{expanded() ? "Show less" : "Show more"}</Type>
             </Button>

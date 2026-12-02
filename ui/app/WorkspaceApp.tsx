@@ -370,7 +370,7 @@ export function WorkspaceApp(props: {
 
   function SidebarToggle() {
     return <IconButton circle icon={sidebarOnRight() ? "sidebarRight" : "sidebar"} tooltipPlacement="bottom"
-      label={store.expanded() ? "Collapse sidebar" : "Expand sidebar"} testID="toggle-sidebar" onPress={actions.toggleSidebar} />;
+      expanded={store.expanded()} label={store.expanded() ? "Collapse sidebar" : "Expand sidebar"} testID="toggle-sidebar" onPress={actions.toggleSidebar} />;
   }
 
   return <View class="relative flex-1 bg-chrome font-sans text-foreground"
@@ -395,7 +395,7 @@ export function WorkspaceApp(props: {
           disabled={globalRefresh.refreshing()}
           onPress={triggerGlobalRefresh} />
         <View ref={ref => { notificationAnchor = ref; }} class="relative">
-          <IconButton icon="bell" tooltipPlacement="bottom" label={notifications.unread() ? `Notifications (${notifications.unread()} unread)` : "Notifications"} testID="notifications" selected={notifying()}
+          <IconButton icon="bell" tooltipPlacement="bottom" label={notifications.unread() ? `Notifications (${notifications.unread()} unread)` : "Notifications"} testID="notifications" selected={notifying()} hasPopup expanded={notifying()}
             onPress={() => { notifying.update(value => !value); if (notifying()) notifications.read(); }} />
           <If when={notifications.unread() > 0}>
             <View testID="notifications-unread" class="absolute right-0 top-0 h-2 w-2 rounded-full bg-primary" style={{ pointerEvents: "none" }} />

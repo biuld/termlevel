@@ -179,6 +179,7 @@ export function EditorFindBar(props: {
         ? <IconButton icon={find.showReplace() ? "down" : "chevron"}
           label={find.showReplace() ? "Hide replace" : "Show replace"}
           testID="editor-find-toggle-replace"
+          expanded={find.showReplace()}
           onPress={() => find.showReplace.update((v) => !v)} />
         : null}
       options={<>

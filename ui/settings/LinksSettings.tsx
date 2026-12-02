@@ -37,7 +37,7 @@ export function LinksSettings(props: {
         <Type role="caption">Links to files use this editor; URLs still open in the browser.</Type>
       </View>
       <View class="gap-1">
-        <RadioGroup class="gap-1" accessibilityLabel="Open files with">
+        <RadioGroup axis="vertical" class="gap-1" accessibilityLabel="Open files with">
           <Each of={editors}>{(item) =>
             <Radio testID={`open-link-editor-${item().id}`}
               accessibilityLabel={`${item().label} for file links`}

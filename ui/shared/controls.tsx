@@ -1,4 +1,4 @@
-import { cleanup, signal, Text, token, View, type JSX, type ScrollEvent, type StyleProp, type ViewStyle } from "nsh";
+import { cleanup, signal, Text, token, View, type JSX, type ScrollEvent, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
 import { Button, Dialog, Switch, Toggle, ToggleGroup, Tooltip, type Placement } from "nsh/base";
 import { Icon, type IconName } from "./icons";
 import { Type } from "./type";
@@ -247,6 +247,8 @@ export function IconButton(props: {
   color?: string;
   selected?: boolean;
   disabled?: boolean;
+  expanded?: boolean;
+  hasPopup?: boolean;
   /** Circle, so a hover fill matches a round control. */
   circle?: boolean;
   /** Override tooltip side (for example `"bottom"` on top window/header bars). */
@@ -256,6 +258,8 @@ export function IconButton(props: {
     testID={props.testID}
     accessibilityLabel={props.label}
     selected={props.selected}
+    expanded={props.expanded}
+    hasPopup={props.hasPopup}
     onPress={props.onPress}
     disabled={props.disabled}
     tooltip={<Hint placement={props.tooltipPlacement}>{props.label}</Hint>}
@@ -294,13 +298,17 @@ export function SwitchRow(props: {
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  const detailRef = signal<ViewRef | null>(null);
   return <View class="flex-row items-center gap-2" classList={{ "opacity-50": props.disabled }}>
     <View class="min-w-0 flex-1 gap-0.5">
       <Type role="body">{props.label}</Type>
-      <Type role="caption">{props.detail}</Type>
+      <View ref={(node) => detailRef.set(node)}>
+        <Type role="caption">{props.detail}</Type>
+      </View>
       {props.extra}
     </View>
     <Switch testID={props.testID} accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityDescribedBy={detailRef()}
       checked={props.checked} disabled={props.disabled} onChange={({ checked }) => props.onChange(checked)}
       class="shrink-0" trackClass="h-5 w-8 rounded-full bg-muted p-0.5 checked:bg-primary transition-colors"
       thumbClass="h-4 w-4 rounded-full bg-background checked:translate-x-3 transition-transform" />
@@ -313,7 +321,7 @@ export function SegmentedControl<T extends string>(props: {
   value: T;
   onChange: (value: T) => void;
 }) {
-  return <ToggleGroup class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
+  return <ToggleGroup axis="horizontal" class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
     <Each of={props.options}>{(option) =>
       <Toggle testID={option().testID} accessibilityLabel={option().accessibilityLabel}
         pressed={props.value === option().value}

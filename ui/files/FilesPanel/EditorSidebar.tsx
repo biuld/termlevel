@@ -140,7 +140,7 @@ export function EditorSidebar(props: {
         <IconButton icon="history" label="Open History" testID="history-open-tab" tooltipPlacement="bottom"
           onPress={props.onOpenHistoryTab!} />
       </If>
-      <IconButton icon="sidebar" label="Hide sidebar" testID="files-toggle-tree" tooltipPlacement="bottom" onPress={props.onHide} />
+      <IconButton icon="sidebar" label="Hide sidebar" testID="files-toggle-tree" expanded={true} tooltipPlacement="bottom" onPress={props.onHide} />
     </View>
 
     <If when={props.mode === "files"}>

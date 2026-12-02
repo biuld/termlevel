@@ -15,9 +15,13 @@ test("editor settings are saved and restored through the Editor page", async () 
   });
   let savedSettings: string;
   try {
+    await app.waitFor("id:settings");
     await app.press("id:settings");
     await app.press("id:settings-editor");
     await app.waitFor("id:setting-show-hidden-files");
+    expect(app.accessibility("id:setting-show-hidden-files")?.description).toBe(
+      "Display dotfiles and hidden folders in the Files tree.",
+    );
     await app.press("id:setting-show-hidden-files");
     await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).showHiddenFiles === true);
     await app.press("id:setting-auto-focus-active-file");
@@ -42,6 +46,7 @@ test("editor settings are saved and restored through the Editor page", async () 
     storage: { workspace: JSON.stringify({ version: 1 }), settings: savedSettings },
   });
   try {
+    await restored.waitFor("id:settings");
     await restored.press("id:settings");
     await restored.press("id:settings-editor");
     await restored.waitFor("id:setting-show-hidden-files");

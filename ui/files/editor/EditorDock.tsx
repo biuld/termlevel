@@ -267,7 +267,7 @@ export function EditorDock(props: EditorDockProps) {
     if (virtual) {
       return <View class="ml-auto shrink-0 flex-row items-center gap-1 px-2">
         {props.customTab?.renderToolbar?.(id)}
-        <IconButton icon="more" label="Tab actions"
+        <IconButton icon="more" label="Tab actions" hasPopup
           testID={isActive() ? "editor-tab-actions" : `editor-tab-actions-${slug}`}
           onPress={() => openTabMenu(id)} />
         <If when={isTopRight() && !!props.trailingActions}>
@@ -310,7 +310,7 @@ export function EditorDock(props: EditorDockProps) {
             }
           }} />
       </If>
-      <IconButton icon="more" label="Tab actions"
+      <IconButton icon="more" label="Tab actions" hasPopup
         testID={isActive() ? "editor-tab-actions" : `editor-tab-actions-${slug}`}
         tooltipPlacement="bottom" onPress={() => openTabMenu(id)} />
       <If when={isTopRight() && !!props.trailingActions}>

@@ -443,7 +443,7 @@ export function FilesPanel(props: FilesPanelProps) {
               : (props.transport ? "Select a file to edit it." : "Files are unavailable in preview.")}
           customTab={gitBridge?.customTab}
           leadingButton={() => !props.treeOpen
-            ? <IconButton icon="sidebar" label="Show sidebar" testID="files-toggle-tree" tooltipPlacement="bottom" onPress={() => props.onTreeOpen(true)} />
+            ? <IconButton icon="sidebar" label="Show sidebar" testID="files-toggle-tree" expanded={false} tooltipPlacement="bottom" onPress={() => props.onTreeOpen(true)} />
             : null}
           onSelectTab={tabOrder.selectTab}
           onOpenTab={(path) => { tabOrder.clearActiveVirtual(); props.onOpenTab(path); }}

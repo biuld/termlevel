@@ -143,7 +143,7 @@ export function SettingsDialog(props: {
               <View class="gap-1">
                 <Type role="body">Working indicator</Type>
                 <Type role="caption">Shown whenever a program reports working, including while a progress line is visible. The preview uses the default color; in the sidebar it follows the tab's group color. Reduce Motion shows a still version.</Type>
-                <RadioGroup class="gap-0.5" accessibilityLabel="Working indicator">
+                <RadioGroup axis="vertical" class="gap-0.5" accessibilityLabel="Working indicator">
                   <Each of={workingIndicators}>{(item) =>
                     <Radio testID={`working-indicator-${item().id}`}
                       accessibilityLabel={`${item().label} working indicator`}
@@ -303,7 +303,7 @@ function FontChoices(props: {
   testID: string;
   onSelect: (id: string) => void;
 }) {
-  return <RadioGroup class="gap-0.5" accessibilityLabel={props.testID === "ui-font" ? "Interface font" : "Terminal font"}>
+  return <RadioGroup axis="vertical" class="gap-0.5" accessibilityLabel={props.testID === "ui-font" ? "Interface font" : "Terminal font"}>
     <Each of={props.fonts}>{(font) =>
       <Radio
         testID={`${props.testID}-${font().id}`}

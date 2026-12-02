@@ -438,11 +438,16 @@ test("dragging onto a terminal joins its group, or starts one when it has none",
 test("preview notifications stay empty and the global entry survives sidebar collapse", async () => {
   const app = await open("./fixtures/PreviewApp.tsx", options);
   try {
+    expect(app.accessibility("id:toggle-sidebar")?.expanded).toBe(true);
+    expect(app.accessibility("id:notifications")?.expanded).toBe(false);
     await app.press("id:toggle-sidebar");
+    expect(app.accessibility("id:toggle-sidebar")?.expanded).toBe(false);
     await app.press("id:notifications");
     await app.waitFor("id:notifications-empty");
+    expect(app.accessibility("id:notifications")?.expanded).toBe(true);
     await app.keyboard.press("escape");
     expect(app.shows("id:notification-panel")).toBe(false);
     expect(app.shows("id:notifications")).toBe(true);
+    expect(app.accessibility("id:notifications")?.expanded).toBe(false);
   } finally { app.dispose(); }
 });
