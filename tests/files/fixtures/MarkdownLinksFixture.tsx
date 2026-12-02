@@ -4,8 +4,12 @@ import type { FileStat, FileText, FilesTransport } from "../../../ui/files/types
 import { Type } from "../../../ui/shared/type";
 import { createWorkspace } from "../../../ui/workspace/state";
 
+const badgeSvg = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="20"><rect width="60" height="20" fill="#2563eb"/></svg>');
+
 const indexMarkdown = [
   "# Home",
+  "",
+  `Status: [![Build badge](${badgeSvg})](https://example.com/badge "Build status") and inline ![Inline icon](${badgeSvg})`,
   "",
   "- [Jump to bottom](#bottom-section)",
   "- [External docs](https://example.com/guide)",

@@ -1,6 +1,6 @@
 import { cleanup, Clipboard, computed, effect, Image, Scroll, signal, Text, token, untracked, View, type ViewRef } from "nsh";
-import { Button } from "nsh/base";
-import { IconButton } from "../shared/controls";
+import { Button, type TextViewImage, type TextViewImageContext, type TextViewMenuItem } from "nsh/base";
+import { Hint, IconButton } from "../shared/controls";
 import { monoFont } from "../shared/fonts";
 import { pathBasename } from "../shared/format";
 import { Icon } from "../shared/icons";
@@ -45,6 +45,64 @@ export function MarkdownFindMatch(props: {
 
 export const FIGURE_MAX_HEIGHT = 560;
 export const MERMAID_MAX_HEIGHT = 480;
+
+/** Context menu items for rendered Markdown and HTML `TextView` previews. */
+export function previewTextContextMenu(hasFind: boolean): TextViewMenuItem[] {
+  const items: TextViewMenuItem[] = [
+    { id: "openLink", label: "Open Link" },
+    { id: "copyLink", label: "Copy Link" },
+    { id: "copy", label: "Copy" },
+  ];
+  if (hasFind) items.push({ id: "findInPreview", label: "Find in Preview…" });
+  return items;
+}
+
+/**
+ * Link-aware inline image renderer for `TextView.renderImage`:
+ * linked images (`[![alt](src)](url)`) show a pointer cursor and their link
+ * destination tooltip while delegating press to `TextView.onLinkPress`;
+ * unlinked inline images show a zoom-in cursor and delegate to `onImagePress`.
+ */
+export function MarkdownInlineImage(props: {
+  image: TextViewImage;
+  context: TextViewImageContext;
+}) {
+  const link = props.context.link;
+  const failed = signal(false);
+  const natural = signal<{ width: number; height: number } | null>(null);
+  const explicitW = typeof props.image.width === "number" && props.image.width > 0 ? props.image.width : undefined;
+  const explicitH = typeof props.image.height === "number" && props.image.height > 0 ? props.image.height : undefined;
+  const displaySize = computed(() => {
+    const nat = natural();
+    if (explicitW && explicitH) return { width: explicitW, height: explicitH };
+    if (explicitW && nat && nat.width > 0) return { width: explicitW, height: Math.max(1, Math.round(explicitW * (nat.height / nat.width))) };
+    if (explicitH && nat && nat.height > 0) return { width: Math.max(1, Math.round(explicitH * (nat.width / nat.height))), height: explicitH };
+    if (nat && nat.width > 0 && nat.height > 0) {
+      const h = Math.min(nat.height, 24);
+      return { width: Math.max(1, Math.round(nat.width * (h / nat.height))), height: h };
+    }
+    return { width: explicitW ?? 80, height: explicitH ?? 20 };
+  });
+  const hintText = link
+    ? (link.title ? `${link.title} (${link.url})` : link.url)
+    : (props.image.title || props.image.alt || "Click to zoom");
+
+  return <View testID={link ? "preview-linked-image" : "preview-inline-image"}
+    class={link ? "cursor-pointer" : "cursor-zoom-in"}
+    tooltip={<Hint>{hintText}</Hint>}>
+    <If when={!failed() && !!props.image.src} else={
+      <Type role="caption" tone="muted-foreground">{props.image.alt || props.image.src}</Type>
+    }>
+      <Image src={props.image.src}
+        accessibilityLabel={props.image.alt || link?.title || "Image"}
+        style={{ width: displaySize().width, height: displaySize().height, objectFit: "contain" }}
+        onLoad={({ size }) => {
+          if (size && size.width > 0 && size.height > 0) natural.set({ width: size.width, height: size.height });
+        }}
+        onError={() => failed.set(true)} />
+    </If>
+  </View>;
+}
 
 export type MermaidBlockState =
   | { status: "loading" }

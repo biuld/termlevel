@@ -5,7 +5,7 @@ import { Action, createScrollTooltipHandler, dismissTooltipsOnScroll } from "../
 import { Type } from "../shared/type";
 import type { EditorFindState, PreviewFindTarget } from "./editor/EditorFindBar";
 import { ImageLightbox, ZoomableImageView, type LightboxImage } from "./ImageViewer";
-import { MarkdownAnchor, MarkdownFigure, MarkdownFindMatch, MermaidCard, type MermaidBlockState } from "./MarkdownMedia";
+import { MarkdownAnchor, MarkdownFigure, MarkdownFindMatch, MarkdownInlineImage, MermaidCard, previewTextContextMenu, type MermaidBlockState } from "./MarkdownMedia";
 import { createPreviewFindController, isSearchablePreviewKind } from "./preview-find";
 import { collectLightboxGallery } from "./preview-gallery";
 import {
@@ -15,6 +15,7 @@ import {
   resolveDocumentImagePath,
   rewriteDocumentImages,
 } from "./preview-images";
+import { previewKind, type PreviewKind } from "./preview-kind";
 import { createPreviewAnchorRegistry, dispatchMarkdownLink } from "./preview-link-nav";
 import { injectDocumentAnchors, parsePreviewDocument, type MarkdownFileOpenRequest } from "./preview-links";
 import {
@@ -26,19 +27,7 @@ import {
 } from "./preview-mermaid";
 import { createPreviewScrollState } from "./preview-scroll";
 
-export type PreviewKind = "image" | "video" | "audio" | "markdown" | "html" | "mermaid" | "text";
-
-export function previewKind(path: string): PreviewKind {
-  const name = path.toLowerCase();
-  const extension = name.slice(name.lastIndexOf(".") + 1);
-  if (["png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "heif", "bmp", "tif", "tiff", "ico", "svg"].includes(extension)) return "image";
-  if (["mp4", "m4v", "mov", "webm", "mkv", "avi"].includes(extension)) return "video";
-  if (["mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "aif", "aiff", "caf"].includes(extension)) return "audio";
-  if (["md", "markdown", "mdown", "mkd", "mkdn"].includes(extension)) return "markdown";
-  if (["html", "htm"].includes(extension)) return "html";
-  if (["mmd", "mermaid"].includes(extension)) return "mermaid";
-  return "text";
-}
+export { previewKind, type PreviewKind };
 
 export function FilePreview(props: {
   kind: PreviewKind;
@@ -467,8 +456,13 @@ export function FilePreview(props: {
         <TextView testID="file-text-preview" class="w-full max-w-(--width-markdown-preview) px-6 py-6" selectable={true}
           ref={(ref) => textScroll.attachContentRef(ref.node)}
           document={document()}
+          contextMenu={previewTextContextMenu(!!props.find)}
           renderCustom={renderCustomBlock}
+          renderImage={(image, context) => <MarkdownInlineImage image={image} context={context} />}
           onLayout={({ bounds }) => textScroll.onContentLayout(bounds.size.height)}
+          onContextMenuSelect={({ id }) => {
+            if (id === "findInPreview") props.find?.openWith();
+          }}
           onLinkPress={({ url }) => {
             void dispatchMarkdownLink({
               rawUrl: url,

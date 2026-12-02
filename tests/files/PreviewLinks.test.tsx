@@ -362,10 +362,35 @@ test("Markdown preview handles in-document anchors, cross-file links, line jumps
     await app.waitUntil(() => openedExternal.length === 1);
     expect(openedExternal[0]).toEqual({ url: "https://example.com/guide", schemes: "https, mailto" });
 
+    // 2b. Linked inline badge image opens its link instead of Lightbox; unlinked inline image opens Lightbox.
+    await app.waitFor("id:preview-linked-image");
+    await app.press("id:preview-linked-image");
+    await app.waitUntil(() => openedExternal.length === 2);
+    expect(openedExternal[1]).toEqual({ url: "https://example.com/badge", schemes: "https, mailto" });
+    expect(app.shows("id:image-lightbox")).toBe(false);
+
+    await app.waitFor("id:preview-inline-image");
+    await app.press("id:preview-inline-image");
+    await app.waitFor("id:image-lightbox");
+    await app.press("id:lightbox-close");
+    await app.waitUntil(() => !app.shows("id:image-lightbox"));
+
+    // 2c. TextView context menu exposes Open Link, Copy Link, Copy, and Find in Preview.
+    await app.rightClick("text:External docs >> nth=1");
+    const linkMenuLabels = app.menu()?.map((item) => item.label) ?? [];
+    expect(linkMenuLabels).toContain("Open Link");
+    expect(linkMenuLabels).toContain("Copy Link");
+    expect(linkMenuLabels).toContain("Copy");
+    expect(linkMenuLabels).toContain("Find in Preview…");
+    await app.chooseMenuItem("Find in Preview…");
+    await app.waitFor("id:editor-find-bar");
+    await app.press("id:editor-find-close");
+    await app.waitUntil(() => !app.shows("id:editor-find-bar"));
+
     // Disallowed scheme is blocked by the shared allowed-schemes list and notifies.
     await app.press("text:Disallowed HTTP");
     await app.waitUntil(() => app.texts().some((line) => line.includes("Could not open link")));
-    expect(openedExternal.length).toBe(1);
+    expect(openedExternal.length).toBe(2);
 
     // 3. Relative link escaping group root is blocked without opening a tab.
     await app.press("text:Escaping link");
