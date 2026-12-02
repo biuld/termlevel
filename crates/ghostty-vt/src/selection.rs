@@ -117,7 +117,7 @@ impl Terminal {
     pub fn select_word(&mut self, column: u16, row: usize) -> Result<()> {
         let mut reference = sys::GhosttyGridRef::default();
         let mut selection = sys::GhosttySelection::default();
-        unsafe {
+        let code = unsafe {
             // SAFETY: sized options, borrowed ref and output types match the C API.
             check(sys::ghostty_terminal_grid_ref(
                 self.handle.0,
@@ -130,11 +130,13 @@ impl Terminal {
                 boundary_codepoints: WORD_BOUNDARY_CODEPOINTS.as_ptr(),
                 boundary_codepoints_len: WORD_BOUNDARY_CODEPOINTS.len(),
             };
-            check(sys::ghostty_terminal_select_word(
-                self.handle.0,
-                &options,
-                &mut selection,
-            ))?;
+            sys::ghostty_terminal_select_word(self.handle.0, &options, &mut selection)
+        };
+        if code == sys::GHOSTTY_NO_VALUE {
+            return self.clear_selection();
+        }
+        check(code)?;
+        unsafe {
             check(sys::ghostty_terminal_set(
                 self.handle.0,
                 sys::GHOSTTY_TERMINAL_OPT_SELECTION,
@@ -163,12 +165,13 @@ impl Terminal {
     }
     pub fn select_all(&mut self) -> Result<()> {
         let mut selection = sys::GhosttySelection::default();
+        // SAFETY: live owned terminal and correctly typed selection storage.
+        let code = unsafe { sys::ghostty_terminal_select_all(self.handle.0, &mut selection) };
+        if code == sys::GHOSTTY_NO_VALUE {
+            return self.clear_selection();
+        }
+        check(code)?;
         unsafe {
-            // SAFETY: live owned terminal and correctly typed selection storage.
-            check(sys::ghostty_terminal_select_all(
-                self.handle.0,
-                &mut selection,
-            ))?;
             check(sys::ghostty_terminal_set(
                 self.handle.0,
                 sys::GHOSTTY_TERMINAL_OPT_SELECTION,
@@ -232,5 +235,29 @@ impl Terminal {
         Ok(Some(
             String::from_utf8(bytes).map_err(|_| Error(sys::GHOSTTY_INVALID_VALUE))?,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_word_on_empty_cell_clears_selection_without_error() -> Result<()> {
+        let mut t = Terminal::new(20, 4)?;
+        t.write(b"hello world")?;
+        t.select_word(0, 0)?;
+        assert_eq!(t.selection_text()?.as_deref(), Some("hello"));
+        // Row 2 is empty; libghostty-vt returns GHOSTTY_NO_VALUE (-4).
+        t.select_word(0, 2)?;
+        assert_eq!(t.selection_text()?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn select_all_on_empty_screen_returns_ok() -> Result<()> {
+        let mut t = Terminal::new(20, 4)?;
+        t.select_all()?;
+        Ok(())
     }
 }

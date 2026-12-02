@@ -275,14 +275,11 @@ impl GhosttyEmulator {
         let s = self.state.get_mut();
         let start = (start.0, start.1 + s.range.start);
         let end = (end.0, end.1 + s.range.start);
-        let result = if word {
+        let _ = if word {
             s.terminal.select_word(start.0, start.1)
         } else {
             s.terminal.select(start, end, rectangle)
         };
-        if let Err(e) = result {
-            s.errors.push(e.to_string());
-        }
         s.frame = None;
     }
 
@@ -352,5 +349,32 @@ impl GhosttyEmulator {
             .terminal
             .encode_focus(focused)
             .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bridge::ClipboardRouter;
+
+    #[test]
+    fn word_and_out_of_bounds_selection_never_emit_backend_errors() {
+        let mut emu = GhosttyEmulator::try_new(
+            TerminalSize::new(20, 4),
+            10,
+            Arc::new(ClipboardRouter::default()),
+        )
+        .expect("create emulator");
+        emu.feed(b"hello world");
+        // Double-clicking an empty row triggers GHOSTTY_NO_VALUE (-4) in libghostty-vt.
+        emu.select((0, 2), (0, 2), false, true);
+        // Stale out-of-bounds click (e.g. during resize) must also not fail the session.
+        emu.select((99, 99), (99, 99), false, false);
+        assert!(
+            !emu.backend_events()
+                .iter()
+                .any(|event| matches!(event, BackendEvent::Error(_))),
+            "interactive selection must not fail the terminal session"
+        );
     }
 }
