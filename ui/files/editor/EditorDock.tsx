@@ -12,7 +12,7 @@ import { isSearchablePreviewKind } from "../preview-find";
 import type { PendingAnchorTracker } from "../preview-link-nav";
 import type { MarkdownFileOpenRequest } from "../preview-links";
 import type { BufferEntry, BufferStore } from "./buffer-store";
-import { closeGroup, groupsOf, orderPinnedPanels, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topRightGroup } from "./dock-layout";
+import { closeGroup, groupsOf, orderPinnedPanels, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topLeftGroup, topRightGroup } from "./dock-layout";
 import { openEditorTabMenu } from "./dock-menu";
 import { ReloadDirtyDialog } from "./EditorConflictBanner";
 import type { EditorFindState } from "./EditorFindBar";
@@ -122,6 +122,7 @@ export function EditorDock(props: EditorDockProps) {
 
   const fileLabels = computed(() => tabDisplayNames(props.openTabs().filter((id) => !isVirtualTab(id)), props.hostLabel));
   const multiGroup = computed(() => groupsOf(layout().center).filter((g) => g.panels.length > 0).length > 1);
+  const topLeft = computed(() => topLeftGroup(layout().center));
   const topRight = computed(() => topRightGroup(layout().center));
   const dockVisible = () => props.visible ? props.visible() : true;
   const displayedPanels = computed(() =>
@@ -146,7 +147,7 @@ export function EditorDock(props: EditorDockProps) {
         if (kept.length !== localPinned().length) localPinned.set(kept);
       }
       const next = syncLayout(base, keys, active, near, pinned);
-      near = active;
+      if (active == null || panelsOf(next).includes(active)) near = active;
       if (!sameLayout(next, layout())) commitLayout(next);
     });
   });
@@ -349,6 +350,21 @@ export function EditorDock(props: EditorDockProps) {
 
   const leading = () => props.leadingButton?.() ?? null;
 
+  function renderTabBarPrefix(tab: DockTab) {
+    const id = tab.panel;
+    const isTopLeft = () => !!topLeft()?.panels.includes(id);
+    return <View class="shrink-0 flex-row items-center">
+      {() => {
+        if (!isTopLeft()) return null;
+        const button = leading();
+        if (!button) return null;
+        return <View testID="editor-tab-bar-prefix" class="h-[35px] w-9 shrink-0 items-center justify-center border-r border-border bg-editor-tab-bar">
+          {button}
+        </View>;
+      }}
+    </View>;
+  }
+
   return <View class="relative min-h-0 min-w-0 flex-1 flex-col">
     <If when={props.openTabs().length === 0}>
       <View class="h-(--height-toolbar) shrink-0 flex-row items-center border-b border-border bg-editor-tab-bar px-2">
@@ -382,6 +398,7 @@ export function EditorDock(props: EditorDockProps) {
         panels={props.openTabs().map((id) => ({ id, closable: false, zoomable: false }))}
         renderPanel={renderPanel}
         renderTab={renderTab}
+        renderTabBarPrefix={renderTabBarPrefix}
         renderToolbar={renderToolbar}
         renderDragPreview={(tab) => {
           const virtual = isVirtualTab(tab.panel);
@@ -402,17 +419,11 @@ export function EditorDock(props: EditorDockProps) {
         }}
         groupClass="bg-terminal-background"
         tabBarClass="flex-row h-(--height-toolbar) items-center justify-between bg-editor-tab-bar border-b border-border"
-        tabBarStyle={{ paddingLeft: leading() ? 36 : 0 }}
         tabClass="h-[35px] cursor-pointer border-r border-border/60 selected:bg-editor-tab-active hover:bg-tab-hover"
         contentClass="bg-terminal-background"
         dropIndicatorClass="bg-primary/15 border border-ring"
         handleClass={splitHandleClass}
         handleAccessibilityLabel="Resize editor panes" />
-      <If when={!!leading()}>
-        <View class="absolute left-0 top-0 h-(--height-toolbar) w-9 items-center justify-center border-b border-r border-border bg-editor-tab-bar">
-          {leading()}
-        </View>
-      </If>
     </If>
     <ReloadDirtyDialog
       path={pendingReloadPath()}

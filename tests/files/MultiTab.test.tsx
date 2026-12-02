@@ -24,12 +24,18 @@ test("multi-tab Files keeps edits across tabs, guards individual and multi-dirty
     await app.type("id:files-editor", "B ");
     await app.waitFor("id:editor-tab-dirty-notes-txt");
 
-    // Toggle file tree off and back on.
+    // Toggle file tree off and back on: collapsed toggle renders in the top-left tab bar prefix.
     expect(app.shows("id:files-tree-pane")).toBe(true);
+    expect(app.shows("id:editor-tab-bar-prefix")).toBe(false);
     await app.press("id:files-toggle-tree");
     await app.waitUntil(() => !app.shows("id:files-tree-pane"));
+    await app.waitFor("id:editor-tab-bar-prefix");
+    const prefix = app.layout("id:editor-tab-bar-prefix")!;
+    const firstTab = app.layout("id:editor-tab-readme-md")!;
+    expect(prefix.x + prefix.width).toBeLessThanOrEqual(firstTab.x + 1);
     await app.press("id:files-toggle-tree");
     await app.waitFor("id:files-tree-pane");
+    expect(app.shows("id:editor-tab-bar-prefix")).toBe(false);
 
     // Floating find bar opens in the top-right corner of the active editor pane and supports Replace.
     await app.press("id:files-find");
@@ -101,11 +107,21 @@ test("editor tab menu supports Close tabs to the left, Close tabs to the right, 
     await app.waitUntil(() => !app.shows("id:editor-tab-drawing-svg") && !app.shows("id:editor-tab-diagram-mmd"));
     expect(app.shows("id:editor-tab-page-html")).toBe(true);
 
-    // Split notes.txt to the right, open readme.md beside it; Close all tabs in the right pane preserves left pane.
+    // Split notes.txt to the right while the sidebar is collapsed: the expand prefix stays on the top-left pane only.
     await app.press("id:file-notes-txt");
     await app.waitFor("id:editor-tab-notes-txt");
+    await app.press("id:files-toggle-tree");
+    await app.waitFor("id:editor-tab-bar-prefix");
     await app.rightClick("id:editor-tab-notes-txt");
     await app.chooseMenuItem("Split right");
+    await app.waitFor("id:editor-tab-bar-prefix");
+    const prefixInSplit = app.layout("id:editor-tab-bar-prefix")!;
+    const leftTab = app.layout("id:editor-tab-page-html")!;
+    const rightTab = app.layout("id:editor-tab-notes-txt")!;
+    expect(prefixInSplit.x + prefixInSplit.width).toBeLessThanOrEqual(leftTab.x + 1);
+    expect(rightTab.x).toBeGreaterThan(leftTab.x + leftTab.width);
+    await app.press("id:files-toggle-tree");
+    await app.waitFor("id:files-tree-pane");
     await app.press("id:file-readme-md");
     await app.waitFor("id:editor-tab-readme-md");
 

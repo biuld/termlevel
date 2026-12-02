@@ -16,6 +16,7 @@ import {
   splitPane,
   syncLayout,
   tabDisplayNames,
+  topLeftGroup,
   topRightGroup,
 } from "../../ui/files/editor/dock-layout";
 
@@ -31,6 +32,7 @@ test("syncLayout adds, activates, and prunes tabs while collapsing empty splits"
   const split = splitPane(two, "b.ts", "horizontal")!;
   expect(split).not.toBeNull();
   expect(groupsOf(split.center)).toHaveLength(2);
+  expect(topLeftGroup(split.center)?.panels).toEqual(["a.ts"]);
   expect(topRightGroup(split.center)?.panels).toEqual(["b.ts"]);
 
   // Pruning the sole panel in the right split collapses back to a single tabs node.

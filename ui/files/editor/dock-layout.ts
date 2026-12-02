@@ -204,6 +204,16 @@ export function closeGroup(layout: DockAreaLayout, panel: string, pinned?: Reado
   return pinned && pinned.size > 0 ? orderPinnedPanels(result, pinned) : result;
 }
 
+/** The group at the top-left corner of the layout (for shared left-side actions). */
+export function topLeftGroup(node: DockNode): DockTabsNode | undefined {
+  if (node.type === "tabs") return node.panels.length > 0 ? node : undefined;
+  for (const child of node.children) {
+    const found = topLeftGroup(child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /** The group at the top-right corner of the layout (for shared right-side actions). */
 export function topRightGroup(node: DockNode): DockTabsNode | undefined {
   if (node.type === "tabs") return node.panels.length > 0 ? node : undefined;
