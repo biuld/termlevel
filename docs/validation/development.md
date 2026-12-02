@@ -120,3 +120,27 @@ Uncommitted changes on `c0cc279` (macOS arm64, NSH 0.8.0). `Cargo.toml`, `script
 ### Not covered
 
 Foreground native automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual GUI acceptance were not run for this upgrade.
+
+## 2026-12-02 · NSH 0.8.0 feature adoption
+
+Based on `5f54b22` (`e4f0a6f..5f54b22` on `master`, macOS arm64, `nsh 0.8.0 (9a8afff)`). The working tree also contained unrelated uncommitted edits in `crates/ghostty-vt/src/selection.rs` and `crates/termlevel-core/src/terminal/emulator.rs` plus an unrelated untracked `mock-md-links.md`; none of those files were modified or staged by these commits.
+
+Adopted NSH 0.8.0 capabilities across six commits:
+
+- `e4f0a6f`: `Editor.onScroll` scroll tracking and `Editor.scrollbarInset` find-bar clearance in `ui/files/editor/MountedEditor.tsx`.
+- `4c096c8`: `DockArea.renderTabBarPrefix` top-left sidebar toggle in `ui/files/editor/EditorDock.tsx` (with `topLeftGroup` in `ui/files/editor/dock-layout.ts` and active split-pane preservation across tab opens).
+- `92084ee`: persistent `diffIgnoreWhitespace` setting + diff toolbar toggle and `DiffView.onScroll` scroll restoration (`ui/files/workspace/diff-scroll.ts`, `ChangeDiffPane.tsx`, `CommitDetailPane.tsx`, `workspace-git.tsx`).
+- `f8f1caa`: `TextView.contextMenu` / `onContextMenuSelect` preview context menu and `TextView.renderImage(image, context)` link-aware inline image rendering (`ui/files/FilePreview.tsx`, `ui/files/MarkdownMedia.tsx`, `ui/files/preview-kind.ts`).
+- `0a5a54d`: `destructive: true` on destructive menu items in native context, macOS application, and tray menus (`ui/app/system-integration.ts`, `ui/app/menus-and-keys.ts`, `ui/workspace/sidebar-tab-menu.ts`, `ui/workspace/TilingCanvas.tsx`, `ui/workspace/Sidebar/HostsFooter.tsx`).
+- `5f54b22`: accessibility metadata via `Button.expanded` / `hasPopup`, `Switch.accessibilityDescribedBy`, and `ToggleGroup` / `RadioGroup` `axis` across `ui/shared/controls.tsx`, workspace toggles, settings, and editor controls.
+
+### Commands and tests
+
+- `./scripts/nsh check` and `./scripts/nsh build` exited 0 (`App.tsx`: `1.3 MB js, 4.3 MB bytecode, 1291 assets`; pre-existing Grok SVG `<foreignObject>` warning remains).
+- `cargo fmt --all -- --check` and `GHOSTTY_VT_ARCHIVE=<cached 1.0.2 archive> cargo clippy --workspace --all-targets -- -D warnings` exited 0 (pre-existing manifest warning `unused dependency regex` in `crates/termlevel-workspace/Cargo.toml` remains).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/nsh-0.8.0-features-headless.xml` passed **585/585** in 1 minute 23 seconds (covering new suites `tests/files/EditorScroll.test.tsx`, `tests/files/DiffView.test.tsx`, and expanded assertions in `tests/files/DockLayout.test.ts`, `tests/files/MultiTab.test.tsx`, `tests/files/PreviewLinks.test.tsx`, `tests/workspace/App.test.tsx`, `tests/workspace/EditorSettings.test.tsx`, and `tests/workspace/Snapshot.test.tsx`); log `artifacts/nsh-0.8.0-features-headless.log`, JUnit `artifacts/nsh-0.8.0-features-headless.xml`.
+- Verified every modified `.ts` / `.tsx` source file across `c133325..5f54b22` stays within the 500-line limit (`ui/files/FilesPanel/panel.tsx` 499 lines, `ui/app/WorkspaceApp.tsx` 498 lines, `tests/files/DockLayout.test.ts` 495 lines, `ui/files/FilePreview.tsx` 491 lines) and all relative links in updated docs resolve with English-only prose.
+
+### Not covered
+
+Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), VoiceOver inspection of `expanded` / `hasPopup` / `accessibilityDescribedBy` and group `axis`, native macOS destructive menu rendering, and manual GUI acceptance of `Editor.scrollbarInset`, `DiffView` scroll feel, and `TextView` inline-image cursors/context menus were not run.
