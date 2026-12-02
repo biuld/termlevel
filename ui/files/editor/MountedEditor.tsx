@@ -1,4 +1,4 @@
-import { cleanup, effect, token, untracked, View } from "nsh";
+import { cleanup, token, untracked, View } from "nsh";
 import { Editor, type EditorRef } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { splitHostKey } from "../../hosts";
@@ -14,8 +14,9 @@ export interface EditorDisplayPrefs {
 }
 
 /**
- * Wraps the native `Editor` so its `EditorRef` clears immediately on unmount
- * and its scroll offset is captured and restored across view/mode switches.
+ * Wraps the native `Editor` so its `EditorRef` clears immediately on unmount,
+ * its scroll offset is tracked via native `onScroll` and restored across
+ * remounts, and its vertical scrollbar clears the floating Find bar when open.
  */
 export function MountedEditor(props: {
   id: string;
@@ -32,66 +33,75 @@ export function MountedEditor(props: {
   const target = props.entry;
   let mounted: EditorRef | null = null;
   let alive = true;
-  let captureTimer: ReturnType<typeof setTimeout> | null = null;
+  const initialScroll = untracked(() => props.getScroll?.());
+  let pendingRestore: EditorScrollOffset | null = initialScroll && (initialScroll.x > 0 || initialScroll.y > 0)
+    ? { x: Math.max(0, initialScroll.x), y: Math.max(0, initialScroll.y) }
+    : null;
+  let reappliedAfterLayout = false;
+  let userInteracted = false;
+  let lastSaved: EditorScrollOffset | null = pendingRestore ? { ...pendingRestore } : null;
 
-  function captureScroll() {
-    const ref = mounted;
-    if (!ref || !props.onScrollChange) return;
-    void ref.scrollOffset().then((offset) => {
-      if (!alive || !offset) return;
-      if (Number.isFinite(offset.x) && Number.isFinite(offset.y)) {
-        props.onScrollChange?.({ x: Math.max(0, offset.x), y: Math.max(0, offset.y) });
-      }
-    }).catch(() => {});
-  }
-
-  function scheduleCapture() {
-    if (!props.onScrollChange) return;
-    if (captureTimer) clearTimeout(captureTimer);
-    captureTimer = setTimeout(() => {
-      captureTimer = null;
-      if (alive) captureScroll();
-    }, 120);
-  }
-
-  let wasActive = untracked(props.isActive);
-  effect(() => {
-    const active = props.isActive();
-    if (wasActive && !active) {
-      untracked(captureScroll);
-    }
-    wasActive = active;
-  });
+  const findBarScrollbarInset = () => {
+    if (!props.isActive() || !props.find.open()) return undefined;
+    const base = token("gap-pane") + 42;
+    return { top: props.find.showReplace() ? base + token("height-control") + 4 : base };
+  };
 
   cleanup(() => {
     alive = false;
-    if (captureTimer) {
-      clearTimeout(captureTimer);
-      captureTimer = null;
-    }
     if (mounted && untracked(target.editor) === mounted) {
       target.editor.set(null);
     }
     mounted = null;
   });
 
-  return <View class="min-h-0 flex-1 flex-col" onWheel={scheduleCapture}>
+  return <View class="min-h-0 flex-1 flex-col"
+    onWheel={() => {
+      userInteracted = true;
+      pendingRestore = null;
+    }}>
     <Editor testID={props.testID}
       class="min-h-0 flex-1" defaultValue={untracked(target.text)} language={splitHostKey(props.id).raw}
       ref={(ref) => {
         mounted = ref;
-        const saved = props.getScroll?.();
-        if (saved && (saved.x > 0 || saved.y > 0)) ref.setScrollOffset(saved);
+        if (pendingRestore) ref.setScrollOffset(pendingRestore);
         target.editor.set(ref);
       }}
       readOnly={false} autoFocus={false} fontFamily={monoFont()} fontSize={token("text-body")}
       lineHeight={token("leading-body") + 4} decorations={target.lineMarks()} gutterDecorationsWidth={4}
+      scrollbarInset={findBarScrollbarInset()}
       softWrap={props.prefs?.softWrap() ?? false}
       tabSize={props.prefs?.tabSize() ?? null}
       showWhitespaces={props.prefs?.showWhitespaces() ?? false}
       search={props.find.search()}
       onFocus={() => { if (!props.isActive()) props.onSelect(); }}
-      onBlur={captureScroll}
+      onScroll={({ offset, contentSize, size }) => {
+        if (!alive || !props.onScrollChange) return;
+        const x = Number.isFinite(offset.x) ? Math.max(0, offset.x) : 0;
+        const y = Number.isFinite(offset.y) ? Math.max(0, offset.y) : 0;
+        if (pendingRestore && !userInteracted) {
+          const maxX = Math.max(0, contentSize.width - size.width);
+          const maxY = Math.max(0, contentSize.height - size.height);
+          const targetX = Math.min(pendingRestore.x, maxX);
+          const targetY = Math.min(pendingRestore.y, maxY);
+          if (x === 0 && y === 0) {
+            if (maxX <= 1 && maxY <= 1) return;
+            if (targetX > 2 || targetY > 2) {
+              if (!reappliedAfterLayout) {
+                reappliedAfterLayout = true;
+                mounted?.setScrollOffset(pendingRestore);
+              }
+              return;
+            }
+          }
+          if (Math.abs(x - targetX) <= 2 && Math.abs(y - targetY) <= 2) {
+            pendingRestore = null;
+          }
+        }
+        if (lastSaved && Math.abs(lastSaved.x - x) <= 0.5 && Math.abs(lastSaved.y - y) <= 0.5) return;
+        lastSaved = { x, y };
+        props.onScrollChange({ x, y });
+      }}
       onContextMenu={({ x, y }) => {
         if (!props.isActive()) props.onSelect();
         const ref = mounted;
