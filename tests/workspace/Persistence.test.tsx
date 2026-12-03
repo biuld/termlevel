@@ -17,7 +17,13 @@ test("sidebar position persists and the right divider grows inward", async () =>
     await app.type("id:terminal-session-1", "echo sidebar-keeps-output");
     await app.keyboard.press("enter");
     expect(app.count("id:toggle-sidebar")).toBe(1);
+    expect(app.shows("id:global-actions >> id:toggle-sidebar")).toBe(true);
+    await app.press("id:settings");
+    await app.press("id:sidebar-position-left");
+    await app.press("label:Close settings");
+    expect(app.count("id:toggle-sidebar")).toBe(1);
     expect(app.shows("id:global-actions >> id:toggle-sidebar")).toBe(false);
+    await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).sidebarPosition === "left");
     await app.press("id:settings");
     await app.press("id:sidebar-position-right");
     await app.press("label:Close settings");

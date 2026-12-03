@@ -106,56 +106,56 @@ fn cache() -> &'static Mutex<RenderCache> {
     CACHE.get_or_init(|| Mutex::new(RenderCache::default()))
 }
 
-const FLEET_DARK_TOKENS: &[(&str, &str)] = &[
-    ("canvas", "#141517"),
-    ("surface", "#252629"),
-    ("surface-alt", "#28292b"),
-    ("text", "#e0e1e4"),
-    ("subtle-text", "#909192"),
-    ("border", "#4a4c50"),
-    ("line", "#898e94"),
-    ("accent", "#4b8dec"),
-    ("edge-label-background", "#141517"),
-    ("cluster-background", "#1c1d20"),
-    ("cluster-border", "#363739"),
-    ("note-background", "#2d2a23"),
-    ("note-border", "#81712f"),
-    ("note-text", "#fad075"),
-    ("actor-background", "#252629"),
-    ("actor-border", "#4a4c50"),
-    ("actor-text", "#e0e1e4"),
-    ("activation-background", "#1d242f"),
-    ("activation-border", "#4b8dec"),
+const GRAPHITE_DARK_TOKENS: &[(&str, &str)] = &[
+    ("canvas", "#151516"),
+    ("surface", "#242426"),
+    ("surface-alt", "#252527"),
+    ("text", "#e4e4e6"),
+    ("subtle-text", "#97979c"),
+    ("border", "#46464a"),
+    ("line", "#8e8e93"),
+    ("accent", "#5d9ae8"),
+    ("edge-label-background", "#151516"),
+    ("cluster-background", "#1e1e20"),
+    ("cluster-border", "#2f2f32"),
+    ("note-background", "#2a2720"),
+    ("note-border", "#8d711e"),
+    ("note-text", "#e8c468"),
+    ("actor-background", "#242426"),
+    ("actor-border", "#46464a"),
+    ("actor-text", "#e4e4e6"),
+    ("activation-background", "#1d232d"),
+    ("activation-border", "#5d9ae8"),
 ];
 
-const FLEET_LIGHT_TOKENS: &[(&str, &str)] = &[
-    ("canvas", "#f3f3f3"),
-    ("surface", "#ffffff"),
-    ("surface-alt", "#eeeff0"),
-    ("text", "#090909"),
-    ("subtle-text", "#747474"),
-    ("border", "#b8bcc2"),
-    ("line", "#6e747b"),
-    ("accent", "#0870e4"),
-    ("edge-label-background", "#f3f3f3"),
-    ("cluster-background", "#fafafa"),
-    ("cluster-border", "#d1d1d1"),
-    ("note-background", "#f3f2eb"),
-    ("note-border", "#c9ba7f"),
-    ("note-text", "#5c4f1d"),
-    ("actor-background", "#ffffff"),
-    ("actor-border", "#b8bcc2"),
-    ("actor-text", "#090909"),
-    ("activation-background", "#eaf0f9"),
-    ("activation-border", "#1d61ba"),
+const MILK_LIGHT_TOKENS: &[(&str, &str)] = &[
+    ("canvas", "#f6f4ef"),
+    ("surface", "#fefdfb"),
+    ("surface-alt", "#f0ede7"),
+    ("text", "#1d1c1a"),
+    ("subtle-text", "#6d6a64"),
+    ("border", "#cfcac0"),
+    ("line", "#6e6a63"),
+    ("accent", "#1f66c1"),
+    ("edge-label-background", "#f6f4ef"),
+    ("cluster-background", "#fbfaf7"),
+    ("cluster-border", "#e6e2da"),
+    ("note-background", "#f3eedf"),
+    ("note-border", "#c6b57e"),
+    ("note-text", "#5f4c14"),
+    ("actor-background", "#fefdfb"),
+    ("actor-border", "#cfcac0"),
+    ("actor-text", "#1d1c1a"),
+    ("activation-background", "#e4edf9"),
+    ("activation-border", "#1f66c1"),
 ];
 
 fn compiled_theme(dark: bool) -> Result<DiagramTheme, String> {
     let slot = if dark { &DARK_THEME } else { &LIGHT_THEME };
     let (preset, overrides) = if dark {
-        (ThemePreset::EditorDark, FLEET_DARK_TOKENS)
+        (ThemePreset::EditorDark, GRAPHITE_DARK_TOKENS)
     } else {
-        (ThemePreset::EditorLight, FLEET_LIGHT_TOKENS)
+        (ThemePreset::EditorLight, MILK_LIGHT_TOKENS)
     };
     slot.get_or_init(|| {
         let compiler = DiagramThemeCompiler::new();
@@ -266,7 +266,7 @@ mod tests {
         assert!(dark.starts_with("<svg"));
         assert!(light.contains("开始"));
         assert!(dark.contains("完成"));
-        assert!(dark.contains("#141517") || dark.contains("#252629"));
+        assert!(dark.contains("#151516") || dark.contains("#242426"));
         assert!(!light.contains("<foreignObject"));
         assert!(!dark.contains("<foreignObject"));
         assert_ne!(light, dark);

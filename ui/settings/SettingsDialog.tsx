@@ -9,7 +9,7 @@ import { HostsSettings } from "./HostsSettings";
 import { LinksSettings } from "./LinksSettings";
 import { SystemSettings, type SystemSettingsModel } from "./SystemSettings";
 
-import type { Appearance, SettingsStore, SidebarPosition, TabDropAction, TerminalCursorStyle, TerminalIdentity } from "../state";
+import type { Appearance, SettingsStore, SidebarPosition, TabDropAction, TerminalCursorStyle, TerminalIdentity, WindowTranslucency } from "../state";
 
 const pages = [
   { id: "appearance", label: "Appearance" },
@@ -33,6 +33,13 @@ const appearanceOptions: readonly { value: Appearance; label: string; testID: st
 const sidebarPositionOptions: readonly { value: SidebarPosition; label: string; testID: string; accessibilityLabel: string }[] = [
   { value: "left", label: "Left", testID: "sidebar-position-left", accessibilityLabel: "Show sidebar on the left" },
   { value: "right", label: "Right", testID: "sidebar-position-right", accessibilityLabel: "Show sidebar on the right" },
+];
+
+const translucencyOptions: readonly { value: WindowTranslucency; label: string; testID: string; accessibilityLabel: string }[] = [
+  { value: "off", label: "Off", testID: "translucency-off", accessibilityLabel: "Opaque window background" },
+  { value: "low", label: "Low", testID: "translucency-low", accessibilityLabel: "Low window translucency" },
+  { value: "medium", label: "Medium", testID: "translucency-medium", accessibilityLabel: "Medium window translucency" },
+  { value: "high", label: "High", testID: "translucency-high", accessibilityLabel: "High window translucency" },
 ];
 
 const tabDropOptions: readonly { value: TabDropAction; label: string; testID: string; accessibilityLabel: string }[] = [
@@ -138,6 +145,12 @@ export function SettingsDialog(props: {
               <Type role="body">Sidebar position</Type>
               <SegmentedControl options={sidebarPositionOptions} value={s.sidebarPosition()}
                 onChange={(side) => s.sidebarPosition.set(side)} />
+            </View>
+            <View class="gap-2">
+              <Type role="body">Window translucency</Type>
+              <SegmentedControl options={translucencyOptions} value={s.windowTranslucency()}
+                onChange={(level) => s.windowTranslucency.set(level)} />
+              <Type role="caption">How much of the desktop shows through the frosted window behind the panels. Panels stay opaque. macOS only.</Type>
             </View>
             <View class="gap-3">
               <View class="gap-1">

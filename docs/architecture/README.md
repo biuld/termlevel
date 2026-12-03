@@ -57,7 +57,7 @@ Preview tests enter this mode by replacing `Runtime.previewMode`. Real-session t
 
 ## Theme
 
-`theme.json` is the single design entry for colors, fonts, sizes and radii. Components use semantic classes and `token()`; they do not copy color values. After changing the theme, run `./scripts/nsh build` to regenerate token type declarations, then `./scripts/nsh check`. Do not edit `.nsh/types`. Sidebars and overlays are solid surfaces that express hierarchy with low-contrast separators, thin borders and light shadows, without glass or background blur. The theme does not own session lifecycle. Details are in [UI and theme](../design/ui.md).
+`theme.json` is the single design entry for colors, fonts, sizes and radii. Components use semantic classes and `token()`; they do not copy color values. After changing the theme, run `./scripts/nsh build` to regenerate token type declarations, then `./scripts/nsh check`. Do not edit `.nsh/types`. On macOS, the root window floor is one native `NSVisualEffectView` (untinted in Dark mode, under a milk-white `window-glaze` in Light mode) whose strength follows Settings → Appearance → Window translucency (or the opaque `chrome` plate when it is off), while all panels, terminals, editors, dialogs and overlays remain opaque surfaces with crisp hairline borders so text stays sharp over any wallpaper. The theme does not own session lifecycle. Details are in [UI and theme](../design/ui.md).
 
 ## Subdocuments
 

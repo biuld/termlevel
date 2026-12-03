@@ -27,6 +27,7 @@ import { createGlobalRefresh } from "./global-refresh";
 import { installMenusAndKeys } from "./menus-and-keys";
 import { installPersistenceSync } from "./persistence-sync";
 import { createSystemIntegration } from "./system-integration";
+import { rootViewBackdrop, windowBackdropAttributes, windowFloorColor } from "./window-backdrop";
 import { WorkspaceDialogs, type NameEditor } from "./WorkspaceDialogs";
 import { WorkspaceSearchTab } from "./WorkspaceSearch";
 
@@ -267,10 +268,8 @@ export function WorkspaceApp(props: {
     return name.replace(/^./u, (initial) => initial.toLocaleUpperCase());
   };
 
-  win.set({
-    title: "Termlevel", titleBar: { style: "hidden", height: token("height-titlebar") },
-    minSize: { width: 640, height: 420 },
-  });
+  win.set({ title: "Termlevel", titleBar: { style: "hidden", height: token("height-titlebar") }, minSize: { width: 640, height: 420 } });
+  effect(() => win.set(windowBackdropAttributes(settings.windowTranslucency())));
   const editorTitle = () => pathBasename(splitHostKey(store.standaloneEditor().activePath ?? "").raw) || "Editor";
   effect(() => win.set({
     title: store.searchShowing()
@@ -373,7 +372,8 @@ export function WorkspaceApp(props: {
       expanded={store.expanded()} label={store.expanded() ? "Collapse sidebar" : "Expand sidebar"} testID="toggle-sidebar" onPress={actions.toggleSidebar} />;
   }
 
-  return <View class="relative flex-1 bg-chrome font-sans text-foreground"
+  return <View class="relative flex-1 font-sans text-foreground" macos={rootViewBackdrop(settings.windowTranslucency())}
+    style={{ backgroundColor: windowFloorColor(settings.windowTranslucency()) }}
     onLayout={({ bounds }) => { if (windowHeight() !== bounds.size.height) windowHeight.set(bounds.size.height); if (windowWidth() !== bounds.size.width) windowWidth.set(bounds.size.width); }}>
     <View testID="window-toolbar" desktop={{ windowDrag: true }}
       class="relative h-(--height-titlebar) shrink-0 flex-row items-center"
@@ -466,12 +466,11 @@ export function WorkspaceApp(props: {
         right: sidebarOnRight() ? token("gap-pane") : undefined,
         width: store.expanded() ? sidebarLayoutWidth() - token("gap-pane") / 2 : sidebarOpen() ? store.sidebarWidth() : token("width-sidebar-collapsed"),
         zIndex: 10,
-        // All navigation states share one surface; elevation signals an overlay.
         backgroundColor: token("sidebar"),
-        borderWidth: sidebarFloating() ? 1 : 0,
-        borderColor: token("sidebar-border"),
+        borderWidth: 1,
+        borderColor: token(sidebarFloating() ? "sidebar-border" : "pane-border"),
         borderRadius: token("radius-panel"),
-        boxShadow: sidebarFloating() ? [{ x: sidebarOnRight() ? -6 : 6, y: 0, blur: 28, color: token("panel-shadow") }] : [],
+        boxShadow: sidebarFloating() ? [{ x: sidebarOnRight() ? -6 : 6, y: 0, blur: 28, color: token("panel-shadow") }] : [{ x: 0, y: 1, blur: 4, color: token("panel-shadow") }],
       }}>
       <Sidebar workspace={store} actions={actions} groupEditor={editingGroup} position={settings.sidebarPosition()}
         expanded={sidebarOpen} indicator={settings.workingIndicator} tabDropAction={settings.tabDropAction}

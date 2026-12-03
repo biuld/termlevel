@@ -16,6 +16,7 @@ import {
   type TabDropAction,
   type TerminalCursorStyle,
   type TerminalIdentity,
+  type WindowTranslucency,
 } from "./settings-schema";
 
 /**
@@ -33,7 +34,8 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   }
 
   const appearance = signal<Appearance>(initial?.appearance ?? "system");
-  const sidebarPosition = signal<SidebarPosition>(initial?.sidebarPosition ?? "left");
+  const sidebarPosition = signal<SidebarPosition>(initial?.sidebarPosition ?? "right");
+  const windowTranslucency = signal<WindowTranslucency>(initial?.windowTranslucency ?? "medium");
   const workingIndicator = signal<WorkingIndicatorKind>(initial?.workingIndicator ?? "bars");
   const terminalIdentity = signal<TerminalIdentity>(initial?.terminalIdentity ?? "termlevel");
   const cursorStyle = signal<TerminalCursorStyle>(initial?.cursorStyle ?? "block");
@@ -120,6 +122,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       version: SETTINGS_VERSION,
       appearance: appearance(),
       sidebarPosition: sidebarPosition(),
+      windowTranslucency: windowTranslucency(),
       interfaceFont: interfaceFont(),
       monoFont: monoFont(),
       fontSize: fontSize(),
@@ -154,6 +157,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   return {
     appearance,
     sidebarPosition,
+    windowTranslucency,
     interfaceFont,
     monoFont,
     workingIndicator,

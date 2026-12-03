@@ -80,7 +80,7 @@ test("the group editor changes color and name while keeping terminal output", as
   }
   await app.press("id:group-color-red");
   expect(app.shows("id:group-editor")).toBe(true);
-  expect(app.viewStyle("id:group-termlevel")?.backgroundColor).toBe("#ec5d6fff");
+  expect(app.viewStyle("id:group-termlevel")?.backgroundColor).toBe("#e8616fff");
   await app.clear("id:group-name-input");
   await app.type("id:group-name-input", "Release");
   // The title uses the theme foreground on every group color.

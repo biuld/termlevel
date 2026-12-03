@@ -28,6 +28,7 @@ export {
   parseSettingsSnapshot,
   serializeSettingsSnapshot,
   SETTINGS_VERSION,
+  windowTranslucencies,
   type Appearance,
   type ChangedFilesView,
   type DiffLayout,
@@ -41,4 +42,5 @@ export {
   type TabDropAction,
   type TerminalCursorStyle,
   type TerminalIdentity,
+  type WindowTranslucency,
 } from "./settings-schema";

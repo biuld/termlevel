@@ -37,7 +37,7 @@ test("a stored document is accepted, deduplicated and normalized", () => {
     dashboards: ["group-1", "missing", "group-1"],
     expanded: false,
     sidebarWidth: 240.5,
-    sidebarPosition: "right",
+    sidebarPosition: "left",
     fontSize: "large",
     scrollback: 20000,
     appearance: "dark",
@@ -72,7 +72,7 @@ test("a stored document is accepted, deduplicated and normalized", () => {
   expect(snapshot!.dashboards).toEqual(["group-1"]);
   expect(snapshot!.expanded).toBe(false);
   expect(snapshot!.sidebarWidth).toBe(240.5);
-  expect(snapshot!.sidebarPosition).toBe("right");
+  expect(snapshot!.sidebarPosition).toBe("left");
   expect(snapshot!.fontSize).toBe(null);
   expect(snapshot!.scrollback).toBe(20000);
   expect(snapshot!.appearance).toBe("dark");
@@ -144,7 +144,7 @@ test("an empty versioned document is valid, and broken or newer ones are ignored
   expect(empty!.dashboards).toEqual([]);
   expect(empty!.expanded).toBe(true);
   expect(empty!.appearance).toBe("system");
-  expect(empty!.sidebarPosition).toBe("left");
+  expect(empty!.sidebarPosition).toBe("right");
 
   expect(parseSnapshot("{not json")).toBe(null);
   expect(parseSnapshot("[]")).toBe(null);
@@ -281,7 +281,7 @@ test("standalone settings snapshot parses, round-trips, and migrates legacy work
   const migrated = migrateLegacySettings(JSON.stringify({
     version: 1,
     appearance: "dark",
-    sidebarPosition: "right",
+    sidebarPosition: "left",
     fontSize: 16,
     scrollback: 15000,
     terminalIdentity: "ghostty",
@@ -292,7 +292,7 @@ test("standalone settings snapshot parses, round-trips, and migrates legacy work
   }))!;
   expect(migrated).not.toBe(null);
   expect(migrated.appearance).toBe("dark");
-  expect(migrated.sidebarPosition).toBe("right");
+  expect(migrated.sidebarPosition).toBe("left");
   expect(migrated.fontSize).toBe(16);
   expect(migrated.scrollback).toBe(15000);
   expect(migrated.terminalIdentity).toBe("ghostty");
@@ -377,4 +377,14 @@ test("SessionStore isolates per-scope preview overrides and split dock layouts",
   expect(session.editorScrollFor("g1", "readme.md")).toBe(undefined);
   expect(session.dockLayoutFor("g1")).toBe(undefined);
   expect(session.previewModesFor("g2")).toEqual({ "doc.md": true });
+});
+
+test("window translucency defaults to medium, rejects unknown values and round-trips", () => {
+  expect(parseSettingsSnapshot('{"version":1}')!.windowTranslucency).toBe("medium");
+  expect(parseSettingsSnapshot('{"version":1,"windowTranslucency":"glass"}')!.windowTranslucency).toBe("medium");
+  for (const level of ["off", "low", "medium", "high"] as const) {
+    const parsed = parseSettingsSnapshot(JSON.stringify({ version: 1, windowTranslucency: level }))!;
+    expect(parsed.windowTranslucency).toBe(level);
+    expect(parseSettingsSnapshot(serializeSettingsSnapshot(parsed))!.windowTranslucency).toBe(level);
+  }
 });

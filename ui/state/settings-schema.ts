@@ -12,6 +12,9 @@ export type LinkEditor = "system" | "files" | "zed" | "custom";
 export type ChangedFilesView = "tree" | "list";
 export type DiffLayout = "unified" | "split";
 export type EditorTabSize = 2 | 4 | 8 | null;
+/** How much of the desktop shows through the frosted macOS window floor. */
+export type WindowTranslucency = "off" | "low" | "medium" | "high";
+export const windowTranslucencies: readonly WindowTranslucency[] = ["off", "low", "medium", "high"];
 
 /** A user regex and its replacement template; `$0`/`$1` follow Rust's regex crate. */
 export interface LinkRule {
@@ -40,6 +43,8 @@ export interface SettingsSnapshot {
   version: number;
   appearance: Appearance;
   sidebarPosition: SidebarPosition;
+  /** Frosted window floor strength on macOS; panels always stay opaque. */
+  windowTranslucency: WindowTranslucency;
   /** Null when the stored family is absent or not a known choice. */
   interfaceFont: string | null;
   monoFont: string | null;
@@ -167,7 +172,11 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     appearance: typeof document.appearance === "string" && appearances.includes(document.appearance)
       ? document.appearance as Appearance
       : "system",
-    sidebarPosition: document.sidebarPosition === "right" ? "right" : "left",
+    sidebarPosition: document.sidebarPosition === "left" ? "left" : "right",
+    windowTranslucency: typeof document.windowTranslucency === "string"
+      && (windowTranslucencies as readonly string[]).includes(document.windowTranslucency)
+      ? document.windowTranslucency as WindowTranslucency
+      : "medium",
     interfaceFont: nonEmpty(document.interfaceFont),
     monoFont: nonEmpty(document.monoFont),
     fontSize: finite(document.fontSize),

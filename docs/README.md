@@ -6,7 +6,7 @@ This directory documents how Termlevel is built, designed and verified. The [pro
 
 - **Current** documents describe code and behavior as they exist today. They are updated in the same change as the code.
 - **Evidence** documents are dated validation records. They are append-only and are not rewritten when behavior later changes.
-- **Gallery** images are captured from the real app with preview or controlled fixture data.
+- **Gallery** images are captured from the real app running on this repository with a neutral shell wrapper and non-persisted settings.
 - **Roadmap** records work that is not finished. It is not a changelog.
 
 Historical handoff snapshots and completed plans are not kept in the tree. Use git history to inspect an earlier design.

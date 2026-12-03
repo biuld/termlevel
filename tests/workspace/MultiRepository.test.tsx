@@ -73,7 +73,7 @@ test("repository picker shares search panel chrome and supports keyboard navigat
     await app.waitFor("text:alpha commit 0");
     await app.press("id:git-repository-selector");
     await app.waitFor("id:git-repository-panel");
-    expect(app.viewStyle("id:git-repository-/work/alpha >> id:git-repository-icon")?.backgroundColor).toBe("#181d25ff");
+    expect(app.viewStyle("id:git-repository-/work/alpha >> id:git-repository-icon")?.backgroundColor).toBe("#1f1f21ff");
     await app.keyboard.press("down");
     await app.keyboard.press("enter");
     await app.waitFor("text:beta commit 0");

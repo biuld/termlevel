@@ -125,7 +125,7 @@ export function TilingCanvas(props: {
     const isRemote = () => isRemoteHost(hostId());
     const title = () => showPath() ? cwd() : tab()?.title;
     const endDrag = () => { store.finishPaneDrag(); };
-    return <View testID={`pane-${id}`} class="absolute overflow-hidden rounded-(--radius-panel) bg-terminal-background"
+    return <View testID={`pane-${id}`} class="absolute overflow-hidden rounded-(--radius-panel) border border-pane-border bg-terminal-background"
       accessibilityElementsHidden={!shown()}
       onTouchStartCapture={() => { if (shown()) store.select(id); }}
       style={{ left: frame().x, top: frame().y, width: frame().width, height: frame().height,
@@ -266,7 +266,7 @@ export function TilingCanvas(props: {
       <Each of={store.fullGeometry().dividers.map(d => d.id)}>{id => <ResizeHandle id={id()} />}</Each>
     </If>
     <If when={store.paneList().length === 0 && !store.canvasBlocked()}>
-      <View testID="empty-state" class="flex-1 items-center justify-center gap-3 rounded-(--radius-panel) bg-terminal-background">
+      <View testID="empty-state" class="flex-1 items-center justify-center gap-3 rounded-(--radius-panel) border border-pane-border bg-terminal-background">
         <View class="h-10 w-10 items-center justify-center rounded-(--radius-panel) border border-border bg-muted"><Icon name="terminal" size={20} /></View>
         <Type role="heading">Room for something new.</Type>
         <Type role="body" tone="muted-foreground">{store.workspaceKey() ? "Open a terminal in this group." : "Open a terminal in your home folder, or create a group for a project."}</Type>
@@ -300,7 +300,7 @@ export function TilingCanvas(props: {
     {/* Keep StandaloneEditor mounted while open so Undo history, buffers, and watches survive view switches. */}
     <If when={store.standaloneEditor().open}>
       <View testID="editor-view"
-        class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background"
+        class="absolute inset-0 overflow-hidden rounded-(--radius-panel) border border-pane-border bg-terminal-background"
         accessibilityElementsHidden={!store.editorShowing()}
         style={{
           visibility: store.editorShowing() ? "visible" : "hidden",
@@ -319,7 +319,7 @@ export function TilingCanvas(props: {
     <Each of={openFileGroupIds()} key={(id) => id}>{(gid) => {
       const shown = () => store.workspaceKey() === gid() && store.filesShowing() && !store.editorShowing() && !store.searchShowing();
       return <View testID={shown() ? "files-view" : `files-view-${gid()}`}
-        class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background"
+        class="absolute inset-0 overflow-hidden rounded-(--radius-panel) border border-pane-border bg-terminal-background"
         accessibilityElementsHidden={!shown()}
         style={{
           visibility: shown() ? "visible" : "hidden",
@@ -330,7 +330,7 @@ export function TilingCanvas(props: {
       </View>;
     }}</Each>
     <If when={store.searchShowing() && !!props.renderSearchTab}>
-      <View testID="search-tab-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) bg-terminal-background">
+      <View testID="search-tab-view" class="absolute inset-0 overflow-hidden rounded-(--radius-panel) border border-pane-border bg-terminal-background">
         {props.renderSearchTab?.(store.workspaceKey())}
       </View>
     </If>

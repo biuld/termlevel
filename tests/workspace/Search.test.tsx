@@ -132,7 +132,7 @@ test("late output does not steal the selected file in mixed search", async () =>
     await app.keyboard.press("mod+shift+y");
     await app.waitFor("id:search-output-output-42");
     for (const id of ["search-result-0", "search-output-output-42", "search-terminal-repro"]) {
-      expect(app.viewStyle(`id:${id} >> id:search-result-icon`)?.backgroundColor).toBe("#181d25ff");
+      expect(app.viewStyle(`id:${id} >> id:search-result-icon`)?.backgroundColor).toBe("#1f1f21ff");
     }
     await app.keyboard.press("enter");
     await app.waitFor("text:Opened src/client.ts:42");
@@ -146,7 +146,7 @@ test("working terminal search results use their group color", async () => {
   try {
     const working = "id:search-terminal-repro >> text:Working";
     await app.waitFor(working);
-    expect(app.spanStyle(working).color).toBe("#e09b70ff");
+    expect(app.spanStyle(working).color).toBe("#e29a68ff");
   } finally {
     app.dispose();
   }
@@ -210,7 +210,7 @@ test("opening Search in Tab anchors to active group with dual-pane live preview 
     await app.waitFor("id:search-tab-view");
     await app.waitFor("id:search-tab-termlevel");
     // Search tab aligns with workspace canvas surfaces instead of floating popover chrome.
-    expect(app.viewStyle("id:search-tab-view")?.backgroundColor).toBe("#18191bff");
+    expect(app.viewStyle("id:search-tab-view")?.backgroundColor).toBe("#1a1a1bff");
     // Wide canvas (> 860pt) automatically shows the live preview pane with matched line.
     await app.waitFor("id:search-preview-pane");
     await app.waitFor("text:const one = 1;");

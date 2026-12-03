@@ -93,15 +93,15 @@ test("the compact sidebar removes the Sessions heading and restores it on expand
 test("the compact sidebar divider cannot resize or change the saved width", async () => {
   const app = await open("./fixtures/PreviewApp.tsx", { ...options, width: 800 });
   await app.press("id:toggle-sidebar");
-  await app.drag("label:Resize terminal sidebar", { x: 200 });
+  await app.drag("label:Resize terminal sidebar", { x: -200 });
   expect(app.shows("id:session-path")).toBe(true);
   await app.hover("id:sidebar-panel");
-  await app.drag("label:Resize terminal sidebar", { x: 200 });
+  await app.drag("label:Resize terminal sidebar", { x: -200 });
   expect(app.shows("id:session-path")).toBe(true);
   await app.hover("id:session-toolbar");
   await app.press("id:toggle-sidebar");
   expect(app.shows("id:session-path")).toBe(true);
-  await app.drag("label:Resize terminal sidebar", { x: 80 });
+  await app.drag("label:Resize terminal sidebar", { x: -80 });
   expect(app.shows("id:session-path")).toBe(false);
 });
 
@@ -110,7 +110,7 @@ test("resizing updates the layout before release and hover still opens the sideb
   await app.type("id:terminal-prototype", "echo resize-overlay-output");
   await app.keyboard.press("enter");
   expect(app.shows("id:session-path")).toBe(true);
-  await app.dragAndHold("label:Resize terminal sidebar", { x: 80 });
+  await app.dragAndHold("label:Resize terminal sidebar", { x: -80 });
   expect(app.shows("id:session-path")).toBe(false);
   await app.drop();
   await app.press("id:toggle-sidebar");
@@ -384,7 +384,7 @@ test("dragging onto a collapsed group opens it there and a sideways drag does no
   const app = await open("./fixtures/PreviewApp.tsx", options);
   await app.type("id:terminal-prototype", "echo stayed-put");
   await app.keyboard.press("enter");
-  await app.drag("id:tab-prototype", { x: 280 });
+  await app.drag("id:tab-prototype", { x: -280 });
   await app.press("id:group-termlevel");
   expect(app.shows("id:tab-prototype")).toBe(false);
   await app.press("id:group-termlevel");

@@ -1,22 +1,22 @@
 #!/bin/sh
 set -eu
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-kind=${1:-}
+kind=${1:-project}
 case "$kind" in
-  preview) fixture=Preview; report=screenshots-preview ;;
-  status) fixture=Status; report=screenshots-status ;;
-  clis) fixture=Clis; report=screenshots-clis ;;
-  *) echo 'Usage: tests/screenshots/run.sh {preview|status|clis} [NSH test options]' >&2; exit 2 ;;
+  project) fixture=Project; report=screenshots-project ;;
+  *) echo 'Usage: tests/screenshots/run.sh [project] [NSH test options]' >&2; exit 2 ;;
 esac
-shift
-if [ "$kind" = preview ]; then
-  export TERMLEVEL_PREVIEW=1
+if [ $# -gt 0 ]; then
+  shift
 fi
-# NSH resolves open() relative to the test module. The acceptance sources use
-# root-relative fixture paths, so copy them to a temporary root runner as
-# scripts/test-native does.
-runner_base=$(mktemp "$project_dir/.screenshot-$kind.XXXXXX")
+unset TERMLEVEL_DAEMON_CHILD
+# Place the temporary test runner inside gitignored artifacts/ so Git Changes
+# captures never show untracked runner files, while rewriting the open() path
+# relative to artifacts/.
+mkdir -p "$project_dir/artifacts"
+runner_base=$(mktemp "$project_dir/artifacts/.screenshot-$kind.XXXXXX")
 runner="$runner_base.test.tsx"
 trap 'rm -f "$runner" "$runner_base"' EXIT HUP INT TERM
-cp "$project_dir/tests/screenshots/$fixture.acceptance.tsx" "$runner"
+sed 's|"./tests/screenshots/|"../tests/screenshots/|g' \
+  "$project_dir/tests/screenshots/$fixture.acceptance.tsx" > "$runner"
 "$project_dir/scripts/nsh" test "$runner" --target macos --junit "artifacts/$report.xml" "$@"

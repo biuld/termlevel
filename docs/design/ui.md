@@ -6,7 +6,7 @@ Termlevel uses a unified window bar with independent panes. Workspace ownership 
 
 The window base plate carries one top window bar. The sidebar and terminal sit below it as rounded, docked panels; the floating feel comes from whitespace and surface lightness differences.
 
-- The sidebar defaults to the left edge and can move to the right in Settings → Appearance → Sidebar position. It defaults to 208 pt, resizes from 176 to 288 pt, and collapses to 44 pt.
+- The sidebar defaults to the right edge so opening Editor never stacks two left sidebars, and can move to the left in Settings → Appearance → Sidebar position. It defaults to 208 pt, resizes from 176 to 288 pt, and collapses to 44 pt.
 - One unified 40 pt window bar. System window buttons stay on the left and the app name is centered. The sidebar toggle follows the configured edge. On the left it sits next to the system buttons, and on the right it sits at the end of the global actions. Expanding, collapsing or hovering the sidebar never moves window controls. Blank areas of the bar drag the window.
 - Pane tops meet the window bar directly with no extra spacing. Content left/right/bottom margins and pane gaps are 8 pt. Sidebar and terminal align top and bottom with a 12 pt radius. The sidebar top is a 36 pt Sessions heading; collapsed it shows compact group badges above the bottom host switcher. The terminal toolbar is also 36 pt. The gap between columns carries the resize hit area and follows sidebar width during a drag.
 - Pinned and normal tabs are both 28 pt single-line rows showing only icon and name. Pinned cards, directory subtitles and large icon pedestals are removed. OSC 7501 program status replaces the default terminal icon; OSC 9;4 progress is a 2 pt line at the bottom of the tab; the title comes from OSC 0 / OSC 2, falling back to an OSC 1 icon name only when no title exists; a distinct icon name also appears in the tab tooltip detail, as do the current OSC 3008 context (type, user, host or container and command) a ConEmu OSC 9;11 comment, at most three OSC 1337 user variables and the last OSC 133 command with its exit code. Status and real-progress UI/UX are in [osc-status.md](osc-status.md): blocked / error never synthesize a full bar, viewing only acknowledges read state and does not clear blocked, and tooltip, accessibility and the line use one progress summary.
@@ -46,7 +46,7 @@ Each group exposes one **Editor** entry in the window title bar (`titlebar-edito
 
 Centered dialogs use the NSH 0.8.0 `Dialog`. The runtime only supplies the layer and close behavior; the application paints the appearance: the base is the window `chrome`, with the same radius as a pane, a `sidebar-border` ring, a light shadow and a uniform `bg-scrim` beneath. There is no glass and no white popover card. A short title sits on the left of the 36 pt title bar with the close button on the right. Confirm-delete puts the question in the content area and uses `alertdialog`. The primary action uses the selected-tab color, cancel is text without a background, and delete keeps the destructive color. Inputs are inset fields in the sidebar color. Escape and clicking the scrim close. The group editor remains an `Overlay` anchored to the group header, not this dialog.
 
-Settings reuse the window's two surface layers. Sections sit directly on the base plate on the left as NSH `Tabs`, with selection styled like a sidebar tab; the right side is one `sidebar` rounded panel showing only the current section. Sections are Appearance, Terminal, Editor, Links, Hosts, System, Shortcuts and About. Settings use NSH's semantic controls rather than pressable rows pretending to be controls: `Switch` for booleans (with captions bound via `accessibilityDescribedBy`), horizontal `ToggleGroup` / `Toggle` for segmented choices, vertical `RadioGroup` / `Radio` for exclusive choices with descriptions, and `Input` for text; disclosure and popup triggers across the workspace declare `expanded` and `hasPopup` on `Button`. Controls own their keyboard and accessibility behavior; the app owns their look. Appearance collects the color theme, sidebar position, working status indicator and UI font; the color theme offers System / Light / Dark, defaults to following the system, and switching appearance preserves terminal instances. Terminal selects the monospace font at size 10–24 pt, defaulting to the bundled JetBrains Mono → Sarasa Term SC → system monospace chain at 13 pt, with line height equal to size plus `line-gap-terminal`. Scroll history defaults to 10,000 lines and adjusts from 1,000 to 100,000 in 1,000-line steps, applying immediately to open terminals; reducing it drops the oldest lines. Editor collects Files tree preferences (show hidden files and auto-focus active file) and Git & Diff preferences (unified vs. side-by-side diff layout, ignore whitespace changes, and tree vs. flat list commit changed files). Links chooses the file editor (System default, Termlevel Files, Zed or a custom command), the allowed URL schemes, URL/path detection switches and custom `{ pattern, template }` rules. System collects macOS menu bar and session lifecycle preferences (show in menu bar, session count beside the icon, keep `termleveld` sessions running after quitting, and macOS Launch at login). Toolbar paths use the same monospace font at body size. UI font choices are System, Helvetica Neue, Avenir Next, Gill Sans, Futura and Georgia; type sizes still come from the theme. The Shortcuts page lists the bindings actually in effect. Workspace structure and settings persist through NSH Storage (`~/Library/Application Support/app.termlevel.desktop/storage.json`); appearance, fonts, font size, scroll history, editor preferences, link/editor settings, system/menu bar preferences, sidebar position and width, and tab groups restore after restart, while clipboard read permission still resets per the security design.
+Settings reuse the window's two surface layers. Sections sit directly on the base plate on the left as NSH `Tabs`, with selection styled like a sidebar tab; the right side is one `sidebar` rounded panel showing only the current section. Sections are Appearance, Terminal, Editor, Links, Hosts, System, Shortcuts and About. Settings use NSH's semantic controls rather than pressable rows pretending to be controls: `Switch` for booleans (with captions bound via `accessibilityDescribedBy`), horizontal `ToggleGroup` / `Toggle` for segmented choices, vertical `RadioGroup` / `Radio` for exclusive choices with descriptions, and `Input` for text; disclosure and popup triggers across the workspace declare `expanded` and `hasPopup` on `Button`. Controls own their keyboard and accessibility behavior; the app owns their look. Appearance collects the color theme, sidebar position, window translucency (Off / Low / Medium / High, macOS only), working status indicator and UI font; the color theme offers System / Light / Dark, defaults to following the system, and switching appearance preserves terminal instances. Terminal selects the monospace font at size 10–24 pt, defaulting to the bundled JetBrains Mono → Sarasa Term SC → system monospace chain at 13 pt, with line height equal to size plus `line-gap-terminal`. Scroll history defaults to 10,000 lines and adjusts from 1,000 to 100,000 in 1,000-line steps, applying immediately to open terminals; reducing it drops the oldest lines. Editor collects Files tree preferences (show hidden files and auto-focus active file) and Git & Diff preferences (unified vs. side-by-side diff layout, ignore whitespace changes, and tree vs. flat list commit changed files). Links chooses the file editor (System default, Termlevel Files, Zed or a custom command), the allowed URL schemes, URL/path detection switches and custom `{ pattern, template }` rules. System collects macOS menu bar and session lifecycle preferences (show in menu bar, session count beside the icon, keep `termleveld` sessions running after quitting, and macOS Launch at login). Toolbar paths use the same monospace font at body size. UI font choices are System, Helvetica Neue, Avenir Next, Gill Sans, Futura and Georgia; type sizes still come from the theme. The Shortcuts page lists the bindings actually in effect. Workspace structure and settings persist through NSH Storage (`~/Library/Application Support/app.termlevel.desktop/storage.json`); appearance, fonts, font size, scroll history, editor preferences, link/editor settings, system/menu bar preferences, window translucency, sidebar position and width, and tab groups restore after restart, while clipboard read permission still resets per the security design.
 
 ## Type roles
 
@@ -64,33 +64,45 @@ Interface text uses the roles in `ui/shared/type.tsx`; components do not define 
 
 No text is smaller than 10 pt. The former `text-micro`, which matched caption, is removed.
 
-## Fleet Dark / Light palette
+## Milk Light / Graphite Dark palette
 
-The palette follows the Fleet Islands UI Dark / Light direction. Values are mapped from [the Fleetty light and dark theme sources](https://github.com/erenozen/Fleetty/tree/d206733e56c1b16d1fa5f09e322ae8ec8d13a25e/themes) (MIT). This is a public port whose repository describes the source as a theme exported from Fleet; it is not treated as an official complete theme distribution. [JetBrains' Islands UI notes](https://blog.jetbrains.com/fleet/2024/12/introducing-fleets-new-islands-ui/) provide the design background.
+Termlevel pairs a native frosted macOS window floor with opaque, rounded panels: a slightly warm milk white in Light mode and a neutral graphite with no warm cast in Dark mode. The floor is a single `NSVisualEffectView` on the root view with `behindWindow` blending and `followsWindowActiveState`; the window itself is transparent with no window-level material, so macOS adapts the material to the wallpaper, appearance, active state and Reduce Transparency. Dark mode shows the material untinted. Light mode lays a milk-white `window-glaze` over it, because a light material over dark content behind the window otherwise reads as muddy gray. Settings → Appearance → **Window translucency** chooses the strength:
 
-| Use | Dark | Light |
+| Level | Dark material | Light material + glaze |
 |---|---|---|
-| Window base plate | `#090909` | `#eeeff0` |
-| Sidebar / terminal pane | `#18191b` | `#ffffff` |
-| Primary text / terminal default text | `#e0e1e4` | `#090909` |
-| Secondary text | `#909192` | `#747474` |
-| Popover | `#252629` | `#ffffff` |
-| Primary action | `#0870e4` | `#0870e4` |
-| Focus | `#2a7deb` | `#2a7deb` |
-| Destructive action | `#ec5d6f` | `#c72c49` |
+| Off | opaque `chrome` | opaque `chrome` |
+| Low | `windowBackground` | `windowBackground` + 88% glaze |
+| Medium (default) | `sidebar` | `sidebar` + 72% glaze |
+| High | `fullScreenUI` | `sidebar` + 56% glaze |
 
-Selection, hover, borders and secondary text use the corresponding semantic colors from the source. The source's transparent overlays are pre-composited on the pane background, and the app still uses opaque surfaces. The nine group badges use the same blue, purple, cyan, orange, yellow, pink, green, gray and red set; the collapsed state hides the count entry background and guide line composited from them. Preview hints use Fleet's cyan keyword and blue link colors.
+Non-macOS targets always use `chrome`.
 
-The mapping covers the workspace, controls, groups and terminal default foreground, background and cursor. The ANSI 16 colors remain the NSH fixed palette; 256-color and truecolor keep program semantics. Editor syntax highlighting is not used as a rule for recoloring terminal output.
+| Use | Dark (Graphite) | Light (Milk) |
+|---|---|---|
+| Opaque floor / dialog base (`chrome`) | `#0e0e0f` | `#f0ede7` |
+| Frosted floor glaze (`window-glaze`) | unused | `#f8f6f1` |
+| Sidebar / terminal / editor pane | `#1a1a1b` | `#fdfcf9` |
+| Recessed tab bar / status bar | `#151516` | `#f6f4ef` |
+| Primary text / terminal default text | `#e4e4e6` | `#1d1c1a` |
+| Secondary text | `#97979c` | `#6d6a64` |
+| Popover / raised overlay | `#242426` | `#fefdfb` |
+| Pane rim (`pane-border`) | `#3a3a3e88` | `#d9d4ca99` |
+| Primary action | `#4f8fe6` | `#1f66c1` |
+| Focus | `#5b99ec` | `#2f76d2` |
+| Destructive action | `#e8616f` | `#c2364a` |
+
+Selection, hover, borders and secondary text follow each mode's neutrals: faintly warm in Light, neutral gray in Dark. The nine group badges keep the blue, purple, cyan, orange, yellow, pink, green, gray and red set with muted tints and guide lines balanced for both modes.
+
+The mapping covers the workspace, controls, groups, Mermaid diagrams and terminal default foreground, background and cursor. The ANSI 16 colors remain the NSH fixed palette; 256-color and truecolor keep program semantics. Editor syntax highlighting is not used as a rule for recoloring terminal output.
 
 ## Surfaces and elevation
 
-Custom application UI uses solid surfaces throughout. It does not use Liquid Glass, background blur or platform translucent materials.
+Only the macOS window floor (title bar and 8 pt pane gaps) uses behind-window vibrancy, with the native material chosen in Settings. Every functional panel, terminal, editor, sidebar, popover and dialog stays opaque so text, ANSI colors and diffs remain sharp over any wallpaper.
 
-- The window base plate uses `chrome`; it is darker than panes in dark mode and light gray in light mode. Fixed-expanded, collapsed and hover-expanded sidebars all use opaque `sidebar`, close to the terminal surface. Hover expansion does not change the base color; a thin border and light shadow express the overlay. Groups tile on the sidebar, and color is limited to group badges, member guide lines and the active terminal icon; no group panel background is layered underneath.
-- Fixed panels are separated by 8 pt of whitespace and cast no shadow. The resize indicator line appears only while hovering or dragging in the fixed-expanded state; collapsed and temporary hover expansion disable resizing.
+- Docked panes (sidebar, terminal panes, Editor and Search tabs) sit on opaque `sidebar` / `terminal-background` with a 1 pt `pane-border` hairline rim that separates the rounded cards cleanly from the frosted floor. Fixed-expanded, collapsed and hover-expanded sidebars share the same opaque `sidebar` surface; hover expansion adds a stronger `sidebar-border` and overlay shadow. Groups tile on the sidebar, and color is limited to group badges, member guide lines and the active terminal icon.
+- Fixed panels are separated by 8 pt of frosted whitespace. The resize indicator line appears only while hovering or dragging in the fixed-expanded state; collapsed and temporary hover expansion disable resizing.
 - The session toolbar uses the same background as the terminal. The directory and buttons sit directly on the toolbar with no capsule base; buttons keep hover, pressed and keyboard-focus feedback.
-- The group editor overlay and tooltips use opaque `popover` with a `border` thin border, `radius-overlay` corners and a light shadow.
+- Centered dialogs (`AppDialog` / Settings) use opaque `chrome` as their outer base with opaque `sidebar` content cards; the group editor overlay, Search Everywhere and tooltips use opaque `popover` with a `border` thin border, `radius-overlay` corners and a soft shadow.
 - The selected tab keeps a solid capsule, and the terminal keeps `terminal-background`. The uniform scrim under a dialog expresses modality only and does not blur the background.
 
 ## Notification content

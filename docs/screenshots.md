@@ -1,43 +1,41 @@
 # Screenshots
 
-These captures come from the real AppKit app. Workspace, Git and Files use deterministic preview or fixture data; status, notifications and the split-pane CLI view use temporary demo files in `/tmp`. No personal workspace, Git repository, shell profile or file is read. See [tests/screenshots](../tests/screenshots/README.md) to regenerate them.
+All captures come from the real macOS AppKit app running on this Termlevel repository with a neutral shell wrapper and non-persisted settings. No personal workspace storage, shell profile, or SSH configuration is read. See [tests/screenshots](../tests/screenshots/README.md) to regenerate them.
 
-## Workspace
+## Workspace & Split Panes
 
-![Workspace overview with vertical tabs, groups and a terminal](assets/screenshots/01-workspace-overview.png)
+![Split panes running Vim, Git Log and cmatrix alongside vertical tab groups, agent status icons and the host switcher](assets/screenshots/01-workspace-tiling.png)
 
-![Find in terminal](assets/screenshots/02-terminal-find.png)
+![Find in terminal with floating find bar and highlighted matches](assets/screenshots/07-terminal-find.png)
 
-![Find a terminal](assets/screenshots/03-search-terminals.png)
+![Inline group editor with nine colors and group actions](assets/screenshots/08-group-editor.png)
 
-![Group editor with nine colors and group actions](assets/screenshots/04-group-editor.png)
+![Collapsed sidebar showing compact group and host icons](assets/screenshots/09-sidebar-collapsed.png)
 
-![Collapsed sidebar with hover expansion](assets/screenshots/09-sidebar-collapsed.png)
+## Unified Editor & Previews
 
-## Split panes and terminal status
+![Unified Editor with Material file icons, Git tree tinting and multi-tab editing](assets/screenshots/02-editor-files.png)
 
-![UNGROUPED split panes running vim, less and cmatrix, with an Agents tab group below showing Claude, Codex and Pi icons](assets/screenshots/08-tiling-cli.png)
+![Markdown preview inside the unified Editor](assets/screenshots/03-markdown-preview.png)
 
-![Controlled OSC 7501 demo: Claude, Codex and Pi icons inside a tab group. The agents are not launched.](assets/screenshots/13-agent-status.png)
+## Git Changes & History
 
-![Controlled status demo: working state and a 42 percent progress line](assets/screenshots/14-status-progress.png)
+![Git Changes with compact changed-file tree and working-tree diff](assets/screenshots/04-git-changes.png)
 
-## Git and Files
+![Git History with commit lanes, filters, branches, worktrees and commit details](assets/screenshots/05-git-history.png)
 
-![Git Changes with the changed-file tree and a per-file diff](assets/screenshots/05-git-changes.png)
+## Search Everywhere
 
-![Git History with commit lanes, branches and a patch](assets/screenshots/06-git-history.png)
+![Search Everywhere in dual-pane mode with live code preview](assets/screenshots/06-search-everywhere.png)
 
-![Files tree and text editor](assets/screenshots/07-files.png)
-
-## Settings and themes
+## Settings & Themes
 
 ![Appearance settings in the dark theme](assets/screenshots/10-settings-dark.png)
 
-![Appearance settings in the light theme](assets/screenshots/11-settings-light.png)
+![Hosts settings showing the local daemon and SSH remote host configuration](assets/screenshots/11-settings-hosts.png)
 
-![Workspace in the light theme](assets/screenshots/12-workspace-light.png)
+![Workspace in the Light theme](assets/screenshots/12-workspace-light.png)
 
 ## Notifications
 
-![Notification history with failure, approval and build messages](assets/screenshots/15-notifications.png)
+![In-app notification history with build failure, approval and completion messages](assets/screenshots/13-notifications.png)

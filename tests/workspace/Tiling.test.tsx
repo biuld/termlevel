@@ -94,7 +94,7 @@ test("pinning a split terminal preserves the group and the pane layout", async (
 
 test("sidebar dragging to a pane creates a split and cancellation does not change sessions", async () => {
   const app = await open("./fixtures/TilingStateFixture.tsx", options);
-  await app.dragAndHold("id:tab-colors", { x: 1230, y: 100 });
+  await app.dragAndHold("id:tab-colors", { x: -220, y: 100 });
   await app.waitFor("id:pane-drop-preview");
   expect(app.shows("text:Add to this group")).toBe(true);
   await app.drop();
@@ -105,7 +105,7 @@ test("sidebar dragging to a pane creates a split and cancellation does not chang
   expect(app.shows("id:tab-colors")).toBe(false);
   await app.press("id:group-termlevel");
   const before = JSON.stringify(state(app).tiling.root);
-  await app.dragAndHold("id:tab-home", { x: 600, y: 80 });
+  await app.dragAndHold("id:tab-home", { x: -600, y: 80 });
   await app.keyboard.press("escape"); await app.drop();
   expect(app.shows("id:pane-drop-preview")).toBe(false);
   expect(JSON.stringify(state(app).tiling.root)).toBe(before);

@@ -1,5 +1,6 @@
 import { setColorScheme, signal, View } from "nsh";
 import { Runtime } from "termlevel/native";
+import { isMacWindowBackdrop } from "./window-backdrop";
 import { WorkspaceApp } from "./WorkspaceApp";
 import { applyFonts, interfaceFont, interfaceFonts, monoFont, monoFonts } from "../shared/fonts";
 import { loadPersistedState, type PersistedAppState } from "../state";
@@ -29,7 +30,8 @@ export function WorkspaceRoot() {
     loaded.set(state);
   });
 
-  return <View class="flex-1 bg-chrome">
+  // WorkspaceApp owns the window floor; this host stays clear so the frosted material can show through.
+  return <View class={isMacWindowBackdrop ? "flex-1 bg-transparent" : "flex-1 bg-chrome"}>
     <If when={loaded()}>{(value) =>
       <WorkspaceApp snapshot={value().workspace} settingsSnapshot={value().settings} persist />
     }</If>
