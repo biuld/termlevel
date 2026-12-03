@@ -117,3 +117,20 @@ test("the group editor opens from the compact rail and closes with Escape", asyn
   await app.press("id:toggle-sidebar");
   expect(app.count("id:terminal-prototype")).toBe(1);
 });
+
+test("compact rail clears the top-left rounded panel corner for the first group guide", async () => {
+  const app = await open("./fixtures/PreviewApp.tsx", options);
+  try {
+    await app.press("id:toggle-sidebar");
+    const panel = app.layout("id:sidebar-panel");
+    const home = app.layout("id:ungrouped-section");
+    expect(panel).not.toBeNull();
+    expect(home).not.toBeNull();
+    // At left: 2 inside a 12 pt radius-panel corner, the arc sits at 12 - sqrt(144 - 100) ≈ 5.37 pt;
+    // the guide starts at home.y + 2, so it must clear the corner curve.
+    const cornerYAtGuideX = 12 - Math.sqrt(12 * 12 - 10 * 10);
+    expect(home!.y - panel!.y + 2).toBeGreaterThan(cornerYAtGuideX);
+  } finally {
+    app.dispose();
+  }
+});

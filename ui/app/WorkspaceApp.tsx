@@ -387,7 +387,7 @@ export function WorkspaceApp(props: {
       <View testID="global-actions" desktop={{ windowDrag: false }} class="ml-auto flex-row items-center gap-0.5">
         <IconButton icon="plus" tooltipPlacement="bottom" label={store.workspaceKey() ? `New terminal in ${store.groupTitle(store.workspaceKey())}` : "New ungrouped terminal"} testID="titlebar-new-terminal" onPress={actions.newTerminal} />
         <IconButton icon="files" tooltipPlacement="bottom" label="Editor" testID="titlebar-editor" onPress={openCurrentFiles} />
-        <IconButton icon="folderPlus" tooltipPlacement="bottom" label="New group" testID="new-group" onPress={actions.newGroup} />
+        <IconButton icon="groupPlus" tooltipPlacement="bottom" label="New group" testID="new-group" onPress={actions.newGroup} />
         <IconButton icon="search" tooltipPlacement="bottom" label="Search" testID="search-files" onPress={openSearch} />
         <IconButton icon="refresh" tooltipPlacement="bottom"
           label={globalRefresh.refreshing() ? "Refreshing…" : "Refresh workspace"}

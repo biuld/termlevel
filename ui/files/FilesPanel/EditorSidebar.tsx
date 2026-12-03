@@ -126,7 +126,7 @@ export function EditorSidebar(props: {
       <View class="flex-1" />
       <If when={props.mode === "files"}>
         <If when={props.hasTransport && !props.rootError && !!props.onNewFile}>
-          <IconButton icon="plus" label="New file" testID="files-new-file" tooltipPlacement="bottom"
+          <IconButton icon="filePlus" label="New file" testID="files-new-file" tooltipPlacement="bottom"
             onPress={props.onNewFile!} />
         </If>
         <If when={props.hasTransport && !props.rootError && !!props.onNewFolder}>

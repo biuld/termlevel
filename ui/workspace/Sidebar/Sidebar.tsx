@@ -246,12 +246,15 @@ export function Sidebar(props: {
   const isEmptyRemoteHost = () =>
     selectedHost().kind === "ssh" && !hasUngroupedTabs() && visibleGroups().length === 0;
 
-  return <View ref={(ref) => drag.setPanel(ref)} class="h-full">
+  return <View ref={(ref) => drag.setPanel(ref)} class="h-full overflow-hidden rounded-(--radius-panel)">
     <If when={props.expanded()}>
       <View testID="sidebar-heading" class="h-(--height-toolbar) shrink-0 flex-row items-center px-3">
         <Type role="label">Sessions</Type>
       </View>
       <View class="mx-3 mb-1 h-px shrink-0 bg-sidebar-border/45" />
+    </If>
+    <If when={!props.expanded()}>
+      <View class="h-1.5 shrink-0" />
     </If>
 
     <Scroll class="min-h-0 flex-1" scrollbar={false}
