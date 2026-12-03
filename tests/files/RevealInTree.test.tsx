@@ -114,6 +114,19 @@ test("auto-focus expands nested folders on tab switch, centers deep rows in the 
     expect(row.y).toBeGreaterThanOrEqual(pane.y);
     expect(row.y + row.height).toBeLessThanOrEqual(pane.y + pane.height + 1);
 
+    // Explicit external reveal (e.g. Changes double-click / Open source file) switches from Changes to Files
+    // and scrolls the target file into view even while auto-focus is disabled.
+    await app.press("id:collapse-all");
+    await app.press("id:mode-changes");
+    await app.waitUntil(() => !app.shows("id:files-locate"));
+    await app.press("id:reveal-last");
+    await app.waitFor("id:files-locate");
+    await app.waitFor("id:file-z-last-ts");
+    const revealedPane = app.layout("id:files-tree-pane")!;
+    const revealedRow = app.layout("id:file-z-last-ts")!;
+    expect(revealedRow.y).toBeGreaterThanOrEqual(revealedPane.y + 36);
+    expect(revealedRow.y + revealedRow.height).toBeLessThanOrEqual(revealedPane.y + revealedPane.height + 1);
+
     // Switching sidebar to Changes mode and invoking "Reveal in Files" on an inactive tab switches back to Files and reveals it.
     await app.press("id:collapse-all");
     await app.press("id:mode-changes");

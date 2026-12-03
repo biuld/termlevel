@@ -44,6 +44,7 @@ export function createEditorTabOrder(input: {
 
   const ordered = signal<string[]>(initial.ordered);
   const activeVirtual = signal<string | null>(initialActive);
+  const fileRevealNonce = signal<number | undefined>(initialReveal);
 
   function persist(nextOrdered = untracked(ordered), nextActive = untracked(activeVirtual)) {
     input.saveScope?.(seenScope, { ordered: nextOrdered, activeVirtual: nextActive });
@@ -72,6 +73,7 @@ export function createEditorTabOrder(input: {
     const nextActive = revealedOnSwitch ? null : restored.activeVirtual;
     lastSelected = untracked(input.selectedReal);
     lastRevealNonce = reveal;
+    fileRevealNonce.set(reveal);
     ordered.set(restored.ordered);
     activeVirtual.set(nextActive);
     if (revealedOnSwitch && restored.activeVirtual !== null) {
@@ -111,6 +113,7 @@ export function createEditorTabOrder(input: {
         && (lastSelected === null || tabs.includes(lastSelected));
       lastSelected = selected;
       lastRevealNonce = revealNonce;
+      if (revealNonce !== undefined) fileRevealNonce.set(revealNonce);
       if ((revealed || switchedExplicitly) && activeVirtual() !== null) {
         activeVirtual.set(null);
         persist(ordered(), null);
@@ -213,6 +216,7 @@ export function createEditorTabOrder(input: {
     virtualTabs,
     activeTabId,
     activeFilePath,
+    fileRevealNonce,
     openVirtualTab,
     closeTab,
     replaceTab,

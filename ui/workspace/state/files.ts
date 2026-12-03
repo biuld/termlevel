@@ -139,6 +139,7 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
         ...state,
         open: true,
         showing: true,
+        panelMode: "files",
         openTabs,
         selected: relative,
         expanded,

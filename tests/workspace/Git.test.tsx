@@ -69,5 +69,6 @@ test("opening a changed file leaves Changes for Files", async () => {
   await app.waitFor("id:changes-open-file");
   await app.press("id:changes-open-file");
   await app.waitUntil(() => app.texts().includes("files:src/app.rs|src"));
+  await app.waitUntil(() => !app.shows("id:changes-sidebar"));
   app.dispose();
 });

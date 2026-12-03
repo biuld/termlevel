@@ -36,9 +36,11 @@ const inside = async (_root: string, absolute: string) => {
 
 test("a file link opens Files at its path and publishes a reveal request", async () => {
   const store = createWorkspace();
+  store.openFiles("termlevel", "changes");
   expect(await openFileAt(store, transport(inside), "prototype", fileLink("/proj/src/main.ts"))).toBe(true);
   const files = store.files()["termlevel"];
   expect(files.showing).toBe(true);
+  expect(files.panelMode).toBe("files");
   expect(files.selected).toBe("src/main.ts");
   expect(files.expanded).toContain("src");
   const reveal = store.filesRevealState();

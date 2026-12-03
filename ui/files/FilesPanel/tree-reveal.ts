@@ -40,6 +40,7 @@ export function createTreeRevealController(input: {
   let chosenInTree: string | null = null;
   let lastScope = "";
   let lastAutoKey = "";
+  let lastExternalNonce: number | undefined;
   let alive = true;
   cleanup(() => { alive = false; });
 
@@ -89,9 +90,20 @@ export function createTreeRevealController(input: {
         pending.set(null);
         chosenInTree = null;
         lastAutoKey = "";
+        lastExternalNonce = undefined;
       }
+      const isExplicitReveal = externalNonce !== undefined && externalNonce !== lastExternalNonce;
       if (!visible || !active) {
         if (!visible) lastAutoKey = "";
+        if (!auto && !visible) lastExternalNonce = externalNonce;
+        return;
+      }
+      if (isExplicitReveal) {
+        lastExternalNonce = externalNonce;
+        chosenInTree = null;
+        lastAutoKey = `${scope}\0${active}\0${externalNonce}`;
+        if (pending()?.path === active) return;
+        requestReveal(active, { manual: false });
         return;
       }
       if (!auto) {

@@ -91,6 +91,8 @@ mount(() => {
         onPress={() => workspace.patchFiles("termlevel", { expanded: [] })}>Collapse all</Button>
       <Button testID="mode-changes" class="h-8 px-2"
         onPress={() => workspace.setFilesMode("termlevel", "changes")}>Mode changes</Button>
+      <Button testID="reveal-last" class="h-8 px-2"
+        onPress={() => workspace.revealFileInGroup("termlevel", "z/last.ts")}>Reveal last</Button>
       <Type testID="auto-state" role="caption">{workspace.settings.autoFocusActiveFile() ? "auto:on" : "auto:off"}</Type>
       <Type testID="expanded-state" role="caption">{(state()?.expanded ?? []).join(",")}</Type>
       <Type testID="hidden-state" role="caption">{workspace.settings.showHiddenFiles() ? "hidden:on" : "hidden:off"}</Type>

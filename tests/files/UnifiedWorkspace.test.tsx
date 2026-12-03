@@ -85,10 +85,24 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.waitFor("id:changes-diff-split");
     await app.waitFor("id:changes-open-file");
 
-    // Opening source from Diff opens src/app.ts in the same DockArea.
+    // Opening source from Diff opens src/app.ts in the same DockArea and switches the left sidebar to Files.
     await app.press("id:changes-open-file");
     await app.waitFor("id:files-editor");
     expect(app.value("id:files-editor")).toContain("export const version = 1;");
+    await app.waitUntil(() => !app.shows("id:changes-sidebar"));
+    await app.waitFor("id:files-locate");
+    await app.waitFor("id:file-src-app-ts");
+
+    // Double-clicking a changed file in Changes opens its source file on the right and follows in the left Files tree.
+    await app.press("id:editor-mode-changes");
+    await app.waitFor("id:changes-sidebar");
+    await app.waitFor("id:change-file-README-md");
+    await app.press("id:change-file-README-md");
+    await app.press("id:change-file-README-md");
+    await app.waitFor("id:files-editor");
+    expect(app.value("id:files-editor")).toContain("draft ");
+    await app.waitUntil(() => !app.shows("id:changes-sidebar"));
+    await app.waitFor("id:file-README-md");
 
     // Switch to History mode: left sidebar shows full-height Branches & Worktrees,
     // right DockArea automatically opens the wide History graph tab + Commit inspector.
@@ -164,11 +178,13 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.waitFor("id:editor-tab-commit-bbbbbbb-README-md");
     expect(app.shows("id:editor-tab-commit-aaaaaaa-src-util-ts")).toBe(true);
 
-    // Return to README.md tab, verify unsaved draft survived all mode switches, then save it.
-    await app.press("id:editor-mode-files");
-    await app.press("id:file-README-md");
+    // Opening source from Commit Diff switches both the right tab and left sidebar to Files, preserving the unsaved draft.
+    await app.waitFor("id:commit-open-file");
+    await app.press("id:commit-open-file");
     await app.waitFor("id:files-editor");
     expect(app.value("id:files-editor")).toContain("draft ");
+    await app.waitUntil(() => !app.shows("id:history-panel"));
+    await app.waitFor("id:file-README-md");
     await app.press("id:files-save");
     await app.waitUntil(() => !app.shows("id:files-save"));
 

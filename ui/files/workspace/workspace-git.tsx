@@ -4,7 +4,7 @@ import { pathBasename, slugifyId } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
 import { createChangesState } from "../../git/changes-state";
 import type { GitTransport } from "../../git/git-types";
-import { openChangeInFiles, openRepoFileInFiles } from "../../git/open-in-files";
+import { openRepoFileInFiles } from "../../git/open-in-files";
 import type { Workspace } from "../../workspace/state";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import {
@@ -343,9 +343,7 @@ export function createWorkspaceGitBridge(input: {
           onSelectChange={(path) => openDiffTab(path, changesState()?.status()?.root ?? ctx().selected())}
           onOpenSource={(path) => {
             const root = changesState()?.status()?.root ?? ctx().selected();
-            if (!openChangeInFiles(input.workspace, path, root) && root) {
-              openRepoFileInFiles(input.workspace, path, root);
-            }
+            if (root) openRepoFileInFiles(input.workspace, path, root);
           }} />
       }</If>
     </View>;

@@ -9,8 +9,7 @@ export function openChangeInFiles(store: Workspace, gitPath: string, repoRoot: s
   if (!group || !repoRoot) return false;
   const relative = groupFilePath(repoRoot, group.cwd, gitPath, hostHomeDir(groupHostId(group)));
   if (!relative) return false;
-  store.revealFileInGroup(id, relative);
-  return true;
+  return store.revealFileInGroup(id, relative);
 }
 
 /**
