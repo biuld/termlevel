@@ -10,6 +10,7 @@ mod git;
 mod git_discovery;
 mod git_ops;
 mod hosts;
+mod local_preview;
 mod mermaid;
 mod notifications;
 mod paths;

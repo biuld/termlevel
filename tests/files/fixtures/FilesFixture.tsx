@@ -38,7 +38,20 @@ mount(() => {
       pendingChanges.push(path);
     }
   };
+  const pendingDirChanges: string[] = [];
+  let waitDirNext: ((dirs: string[]) => void) | null = null;
+  const emitDirChange = (dir: string) => {
+    if (waitDirNext) {
+      const resolve = waitDirNext;
+      waitDirNext = null;
+      resolve([dir]);
+    } else {
+      pendingDirChanges.push(dir);
+    }
+  };
   let revision = 1;
+  let mediaVersion = 1;
+  let missingAvailable = false;
   workspace.openFiles("termlevel");
   const transport: FilesTransport = {
     list: async (_root, directory) => directory === ""
@@ -59,13 +72,13 @@ mount(() => {
       ? { ...fileText(path, ""), binary: true }
       : fileText(path, text.get(path) ?? "", revision),
     previewUrl: async (_root, path) => {
-      previewCalls.update((all) => [...all, path]);
-      if (path === "missing.png") throw new Error("Not found");
+      previewCalls.update((all) => [...all, `${path}@v${mediaVersion}`]);
+      if (path === "missing.png" && !missingAvailable) throw new Error("Not found");
       if (path.endsWith(".png")) {
-        return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR42mP8z8AARAwMDAwAAgQBAf9zX1kAAAAASUVORK5CYII=";
+        return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${120 * mediaVersion}" height="80"></svg>`)}`;
       }
       if (path.endsWith(".svg")) {
-        return `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"></svg>')}`;
+        return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" data-v="${mediaVersion}"></svg>`)}`;
       }
       return `file:///proj/${path}`;
     },
@@ -80,6 +93,12 @@ mount(() => {
     reveal: async (_root, path) => { calls.update((all) => [...all, `reveal:${path}`]); },
     openWithDefaultApp: async (_root, path) => { calls.update((all) => [...all, `open:${path}`]); },
     trash: async (_root, path) => { calls.update((all) => [...all, `trash:${path}`]); },
+    watchOpen: () => 1,
+    watchSet: async () => [],
+    watchNext: () => pendingDirChanges.length > 0
+      ? Promise.resolve(pendingDirChanges.splice(0, pendingDirChanges.length))
+      : new Promise<string[]>((resolve) => { waitDirNext = resolve; }),
+    watchClose: () => { waitDirNext?.([]); waitDirNext = null; },
     fileWatchOpen: () => 1,
     fileWatchSet: async () => {},
     fileWatchNext: () => pendingChanges.length > 0
@@ -97,6 +116,12 @@ mount(() => {
         revision++;
         emitChange("readme.md");
       }}>Update readme</Button>
+      <Button testID="external-update-photo" class="h-8 px-2" onPress={() => {
+        mediaVersion++;
+        missingAvailable = true;
+        emitChange("photo.png");
+        emitDirChange("\0git");
+      }}>Update photo</Button>
       <Type testID="file-calls" role="caption">{calls().join(" ")}</Type>
       <Type testID="file-preview-calls" role="caption">{previewCalls().join(" ")}</Type>
     </View>

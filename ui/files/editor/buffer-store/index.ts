@@ -52,6 +52,8 @@ export function createBufferStore(input: {
   onPreviewModeChange?: (path: string, enabled: boolean) => void;
 }) {
   const entries = signal<Map<string, BufferEntry>>(new Map());
+  const previewRevision = signal(0);
+  const bumpPreviewRevision = () => previewRevision.update((value) => value + 1);
   const isVisible = () => input.visible ? input.visible() : true;
   let seenScope = "";
   let consumedReveal = 0;
@@ -199,6 +201,7 @@ export function createBufferStore(input: {
   function reload(path: string, options?: { force?: boolean }) {
     const item = untracked(entries).get(path);
     if (!item) return;
+    bumpPreviewRevision();
     if (options?.force) {
       void item.load({ force: true });
       return;
@@ -234,6 +237,7 @@ export function createBufferStore(input: {
   }
 
   function invalidatePaths(paths: readonly string[]) {
+    if (paths.length > 0) bumpPreviewRevision();
     const map = untracked(entries);
     for (const path of paths) {
       const item = map.get(path);
@@ -242,6 +246,7 @@ export function createBufferStore(input: {
   }
 
   function invalidateDirectories(directories: readonly string[]) {
+    if (directories.length > 0) bumpPreviewRevision();
     const changed = new Set(directories);
     for (const [path, item] of untracked(entries)) {
       if (item.isLoaded() && changed.has(pathDirname(path)) && (!item.dirty() || item.saving())) {
@@ -251,6 +256,7 @@ export function createBufferStore(input: {
   }
 
   function invalidateAll() {
+    bumpPreviewRevision();
     for (const item of untracked(entries).values()) {
       if (item.isLoaded() && (!item.dirty() || item.saving())) void item.load({ silent: true });
     }
@@ -261,6 +267,8 @@ export function createBufferStore(input: {
     entry,
     dirtyPaths,
     hasDirty,
+    previewRevision,
+    bumpPreviewRevision,
     isDirty: (path: string) => !!entries().get(path)?.dirty(),
     save,
     overwriteDisk,

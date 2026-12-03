@@ -104,6 +104,7 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         active={isActive()}
         url={resolvedPreviewUrl()}
         text={entry()!.text()}
+        refreshKey={props.buffers.previewRevision() + entry()!.diskVersion()}
         getScrollY={props.getPreviewScroll ? () => props.getPreviewScroll!(id) : undefined}
         onScrollChange={props.onPreviewScrollChange ? (y) => props.onPreviewScrollChange!(id, y) : undefined}
         resolvePreviewUrl={props.buffers.resolvePreviewUrl

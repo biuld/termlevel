@@ -386,3 +386,32 @@ test("Markdown preview remembers scroll position across Preview/Edit toggles, ta
     expect(Math.abs(app.layout("id:file-text-preview")!.y - topBefore)).toBeLessThan(10);
   } finally { app.dispose(); }
 });
+
+test("standalone image tabs and embedded Markdown preview images refresh when local files change on disk", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    // Open a standalone image tab and verify initial previewUrl fetch.
+    await app.press("id:file-photo-png");
+    await app.waitFor("id:file-image-preview");
+    await app.waitUntil(() => app.texts().some((line) => line.includes("photo.png@v1")));
+
+    // Open a Markdown preview referencing both photo.png and initially-missing missing.png.
+    await app.press("id:file-readme-md");
+    await app.waitFor("id:files-editor");
+    await app.type("id:files-editor", "\n\n![Shot](photo.png)\n\n![Later](missing.png)\n\n");
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:file-text-preview");
+    await app.waitFor("id:markdown-figure-fallback");
+    expect(app.texts().some((line) => line.includes("Later (image unavailable)"))).toBe(true);
+
+    // Simulate external disk updates to photo.png and missing.png while readme.md itself is unchanged.
+    await app.press("id:external-update-photo");
+    await app.waitUntil(() => app.texts().some((line) => line.includes("photo.png@v2")));
+    await app.waitUntil(() => app.texts().some((line) => line.includes("missing.png@v2")));
+    await app.waitUntil(() => !app.shows("id:markdown-figure-fallback"));
+
+    // Switching back to the standalone image tab shows it reloaded without leaving preview mode.
+    await app.press("id:editor-tab-photo-png");
+    await app.waitFor("id:file-image-preview");
+  } finally { app.dispose(); }
+});

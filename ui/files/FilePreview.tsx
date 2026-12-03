@@ -1,4 +1,4 @@
-import { batch, cleanup, colorScheme, computed, effect, Scroll, signal, token, untracked, Video, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, Scroll, signal, token, untracked, Video, View } from "nsh";
 import { TextView, type TextViewCustomNode, type TextViewDocument, type TextViewImage } from "nsh/base";
 import { Mermaid } from "termlevel/native";
 import { Action, createScrollTooltipHandler, dismissTooltipsOnScroll } from "../shared/controls";
@@ -8,11 +8,11 @@ import { ImageLightbox, ZoomableImageView, type LightboxImage } from "./ImageVie
 import { MarkdownAnchor, MarkdownFigure, MarkdownFindMatch, MarkdownInlineImage, MermaidCard, previewTextContextMenu, type MermaidBlockState } from "./MarkdownMedia";
 import { createPreviewFindController, isSearchablePreviewKind } from "./preview-find";
 import { collectLightboxGallery } from "./preview-gallery";
+import { createPreviewImageLoader } from "./preview-image-loader";
 import {
   collectDocumentImages,
   isLocalImageReference,
   promoteBlockImages,
-  resolveDocumentImagePath,
   rewriteDocumentImages,
 } from "./preview-images";
 import { previewKind, type PreviewKind } from "./preview-kind";
@@ -35,6 +35,7 @@ export function FilePreview(props: {
   active?: boolean;
   url: string;
   text: string;
+  refreshKey?: number;
   getScrollY?: () => number;
   onScrollChange?: (y: number) => void;
   resolvePreviewUrl?: (path: string) => Promise<string> | undefined;
@@ -52,19 +53,14 @@ export function FilePreview(props: {
 }) {
   const error = signal("");
   const loaded = signal(false);
-  const resolvedImages = signal<ReadonlyMap<string, string>>(new Map());
-  const failedImages = signal<ReadonlySet<string>>(new Set());
   const mermaidStates = signal<ReadonlyMap<string, MermaidBlockState>>(new Map());
   const lightboxIndex = signal<number | null>(null);
   const fallbackImage = signal<LightboxImage | null>(null);
-  let attemptedImages = new Set<string>();
   let attemptedMermaid = new Set<string>();
-  let imageScope = "";
   let mermaidScope = "";
-  let generation = 0;
   let mermaidGen = 0;
   let alive = true;
-  cleanup(() => { alive = false; generation++; mermaidGen++; });
+  cleanup(() => { alive = false; mermaidGen++; });
 
   const textScroll = createPreviewScrollState({
     getScrollY: () => props.getScrollY?.() ?? 0,
@@ -129,109 +125,13 @@ export function FilePreview(props: {
     return collectDocumentImages(doc).some((img) => isLocalImageReference(img.src));
   });
 
-  effect(() => {
-    const doc = parsedDocument();
-    const docPath = props.filePath ?? "";
-    const resolver = props.resolvePreviewUrl;
-    const scope = `${props.kind}\0${docPath}`;
-    if (scope !== imageScope) {
-      imageScope = scope;
-      generation++;
-      attemptedImages = new Set<string>();
-      untracked(() => {
-        batch(() => {
-          if (resolvedImages().size > 0) resolvedImages.set(new Map());
-          if (failedImages().size > 0) failedImages.set(new Set());
-        });
-      });
-    }
-    if (!doc) return;
-    const images = collectDocumentImages(doc);
-    const activeSources = new Set(images.map((image) => image.src));
-    // Prune image entries removed during edits so caches stay bounded.
-    untracked(() => {
-      for (const key of attemptedImages) {
-        if (!activeSources.has(key)) attemptedImages.delete(key);
-      }
-      const curResolved = resolvedImages();
-      if ([...curResolved.keys()].some((key) => !activeSources.has(key))) {
-        const pruned = new Map<string, string>();
-        for (const [k, v] of curResolved) if (activeSources.has(k)) pruned.set(k, v);
-        resolvedImages.set(pruned);
-      }
-      const curFailed = failedImages();
-      if ([...curFailed].some((key) => !activeSources.has(key))) {
-        const pruned = new Set<string>();
-        for (const k of curFailed) if (activeSources.has(k)) pruned.add(k);
-        failedImages.set(pruned);
-      }
-    });
-
-    const pendingTargets: Array<{ rawSrc: string; targetPath: string }> = [];
-    const immediateFailed: string[] = [];
-    for (const image of images) {
-      const rawSrc = image.src;
-      if (attemptedImages.has(rawSrc) || !isLocalImageReference(rawSrc)) continue;
-      attemptedImages.add(rawSrc);
-      const targetPath = docPath ? resolveDocumentImagePath(docPath, rawSrc) : null;
-      if (!targetPath || !resolver) {
-        immediateFailed.push(rawSrc);
-        continue;
-      }
-      pendingTargets.push({ rawSrc, targetPath });
-    }
-    if (immediateFailed.length > 0) {
-      failedImages.update((current) => {
-        const next = new Set(current);
-        for (const rawSrc of immediateFailed) next.add(rawSrc);
-        return next;
-      });
-    }
-    if (pendingTargets.length === 0 || !resolver) return;
-
-    const tokenId = generation;
-    // Resolve local images with bounded concurrency (2) and flush updates in a
-    // single batch so multi-image documents do not flood INTERACTIVE_POOL or
-    // trigger O(N^2) TextView AST rewrites.
-    void (async () => {
-      const found = new Map<string, string>();
-      const failed: string[] = [];
-      let cursor = 0;
-      const worker = async () => {
-        while (cursor < pendingTargets.length && alive && tokenId === generation) {
-          const item = pendingTargets[cursor++];
-          try {
-            const pending = resolver(item.targetPath);
-            const url = pending ? await pending : "";
-            if (!alive || tokenId !== generation) return;
-            if (url) found.set(item.rawSrc, url);
-            else failed.push(item.rawSrc);
-          } catch {
-            if (!alive || tokenId !== generation) return;
-            failed.push(item.rawSrc);
-          }
-        }
-      };
-      const workers = Math.min(2, pendingTargets.length);
-      await Promise.all(Array.from({ length: workers }, () => worker()));
-      if (!alive || tokenId !== generation) return;
-      batch(() => {
-        if (found.size > 0) {
-          resolvedImages.update((current) => {
-            const next = new Map(current);
-            for (const [k, v] of found) next.set(k, v);
-            return next;
-          });
-        }
-        if (failed.length > 0) {
-          failedImages.update((current) => {
-            const next = new Set(current);
-            for (const k of failed) next.add(k);
-            return next;
-          });
-        }
-      });
-    })();
+  const { resolvedImages, failedImages } = createPreviewImageLoader({
+    kind: () => props.kind,
+    filePath: () => props.filePath ?? "",
+    active: () => props.active ?? true,
+    document: parsedDocument,
+    resolvePreviewUrl: () => props.resolvePreviewUrl,
+    refreshKey: () => props.refreshKey ?? 0,
   });
 
   effect(() => {

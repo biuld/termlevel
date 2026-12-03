@@ -25,6 +25,7 @@ export function createDirectoryTreeController(input: {
   liveRepoStatus: () => GitRepoStatus | null;
   onRefreshExternalGit: () => void;
   onInvalidateDirectories: (directories: readonly string[]) => void;
+  onInvalidatePreviewMedia?: () => void;
   onInvalidateAllBuffers: () => void;
   onCloseTab: (path: string) => void;
   onScopeSwitched: () => void;
@@ -51,9 +52,14 @@ export function createDirectoryTreeController(input: {
     if (input.gitPaused()) input.onRefreshExternalGit();
     else refreshGit();
   });
+  const debouncedPreviewMedia = createTrailingDebounce(150, () => {
+    if (!alive) return;
+    input.onInvalidatePreviewMedia?.();
+  });
   cleanup(() => {
     alive = false;
     debouncedLocalGit.cancel();
+    debouncedPreviewMedia.cancel();
   });
 
   const tree = computed<FileTree>(() =>
@@ -332,6 +338,7 @@ export function createDirectoryTreeController(input: {
           }
           ignoreRefreshTick.update((tick) => tick + 1);
         }
+        debouncedPreviewMedia.trigger();
         if (input.gitPaused()) input.onRefreshExternalGit();
         else debouncedLocalGit.trigger();
       },

@@ -70,6 +70,10 @@ export function MarkdownInlineImage(props: {
   const link = props.context.link;
   const failed = signal(false);
   const natural = signal<{ width: number; height: number } | null>(null);
+  effect(() => {
+    props.image.src;
+    untracked(() => failed.set(false));
+  });
   const explicitW = typeof props.image.width === "number" && props.image.width > 0 ? props.image.width : undefined;
   const explicitH = typeof props.image.height === "number" && props.image.height > 0 ? props.image.height : undefined;
   const displaySize = computed(() => {
@@ -154,20 +158,24 @@ export function MarkdownFigure(props: {
   const containerWidth = signal(752);
   const natural = signal<{ width: number; height: number } | null>(null);
   const loadError = signal(false);
+  const src = computed(() => props.resolvedSrc());
+  let lastSrc: string | null = null;
   let sizeGen = 0;
   let alive = true;
   cleanup(() => { alive = false; sizeGen++; });
 
   effect(() => {
-    const src = props.resolvedSrc();
+    const current = src();
+    if (current === lastSrc) return;
+    lastSrc = current;
     const tokenId = ++sizeGen;
     untracked(() => {
       loadError.set(false);
-      natural.set(null);
+      if (!current) natural.set(null);
     });
-    if (!src) return;
+    if (!current) return;
     if (props.explicitWidth && props.explicitHeight) return;
-    void Image.getSize(src).then((size) => {
+    void Image.getSize(current).then((size) => {
       if (!alive || tokenId !== sizeGen) return;
       if (size.width > 0 && size.height > 0) natural.set({ width: size.width, height: size.height });
     }).catch(() => {});
@@ -198,7 +206,7 @@ export function MarkdownFigure(props: {
         </Type>
       </View>
     </If>
-    <If when={!failed() && !!props.resolvedSrc()}>
+    <If when={!failed() && !!src()}>
       <View testID="markdown-figure-frame"
         role="button"
         accessibilityLabel={label()}
@@ -209,10 +217,10 @@ export function MarkdownFigure(props: {
           cursor: "zoom-in",
         }}
         onPress={() => {
-          const src = props.resolvedSrc();
-          if (src) props.onOpenLightbox(src);
+          const current = untracked(src);
+          if (current) props.onOpenLightbox(current);
         }}>
-        <Image src={props.resolvedSrc()!} class="h-full w-full" style={{ objectFit: "contain" }}
+        <Image src={src()!} class="h-full w-full" style={{ objectFit: "contain" }}
           onError={() => loadError.set(true)} />
       </View>
       <If when={!!props.title?.trim()}>

@@ -216,6 +216,8 @@ impl Files {
     }
 
     /// File URL for a regular file resolved within the group directory.
+    /// For local hosts, returns a versioned temp symlink `file://` URL so NSH's
+    /// path-keyed image cache reloads when the file is overwritten in place.
     /// For remote hosts, fetches bounded bytes over gRPC into a local temp cache.
     pub async fn preview_url(
         root: String,
@@ -227,12 +229,14 @@ impl Files {
             return rpc::preview_remote(key, root, path).await;
         }
         let file = rpc::resolve_regular_file(root, path, host_id).await?;
-        url::Url::from_file_path(file)
-            .map(|url| url.to_string())
-            .map_err(|_| "The file path cannot be opened.".to_owned())
+        blocking(move || crate::local_preview::versioned_file_url(std::path::Path::new(&file)))
+            .await
+            .map_err(|_| "The file path cannot be opened.".to_owned())?
     }
 
     /// File URL for a standalone regular file by absolute path.
+    /// For local hosts, returns a versioned temp symlink `file://` URL so NSH's
+    /// path-keyed image cache reloads when the file is overwritten in place.
     /// For remote hosts, fetches bounded bytes over gRPC into a local temp cache.
     pub async fn preview_url_absolute(
         path: String,
@@ -243,9 +247,9 @@ impl Files {
             return rpc::preview_remote_absolute(key, path).await;
         }
         let file = rpc::resolve_absolute_file(path, host_id).await?;
-        url::Url::from_file_path(file)
-            .map(|url| url.to_string())
-            .map_err(|_| "The file path cannot be opened.".to_owned())
+        blocking(move || crate::local_preview::versioned_file_url(std::path::Path::new(&file)))
+            .await
+            .map_err(|_| "The file path cannot be opened.".to_owned())?
     }
 
     /// Directory a new terminal uses for this entry.
