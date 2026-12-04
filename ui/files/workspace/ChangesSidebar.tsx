@@ -50,10 +50,6 @@ export function ChangesSidebar(props: {
       <MaterialFileIcon path={item()?.path ?? entry.label} size={15} />
       <Type role="body" class="min-w-0 flex-1" lines={1} overflow="ellipsis">{entry.label}</Type>
       <If when={!!item()}>
-        <View style={{
-          width: 5, height: 5, borderRadius: 2.5,
-          backgroundColor: item()?.staged ? token("primary") : "transparent",
-        }} />
         <Text style={{
           width: 12, textAlign: "center", fontFamily: monoFont(),
           fontSize: token("text-caption"), color: gitStatusColor(item()!.status),
