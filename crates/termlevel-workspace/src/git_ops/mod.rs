@@ -1,7 +1,8 @@
 //! Explicit Git operations for the history panel.
 //!
 //! Reads stay in `git`; this module owns explicit branch, remote and worktree
-//! operations. Pull is fast-forward only; push targets the current branch upstream.
+//! operations. Pull is fast-forward only; push targets the current branch upstream
+//! or publishes it when a single remote is configured.
 
 use std::{
     path::{Path, PathBuf},
@@ -154,41 +155,71 @@ fn push_in(git: &Path, repo_root: &Path) -> Result<String, String> {
     }
     let branch = String::from_utf8(current.stdout).map_err(|_| "Invalid branch name.")?;
     let branch = branch.trim();
-    let config = |field: &str| -> Result<String, String> {
+    let config = |field: &str| -> Result<Option<String>, String> {
         let key = format!("branch.{branch}.{field}");
         let output = read(git, repo_root, &["config", "--get", &key])?;
         if !output.status.success() {
-            return Err(format!(
-                "Branch {branch} has no upstream. Configure one before pushing."
-            ));
+            return Ok(None);
         }
         String::from_utf8(output.stdout)
-            .map(|value| value.trim().to_owned())
+            .map(|value| Some(value.trim().to_owned()))
             .map_err(|_| "Invalid upstream configuration.".into())
     };
-    let remote = config("remote")?;
-    let destination = config("merge")?;
-    if remote.is_empty()
-        || remote == "."
-        || !destination.starts_with("refs/heads/")
-        || destination.contains('\n')
-    {
-        return Err("The current branch does not have a remote branch as its upstream.".into());
-    }
+    let (remote, destination, set_upstream) = match (config("remote")?, config("merge")?) {
+        (Some(remote), Some(destination)) => {
+            if remote.is_empty()
+                || remote == "."
+                || !destination.starts_with("refs/heads/")
+                || destination.contains('\n')
+            {
+                return Err(
+                    "The current branch does not have a remote branch as its upstream.".into(),
+                );
+            }
+            (remote, destination, false)
+        }
+        (Some(_), None) | (None, Some(_)) => {
+            return Err("The current branch does not have a remote branch as its upstream.".into());
+        }
+        (None, None) => {
+            let remotes_output = read(git, repo_root, &["remote"])?;
+            if !remotes_output.status.success() {
+                return Err("Failed to list Git remotes.".into());
+            }
+            let remotes: Vec<String> = String::from_utf8(remotes_output.stdout)
+                .map_err(|_| "Invalid remote name.")?
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(ToOwned::to_owned)
+                .collect();
+            match remotes.as_slice() {
+                [] => {
+                    return Err(format!(
+                        "Branch {branch} has no upstream and no remote is configured."
+                    ));
+                }
+                [only] => (only.clone(), format!("refs/heads/{branch}"), true),
+                _ => {
+                    return Err(format!(
+                        "Branch {branch} has no upstream and multiple remotes are configured. Configure an upstream before pushing."
+                    ));
+                }
+            }
+        }
+    };
     let refspec = format!("HEAD:{destination}");
-    run(
-        git,
-        repo_root,
-        &[
-            "push",
-            "--no-force",
-            "--no-follow-tags",
-            "--recurse-submodules=no",
-            "--",
-            &remote,
-            &refspec,
-        ],
-    )?;
+    let mut args = vec![
+        "push",
+        "--no-force",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+    ];
+    if set_upstream {
+        args.push("--set-upstream");
+    }
+    args.extend(["--", &remote, &refspec]);
+    run(git, repo_root, &args)?;
     Ok("Push complete.".into())
 }
 

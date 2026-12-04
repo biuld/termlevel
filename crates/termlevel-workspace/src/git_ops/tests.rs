@@ -208,12 +208,12 @@ fn push_updates_only_the_current_upstream_and_rejects_divergence() {
     );
     invoke(&peer, &["config", "user.email", "test@example.com"]);
     invoke(&peer, &["config", "user.name", "Test"]);
-    invoke(&dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
     assert!(
         push_sync(dir.to_str().unwrap())
             .unwrap_err()
-            .contains("no upstream")
+            .contains("no remote")
     );
+    invoke(&dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
     fetch_sync(dir.to_str().unwrap()).unwrap();
     let branch = invoke(&dir, &["branch", "--show-current"]);
     invoke(
@@ -265,6 +265,119 @@ fn push_updates_only_the_current_upstream_and_rejects_divergence() {
             .contains("detached HEAD")
     );
     for path in [&dir, &remote, &peer] {
+        let _ = std::fs::remove_dir_all(path);
+    }
+}
+
+#[test]
+fn push_publishes_new_branch_with_single_remote_and_rejects_multiple_remotes() {
+    let dir = temp_repo("push-publish");
+    let remote = dir.with_extension("bare");
+    let remote2 = dir.with_extension("bare2");
+    let git = git::git_path().unwrap();
+    let invoke = |cwd: &Path, args: &[&str]| -> String {
+        let output = Command::new(&git)
+            .arg("-C")
+            .arg(cwd)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    let parent = dir.parent().unwrap();
+    invoke(
+        parent,
+        &[
+            "clone",
+            "--bare",
+            dir.to_str().unwrap(),
+            remote.to_str().unwrap(),
+        ],
+    );
+    invoke(
+        parent,
+        &[
+            "clone",
+            "--bare",
+            dir.to_str().unwrap(),
+            remote2.to_str().unwrap(),
+        ],
+    );
+    invoke(&dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    invoke(
+        &dir,
+        &["config", "remote.origin.push", "+refs/heads/*:refs/heads/*"],
+    );
+    invoke(&dir, &["branch", "unrelated"]);
+    invoke(&dir, &["checkout", "-b", "feature/auto-publish"]);
+    std::fs::write(dir.join("feature.txt"), "hello\n").unwrap();
+    invoke(&dir, &["add", "feature.txt"]);
+    invoke(&dir, &["commit", "-m", "feature commit"]);
+
+    push_sync(dir.to_str().unwrap()).unwrap();
+    assert_eq!(
+        invoke(&remote, &["rev-parse", "refs/heads/feature/auto-publish"]),
+        invoke(&dir, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(
+        invoke(&dir, &["config", "--get", "branch.feature/auto-publish.remote"]),
+        "origin"
+    );
+    assert_eq!(
+        invoke(&dir, &["config", "--get", "branch.feature/auto-publish.merge"]),
+        "refs/heads/feature/auto-publish"
+    );
+    let unrelated = Command::new(&git)
+        .arg("-C")
+        .arg(&remote)
+        .args(["show-ref", "--verify", "--quiet", "refs/heads/unrelated"])
+        .status()
+        .unwrap();
+    assert!(
+        !unrelated.success(),
+        "auto-publish must not push unrelated branches"
+    );
+
+    invoke(
+        &dir,
+        &["remote", "add", "upstream", remote2.to_str().unwrap()],
+    );
+    // Branch with upstream configured still pushes when multiple remotes exist.
+    std::fs::write(dir.join("feature2.txt"), "more\n").unwrap();
+    invoke(&dir, &["add", "feature2.txt"]);
+    invoke(&dir, &["commit", "-m", "second feature commit"]);
+    push_sync(dir.to_str().unwrap()).unwrap();
+    assert_eq!(
+        invoke(&remote, &["rev-parse", "refs/heads/feature/auto-publish"]),
+        invoke(&dir, &["rev-parse", "HEAD"])
+    );
+
+    // A new branch without upstream fails when multiple remotes are configured.
+    invoke(&dir, &["checkout", "-b", "feature/ambiguous"]);
+    let err = push_sync(dir.to_str().unwrap()).unwrap_err();
+    assert!(
+        err.contains("multiple remotes"),
+        "expected multiple remotes error, got: {err}"
+    );
+    let published = Command::new(&git)
+        .arg("-C")
+        .arg(&remote)
+        .args([
+            "show-ref",
+            "--verify",
+            "--quiet",
+            "refs/heads/feature/ambiguous",
+        ])
+        .status()
+        .unwrap();
+    assert!(!published.success());
+
+    for path in [&dir, &remote, &remote2] {
         let _ = std::fs::remove_dir_all(path);
     }
 }

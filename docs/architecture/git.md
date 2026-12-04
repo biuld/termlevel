@@ -42,7 +42,7 @@ Opening a changed file in the group's Files view is described in [Files](files.m
 Git queries remain read-only. History's explicit actions are fetch, fast-forward-only pull, push, checkout, create / delete branch, and worktree management (add, remove, lock and prune). Explicit write operations time out after 60 seconds.
 
 - Fetch uses the default remote configured in Git. Pull updates the current branch of the current worktree; Git refuses a diverged branch, and remote refs are still refreshed after a failed operation.
-- Push pushes only the current branch of the current worktree to its configured upstream remote branch. It pushes no other branches or tags and never force-pushes; a missing upstream or detached HEAD prompts the user. Network operations use system Git and the configured credential helper; interactive terminal prompts are disabled.
+- Push pushes only the current branch of the current worktree to its configured upstream remote branch. When the current branch has no upstream and the repository has a single remote, push publishes it (`--set-upstream` to `refs/heads/<branch>`); missing remotes, multiple remotes without an upstream, or detached HEAD return an error. It pushes no other branches or tags and never force-pushes. Network operations use system Git and the configured credential helper; interactive terminal prompts are disabled.
 - Branch deletion uses `git branch -d` without force; Git refuses the current branch, an unmerged branch, or a branch checked out in a worktree.
 - The application does not stage, unstage or commit, create merge commits, rebase, cherry-pick, reset or stash, and does not resolve conflicts.
 
