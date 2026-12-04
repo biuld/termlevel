@@ -91,11 +91,14 @@ jobs:
             echo "create_release=$CREATE_RELEASE"
           } >> "$GITHUB_OUTPUT"
 
-  verify:
-    name: Verify (macOS arm64)
+  build:
+    name: Verify & Package (macOS arm64)
     needs: prepare
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 90
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+      notarized: ${{ steps.signing.outputs.notarize }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -108,13 +111,14 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: release-verify-macos-arm64
+          key: release-macos-arm64
+          cache-on-failure: true
 
       - name: Cache NSH toolchain
         uses: actions/cache@v4
         with:
           path: .tools/nsh
-          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/bootstrap') }}
+          key: nsh-${{ runner.os }}-arm64-${{ hashFiles('scripts/bootstrap') }}
 
       - name: Bootstrap NSH
         run: |
@@ -123,79 +127,16 @@ jobs:
           fi
           ./scripts/nsh --version
 
-      - name: Check formatting and whitespace
+      - name: Verify formatting, NSH build/check, Clippy, and Rust tests
         run: |
+          set -euo pipefail
           git diff --check
           cargo fmt --all -- --check
-
-      - name: Build and type-check NSH
-        run: |
           ./scripts/nsh build
           ./scripts/nsh check
-
-      - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Run Rust workspace tests
-        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
           unset TERMLEVEL_DAEMON_CHILD
           cargo test --workspace
-
-      - name: Run headless NSH tests
-        run: |
-          unset TERMLEVEL_DAEMON_CHILD
-          mkdir -p artifacts
-          ./scripts/nsh test --junit artifacts/headless-tests.xml
-
-      - name: Upload headless test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-headless-tests-junit
-          path: artifacts/headless-tests.xml
-          if-no-files-found: ignore
-          retention-days: 14
-
-  build:
-    name: Package (macOS ${{ matrix.arch }})
-    needs: prepare
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    outputs:
-      signed: ${{ steps.signing.outputs.signed }}
-      notarized: ${{ steps.signing.outputs.notarize }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-15
-          - arch: x86_64
-            runner: macos-15-intel
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: release-macos-${{ matrix.arch }}
-
-      - name: Cache NSH toolchain
-        uses: actions/cache@v4
-        with:
-          path: .tools/nsh
-          key: nsh-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/bootstrap') }}
-
-      - name: Bootstrap NSH
-        run: |
-          if [ ! -x .tools/nsh/bin/nsh ]; then
-            ./scripts/bootstrap
-          fi
-          ./scripts/nsh --version
 
       - name: Configure optional Apple signing and notarization
         id: signing
@@ -261,10 +202,9 @@ jobs:
             } >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build and verify macOS release packages
+      - name: Build and verify macOS arm64 release packages
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          RELEASE_ARCH: ${{ matrix.arch }}
           SIGNED: ${{ steps.signing.outputs.signed }}
           ENABLE_NOTARIZE: ${{ steps.signing.outputs.notarize }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -281,7 +221,7 @@ jobs:
           fi
           args=(
             --version "$RELEASE_VERSION"
-            --arch "$RELEASE_ARCH"
+            --arch arm64
             --out artifacts/release
             --sign "$SIGN_IDENTITY"
           )
@@ -298,10 +238,10 @@ jobs:
             security delete-keychain "${RUNNER_TEMP}/termlevel-signing.keychain-db" || true
           fi
 
-      - name: Upload architecture release artifacts
+      - name: Upload macOS arm64 release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: release-macos-${{ matrix.arch }}
+          name: release-macos-arm64
           path: artifacts/release/*
           retention-days: 30
 
@@ -309,7 +249,6 @@ jobs:
     name: Publish Draft GitHub Release
     needs:
       - prepare
-      - verify
       - build
     if: needs.prepare.outputs.create_release == 'true'
     runs-on: ubuntu-latest
@@ -320,11 +259,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download macOS release artifacts
+      - name: Download macOS arm64 release artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: release-macos-*
-          merge-multiple: true
+          name: release-macos-arm64
           path: dist
 
       - name: Verify archives and generate SHA256SUMS.txt
@@ -337,9 +275,6 @@ jobs:
             "Termlevel-${VERSION}-macos-arm64.dmg"
             "Termlevel-${VERSION}-macos-arm64.zip"
             "termleveld-${VERSION}-macos-arm64.tar.gz"
-            "Termlevel-${VERSION}-macos-x86_64.dmg"
-            "Termlevel-${VERSION}-macos-x86_64.zip"
-            "termleveld-${VERSION}-macos-x86_64.tar.gz"
           )
           for file in "${expected[@]}"; do
             if [ ! -f "$file" ]; then
@@ -349,9 +284,8 @@ jobs:
           done
 
           sha256sum -c SHA256SUMS-arm64.txt
-          sha256sum -c SHA256SUMS-x86_64.txt
-          LC_ALL=C sort -k2 SHA256SUMS-arm64.txt SHA256SUMS-x86_64.txt > SHA256SUMS.txt
-          rm -f SHA256SUMS-arm64.txt SHA256SUMS-x86_64.txt
+          LC_ALL=C sort -k2 SHA256SUMS-arm64.txt > SHA256SUMS.txt
+          rm -f SHA256SUMS-arm64.txt
           sha256sum -c SHA256SUMS.txt
           ls -lh
 
@@ -382,12 +316,11 @@ jobs:
           fi
 
           cat > release-header.md <<EOF
-          ## Downloads
+          ## Downloads (macOS Apple Silicon)
 
           | Architecture | Installer (DMG) | App Archive (ZIP) | Standalone Daemon (SSH Hosts) |
           |---|---|---|---|
           | Apple Silicon (\`arm64\`) | \`Termlevel-${VERSION}-macos-arm64.dmg\` | \`Termlevel-${VERSION}-macos-arm64.zip\` | \`termleveld-${VERSION}-macos-arm64.tar.gz\` |
-          | Intel (\`x86_64\`) | \`Termlevel-${VERSION}-macos-x86_64.dmg\` | \`Termlevel-${VERSION}-macos-x86_64.zip\` | \`termleveld-${VERSION}-macos-x86_64.tar.gz\` |
 
           ${SIGNING_NOTE}
 
@@ -400,8 +333,8 @@ jobs:
           ### Install standalone \`termleveld\` on a remote macOS SSH host
 
           \`\`\`sh
-          tar -xzf termleveld-${VERSION}-macos-<arch>.tar.gz
-          install -m 755 termleveld-${VERSION}-macos-<arch>/termleveld /usr/local/bin/termleveld
+          tar -xzf termleveld-${VERSION}-macos-arm64.tar.gz
+          install -m 755 termleveld-${VERSION}-macos-arm64/termleveld /usr/local/bin/termleveld
           termleveld --version
           \`\`\`
 

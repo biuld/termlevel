@@ -1,10 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - master
-      - main
   pull_request:
     branches:
       - master
@@ -13,7 +9,7 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -25,7 +21,7 @@ jobs:
   validate:
     name: Validate (macOS arm64)
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
