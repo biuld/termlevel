@@ -47,7 +47,7 @@ test("native Unicode table keeps connected even-weight borders", async () => {
   }
 });
 
-// Real /bin/sh PTY, production terminal renderer, bundled JetBrains Mono + Sarasa Term SC, 13pt.
+// Real /bin/sh PTY, production terminal renderer, bundled OpenMono Nerd, 13pt.
 test("bundled fonts render circled digits, CJK and coding ligatures", async () => {
   const app = await open("./tests/terminal/fixtures/StatusFixture.tsx", { platform: "macos", width: 1000, height: 700, colorScheme: "dark" });
   try {

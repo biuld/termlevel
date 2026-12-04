@@ -79,7 +79,7 @@ The current backend is selected at compile time; there is no dynamic plugin or g
 
 ### Font assets
 
-Font resources are registered in one place by `Registry::assets(assets!())` in `src/lib.rs`: NSH loads them process-scoped before first layout, and packaging includes the original fonts, the OFL license, the author statement and the source verification manifest. The default terminal font chain is JetBrains Mono 2.304 → Sarasa Term SC 1.0.43 → system monospace; the font and version manifest is in `assets/fonts/`. New workspaces use this default, and existing font selections are not overridden. The renderer and cell-width / input measurement share the CSS family list and CoreText cascade; standard JetBrains Mono programming ligatures retain multi-cell advance.
+Font resources are registered in one place by `Registry::assets(assets!())` in `src/lib.rs`: NSH loads them process-scoped before first layout, and packaging includes the original fonts, the OFL license, the Nerd Fonts icon license notices and the source verification manifest. The default terminal font chain is OpenMono Nerd 1.001 → system monospace, with CJK and other uncovered glyphs falling back to macOS system fonts through CoreText; the font and version manifest is in `assets/fonts/`. New workspaces use this default, existing system font selections are retained, and legacy bundled defaults migrate to OpenMono Nerd. The renderer and cell-width / input measurement share the CSS family list and CoreText cascade; OpenMono Nerd programming ligatures retain multi-cell advance.
 
 ## Lifecycle and concurrency
 

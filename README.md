@@ -23,7 +23,7 @@ Termlevel brings Firefox-style vertical tabs, colored project groups, split pane
 
 ### Built for speed and coding agents
 
-- **Ghostty-powered native terminal** — Smooth up to 120 FPS rendering, programming ligatures, inline images, full Unicode/CJK & IME input, clickable file and URL links, and bundled JetBrains Mono + Sarasa Term SC fonts.
+- **Ghostty-powered native terminal** — Smooth up to 120 FPS rendering, programming ligatures, inline images, full Unicode/CJK & IME input, clickable file and URL links, and bundled OpenMono Nerd fonts.
 - **Live agent & task status** — See icons for idle **Claude Code**, **Codex**, **Pi**, **Antigravity**, **OpenCode**, and **Grok** sessions, animated working indicators, live tab progress bars, and an in-app + macOS notification history when a build finishes or an agent needs input.
 
 ### Unified Editor & rich previews

@@ -8,12 +8,10 @@ fn register() {
     ONCE.call_once(|| {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
         for path in [
-            "jetbrains-mono/JetBrainsMono-Regular.ttf",
-            "jetbrains-mono/JetBrainsMono-Bold.ttf",
-            "jetbrains-mono/JetBrainsMono-Italic.ttf",
-            "jetbrains-mono/JetBrainsMono-BoldItalic.ttf",
-            "sarasa-term-sc/SarasaTermSC-Regular.ttf",
-            "sarasa-term-sc/SarasaTermSC-Bold.ttf",
+            "openmono-nerd/OpenMonoNerd-Regular.ttf",
+            "openmono-nerd/OpenMonoNerd-Bold.ttf",
+            "openmono-nerd/OpenMonoNerd-Italic.ttf",
+            "openmono-nerd/OpenMonoNerd-BoldItalic.ttf",
         ] {
             let url = CFURL::from_file_path(root.join(path)).unwrap();
             let mut error = std::ptr::null_mut();
@@ -48,35 +46,56 @@ fn font_names(line: &CTLine) -> Vec<String> {
 }
 
 #[test]
-fn bundled_fonts_resolve_primary_faces_and_cjk_symbol_fallback() {
+fn bundled_fonts_resolve_primary_faces_and_system_fallback() {
     register();
     let mut cfg = super::tests::config();
-    cfg.family = "JetBrains Mono, Sarasa Term SC, ui-monospace".into();
-    for (bold, italic, face, expected_cjk) in [
-        (false, false, "Regular", "Sarasa-Term-SC-Regular"),
-        (true, false, "Bold", "Sarasa-Term-SC-Bold"),
-        (false, true, "Italic", "Sarasa-Term-SC-Regular"),
-        (true, true, "BoldItalic", "Sarasa-Term-SC-Bold"),
+    cfg.family = "OpenMono Nerd, ui-monospace".into();
+    for (bold, italic, face) in [
+        (false, false, "Regular"),
+        (true, false, "Bold"),
+        (false, true, "Italic"),
+        (true, true, "BoldItalic"),
     ] {
         let mut renderer = Renderer::default();
         let zero = renderer.shape(&cfg, "0", bold, italic);
-        assert_eq!(font_names(&zero.line), [format!("JetBrainsMono-{face}")]);
+        let expected_primary = format!("OpenMonoNerd-{face}");
+        assert_eq!(font_names(&zero.line), [expected_primary.as_str()]);
         let cw = zero.advance;
-        for text in ["①", "②", "③", "中", "文", "，"] {
+
+        // Arrows, status marks and Nerd Fonts icons come directly from OpenMono Nerd at 1-cell width.
+        for text in ["→", "✓", "✗", "⚠", "\u{e0a0}", "\u{e725}"] {
             let shaped = renderer.shape(&cfg, text, bold, italic);
             assert_eq!(
                 font_names(&shaped.line),
-                [expected_cjk],
+                [expected_primary.as_str()],
                 "{text} (bold={bold}, italic={italic})"
             );
-            let width = cw
-                * if matches!(text, "①" | "②" | "③") {
-                    1.0
-                } else {
-                    2.0
-                };
-            assert!(shaped.advance <= width + 0.01);
-            assert_eq!(shaped.fit(width), (1.0, 0.0), "no fitting needed: {text}");
+            assert!(shaped.advance <= cw + 0.01, "overwide 1-cell glyph: {text}");
+            assert_eq!(shaped.fit(cw), (1.0, 0.0), "no fitting needed: {text}");
+        }
+
+        // CJK and circled digits fall back to system CoreText fonts and fit their allocated cells.
+        for (text, cells) in [
+            ("①", 1.0),
+            ("②", 1.0),
+            ("③", 1.0),
+            ("中", 2.0),
+            ("文", 2.0),
+            ("，", 2.0),
+        ] {
+            let shaped = renderer.shape(&cfg, text, bold, italic);
+            assert!(
+                !font_names(&shaped.line).is_empty(),
+                "missing fallback font for {text}"
+            );
+            let width = cw * cells;
+            let (scale, dx) = shaped.fit(width);
+            let (left, right) = shaped.horizontal_bounds();
+            assert!(scale > 0.0 && scale <= 1.0);
+            assert!(
+                left * scale + dx >= -0.05 && right * scale + dx <= width + 0.05,
+                "fallback glyph overflows cell: {text} ({left}..{right}, scale={scale}, dx={dx}, width={width})"
+            );
         }
     }
 }
@@ -102,7 +121,7 @@ fn glyph_ids(line: &CTLine) -> Vec<u16> {
 fn bundled_coding_ligatures_shape_without_changing_grid_advance() {
     register();
     let mut cfg = super::tests::config();
-    cfg.family = "JetBrains Mono, Sarasa Term SC, ui-monospace".into();
+    cfg.family = "OpenMono Nerd, ui-monospace".into();
     for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut renderer = Renderer::default();
         let cw = renderer.shape(&cfg, "0", bold, italic).advance;

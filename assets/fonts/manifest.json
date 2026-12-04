@@ -1,54 +1,100 @@
 {
   "sources": [
     {
-      "project": "JetBrains Mono",
-      "version": "2.304",
-      "url": "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip",
-      "archive_sha256": "6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf"
-    },
-    {
-      "project": "Sarasa Term SC",
-      "version": "1.0.43",
-      "url": "https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.43/SarasaTermSC-TTF-1.0.43.7z",
-      "archive_sha256": "c915ef316f0194a3f25185e0370b226e073abe68b877c6bd678ce3071e215567"
+      "project": "OpenMono Nerd",
+      "version": "1.001",
+      "url": "https://github.com/anomalyco/openmono/releases/download/v1.001/OpenMonoNerd-1.001.zip",
+      "archive_sha256": "1ce41fc09ec180244ecc1c15d01da2b755fe49128c47964b8a23e7631dc0e667"
     }
   ],
   "files": {
-    "jetbrains-mono/AUTHORS.txt": {
-      "sha256": "33f99c94ef0a0909d7584a5d4bde1fb9b1630daa620f5a788c28c43327e79412",
-      "bytes": 350
+    "openmono-nerd/NERD-FONTS.md": {
+      "sha256": "4bc0671f46a75a5d251c4eb096a01408e25177755150c6a707e7298ede270c63",
+      "bytes": 7138
     },
-    "jetbrains-mono/JetBrainsMono-Bold.ttf": {
-      "sha256": "5590990c82e097397517f275f430af4546e1c45cff408bde4255dad142479dcb",
-      "bytes": 277828
+    "openmono-nerd/OFL.txt": {
+      "sha256": "1cd7104eb5b154ededc31554380a42d73aff422da1be1e726e3317581b6b4962",
+      "bytes": 4464
     },
-    "jetbrains-mono/JetBrainsMono-BoldItalic.ttf": {
-      "sha256": "4039d5ce0ed225bf9c8b2c8c6436290ae2f356b7e90d70fa666227238324aa3b",
-      "bytes": 279832
+    "openmono-nerd/OpenMonoNerd-Bold.ttf": {
+      "sha256": "26464e323d4deeec7493db484765a79ecfe450a97ab8bb2cce67cabddb417565",
+      "bytes": 3300172
     },
-    "jetbrains-mono/JetBrainsMono-Italic.ttf": {
-      "sha256": "9d0a1f7a708e6af183f1193b7e81d40da294f5c67682c085d8401c60aac8ded4",
-      "bytes": 276840
+    "openmono-nerd/OpenMonoNerd-BoldItalic.ttf": {
+      "sha256": "f0e6aa10d644544f80bd0116ed6f3f4504486306252f8d4ff136de44d6ddde5e",
+      "bytes": 3332204
     },
-    "jetbrains-mono/JetBrainsMono-Regular.ttf": {
-      "sha256": "a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f",
-      "bytes": 273900
+    "openmono-nerd/OpenMonoNerd-Italic.ttf": {
+      "sha256": "db7576c05dccb72b11b5e450e8377edeb02ef6af93f5b86d248837b2732cfaaa",
+      "bytes": 3351468
     },
-    "jetbrains-mono/OFL.txt": {
-      "sha256": "30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad",
-      "bytes": 4399
+    "openmono-nerd/OpenMonoNerd-Regular.ttf": {
+      "sha256": "1e0e5723710fd3d49590c9dce64ec25217df34a41d55c006a887cec87276a035",
+      "bytes": 3316360
     },
-    "sarasa-term-sc/OFL.txt": {
-      "sha256": "32c932e0dbae4f6e6386964bbc2d04178707665a05ca65cf636241af13d50a53",
-      "bytes": 4702
+    "openmono-nerd/licenses/codicons.txt": {
+      "sha256": "9d4c6587ccbcfdc0bed5f6d0dc8faa5a032f0d910e225b440f0ee87bf13c55eb",
+      "bytes": 19290
     },
-    "sarasa-term-sc/SarasaTermSC-Bold.ttf": {
-      "sha256": "948cb77f672eab018708a376d1f1de1fc22afeee9be7d1f66bde1bf1005c02ae",
-      "bytes": 25422000
+    "openmono-nerd/licenses/devicons.txt": {
+      "sha256": "b624fce258397e04bac130b8a67fbe042a9c0c8c82d8213e6109e6d11fe9a413",
+      "bytes": 1445
     },
-    "sarasa-term-sc/SarasaTermSC-Regular.ttf": {
-      "sha256": "f23a56b66b8e4dfa9353113f3608bd215482fe2e3148309dac3753bfcacea665",
-      "bytes": 25610644
+    "openmono-nerd/licenses/fira-code-progress.txt": {
+      "sha256": "c1a42369b369f2f7ae084cbea56f42baed82fdcc95c9e7916e7c8cd3816c2d5a",
+      "bytes": 5063
+    },
+    "openmono-nerd/licenses/font-awesome-extension.txt": {
+      "sha256": "e058c2e0616a2f05da2b835eefe8726da0490fcc9eef43a4f48de695ccccdfef",
+      "bytes": 1623
+    },
+    "openmono-nerd/licenses/font-awesome.txt": {
+      "sha256": "19b71e87f60bcbe8df68fe8af1f8f801fb404a5e0da282e1e58f0a93766f5835",
+      "bytes": 8093
+    },
+    "openmono-nerd/licenses/font-logos.txt": {
+      "sha256": "3a42acb85ee2e6274904e93a1543e643f8aa6fe78617e84101613bf02ebff519",
+      "bytes": 1607
+    },
+    "openmono-nerd/licenses/hack-extra-glyphs.txt": {
+      "sha256": "fda3c6184f47c94b487d360890bd0e85ab3792d491e787fa5b628aa3f36106f1",
+      "bytes": 4228
+    },
+    "openmono-nerd/licenses/material-design.txt": {
+      "sha256": "42515850764cec0d1e3ab489a41ff14b2ced0f98e17d75f9cfb1a636c936a1de",
+      "bytes": 13034
+    },
+    "openmono-nerd/licenses/nerd-fonts.txt": {
+      "sha256": "5f07881a25b0c84c300dcd1fcdecaaad53a7e868c0e82b72efa223249157c82d",
+      "bytes": 6803
+    },
+    "openmono-nerd/licenses/octicons.txt": {
+      "sha256": "394c8acfbae13bff728aee8e6d2ce8cfee787f1d17cd873ecefc4e8141aaac61",
+      "bytes": 1461
+    },
+    "openmono-nerd/licenses/pomicons.txt": {
+      "sha256": "78d9d6a7396f3e6b8d2d508347574cf723b4d88123bf9ae4a64000d646d56e4e",
+      "bytes": 4890
+    },
+    "openmono-nerd/licenses/power-symbols.txt": {
+      "sha256": "a60eea9b3c3100db8e375205b5fbb2075522d9566ccda9fce7b77d63b44c5488",
+      "bytes": 1545
+    },
+    "openmono-nerd/licenses/powerline-extra.txt": {
+      "sha256": "d725382da10c23438f34827270b788f314b3c6da21fd213b7a68ea10c844e36f",
+      "bytes": 1608
+    },
+    "openmono-nerd/licenses/powerline-symbols.txt": {
+      "sha256": "aaf15cbfa91bf5645d8353d252c749c6297b1d07fc6089aa79e5ab94a63c8ec5",
+      "bytes": 1560
+    },
+    "openmono-nerd/licenses/seti-ui.txt": {
+      "sha256": "ef08d37f914331ad1dfd58b2cd867398cbb19ca3374ae418492b7de05638dc8a",
+      "bytes": 1540
+    },
+    "openmono-nerd/licenses/weather-icons.txt": {
+      "sha256": "e04b847fa2ec2d42b6c2253339e4a1fe4195953b9760e6dec70096d0a8ca0010",
+      "bytes": 5603
     }
   }
 }

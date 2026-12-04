@@ -5,6 +5,7 @@ import {
   parseSettingsSnapshot,
   serializeSettingsSnapshot,
 } from "../../ui/state";
+import { resolveMonoFont } from "../../ui/shared/fonts";
 import { parseSnapshot } from "../../ui/workspace/workspace-snapshot";
 
 test("a stored document is accepted, deduplicated and normalized", () => {
@@ -387,4 +388,16 @@ test("window translucency defaults to medium, rejects unknown values and round-t
     expect(parsed.windowTranslucency).toBe(level);
     expect(parseSettingsSnapshot(serializeSettingsSnapshot(parsed))!.windowTranslucency).toBe(level);
   }
+});
+
+test("mono font preset resolution migrates legacy bundled and system font chains", () => {
+  expect(resolveMonoFont("OpenMono Nerd, ui-monospace")).toBe("OpenMono Nerd, ui-monospace");
+  expect(resolveMonoFont("OpenMono Nerd")).toBe("OpenMono Nerd, ui-monospace");
+  expect(resolveMonoFont("JetBrains Mono, Sarasa Term SC, ui-monospace")).toBe("OpenMono Nerd, ui-monospace");
+  expect(resolveMonoFont("JetBrains Mono")).toBe("OpenMono Nerd, ui-monospace");
+  expect(resolveMonoFont("Menlo, Sarasa Term SC, ui-monospace")).toBe("Menlo, ui-monospace");
+  expect(resolveMonoFont("Menlo")).toBe("Menlo, ui-monospace");
+  expect(resolveMonoFont("ui-monospace, Sarasa Term SC")).toBe("ui-monospace");
+  expect(resolveMonoFont("Unknown Font")).toBe(null);
+  expect(resolveMonoFont(null)).toBe(null);
 });

@@ -32,6 +32,7 @@
 | 2026-11-29 | Multi-host orchestration layer, remote link probing, and StandaloneEditor routing |
 | 2026-11-29 | Multi-host convergence: remote home dir, same-host group boundaries, file-drop guard, bounded sync RPCs, and remote folder browser |
 | 2026-11-30 | Chinese support, wide-character cursors, and cursor styles |
+| 2026-12-05 | Bundled font switch to OpenMono Nerd 1.001 |
 
 ## 2026-11-12 · First Alacritty core integration
 
@@ -766,3 +767,23 @@ Uncommitted follow-up on top of `c94109c` (macOS arm64, NSH 0.7.2, libghostty-vt
 
 - Native AppKit foreground automation (`./scripts/test-native ...`) was not run.
 - Post-fix reinstall `footprint` / `vmmap` / `sample` verification on the live macOS app remains to be measured after the user rebuilds and installs the updated `.app` bundle.
+
+## 2026-12-05 · Bundled font switch to OpenMono Nerd 1.001
+
+Uncommitted change on top of `9970f4c` (macOS arm64, NSH 0.8.0, libghostty-vt 1.0.2). Replaced bundled JetBrains Mono 2.304 and Sarasa Term SC 1.0.43 (`~52 MB` across 6 TTFs) with OpenMono Nerd 1.001 (`~13.3 MB` across 4 unmodified TTFs: Regular, Bold, Italic, BoldItalic, plus `OFL.txt`, `NERD-FONTS.md`, and per-icon-set `licenses/` notices verified in `assets/fonts/manifest.json`). Updated `theme.json`, `ui/shared/fonts.ts`, and `ui/app/WorkspaceRoot.tsx` so the default monospace chain is `OpenMono Nerd, ui-monospace`, legacy bundled defaults migrate to OpenMono Nerd, and saved system font presets migrate without referencing Sarasa Term SC. CJK and circled digits now fall back through macOS CoreText with existing proportional fallback-glyph fitting.
+
+### Commands and tests
+
+- `./scripts/nsh build`: passed (`1.3 MB js, 4.3 MB bytecode, 1293 assets`; existing `resources/agents/grok.svg` `<foreignObject>` warning unchanged).
+- `./scripts/nsh check`: passed (0 errors; 1 pre-existing warning in `termlevel-native`).
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 errors; 1 pre-existing `unused_dependencies` warning on `regex` in `crates/termlevel-workspace/Cargo.toml`).
+- `cargo fmt --all -- --check`: modified files (`bundled_fonts.rs`, `shaping.rs`) clean; pre-existing diff remains in unmodified `crates/termlevel-workspace/src/git_ops/tests.rs`.
+- `cargo test --lib session_view::platform::macos::renderer`: **19 / 19 passed, 0 failed** (including `bundled_fonts_resolve_primary_faces_and_system_fallback` verifying all 4 OpenMono Nerd faces, single-cell `→`/`✓`/`✗`/`⚠`/Nerd icons, and system fallback fitting for `①②③`/`中文，`, plus `bundled_coding_ligatures_shape_without_changing_grid_advance`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/Snapshot.test.tsx`: **15 / 15 passed, 0 failed** (including legacy mono font preset migration).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/Persistence.test.tsx`: **17 / 17 passed, 0 failed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/terminal/Session.test.tsx`: **6 / 6 passed, 0 failed**.
+
+### Native automation and manual GUI acceptance
+
+- Native AppKit foreground automation (`./scripts/test-native glyphs`) and full headless discovery were not run in this batch.
+- Interactive macOS GUI verification remains unverified: visual feel of OpenMono Nerd across Light/Dark themes and font sizes, Nerd Fonts icon rendering in shell prompts/TUIs, and system CJK fallback alignment and bold rendering in daily use.

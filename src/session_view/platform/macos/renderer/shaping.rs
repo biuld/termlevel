@@ -314,7 +314,7 @@ fn apply_face_traits(font: CFRetained<CTFont>, bold: bool, italic: bool) -> CFRe
         if let Some(exact) = font.copy_with_symbolic_traits(0.0, std::ptr::null(), traits, traits) {
             return exact;
         }
-        // Fallback CJK fonts such as bundled Sarasa Term SC ship Regular and Bold
+        // Fallback CJK fonts often ship Regular and Bold
         // without Italic/BoldItalic faces; preserve Bold weight on bold+italic text.
         if bold && italic {
             if let Some(bold_only) = font.copy_with_symbolic_traits(

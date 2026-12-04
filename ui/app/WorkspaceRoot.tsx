@@ -2,7 +2,7 @@ import { setColorScheme, signal, View } from "nsh";
 import { Runtime } from "termlevel/native";
 import { isMacWindowBackdrop } from "./window-backdrop";
 import { WorkspaceApp } from "./WorkspaceApp";
-import { applyFonts, interfaceFont, interfaceFonts, monoFont, monoFonts } from "../shared/fonts";
+import { applyFonts, interfaceFont, interfaceFonts, monoFont, resolveMonoFont } from "../shared/fonts";
 import { loadPersistedState, type PersistedAppState } from "../state";
 
 /**
@@ -21,8 +21,9 @@ export function WorkspaceRoot() {
       if (state.settings.interfaceFont && interfaceFonts.some((font) => font.id === state.settings!.interfaceFont)) {
         interfaceFont.set(state.settings.interfaceFont);
       }
-      if (state.settings.monoFont && monoFonts.some((font) => font.id === state.settings!.monoFont)) {
-        monoFont.set(state.settings.monoFont);
+      const resolvedMono = resolveMonoFont(state.settings.monoFont);
+      if (resolvedMono) {
+        monoFont.set(resolvedMono);
       }
       setColorScheme(state.settings.appearance);
       applyFonts();

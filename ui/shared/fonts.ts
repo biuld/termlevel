@@ -11,20 +11,24 @@ export const interfaceFonts = [
   { id: "Georgia", label: "Georgia" },
 ] as const;
 
-/** Monospace families for the terminal and the toolbar path; every choice keeps bundled Sarasa Term SC as its 2:1 CJK fallback. */
+/** Monospace families for the terminal and the toolbar path; CJK and missing symbols fall back to system fonts via CoreText. */
 export const monoFonts = [
-  { id: "JetBrains Mono, Sarasa Term SC, ui-monospace", label: "JetBrains Mono", legacy: "JetBrains Mono" },
-  { id: "Menlo, Sarasa Term SC, ui-monospace", label: "Menlo", legacy: "Menlo" },
-  { id: "Monaco, Sarasa Term SC, ui-monospace", label: "Monaco", legacy: "Monaco" },
-  { id: "Courier New, Sarasa Term SC, ui-monospace", label: "Courier New", legacy: "Courier New" },
-  { id: "Andale Mono, Sarasa Term SC, ui-monospace", label: "Andale Mono", legacy: "Andale Mono" },
-  { id: "ui-monospace, Sarasa Term SC", label: "System Mono", legacy: "ui-monospace" },
+  {
+    id: "OpenMono Nerd, ui-monospace",
+    label: "OpenMono Nerd",
+    legacy: ["OpenMono Nerd", "OpenMono", "JetBrains Mono, Sarasa Term SC, ui-monospace", "JetBrains Mono"],
+  },
+  { id: "Menlo, ui-monospace", label: "Menlo", legacy: ["Menlo", "Menlo, Sarasa Term SC, ui-monospace"] },
+  { id: "Monaco, ui-monospace", label: "Monaco", legacy: ["Monaco", "Monaco, Sarasa Term SC, ui-monospace"] },
+  { id: "Courier New, ui-monospace", label: "Courier New", legacy: ["Courier New", "Courier New, Sarasa Term SC, ui-monospace"] },
+  { id: "Andale Mono, ui-monospace", label: "Andale Mono", legacy: ["Andale Mono", "Andale Mono, Sarasa Term SC, ui-monospace"] },
+  { id: "ui-monospace", label: "System Mono", legacy: ["ui-monospace, Sarasa Term SC"] },
 ] as const;
 
-/** Maps a stored font setting (including pre-fallback single-family IDs) to a current preset ID. */
+/** Maps a stored font setting (including legacy bundled/fallback IDs) to a current preset ID. */
 export function resolveMonoFont(stored: string | null | undefined): string | null {
   if (!stored) return null;
-  const match = monoFonts.find((font) => font.id === stored || font.legacy === stored);
+  const match = monoFonts.find((font) => font.id === stored || (font.legacy as readonly string[]).includes(stored));
   return match ? match.id : null;
 }
 
