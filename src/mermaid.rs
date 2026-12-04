@@ -9,11 +9,8 @@ use std::{
 
 use merman::{
     OperationControl, RenderOutput, RenderRequest, Renderer, SvgRequest,
-    diagram_theme::{
-        DiagramTheme, DiagramThemeCompiler, ThemeDesignTokenValueV1, ThemePreset, ThemeRecipeV1,
-        ThemeValueV1,
-    },
     svg::SvgPipeline,
+    theme::{Appearance, ThemeCompiler, ThemeSelection},
 };
 use nsh_core::prelude::*;
 
@@ -26,8 +23,8 @@ const CACHE_CAPACITY: usize = 128;
 const CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
 
 static MERMAID_POOL: Pool = Pool::new(MERMAID_SLOTS);
-static LIGHT_THEME: OnceLock<Result<DiagramTheme, String>> = OnceLock::new();
-static DARK_THEME: OnceLock<Result<DiagramTheme, String>> = OnceLock::new();
+static LIGHT_THEME: OnceLock<Result<ThemeSelection, String>> = OnceLock::new();
+static DARK_THEME: OnceLock<Result<ThemeSelection, String>> = OnceLock::new();
 static CACHE: OnceLock<Mutex<RenderCache>> = OnceLock::new();
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -106,73 +103,67 @@ fn cache() -> &'static Mutex<RenderCache> {
     CACHE.get_or_init(|| Mutex::new(RenderCache::default()))
 }
 
-const GRAPHITE_DARK_TOKENS: &[(&str, &str)] = &[
-    ("canvas", "#151516"),
-    ("surface", "#242426"),
-    ("surface-alt", "#252527"),
-    ("text", "#e4e4e6"),
-    ("subtle-text", "#97979c"),
-    ("border", "#46464a"),
-    ("line", "#8e8e93"),
-    ("accent", "#5d9ae8"),
-    ("edge-label-background", "#151516"),
-    ("cluster-background", "#1e1e20"),
-    ("cluster-border", "#2f2f32"),
-    ("note-background", "#2a2720"),
-    ("note-border", "#8d711e"),
-    ("note-text", "#e8c468"),
-    ("actor-background", "#242426"),
-    ("actor-border", "#46464a"),
-    ("actor-text", "#e4e4e6"),
-    ("activation-background", "#1d232d"),
-    ("activation-border", "#5d9ae8"),
-];
+/// Termlevel Graphite Dark / Milk Light Theme v2 document extending Merman's `studio` preset.
+const TERMLEVEL_THEME_V2: &[u8] = br##"{
+  "schema_version": 2,
+  "extends": "studio",
+  "appearances": {
+    "dark": {
+      "seed": {
+        "canvas": "#151516",
+        "surface": "#242426",
+        "ink": "#e4e4e6",
+        "accent": "#5d9ae8",
+        "callout": "#2a2720"
+      },
+      "roles": {
+        "surface.node": "#242426",
+        "surface.container": "#1e1e20",
+        "surface.callout": "#2a2720",
+        "surface.emphasis": "#1d232d",
+        "stroke.border": "#46464a",
+        "stroke.connector": "#8e8e93",
+        "stroke.guide": "#2f2f32",
+        "text.primary": "#e4e4e6",
+        "text.muted": "#97979c",
+        "text.callout": "#e8c468"
+      }
+    },
+    "light": {
+      "seed": {
+        "canvas": "#f6f4ef",
+        "surface": "#fefdfb",
+        "ink": "#1d1c1a",
+        "accent": "#1f66c1",
+        "callout": "#f3eedf"
+      },
+      "roles": {
+        "surface.node": "#fefdfb",
+        "surface.container": "#fbfaf7",
+        "surface.callout": "#f3eedf",
+        "surface.emphasis": "#e4edf9",
+        "stroke.border": "#cfcac0",
+        "stroke.connector": "#6e6a63",
+        "stroke.guide": "#e6e2da",
+        "text.primary": "#1d1c1a",
+        "text.muted": "#6d6a64",
+        "text.callout": "#5f4c14"
+      }
+    }
+  }
+}"##;
 
-const MILK_LIGHT_TOKENS: &[(&str, &str)] = &[
-    ("canvas", "#f6f4ef"),
-    ("surface", "#fefdfb"),
-    ("surface-alt", "#f0ede7"),
-    ("text", "#1d1c1a"),
-    ("subtle-text", "#6d6a64"),
-    ("border", "#cfcac0"),
-    ("line", "#6e6a63"),
-    ("accent", "#1f66c1"),
-    ("edge-label-background", "#f6f4ef"),
-    ("cluster-background", "#fbfaf7"),
-    ("cluster-border", "#e6e2da"),
-    ("note-background", "#f3eedf"),
-    ("note-border", "#c6b57e"),
-    ("note-text", "#5f4c14"),
-    ("actor-background", "#fefdfb"),
-    ("actor-border", "#cfcac0"),
-    ("actor-text", "#1d1c1a"),
-    ("activation-background", "#e4edf9"),
-    ("activation-border", "#1f66c1"),
-];
-
-fn compiled_theme(dark: bool) -> Result<DiagramTheme, String> {
+fn compiled_theme(dark: bool) -> Result<ThemeSelection, String> {
     let slot = if dark { &DARK_THEME } else { &LIGHT_THEME };
-    let (preset, overrides) = if dark {
-        (ThemePreset::EditorDark, GRAPHITE_DARK_TOKENS)
+    let appearance = if dark {
+        Appearance::Dark
     } else {
-        (ThemePreset::EditorLight, MILK_LIGHT_TOKENS)
+        Appearance::Light
     };
     slot.get_or_init(|| {
-        let compiler = DiagramThemeCompiler::new();
-        let mut recipe = compiler
-            .export_preset(preset)
-            .map_err(|error| format!("Mermaid theme export error: {error}"))?;
-        if let ThemeRecipeV1::Design { design } = &mut recipe {
-            for &(id, hex) in overrides {
-                if let Some(token) = design.tokens.get_mut(id)
-                    && let ThemeDesignTokenValueV1::Color(color) = &mut token.value
-                {
-                    *color = ThemeValueV1::Literal(hex.to_owned());
-                }
-            }
-        }
-        compiler
-            .compile_recipe(recipe)
+        ThemeCompiler::new()
+            .compile_json(TERMLEVEL_THEME_V2, Some(appearance))
+            .map(ThemeSelection::compiled)
             .map_err(|error| format!("Mermaid theme error: {error}"))
     })
     .clone()
@@ -190,12 +181,16 @@ fn validate_source(source: &str) -> Result<(), String> {
 
 fn render_uncached_sync(key: CacheKey) -> Result<String, String> {
     let theme = compiled_theme(key.dark)?;
-    let mut request = SvgRequest::default();
+    let mut request = SvgRequest::default().with_native_theme(theme);
     request.options.viewbox_padding = 16.0;
     request.pipeline = Some(SvgPipeline::resvg_safe());
 
     let output = Renderer::new()
-        .render(RenderRequest::svg(&key.source, OperationControl::new(), request).with_theme(theme))
+        .render(RenderRequest::svg(
+            &key.source,
+            OperationControl::new(),
+            request,
+        ))
         .map_err(|error| format!("Mermaid render failed: {error}"))?;
 
     let RenderOutput::Svg(Some(rendered)) = output else {
@@ -288,6 +283,53 @@ mod tests {
             let svg = render_svg_sync(sample, true).expect("diagram should render");
             assert!(svg.starts_with("<svg"));
             assert!(!svg.contains("<foreignObject"));
+        }
+    }
+
+    #[test]
+    fn renders_nested_composite_state_diagram_without_zero_edges_or_clipped_labels() {
+        let source = r#"stateDiagram-v2
+    [*] --> active: workflow create qualification
+    state "进行中" as active {
+        [*] --> prepare
+        state "prepare / Preparing" as prepare {
+            [*] --> p_edit
+            state "工作中 / Editing" as p_edit
+            state "等待材料 / Waiting" as p_wait
+            p_edit --> p_wait: checkpoint --step prepare --waiting
+            p_wait --> p_edit: checkpoint --step prepare
+            p_edit --> p_edit: plan
+        }
+        state "authorize / Authorizing" as authorize {
+            [*] --> a_edit
+            state "待记录授权 / Editing" as a_edit
+            state "等待授权 / Waiting" as a_wait
+            a_edit --> a_wait: checkpoint --step authorize --waiting
+            a_wait --> a_edit: checkpoint --step authorize
+            a_edit --> a_edit: authorize（原授权绑定计划摘要）
+        }
+        prepare --> authorize: checkpoint --step authorize（计划已核验并固定）
+    }
+    state "已交付 / Delivered" as delivered
+    active --> delivered: deliver
+    delivered --> [*]
+"#;
+        let svg = render_svg_sync(source, true).expect("nested composite state diagram");
+        assert!(svg.starts_with("<svg"));
+        assert!(!svg.contains("<foreignObject"));
+        assert!(
+            !svg.contains("C0,0,0,0,0,0L0,0"),
+            "composite-target edge must not collapse to (0, 0)"
+        );
+        assert!(
+            !svg.contains("overflow:hidden"),
+            "state diagram resvg-safe fallback labels should allow overflow:visible"
+        );
+        #[cfg(target_os = "macos")]
+        {
+            let raster = nsh_core::svg::rasterize(svg.as_bytes(), 1600)
+                .expect("resvg should rasterize nested state diagram");
+            assert!(raster.width > 0 && raster.height > 0);
         }
     }
 

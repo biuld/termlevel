@@ -28,6 +28,7 @@
 | 2026-11-30 | Editor architecture, performance, data safety, and large-file viewer overhaul |
 | 2026-12-01 | High-contrast opaque highlight tokens for Markdown and HTML preview find |
 | 2026-12-02 | HTML id/name anchors and custom heading IDs in Markdown and HTML previews |
+| 2026-12-05 | Upgrade merman to 0.12.0 and migrate Mermaid rendering to Theme v2 |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -659,3 +660,21 @@ Manual GUI acceptance, real remote SSH disconnects, Linux/Windows runtime execut
 - Live read-only diagnostics found that the running daemon held a watch descriptor for the reported document with the same inode as disk and no file-task admission backlog at the sampled instant. Independent gRPC probes tested both the containing directory root and the application's shared Projects root. Ordinary temporary creation and macOS `clonefile` creation produced directory pushes; the user confirmed the ordinary probe appeared without Refresh. These successful observations do not explain an earlier intermittent failure.
 - Diagnostic metadata/event logs and the temporary Rust probe project remain local under ignored `artifacts/watch-runtime-probe/`; no document content was logged. The original document was not changed. All three uniquely named diagnostic files were removed, and the remaining read-only probe was stopped at the user's request. No production daemon source was changed.
 - Manual GUI reproduction of the reported intermittent failure remains outstanding. Simulated lifecycle coverage is not evidence that every native background/focus transition is correct.
+
+## 2026-12-05 · Upgrade merman to 0.12.0 and migrate Mermaid rendering to Theme v2
+
+Based on uncommitted changes on `793f91d`. Upgraded `merman` from `=0.11.0` to `=0.12.0` in `Cargo.toml` (adding the explicit `layout-dagre` feature introduced in `0.12.0`) and migrated `src/mermaid.rs` from Theme v1 (`ThemeRecipeV1` / `ThemePreset::EditorDark` / `EditorLight`) to Theme v2 (`ThemeCompiler::compile_json` extending the `studio` preset with Termlevel's Graphite Dark `#151516` and Milk Light `#f6f4ef` roles). Added a regression unit test covering deeply nested composite `stateDiagram-v2` diagrams with CJK + Latin labels and `nsh_core::svg::rasterize` verification. With `merman 0.12.0` + Theme v2, `resvg-safe` fallback HTML labels emit `overflow:visible` (fixing horizontal clipping of composite headers and edge labels) and composite-target `[*] --> active` transitions no longer collapse to `(0, 0)` under `arrow_barb_neo` marker-offset division by zero.
+
+### Commands
+
+- `rustfmt --edition 2024 --check src/mermaid.rs`: passed. (`cargo fmt --all -- --check` reported only a pre-existing unrelated formatting diff in `crates/termlevel-workspace/src/git_ops/tests.rs`.)
+- `cargo clippy -p termlevel-native --all-targets -- -D warnings`: passed (0 warnings).
+- `cargo test -p termlevel-native --lib mermaid`: **5/5 passed** (including `renders_nested_composite_state_diagram_without_zero_edges_or_clipped_labels` verifying zero `<foreignObject>`, no `(0, 0)` edge collapse, `overflow:visible` fallback labels, and `nsh_core::svg::rasterize` decoding).
+- `./scripts/nsh check`: passed.
+- `./scripts/nsh build`: passed (`1.3 MB js, 4.3 MB bytecode, 1293 assets`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/PreviewImages.test.ts`: **5/5 passed**.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/Preview.test.tsx`: **12/12 passed** (including real `merman 0.12.0` rendering in Markdown, Lightbox zoom, invalid Mermaid fallback, and standalone `.mmd` preview).
+
+### Unverified
+
+- Native macOS AppKit automation and manual GUI acceptance in a live window (including Light/Dark theme switching and the minor upstream `orient="auto"` arrowhead rotation on zero-length duplicate terminal points for `[*] --> composite` transitions) remain unverified.
