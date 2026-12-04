@@ -1,7 +1,7 @@
 import { cleanup, effect, platform, signal, type Signal } from "nsh";
 import { Application, Tray, type currentWindow, type MenuItem } from "nsh/desktop";
 import { Runtime, Sessions } from "termlevel/native";
-import trayIcon from "../../assets/brand/termlevel-tray.svg";
+import trayIcon from "../../resources/brand/termlevel-tray.svg";
 import type { Workspace } from "../workspace/state";
 
 export interface SystemPreferences {

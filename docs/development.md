@@ -41,7 +41,8 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `crates/ghostty-vt-sys/` | Official C ABI, headers, bindings and prebuilt-library build. |
 | `tests/` | Headless tests, native acceptance tests and protocol probes. |
 | `scripts/` | Pinned tooling and validation entry points. |
-| `assets/` | Committed product assets. |
+| `assets/` | Crate assets registered via Rust `assets!()` (`fonts/`, `icons/`, `licenses/`) and shipped under `asset:/@termlevel-native/`. |
+| `resources/` | Frontend-imported UI assets (`agents/`, `brand/termlevel-tray.svg`) and packaging icon source (`brand/termlevel-icon-v1.png`, referenced by `nsh.json`). Kept outside `assets/` so Rust `assets!()` does not duplicate TSX-imported files or ship unimported documentation/source PNGs. |
 
 The stable entry points are `App.tsx`, `ui/app/WorkspaceApp.tsx`, `src/lib.rs`, `src/sessions.rs`, `src/session_view/`, `crates/termlevel-protocol/src/lib.rs`, `crates/termlevel-core/src/lib.rs` and `crates/termleveld/src/main.rs`. Their contracts and data flow belong in [architecture](architecture/README.md), not here.
 
@@ -132,4 +133,4 @@ Call NSH through `./scripts/nsh` only. `./scripts/bootstrap` installs the pinned
 
 Daily Ghostty builds use the official prebuilt library with a fixed checksum and do not need Zig. Offline overrides and binding regeneration are documented in [crates/ghostty-vt-sys](../crates/ghostty-vt-sys/README.md) and [crates/ghostty-vt](../crates/ghostty-vt/README.md).
 
-`Cargo.lock` is committed. `theme.json` and `assets/` are sources; `.nsh/`, `.tools/`, `target/`, `node_modules/`, `artifacts/` and temporary `.native-*` acceptance runners are local generated or ignored files. Do not edit generated `.nsh/types` by hand, store screenshots or logs in source directories, or commit local artifacts. Theme values belong in `theme.json`.
+`Cargo.lock` is committed. `theme.json`, `assets/` and `resources/` are sources; `.nsh/`, `.tools/`, `target/`, `node_modules/`, `artifacts/` and temporary `.native-*` acceptance runners are local generated or ignored files. Do not edit generated `.nsh/types` by hand, store screenshots or logs in source directories, or commit local artifacts. Theme values belong in `theme.json`.

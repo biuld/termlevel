@@ -3,13 +3,13 @@ import type { TerminalStatusInfo } from "termlevel/native";
 import { Icon, type IconName } from "./icons";
 import { groupColor, type GroupColor } from "./theme";
 import { WorkingIndicator, type WorkingIndicatorKind } from "./WorkingIndicator";
-import codex from "../../assets/agents/codex.svg";
-import claude from "../../assets/agents/claude-code.svg";
-import grok from "../../assets/agents/grok.svg";
-import pi from "../../assets/agents/pi.svg";
-import opencodeDark from "../../assets/agents/opencode-dark.svg";
-import opencodeLight from "../../assets/agents/opencode-light.svg";
-import antigravity from "../../assets/agents/antigravity.svg";
+import codex from "../../resources/agents/codex.svg";
+import claude from "../../resources/agents/claude-code.svg";
+import grok from "../../resources/agents/grok.svg";
+import pi from "../../resources/agents/pi.svg";
+import opencodeDark from "../../resources/agents/opencode-dark.svg";
+import opencodeLight from "../../resources/agents/opencode-light.svg";
+import antigravity from "../../resources/agents/antigravity.svg";
 
 const agents = {
   codex: { name: "Codex", image: codex },
