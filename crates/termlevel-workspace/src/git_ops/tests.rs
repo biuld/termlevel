@@ -325,11 +325,17 @@ fn push_publishes_new_branch_with_single_remote_and_rejects_multiple_remotes() {
         invoke(&dir, &["rev-parse", "HEAD"])
     );
     assert_eq!(
-        invoke(&dir, &["config", "--get", "branch.feature/auto-publish.remote"]),
+        invoke(
+            &dir,
+            &["config", "--get", "branch.feature/auto-publish.remote"]
+        ),
         "origin"
     );
     assert_eq!(
-        invoke(&dir, &["config", "--get", "branch.feature/auto-publish.merge"]),
+        invoke(
+            &dir,
+            &["config", "--get", "branch.feature/auto-publish.merge"]
+        ),
         "refs/heads/feature/auto-publish"
     );
     let unrelated = Command::new(&git)

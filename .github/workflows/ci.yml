@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+    branches:
+      - master
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  validate:
+    name: Validate (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-macos-arm64
+
+      - name: Cache NSH toolchain
+        id: nsh-cache
+        uses: actions/cache@v4
+        with:
+          path: .tools/nsh
+          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/bootstrap') }}
+
+      - name: Bootstrap NSH
+        run: |
+          if [ ! -x .tools/nsh/bin/nsh ]; then
+            ./scripts/bootstrap
+          fi
+          ./scripts/nsh --version
+
+      - name: Verify version and NSH alignment
+        run: ./scripts/verify-versions
+
+      - name: Check whitespace and Rust formatting
+        run: |
+          git diff --check
+          cargo fmt --all -- --check
+
+      - name: Build NSH bundle and generated types
+        run: ./scripts/nsh build
+
+      - name: Type-check TSX and native exports
+        run: ./scripts/nsh check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run Rust workspace tests
+        run: |
+          unset TERMLEVEL_DAEMON_CHILD
+          cargo test --workspace
+
+      - name: Run headless NSH tests
+        run: |
+          unset TERMLEVEL_DAEMON_CHILD
+          mkdir -p artifacts
+          ./scripts/nsh test --junit artifacts/headless-tests.xml
+
+      - name: Upload headless test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-tests-junit
+          path: artifacts/headless-tests.xml
+          if-no-files-found: ignore
+          retention-days: 14

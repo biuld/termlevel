@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Verify release version and pinned NSH version alignment across the repo."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import re
+import sys
+
+
+def parse_package_version(toml_path: pathlib.Path) -> str:
+    in_package = False
+    for raw_line in toml_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("["):
+            in_package = line == "[package]"
+            continue
+        if in_package:
+            match = re.match(r'^version\s*=\s*"([^"]+)"', line)
+            if match:
+                return match.group(1)
+    raise ValueError(f"Missing [package] version in {toml_path}")
+
+
+def parse_nsh_crate_versions(cargo_toml: pathlib.Path) -> dict[str, str]:
+    found: dict[str, str] = {}
+    text = cargo_toml.read_text(encoding="utf-8")
+    for crate in ("nsh-core", "nsh-base", "nsh-platform-macos"):
+        match = re.search(
+            rf'^{re.escape(crate)}\s*=\s*(?:"=([^"]+)"|\{{[^}}]*\bversion\s*=\s*"=([^"]+)")',
+            text,
+            flags=re.MULTILINE,
+        )
+        if not match:
+            raise ValueError(f"Missing pinned {crate} dependency in {cargo_toml}")
+        found[crate] = match.group(1) or match.group(2)
+    return found
+
+
+def parse_script_nsh_versions(root: pathlib.Path) -> dict[str, str]:
+    bootstrap = (root / "scripts/bootstrap").read_text(encoding="utf-8")
+    m_boot = re.search(r"^version=v([0-9]+\.[0-9]+\.[0-9]+[^\s]*)$", bootstrap, re.MULTILINE)
+    if not m_boot:
+        raise ValueError("Missing version=vX.Y.Z in scripts/bootstrap")
+
+    nsh_wrapper = (root / "scripts/nsh").read_text(encoding="utf-8")
+    m_wrap = re.search(r"'nsh ([0-9]+\.[0-9]+\.[0-9]+[^']*)\s'\*", nsh_wrapper)
+    if not m_wrap:
+        raise ValueError("Missing pinned NSH version check in scripts/nsh")
+
+    return {
+        "scripts/bootstrap": m_boot.group(1),
+        "scripts/nsh": m_wrap.group(1),
+    }
+
+
+def main() -> int:
+    expected = None
+    args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "--expected":
+        expected = args[1].lstrip("v")
+    elif args:
+        print("Usage: scripts/verify-versions [--expected <version>]", file=sys.stderr)
+        return 2
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    errors: list[str] = []
+
+    nsh_json = json.loads((root / "nsh.json").read_text(encoding="utf-8"))
+    app_version = nsh_json.get("version")
+    if not isinstance(app_version, str) or not app_version:
+        errors.append("nsh.json is missing a string \"version\" field")
+        app_version = ""
+
+    target_version = expected or app_version
+    if expected and app_version != expected:
+        errors.append(f"nsh.json version ({app_version}) != expected ({expected})")
+
+    manifests = [root / "Cargo.toml", *sorted((root / "crates").glob("*/Cargo.toml"))]
+    for manifest in manifests:
+        rel = manifest.relative_to(root)
+        try:
+            ver = parse_package_version(manifest)
+            if target_version and ver != target_version:
+                errors.append(f"{rel} version ({ver}) != {target_version}")
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    try:
+        nsh_versions = {
+            **parse_script_nsh_versions(root),
+            **parse_nsh_crate_versions(root / "Cargo.toml"),
+        }
+        unique = set(nsh_versions.values())
+        if len(unique) != 1:
+            details = ", ".join(f"{k}={v}" for k, v in nsh_versions.items())
+            errors.append(f"Pinned NSH version mismatch: {details}")
+    except ValueError as exc:
+        errors.append(str(exc))
+        nsh_versions = {}
+
+    if errors:
+        for err in errors:
+            print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+
+    nsh_ver = next(iter(nsh_versions.values()), "unknown")
+    print(f"OK: app/crate version={target_version}, pinned NSH={nsh_ver}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

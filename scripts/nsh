@@ -155,8 +155,8 @@ if [ "${1:-}" = package ]; then
       codesign --force --sign - "$daemon_dest"
       codesign --force --sign - "$app_bundle"
     else
-      codesign --force --options runtime --sign "$pkg_sign" "$daemon_dest"
-      codesign --force --options runtime --sign "$pkg_sign" "$app_bundle"
+      codesign --force --options runtime --timestamp --sign "$pkg_sign" "$daemon_dest"
+      codesign --force --options runtime --timestamp --sign "$pkg_sign" "$app_bundle"
     fi
     if [ "$pkg_run" -eq 1 ]; then
       open "$app_bundle"

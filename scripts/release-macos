@@ -1,0 +1,268 @@
+#!/bin/sh
+set -eu
+
+# Package macOS release artifacts for a single architecture:
+#   - Termlevel-<version>-macos-<arch>.dmg
+#   - Termlevel-<version>-macos-<arch>.zip
+#   - termleveld-<version>-macos-<arch>.tar.gz
+#   - SHA256SUMS-<arch>.txt
+
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/release-macos [options]
+
+Options:
+  --version <semver>   Release version (default: version from nsh.json)
+  --arch <arch>        Target macOS architecture: arm64 or x86_64 (default: host arch)
+  --out <dir>          Output directory (default: artifacts/release)
+  --sign <identity>    Code signing identity, or "-" for ad-hoc (default: -)
+  --notarize           Submit signed artifacts to Apple notarytool and staple
+  -h, --help           Show this help
+EOF
+}
+
+version=""
+arch=$(uname -m)
+out_dir="$project_dir/artifacts/release"
+sign_identity="-"
+notarize=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --version)
+      version=$2
+      shift 2
+      ;;
+    --version=*)
+      version=${1#--version=}
+      shift
+      ;;
+    --arch)
+      arch=$2
+      shift 2
+      ;;
+    --arch=*)
+      arch=${1#--arch=}
+      shift
+      ;;
+    --out)
+      out_dir=$2
+      shift 2
+      ;;
+    --out=*)
+      out_dir=${1#--out=}
+      shift
+      ;;
+    --sign)
+      sign_identity=$2
+      shift 2
+      ;;
+    --sign=*)
+      sign_identity=${1#--sign=}
+      shift
+      ;;
+    --notarize)
+      notarize=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+case "$arch" in
+  arm64|x86_64) ;;
+  *)
+    echo "Unsupported macOS release architecture: $arch (expected arm64 or x86_64)" >&2
+    exit 1
+    ;;
+esac
+
+if [ -z "$version" ]; then
+  version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$project_dir/nsh.json")
+fi
+version=${version#v}
+
+if [ "$notarize" -eq 1 ] && [ "$sign_identity" = "-" ]; then
+  echo "Cannot --notarize with ad-hoc signing (--sign -)." >&2
+  exit 1
+fi
+
+case "$out_dir" in
+  /*) ;;
+  *) out_dir="$project_dir/$out_dir" ;;
+esac
+
+python3 "$project_dir/scripts/verify-versions" --expected "$version"
+
+notary_submit() {
+  artifact=$1
+  if [ -n "${APPLE_API_KEY_PATH:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER_ID:-}" ]; then
+    xcrun notarytool submit "$artifact" \
+      --key "$APPLE_API_KEY_PATH" \
+      --key-id "$APPLE_API_KEY_ID" \
+      --issuer "$APPLE_API_ISSUER_ID" \
+      --wait
+  elif [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+    xcrun notarytool submit "$artifact" \
+      --apple-id "$APPLE_ID" \
+      --password "$APPLE_APP_PASSWORD" \
+      --team-id "$APPLE_TEAM_ID" \
+      --wait
+  else
+    echo "Notarization requested but Apple notarytool credentials are missing." >&2
+    exit 1
+  fi
+}
+
+verify_arch() {
+  bin_path=$1
+  expected_arch=$2
+  actual_archs=$(lipo -archs "$bin_path")
+  case " $actual_archs " in
+    *" $expected_arch "*) ;;
+    *)
+      echo "Binary $bin_path has archs '$actual_archs', expected '$expected_arch'" >&2
+      exit 1
+      ;;
+  esac
+}
+
+stage_dir=$(mktemp -d "${TMPDIR:-/tmp}/termlevel-release.XXXXXX")
+trap 'rm -rf "$stage_dir"' EXIT
+
+mkdir -p "$out_dir" "$stage_dir/app"
+
+echo "==> Packaging Termlevel.app ($version, macos-$arch)"
+if [ "$sign_identity" = "-" ]; then
+  "$project_dir/scripts/nsh" package \
+    --target macos \
+    --arch "$arch" \
+    --app-version "$version" \
+    --out "$stage_dir/app"
+else
+  "$project_dir/scripts/nsh" package \
+    --target macos \
+    --arch "$arch" \
+    --app-version "$version" \
+    --sign "$sign_identity" \
+    --out "$stage_dir/app"
+fi
+
+app_bundle="$stage_dir/app/Termlevel.app"
+info_plist="$app_bundle/Contents/Info.plist"
+if [ ! -f "$info_plist" ]; then
+  echo "Expected Info.plist at $info_plist" >&2
+  exit 1
+fi
+
+main_exec=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$info_plist")
+main_bin="$app_bundle/Contents/MacOS/$main_exec"
+daemon_bin="$app_bundle/Contents/MacOS/termleveld"
+
+echo "==> Verifying app bundle binaries and code signature"
+verify_arch "$main_bin" "$arch"
+verify_arch "$daemon_bin" "$arch"
+
+if [ "$arch" = "$(uname -m)" ]; then
+  daemon_ver=$("$daemon_bin" --version)
+  echo "    termleveld --version: $daemon_ver"
+  if [ "$daemon_ver" != "termleveld $version" ]; then
+    echo "Unexpected termleveld version: got '$daemon_ver', expected 'termleveld $version'" >&2
+    exit 1
+  fi
+fi
+
+codesign --verify --deep --strict --verbose=2 "$app_bundle"
+
+zip_name="Termlevel-${version}-macos-${arch}.zip"
+dmg_name="Termlevel-${version}-macos-${arch}.dmg"
+daemon_tar_name="termleveld-${version}-macos-${arch}.tar.gz"
+zip_path="$out_dir/$zip_name"
+dmg_path="$out_dir/$dmg_name"
+daemon_tar_path="$out_dir/$daemon_tar_name"
+
+echo "==> Creating $zip_name"
+rm -f "$zip_path"
+ditto -c -k --sequesterRsrc --keepParent "$app_bundle" "$zip_path"
+
+if [ "$notarize" -eq 1 ]; then
+  echo "==> Notarizing and stapling Termlevel.app"
+  notary_submit "$zip_path"
+  xcrun stapler staple "$app_bundle"
+  spctl --assess --type execute --verbose=4 "$app_bundle"
+  rm -f "$zip_path"
+  ditto -c -k --sequesterRsrc --keepParent "$app_bundle" "$zip_path"
+fi
+
+echo "==> Creating $dmg_name"
+dmg_stage="$stage_dir/dmg"
+mkdir -p "$dmg_stage"
+ditto "$app_bundle" "$dmg_stage/Termlevel.app"
+ln -s /Applications "$dmg_stage/Applications"
+rm -f "$dmg_path"
+
+attempt=1
+while [ "$attempt" -le 5 ]; do
+  if hdiutil create \
+    -volname "Termlevel ${version}" \
+    -srcfolder "$dmg_stage" \
+    -ov \
+    -format UDZO \
+    "$dmg_path"; then
+    break
+  fi
+  if [ "$attempt" -eq 5 ]; then
+    echo "hdiutil create failed after 5 attempts" >&2
+    exit 1
+  fi
+  echo "hdiutil create failed (attempt $attempt/5); retrying..." >&2
+  sleep 3
+  attempt=$((attempt + 1))
+done
+
+if [ "$sign_identity" != "-" ]; then
+  codesign --force --timestamp --sign "$sign_identity" "$dmg_path"
+fi
+
+if [ "$notarize" -eq 1 ]; then
+  echo "==> Notarizing and stapling $dmg_name"
+  notary_submit "$dmg_path"
+  xcrun stapler staple "$dmg_path"
+fi
+
+echo "==> Creating $daemon_tar_name"
+daemon_pkg_dir="termleveld-${version}-macos-${arch}"
+daemon_stage="$stage_dir/daemon/$daemon_pkg_dir"
+mkdir -p "$daemon_stage"
+cp "$daemon_bin" "$daemon_stage/termleveld"
+chmod 755 "$daemon_stage/termleveld"
+cp "$project_dir/LICENSE" "$daemon_stage/LICENSE"
+cp "$project_dir/crates/ghostty-vt-sys/LICENSE-GHOSTTY" "$daemon_stage/LICENSE-GHOSTTY"
+
+if [ "$notarize" -eq 1 ]; then
+  echo "==> Notarizing standalone termleveld binary"
+  daemon_notary_zip="$stage_dir/termleveld-${arch}.zip"
+  ditto -c -k --keepParent "$daemon_stage" "$daemon_notary_zip"
+  notary_submit "$daemon_notary_zip"
+fi
+
+rm -f "$daemon_tar_path"
+COPYFILE_DISABLE=1 tar -czf "$daemon_tar_path" -C "$stage_dir/daemon" "$daemon_pkg_dir"
+
+echo "==> Writing SHA256SUMS-${arch}.txt"
+(
+  cd "$out_dir"
+  shasum -a 256 "$dmg_name" "$zip_name" "$daemon_tar_name" > "SHA256SUMS-${arch}.txt"
+)
+
+ls -lh "$dmg_path" "$zip_path" "$daemon_tar_path" "$out_dir/SHA256SUMS-${arch}.txt"

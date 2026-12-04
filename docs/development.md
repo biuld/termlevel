@@ -40,7 +40,8 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `crates/ghostty-vt/` | Independent memory-safe wrapper around libghostty-vt. |
 | `crates/ghostty-vt-sys/` | Official C ABI, headers, bindings and prebuilt-library build. |
 | `tests/` | Headless tests, native acceptance tests and protocol probes. |
-| `scripts/` | Pinned tooling and validation entry points. |
+| `scripts/` | Pinned tooling, validation and macOS release packaging entry points. |
+| `.github/` | GitHub Actions CI, Release workflows and release-notes category configuration. |
 | `assets/` | Crate assets registered via Rust `assets!()` (`fonts/`, `icons/`, `licenses/`) and shipped under `asset:/@termlevel-native/`. |
 | `resources/` | Frontend-imported UI assets (`agents/`, `brand/termlevel-tray.svg`) and packaging icon source (`brand/termlevel-icon-v1.png`, referenced by `nsh.json`). Kept outside `assets/` so Rust `assets!()` does not duplicate TSX-imported files or ship unimported documentation/source PNGs. |
 
@@ -134,3 +135,10 @@ Call NSH through `./scripts/nsh` only. `./scripts/bootstrap` installs the pinned
 Daily Ghostty builds use the official prebuilt library with a fixed checksum and do not need Zig. Offline overrides and binding regeneration are documented in [crates/ghostty-vt-sys](../crates/ghostty-vt-sys/README.md) and [crates/ghostty-vt](../crates/ghostty-vt/README.md).
 
 `Cargo.lock` is committed. `theme.json`, `assets/` and `resources/` are sources; `.nsh/`, `.tools/`, `target/`, `node_modules/`, `artifacts/` and temporary `.native-*` acceptance runners are local generated or ignored files. Do not edit generated `.nsh/types` by hand, store screenshots or logs in source directories, or commit local artifacts. Theme values belong in `theme.json`.
+
+## CI and Releases
+
+- **CI (`.github/workflows/ci.yml`):** runs on `macos-15` for pushes and pull requests to `master` (and manual dispatch). It verifies version/NSH alignment (`./scripts/verify-versions`), whitespace and Rust formatting, `./scripts/nsh build`, `./scripts/nsh check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and headless `./scripts/nsh test` (uploading `artifacts/headless-tests.xml`).
+- **Release (`.github/workflows/release.yml`):** triggers on `v*` tags or manual `workflow_dispatch`. It checks that the tag version matches `nsh.json`, `Cargo.toml`, and all workspace crate manifests, runs the macOS validation suite, packages `arm64` (`macos-15`) and `x86_64` (`macos-15-intel`) via `./scripts/release-macos`, combines and verifies `SHA256SUMS.txt`, and creates or updates a **Draft** GitHub Release with auto-generated release notes (`.github/release.yml`).
+- **Release artifacts per architecture:** `Termlevel-<version>-macos-<arch>.dmg`, `Termlevel-<version>-macos-<arch>.zip`, and `termleveld-<version>-macos-<arch>.tar.gz` (standalone daemon binary for remote macOS SSH hosts plus Apache-2.0 and Ghostty MIT licenses).
+- **Signing and notarization:** releases default to ad-hoc signing when Apple secrets are absent. Configuring repository secrets `APPLE_CERTIFICATE_P12_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, and `APPLE_SIGNING_IDENTITY` automatically enables Developer ID hardened-runtime signing; adding either App Store Connect API Key secrets (`APPLE_API_KEY_P8_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`) or Apple ID credentials (`APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`) also enables Apple notarization and stapling.
