@@ -424,10 +424,7 @@ impl Sink for FileCollector<'_> {
             text: line.text,
             ranges: line.ranges,
         });
-        if self.file.len() >= self.max_matches {
-            return Ok(false);
-        }
-        Ok(true)
+        Ok(self.file.len() < self.max_matches)
     }
 
     fn binary_data(&mut self, _searcher: &Searcher, _offset: u64) -> Result<bool, Self::Error> {
