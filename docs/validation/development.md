@@ -144,3 +144,19 @@ Adopted NSH 0.8.0 capabilities across six commits:
 ### Not covered
 
 Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), VoiceOver inspection of `expanded` / `hasPopup` / `accessibilityDescribedBy` and group `axis`, native macOS destructive menu rendering, and manual GUI acceptance of `Editor.scrollbarInset`, `DiffView` scroll feel, and `TextView` inline-image cursors/context menus were not run.
+
+## 2026-12-05 · NSH 0.8.0 → 0.8.1 upgrade
+
+Uncommitted changes on `81daf14` (macOS arm64, `nsh 0.8.1 (98b97b1)`). `Cargo.toml`, `scripts/bootstrap`, and `scripts/nsh` move the CLI and every `nsh-*` crate from `0.8.0` to `0.8.1`, and documentation version pins were updated to match; no Rust or TSX source change was required. `cargo update -p nsh-core -p nsh-base -p nsh-platform-macos` updated `nsh-base`, `nsh-core`, `nsh-engine`, `nsh-macros`, `nsh-platform-apple`, and `nsh-platform-macos` from `0.8.0` to `0.8.1` in `Cargo.lock`.
+
+### Commands and tests
+
+- `./scripts/bootstrap` downloaded `nsh-macos-arm64.tar.gz`, verified its SHA-256 checksum, and reported `nsh 0.8.1 (98b97b1)`.
+- `./scripts/verify-versions` reported `OK: app/crate version=0.1.0, pinned NSH=0.8.1`.
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`, `./scripts/nsh build` (`App.tsx`: `1.3 MB js, 4.3 MB bytecode, 1293 assets`; pre-existing Grok SVG `<foreignObject>` warning remains), and `./scripts/nsh check` all exited 0.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/nsh-0.8.1-headless.xml` reported **598/599 passed, 1 failed** in 3 minutes 59 seconds (`tests/files/DirectoryWatchLive.test.tsx` timed out waiting 5000 ms for `text:Empty folder`); JUnit `artifacts/nsh-0.8.1-headless.xml`.
+- Re-running `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/DirectoryWatchLive.test.tsx` in isolation passed **1/1** in 6.4s.
+
+### Not covered
+
+Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual GUI acceptance were not run for this upgrade.

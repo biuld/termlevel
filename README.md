@@ -56,7 +56,7 @@ Termlevel brings Firefox-style vertical tabs, colored project groups, split pane
 - **macOS 14+** (arm64 or x86_64)
 - **Xcode Command Line Tools**
 - **Rust 1.97+**
-- **[NSH](https://github.com/longbridge/nsh) 0.8.0** (installed and checksum-verified by `./scripts/bootstrap`)
+- **[NSH](https://github.com/longbridge/nsh) 0.8.1** (installed and checksum-verified by `./scripts/bootstrap`)
 - **Git 2.20+** (optional; required only for Git views)
 
 ### Run from source
