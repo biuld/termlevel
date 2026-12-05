@@ -1,16 +1,25 @@
 import type {
   PathMatch, PathSearchOptions, PathSearchResults, PathSearchStreamChunk,
-  SearchMatch, SearchOptions, SearchResults, SearchStreamChunk, TerminalStatusInfo,
+  SearchMatch, SearchOptions, SearchResults, SearchStreamChunk,
+  SymbolMatch, SymbolSearchOptions, SymbolSearchStreamChunk, TerminalStatusInfo,
 } from "termlevel/native";
 import type { IconName } from "../shared/icons";
 import type { GroupColor } from "../shared/theme";
 
 export type {
   PathMatch, PathSearchOptions, PathSearchResults, PathSearchStreamChunk,
-  SearchMatch, SearchOptions, SearchRange, SearchResults, SearchStreamChunk, TerminalStatusInfo,
+  SearchMatch, SearchOptions, SearchRange, SearchResults, SearchStreamChunk,
+  SymbolMatch, SymbolSearchOptions, SymbolSearchStreamChunk, TerminalStatusInfo,
 } from "termlevel/native";
 
-export type SearchScopeTab = "all" | "terminals" | "files" | "text" | "output";
+export type SearchScopeTab = "all" | "terminals" | "files" | "symbols" | "text" | "output";
+
+export interface SymbolSearchResults {
+  matches: SymbolMatch[];
+  scanned: number;
+  truncated: boolean;
+  timedOut: boolean;
+}
 
 export type SearchHostState = "connected" | "connecting" | "disconnected" | "error";
 
@@ -70,6 +79,15 @@ export interface SearchTransport {
     options: PathSearchOptions,
     handlers: {
       onChunk: (chunk: PathSearchStreamChunk) => void;
+      onError: (error: string) => void;
+    },
+  ): CancelableHandle;
+  querySymbolsStream?(
+    root: string,
+    query: string,
+    options: SymbolSearchOptions,
+    handlers: {
+      onChunk: (chunk: SymbolSearchStreamChunk) => void;
       onError: (error: string) => void;
     },
   ): CancelableHandle;

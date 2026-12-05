@@ -191,6 +191,7 @@ fn save_regular_file(
     write_atomic(file, text.as_bytes(), meta)
         .map_err(|_| "The file cannot be saved.".to_owned())?;
     let saved = std::fs::metadata(file).map_err(|_| "The file is unavailable.".to_owned())?;
+    crate::symbols::invalidate_file(file);
     Ok(FileText {
         text,
         binary: false,

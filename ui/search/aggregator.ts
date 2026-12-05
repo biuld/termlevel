@@ -1,4 +1,4 @@
-import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchScopeTab, TerminalHit } from "./types";
+import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchScopeTab, SymbolMatch, TerminalHit } from "./types";
 import { groupBy, previewRows, type Row } from "./rows";
 
 const ALL_SECTION_LIMIT = 4;
@@ -6,6 +6,8 @@ const EMPTY_RECENT_TERMINALS = 5;
 const EMPTY_RECENT_FILES = 5;
 /** Basename exact/stem-exact (>= 960) or strong prefix (>= 820) qualifies as Best Match. */
 const BEST_PATH_SCORE = 820;
+/** Exact/near-exact symbol match qualifies as Best Match when no terminal/path promoted. */
+const BEST_SYMBOL_SCORE = 900;
 /** Quality floor for File/Folder hits shown inside the mixed `All` tab. */
 const ALL_PATH_QUALITY_FLOOR = 1;
 
@@ -15,6 +17,7 @@ export interface AggregateInput {
   scopeLabel: string;
   hasFileSearch: boolean;
   hasPathSearch: boolean;
+  hasSymbolSearch?: boolean;
   hasOutput: boolean;
   textSkippedShort: boolean;
   terminals: readonly TerminalHit[];
@@ -25,6 +28,12 @@ export interface AggregateInput {
   pathTruncated?: boolean;
   pathTimedOut?: boolean;
   pathScanned?: number;
+  symbolHits?: readonly SymbolMatch[];
+  symbolPending?: boolean;
+  symbolError?: string;
+  symbolTruncated?: boolean;
+  symbolTimedOut?: boolean;
+  symbolScanned?: number;
   hasNarrowerScope?: boolean;
   textHits: readonly SearchMatch[];
   textPending: boolean;
@@ -129,6 +138,35 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
     return { rows: all, bestMatchId: null };
   }
 
+  const symbolHits = input.symbolHits ?? [];
+  const symbolNote = (count: number) => {
+    if (input.symbolError) return input.symbolError;
+    if (input.symbolPending) {
+      const progress = input.symbolScanned ? `Indexing (${input.symbolScanned.toLocaleString()} files)…` : "Indexing…";
+      return count > 0 ? `${count} · ${progress}` : progress;
+    }
+    if (input.symbolTimedOut) return `${count} · timed out`;
+    if (input.symbolTruncated) return `${count} · partial index`;
+    return String(count);
+  };
+
+  if (input.scope === "symbols") {
+    if (input.hasSymbolSearch) {
+      if (symbolHits.length > 0 || input.symbolPending || input.symbolError || input.symbolTruncated || input.symbolTimedOut) {
+        pushHeader("symbols", `Symbols · ${input.scopeLabel}`, symbolNote(symbolHits.length));
+      }
+      for (let index = 0; index < symbolHits.length; index++) {
+        const match = symbolHits[index];
+        all.push({ kind: "symbol", id: `symbol:${match.path}:${match.line}:${match.column}:${match.name}`, match, index });
+      }
+      if (!input.symbolPending && (input.symbolTimedOut || input.symbolTruncated)) {
+        const scanned = input.symbolScanned ? `${input.symbolScanned.toLocaleString()} files` : "index limit";
+        all.push({ kind: "hint", id: "hint:symbol-truncated", text: `Symbol index stopped at ${scanned}; narrow directory scope to index deeper.` });
+      }
+    }
+    return { rows: all, bestMatchId: null };
+  }
+
   if (input.scope === "text") {
     if (input.hasFileSearch) {
       const hits = input.textHits.map((match, index) => ({ match, index }));
@@ -173,9 +211,11 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
   const exactTerminal = input.terminals.find((t) => t.title.toLowerCase() === needle);
   const qualifiedPaths = input.pathHits.filter((m) => m.score >= ALL_PATH_QUALITY_FLOOR);
   const topPath = qualifiedPaths[0];
+  const topSymbol = symbolHits[0];
 
   let promotedTerminalId: string | null = null;
   let promotedPathKey: string | null = null;
+  let promotedSymbolId: string | null = null;
 
   if (exactTerminal) {
     promotedTerminalId = exactTerminal.id;
@@ -187,6 +227,11 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
     bestMatchId = `pathhit:${topPath.path}`;
     pushHeader("best", "Best match", topPath.isDir ? "Folder" : "File");
     all.push({ kind: "path", id: bestMatchId, match: topPath, index: 0, badge: "Best" });
+  } else if (topSymbol && topSymbol.score >= BEST_SYMBOL_SCORE) {
+    promotedSymbolId = `symbol:${topSymbol.path}:${topSymbol.line}:${topSymbol.column}:${topSymbol.name}`;
+    bestMatchId = promotedSymbolId;
+    pushHeader("best", "Best match", `Symbol · ${topSymbol.kind}`);
+    all.push({ kind: "symbol", id: bestMatchId, match: topSymbol, index: 0, badge: "Best" });
   }
 
   // Terminals section
@@ -217,6 +262,29 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
       all.push({ kind: "path", id: `pathhit:${match.path}`, match, index: originalIndex >= 0 ? originalIndex : i });
     }
     if (hasMore) pushMore("files", `Show all ${input.pathHits.length} file results`);
+  }
+
+  // Symbols section
+  if (input.hasSymbolSearch) {
+    const remainingSymbols = promotedSymbolId
+      ? symbolHits.filter((m) => `symbol:${m.path}:${m.line}:${m.column}:${m.name}` !== promotedSymbolId)
+      : symbolHits;
+    const shown = remainingSymbols.slice(0, ALL_SECTION_LIMIT);
+    const hasMore = remainingSymbols.length > shown.length;
+    if (shown.length > 0 || input.symbolPending || input.symbolError) {
+      pushHeader("symbols", `Symbols · ${input.scopeLabel}`, symbolNote(symbolHits.length), hasMore ? "symbols" : undefined, hasMore ? "View all" : undefined);
+    }
+    for (let i = 0; i < shown.length; i++) {
+      const match = shown[i];
+      const originalIndex = symbolHits.indexOf(match);
+      all.push({
+        kind: "symbol",
+        id: `symbol:${match.path}:${match.line}:${match.column}:${match.name}`,
+        match,
+        index: originalIndex >= 0 ? originalIndex : i,
+      });
+    }
+    if (hasMore) pushMore("symbols", `Show all ${symbolHits.length} symbols`);
   }
 
   // Text content section

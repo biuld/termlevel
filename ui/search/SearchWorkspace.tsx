@@ -5,11 +5,11 @@ import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import { buildSearchRows } from "./aggregator";
-import { mergeOpenFilePathHits, parseGlobs, preferPrefixesForScope } from "./open-files";
+import { mergeOpenFilePathHits, preferPrefixesForScope } from "./open-files";
 import { PREVIEW_WIDTH_THRESHOLD } from "./panel-size";
-import { createPathStreamLane, createQueryLane, createStreamLane } from "./query-lane";
 import { SearchRowView } from "./result-rows";
-import { sameDirScope, sameSearchHost, sameStringList, sameTerminalHits, type Row } from "./rows";
+import { sameDirScope, sameSearchHost, sameStringList, type Row } from "./rows";
+import { createSearchLanes } from "./search-lanes";
 import { SearchFooter, formatSearchStatus } from "./SearchFooter";
 import { SearchHeader } from "./SearchHeader";
 import { SearchPreviewPane } from "./SearchPreviewPane";
@@ -109,9 +109,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   const hasFileSearch = computed(() => !hostDisconnected() && !!activeDirRoot() && !!activeTransport());
   const hasPathSearch = computed(() => hasFileSearch()
     && (!!activeTransport()?.queryPathsStream || !!activeTransport()?.queryPathsCancelable || !!activeTransport()?.queryPaths));
-  const filesTabActive = computed(() => scope() === "all" || scope() === "files");
-  const textTabActive = computed(() => scope() === "all" || scope() === "text");
-  const outputTabActive = computed(() => scope() === "all" || scope() === "output");
+  const hasSymbolSearch = computed(() => hasFileSearch() && !!activeTransport()?.querySymbolsStream);
 
   const textSkippedShort = computed(() => {
     const trimmed = query().trim();
@@ -132,116 +130,34 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     });
   });
 
-  // Lane 1: Terminals (0ms synchronous, scoped to active host).
-  const terminals = computed(() =>
-    scope() === "all" || scope() === "terminals"
-      ? props.searchTerminals(activeHostId(), query())
-      : [],
-  { equals: sameTerminalHits });
-
   const preferPrefixes = computed(
     () => preferPrefixesForScope(activeDirScope(), dirScopes()),
     { equals: sameStringList },
   );
 
-  // Lane 2: Files & Folders streaming path search (80ms local / 120ms remote, shared background scan + Stop).
-  const pathLane = createPathStreamLane(() => {
-    const text = query().trim();
-    const transport = activeTransport();
-    const root = activeDirRoot();
-    const flags = options();
-    const prefixes = preferPrefixes();
-    if (!text || !filesTabActive() || !hasPathSearch() || !transport || !root) return;
-    const reqOpts = {
-      includeHidden: flags.includeHidden,
-      includeIgnored: flags.includeIgnored,
-      limit: props.mode === "tab" ? 150 : 50,
-      includeDirs: true,
-      ...(prefixes.length ? { preferPrefixes: prefixes } : {}),
-    };
-    if (transport.queryPathsStream) {
-      return { start: (handlers) => transport.queryPathsStream!(root, text, reqOpts, handlers) };
-    }
-    return {
-      start: (handlers) => {
-        let cancelled = false;
-        const started = transport.queryPathsCancelable
-          ? transport.queryPathsCancelable(root, text, reqOpts)
-          : { promise: transport.queryPaths!(root, text, reqOpts), cancel: () => {} };
-        void started.promise.then((res) => {
-          if (!cancelled) handlers.onChunk({ ...res, done: true });
-        }).catch((failure: unknown) => {
-          if (!cancelled) handlers.onError(errorMessage(failure));
-        });
-        return { cancel: () => { cancelled = true; started.cancel(); } };
-      },
-    };
-  }, {
-    debounceMs: () => isRemoteHost() ? 120 : 80,
+  const {
+    filesTabActive, symbolsTabActive, textTabActive,
+    terminals, pathLane, symbolLane, textLane, outputLane, outputHits,
+  } = createSearchLanes({
+    mode: props.mode,
+    activeHostId,
+    isRemoteHost,
+    activeDirRoot,
+    activeTransport,
+    activeOutput,
+    scope,
+    query,
+    options,
+    includeGlobsText,
+    excludeGlobsText,
+    preferPrefixes,
+    hasFileSearch,
+    hasPathSearch,
+    hasSymbolSearch,
+    textSkippedShort,
+    searchTerminals: props.searchTerminals,
+    describeTerminal: props.describeTerminal,
   });
-
-  // Lane 3: Text content search (150ms local / 250ms remote, throttled streaming + Stop).
-  const textLane = createStreamLane(() => {
-    const text = query();
-    const transport = activeTransport();
-    const root = activeDirRoot();
-    const flags = options();
-    const inc = parseGlobs(includeGlobsText());
-    const exc = parseGlobs(excludeGlobsText());
-    if (!text.trim() || !textTabActive() || !hasFileSearch() || !transport || !root || textSkippedShort()) return;
-    const reqOpts: SearchOptions = {
-      ...flags,
-      includeGlobs: inc.length ? inc : undefined,
-      excludeGlobs: exc.length ? exc : undefined,
-      maxMatches: props.mode === "tab" ? 2000 : 500,
-      maxFiles: props.mode === "tab" ? 500 : 200,
-      timeoutMs: props.mode === "tab" ? 60_000 : 15_000,
-    };
-    if (transport.queryStream) {
-      return {
-        start: (handlers) => transport.queryStream!(root, text, reqOpts, handlers),
-      };
-    }
-    return {
-      start: (handlers) => {
-        let cancelled = false;
-        void transport.query(root, text, reqOpts).then((res) => {
-          if (cancelled) return;
-          handlers.onChunk({
-            matches: res.matches,
-            done: true,
-            files: res.files,
-            truncated: res.truncated,
-            timedOut: res.timedOut,
-          });
-        }).catch((failure: unknown) => {
-          if (!cancelled) handlers.onError(errorMessage(failure));
-        });
-        return { cancel: () => { cancelled = true; } };
-      },
-    };
-  }, {
-    debounceMs: () => isRemoteHost() ? 250 : 150,
-  });
-
-  // Lane 4: Terminal Output search (120ms local / 180ms remote, active host only).
-  const outputLane = createQueryLane(() => {
-    const text = query().trim();
-    const transport = activeOutput();
-    const hid = activeHostId();
-    if (!text || !outputTabActive() || !transport) return;
-    return () => transport.query(text, hid);
-  }, {
-    debounceMs: () => isRemoteHost() ? 180 : 120,
-    cancel: () => activeOutput()?.cancel(activeHostId()),
-  });
-
-  const outputHits = computed(() =>
-    outputLane.result()?.matches.flatMap((hit) => {
-      const terminal = props.describeTerminal(hit.sessionId);
-      return terminal ? [{ hit, terminal }] : [];
-    }) ?? [],
-  );
 
   const recentFiles = computed(() =>
     props.recentFilesForScope(activeHostId(), activeDirScope()),
@@ -256,6 +172,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     scopeLabel: scopeLabel(),
     hasFileSearch: hasFileSearch(),
     hasPathSearch: hasPathSearch(),
+    hasSymbolSearch: hasSymbolSearch(),
     hasOutput: !!activeOutput(),
     textSkippedShort: textSkippedShort(),
     terminals: terminals(),
@@ -266,6 +183,12 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     pathTruncated: !!pathLane.result()?.truncated,
     pathTimedOut: !!pathLane.result()?.timedOut,
     pathScanned: pathLane.result()?.scanned ?? 0,
+    symbolHits: symbolLane.result()?.matches ?? [],
+    symbolPending: symbolLane.pending(),
+    symbolError: symbolLane.error(),
+    symbolTruncated: !!symbolLane.result()?.truncated,
+    symbolTimedOut: !!symbolLane.result()?.timedOut,
+    symbolScanned: symbolLane.result()?.scanned ?? 0,
     hasNarrowerScope: preferPrefixes().length > 0,
     textHits: textLane.result()?.matches ?? [],
     textPending: textLane.pending(),
@@ -329,7 +252,8 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     else if (row.kind === "path") {
       if (row.match.isDir && props.onOpenDir) props.onOpenDir(hid, dir, row.match.path);
       else props.onOpenFile(hid, dir, row.match.path, 1, 1);
-    } else if (row.kind === "file") props.onOpenFile(hid, dir, row.match.path, row.match.line, row.match.column);
+    } else if (row.kind === "symbol") props.onOpenFile(hid, dir, row.match.path, row.match.line, row.match.column);
+    else if (row.kind === "file") props.onOpenFile(hid, dir, row.match.path, row.match.line, row.match.column);
     else if (row.kind === "more") chooseScope(row.scope);
     else if (row.kind === "output" && activeOutput()) {
       opening.set(true);
@@ -365,7 +289,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   ];
   cleanup(() => unbind.forEach((remove) => remove()));
 
-  const groupSuffix = () => hasFileSearch() && (filesTabActive() || textTabActive()) && scopeLabel()
+  const groupSuffix = () => hasFileSearch() && (filesTabActive() || symbolsTabActive() || textTabActive()) && scopeLabel()
     ? ` · ${scopeLabel()}` : "";
   const status = computed(() => formatSearchStatus({
     openError: openError(),
@@ -376,11 +300,15 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     query: query(),
     hasOutput: !!activeOutput(),
     hasFileSearch: hasFileSearch(),
+    hasSymbolSearch: hasSymbolSearch(),
     groupSuffix: groupSuffix(),
     terminalCount: terminals().length,
     pathResults: pathLane.result() ? { ...pathLane.result()!, matches: mergedPathHits() } : (mergedPathHits().length ? { matches: mergedPathHits(), scanned: 0, truncated: false, timedOut: false } : null),
     pathPending: pathLane.pending(),
     pathError: pathLane.error(),
+    symbolResults: symbolLane.result(),
+    symbolPending: symbolLane.pending(),
+    symbolError: symbolLane.error(),
     textResults: textLane.result(),
     textPending: textLane.pending(),
     textError: textLane.error(),
@@ -418,7 +346,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
       onCompositionChange={(active) => { composing.set(active); props.onCompositionChange?.(active); }}
       onSubmit={() => { if (!composing()) activateRow(); }} inputRef={(node) => { input = node; }}
       scope={scope()} onSelectScope={chooseScope}
-      hasOutput={!!activeOutput()} hasFileSearch={hasFileSearch()}
+      hasOutput={!!activeOutput()} hasFileSearch={hasFileSearch()} hasSymbolSearch={hasSymbolSearch()}
       dirScopes={dirScopes()} activeDirScope={activeDirScope()}
       onSelectDirScope={(scopeId) => {
         selectedScopeByHost.update((prev) => ({ ...prev, [activeHostId()]: scopeId }));
@@ -482,8 +410,8 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     </If>
 
     <SearchFooter mode={props.mode} status={status()} showStatus={rows().length > 0 || hostDisconnected()}
-      isError={!!openError()} streaming={pathLane.pending() || textLane.pending()}
-      onStop={() => { pathLane.stop(); textLane.stop(); }}
+      isError={!!openError()} streaming={pathLane.pending() || symbolLane.pending() || textLane.pending()}
+      onStop={() => { pathLane.stop(); symbolLane.stop(); textLane.stop(); }}
       width={effectiveWidth()} canOpenInTab={!!props.onOpenInTab} />
   </View>;
 }

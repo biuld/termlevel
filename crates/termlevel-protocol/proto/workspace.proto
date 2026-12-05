@@ -36,6 +36,9 @@ message WorkspaceDiagnostics {
   uint32 path_search_active = 17;
   uint32 path_search_waiting = 18;
   uint32 path_cache_entries = 19;
+  uint32 symbol_search_active = 20;
+  uint32 symbol_search_waiting = 21;
+  uint32 symbol_cache_entries = 22;
 }
 
 // Keeps a server-side client session open so any Git leases or GitDiscovery
@@ -659,9 +662,43 @@ message FilePathSearchChunk {
   bool timed_out = 5;
 }
 
+message SymbolSearchOptions {
+  bool include_hidden = 1;
+  bool include_ignored = 2;
+  uint32 limit = 3;
+  repeated string prefer_prefixes = 4;
+}
+
+message SymbolSearchRequest {
+  string root = 1;
+  string query = 2;
+  SymbolSearchOptions options = 3;
+}
+
+message SymbolMatch {
+  string name = 1;
+  string kind = 2;
+  string path = 3;
+  uint32 line = 4;
+  uint32 column = 5;
+  uint32 end_column = 6;
+  string container = 7;
+  uint32 score = 8;
+  repeated FileSearchRange ranges = 9;
+}
+
+message SymbolSearchChunk {
+  repeated SymbolMatch matches = 1;
+  uint32 scanned = 2;
+  bool done = 3;
+  bool truncated = 4;
+  bool timed_out = 5;
+}
+
 service FileSearchService {
   rpc Query(FileSearchRequest) returns (FileSearchResults);
   rpc QueryStream(FileSearchRequest) returns (stream FileSearchChunk);
   rpc QueryPaths(FilePathSearchRequest) returns (FilePathSearchResults);
   rpc QueryPathsStream(FilePathSearchRequest) returns (stream FilePathSearchChunk);
+  rpc QuerySymbolsStream(SymbolSearchRequest) returns (stream SymbolSearchChunk);
 }

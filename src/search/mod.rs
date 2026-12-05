@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 
 pub use types::{
     PathSearchOptions, PathSearchResults, PathSearchStreamChunk, SearchOptions, SearchResults,
-    SearchStreamChunk,
+    SearchStreamChunk, SymbolSearchOptions, SymbolSearchStreamChunk,
 };
 
 /// Workspace text and path search backed by `termleveld`.
@@ -97,5 +97,25 @@ impl Search {
     /// Cancel an active path search stream and drop its gRPC stream promptly.
     pub fn cancel_path_stream(id: u32) {
         rpc::cancel_path_stream(id);
+    }
+
+    /// Start a streaming fuzzy workspace symbol search under `root`.
+    pub fn start_symbol_stream(
+        root: String,
+        query: String,
+        options: SymbolSearchOptions,
+        host_id: Option<String>,
+    ) -> u32 {
+        rpc::start_symbol_stream(root, query, options, host_id)
+    }
+
+    /// Await the next ranked snapshot chunk from an active symbol search stream.
+    pub async fn next_symbol_stream_chunk(id: u32) -> Result<SymbolSearchStreamChunk, String> {
+        rpc::next_symbol_stream_chunk(id).await
+    }
+
+    /// Cancel an active symbol search stream and drop its gRPC stream promptly.
+    pub fn cancel_symbol_stream(id: u32) {
+        rpc::cancel_symbol_stream(id);
     }
 }

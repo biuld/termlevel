@@ -4,13 +4,14 @@ Search Everywhere finds open terminals, their retained output, files and folders
 
 ## Purpose and scope hierarchy
 
-- **Host tabs** isolate every search lane (`Terminals`, `Files`, `Text`, `Output` and `All`) to one active host at a time (`This Mac` or a configured SSH host), defaulting to the active group's host. Non-active remote hosts receive zero search traffic.
-- **Directory scope** anchors `Files` and `Text` to the active group's root directory by default, with in-panel switching to the group's selected Git repository root, the active terminal's subdirectory, or another group on the same host.
+- **Host tabs** isolate every search lane (`Terminals`, `Files`, `Symbols`, `Text`, `Output` and `All`) to one active host at a time (`This Mac` or a configured SSH host), defaulting to the active group's host. Non-active remote hosts receive zero search traffic.
+- **Directory scope** anchors `Files`, `Symbols` and `Text` to the active group's root directory by default, with in-panel switching to the group's selected Git repository root, the active terminal's subdirectory, or another group on the same host.
 - **Terminals** match title, live working directory, group and host label synchronously in memory for the selected host.
 - **Files** (`FileSearchService.QueryPathsStream`, falling back to `QueryPaths` on older remote daemons) match both files and directories (`include_dirs: true`, `is_dir` on matches) via tiered path scoring, respecting `.gitignore` (including outside Git repositories via `require_git(false)`), applying gentle locality tie-breaking (`prefer_prefixes` from the active terminal directory and selected Git repository), merging currently open editor files in scope immediately, and streaming incremental ranked Top-K snapshots as a shared background two-phase scanner indexes the root. Selecting a file opens it in Editor; selecting a folder opens Editor, expands ancestor directories and reveals the folder in the Files tree.
+- **Symbols** (`FileSearchService.QuerySymbolsStream`, backed by `crates/termlevel-workspace/src/symbols/` using `tree-sitter` 0.27 definition queries for Rust, TypeScript, TSX, JavaScript/JSX, Python, Go, C, C++ and Java) extract symbol definitions (`function`, `method`, `class`, `struct`, `enum`, `interface`, `type`, `module`, `constant`, `macro`) with enclosing container names and UTF-16 highlight ranges, streaming incremental ranked Top-K snapshots as a shared two-phase background indexer parses source files under the active directory scope. Selecting a symbol opens the file in Editor at the definition line and column.
 - **Text** (`FileSearchService.QueryStream`) streams file content matches under the active directory scope with optional `case_sensitive`, `regex`, `whole_word`, `include_hidden`, `include_ignored`, `include_globs` / `exclude_globs`, and floating vs. tab-level safety-valve caps.
 - **Output** (`OutputSearch`) matches literal text in the retained Ghostty primary-screen buffers of open terminals on the selected host.
-- Search does not replace text or search symbols or actions yet. Shared background path scan sessions store `Arc<PathEntry>` slices for zero-copy incremental reads and live in a daemon LRU cache (30 s TTL for complete scans, 10 s TTL for partial scans, max 8 roots, 64 MiB byte budget, invalidated and cancelled across overlapping ancestor/descendant roots on file mutations and mutating Git operations); floating panel dimensions and open Group Search tabs stay in memory for the current app session without persisting to disk.
+- Search does not replace text or search UI actions yet. Shared background path scan sessions (`Arc<PathEntry>`) live in a daemon LRU cache (30 s TTL for complete scans, 10 s TTL for partial scans, max 8 roots, 64 MiB byte budget), and shared background symbol sessions (`Arc<IndexedFile>`) live in an independent memory-only LRU cache (120 s complete / 15 s partial TTL, max 6 roots, 64 MiB byte budget, with single-file live updates on `Files.save` and overlapping root invalidation on file mutations and mutating Git operations); floating panel dimensions and open Group Search tabs stay in memory for the current app session without persisting to disk. Older remote daemons without symbol RPCs return `Unimplemented` and degrade silently.
 - **Daemon staleness guard**: `DaemonStatus` carries `build_id` and `binary_mtime_ms`. On local connect, if a stale `termleveld` has zero active PTY sessions and a fresh binary is on disk, the client restarts it transparently; when active sessions exist (or on a remote SSH host), the daemon stays untouched and the UI surfaces a non-blocking stale-daemon notice in Search and Settings → Hosts (with an explicit local **Restart daemon** action).
 
 ## Data path
@@ -24,6 +25,11 @@ TSX SearchPanel (resizable floating overlay) / WorkspaceSearchTab (group canvas 
        │                      2-slot PATH_POOL · shared incremental ScanSession (30 s / 10 s LRU)
        │                      two-phase shallow-first ignore::WalkBuilder (depth ≤ 3 then deep, ≤ 4 threads)
        │                      incremental tiered scorer + prefer_prefixes locality boost + open-tab merge + Stop
+       ├─ Symbols ──── 100 ms local / 140 ms remote debounce ── Search.startSymbolStream / nextSymbolStreamChunk / cancelSymbolStream
+       │                 └─ gRPC FileSearchService.QuerySymbolsStream ── termleveld (termlevel-workspace/src/symbols)
+       │                      2-slot SYMBOL_POOL · shared incremental SymbolSession (120 s / 15 s LRU, 64 MiB)
+       │                      tree-sitter 0.27 definition queries (Rust/TS/TSX/JS/Python/Go/C/C++/Java) + container resolution
+       │                      tiered camelCase/snake_case fuzzy scorer + prefer_prefixes locality boost + Stop
        ├─ Text ─────── 150 ms local / 250 ms remote debounce ── Search.startStream / nextStreamChunk / cancelStream
        │                 └─ gRPC FileSearchService.QueryStream ── termleveld (termlevel-workspace)
        │                      2-slot POOL · parallel ignore::WalkBuilder (≤ 4 threads)
@@ -74,14 +80,16 @@ The file transport uses `FileSearchService` in [workspace.proto](../../crates/te
 |---|---|
 | Terminals debounce | 0 ms (synchronous, active host) |
 | Files (path + dir) debounce | 80 ms local / 120 ms remote |
+| Symbols debounce | 100 ms local / 140 ms remote (2+ chars in `All`) |
 | Output debounce | 120 ms local / 180 ms remote |
 | Text debounce | 150 ms local / 250 ms remote |
 | Preview pane debounce & cache | 100 ms local / 120 ms remote · 16-entry LRU |
 | Text min query length in `All` | 2 chars (non-regex; single char shows hint) |
 | Parallel walk thread cap | `min(available_parallelism, 4)` |
-| Daemon concurrency pools | 2 slots `POOL` (text) + 2 slots `PATH_POOL` (paths) |
+| Daemon concurrency pools | 2 slots `POOL` (text) + 2 slots `PATH_POOL` (paths) + 2 slots `SYMBOL_POOL` (symbols) |
 | Stream batching (daemon → UI) | First batch immediate; subsequent 24 matches or 50 ms; 50 ms UI merge |
 | Path cache & safety valve | Shared incremental `ScanSession` (`Arc<PathEntry>`): 30 s TTL (10 s when partial), max 8 roots, 64 MiB byte budget, 500,000 entries / 45 s safety valve (depth ≤ 3 shallow pass first) |
+| Symbol cache & safety valve | Shared incremental `SymbolSession` (`Arc<IndexedFile>`): 120 s TTL (15 s when partial), max 6 roots, 64 MiB byte budget, 50,000 source files / 45 s safety valve |
 | Floating `Text` caps | 500 matches, 200 files, 15 s safety timeout, 200,000 scanned files, 2 MiB max file |
 | Search Tab `Text` caps | 2,000 matches, 500 files, 60 s safety timeout (daemon hard cap: 5,000 / 1,000 / 60 s) |
 | Adaptive preview threshold | Container width `> 860 pt` |

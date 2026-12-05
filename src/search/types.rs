@@ -110,3 +110,36 @@ pub struct PathSearchStreamChunk {
     pub truncated: bool,
     pub timed_out: bool,
 }
+
+/// Options for workspace-wide fuzzy symbol search.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct SymbolSearchOptions {
+    pub include_hidden: bool,
+    pub include_ignored: bool,
+    pub limit: Option<u32>,
+    pub prefer_prefixes: Option<Vec<String>>,
+}
+
+/// One fuzzy-matched workspace symbol definition.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct SymbolMatch {
+    pub name: String,
+    pub kind: String,
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+    pub end_column: u32,
+    pub container: String,
+    pub score: u32,
+    pub ranges: Vec<SearchRange>,
+}
+
+/// One incremental ranked snapshot from `Search.nextSymbolStreamChunk`.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct SymbolSearchStreamChunk {
+    pub matches: Vec<SymbolMatch>,
+    pub scanned: u32,
+    pub done: bool,
+    pub truncated: bool,
+    pub timed_out: bool,
+}

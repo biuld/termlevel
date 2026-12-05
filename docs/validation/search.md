@@ -418,3 +418,35 @@ Uncommitted changes on `master` at `f99080f` (macOS arm64, NSH 0.7.2).
 ### Not covered
 
 - Real multi-repository (`Projects`-scale) live streaming feel, 2 s unsubscribed abandonment timing on slow disks, and fallback against an older remote SSH `termleveld` lacking `QueryPathsStream`.
+
+## 2026-12-05 · Tree-sitter symbol search in Search Everywhere
+
+### State
+
+Uncommitted changes on `master` at `75794af` (macOS arm64, NSH 0.8.1, `tree-sitter` 0.27.2).
+
+### Change
+
+- Added `crates/termlevel-workspace/src/symbols/` powered by `tree-sitter` 0.27.2 and official grammar crates (Rust, TypeScript, TSX, JavaScript/JSX, Python, Go, C, C++, Java): compiled definition queries with container resolution and UTF-16 column conversion, shared two-phase background `SymbolSession` LRU cache (120 s complete / 15 s partial TTL, 64 MiB cap, live single-file refresh on `Files.save`, and overlapping root invalidation on file/Git mutations), and tiered camelCase/snake_case fuzzy symbol scoring.
+- Extended `FileSearchService` in `workspace.proto` with `QuerySymbolsStream` (plus `WorkspaceDiagnostics` symbol pool/cache counters), split `FileSearchSvc` into `crates/termlevel-workspace/src/server/search_svc.rs`, and wired `src/core_client/workspace/search/symbols.rs` + `src/search/mod.rs` with silent `Code::Unimplemented` degradation for older remote daemons.
+- Wired the `Symbols` lane, tab, `All` aggregation (with Best match promotion), row rendering, and live preview into `ui/search/` (extracting `ui/search/search-lanes.ts`).
+
+### Commands
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | passed |
+| `cargo clippy --workspace --all-targets -- -D warnings` | passed (0 warnings) |
+| `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace` | passed (103 `termlevel-workspace` unit tests incl. 4 symbol engine tests, `termlevel-core`, `termlevel-ghostty-vt`, `termleveld` daemon/workspace/symbols integration tests, and doctests) |
+| `unset TERMLEVEL_DAEMON_CHILD && cargo test -p termleveld --test symbols` | 1 passed, 0 failed (real Unix-socket gRPC `QuerySymbolsStream`) |
+| `./scripts/nsh check` | passed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/SearchSymbols.test.tsx` | 2 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/Search.test.tsx` | 17 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test` | 606 passed, 0 failed |
+| `./scripts/nsh build` | passed (`App.tsx` bundled into `.nsh/out`) |
+| `git diff --check` and 500-line source file audit | passed |
+
+### Not covered
+
+- Interactive macOS AppKit GUI acceptance of the `Symbols` tab layout and dual-pane preview in light and dark appearances.
+- Real remote SSH latency and `Unimplemented` fallback against an older remote `termleveld` binary.

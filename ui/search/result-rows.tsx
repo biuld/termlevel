@@ -8,7 +8,7 @@ import { MaterialFileIcon } from "../shared/material-icons";
 import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../shared/TerminalStatusIcon";
 import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
-import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchRange, SearchScopeTab, TerminalHit } from "./types";
+import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchRange, SearchScopeTab, SymbolMatch, TerminalHit } from "./types";
 import type { Row } from "./rows";
 
 export function ResultSection(props: {
@@ -271,6 +271,48 @@ export function RecentFileRow(props: {
   </ResultButton>;
 }
 
+const SYMBOL_GLYPHS: Record<string, string> = {
+  function: "fn",
+  method: "M",
+  class: "C",
+  struct: "S",
+  enum: "E",
+  interface: "I",
+  type: "T",
+  module: "mod",
+  constant: "K",
+  macro: "#",
+};
+
+export function symbolKindGlyph(kind: string): string {
+  return SYMBOL_GLYPHS[kind] ?? "sym";
+}
+
+export function SymbolResultRow(props: {
+  match: SymbolMatch; index: number; badge?: string; active: boolean; mode?: "floating" | "tab"; open: () => void;
+}) {
+  const detail = () => props.match.container
+    ? `${props.match.container} · ${props.match.path}`
+    : props.match.path;
+  return <ResultButton testID={`search-symbol-${props.index}`} open={props.open} active={props.active} mode={props.mode}
+    label={`${props.match.name} (${props.match.kind}), ${props.match.path}:${props.match.line}`}>
+    <ResultIconTile mode={props.mode}>
+      <Type role="mono" tone="foreground" class="font-semibold">{symbolKindGlyph(props.match.kind)}</Type>
+    </ResultIconTile>
+    <View class="min-w-0 flex-1 flex-col gap-0.5">
+      <View class="min-w-0 flex-row items-center gap-1.5">
+        <Type role="body" family="mono" class="min-w-0 shrink font-semibold" lines={1}>
+          {highlightRanges(props.match.name, props.match.ranges)}
+        </Type>
+        <If when={!!props.badge}><RowTag label={props.badge!} accent mode={props.mode} /></If>
+        <RowTag label={props.match.kind} mode={props.mode} />
+      </View>
+      <Type role="caption" lines={1} overflow="ellipsis-middle">{detail()}</Type>
+    </View>
+    <Type role="mono" tone="muted-foreground" class="shrink-0">{`:${props.match.line}`}</Type>
+  </ResultButton>;
+}
+
 export function OutputResultRow(props: {
   hit: OutputMatch; terminal: TerminalHit; active: boolean; mode?: "floating" | "tab"; open: () => void;
 }) {
@@ -302,6 +344,7 @@ export function SearchRowView(props: {
   const terminal = () => { const r = props.item(); return r.kind === "terminal" ? r : undefined; };
   const recentFile = () => { const r = props.item(); return r.kind === "recent-file" ? r : undefined; };
   const pathItem = () => { const r = props.item(); return r.kind === "path" ? r : undefined; };
+  const symbolItem = () => { const r = props.item(); return r.kind === "symbol" ? r : undefined; };
   const fileItem = () => { const r = props.item(); return r.kind === "file" ? r : undefined; };
   const outputItem = () => { const r = props.item(); return r.kind === "output" ? r : undefined; };
   const more = () => { const r = props.item(); return r.kind === "more" ? r : undefined; };
@@ -322,6 +365,9 @@ export function SearchRowView(props: {
     }</If>
     <If when={pathItem()}>{(value) =>
       <PathResultRow match={value().match} index={value().index} badge={value().badge} active={active()} mode={props.mode} open={activate} />
+    }</If>
+    <If when={symbolItem()}>{(value) =>
+      <SymbolResultRow match={value().match} index={value().index} badge={value().badge} active={active()} mode={props.mode} open={activate} />
     }</If>
     <If when={fileItem()}>{(value) =>
       <FileResultRow match={value().match} index={value().index} active={active()} grouped={value().grouped} mode={props.mode} open={activate} />

@@ -58,6 +58,8 @@ export function SearchPreviewPane(props: {
     let req: { kind: "file" | "dir"; path: string; line?: number } | null = null;
     if (row.kind === "file") {
       req = { kind: "file", path: row.match.path, line: row.match.line };
+    } else if (row.kind === "symbol") {
+      req = { kind: "file", path: row.match.path, line: row.match.line };
     } else if (row.kind === "path") {
       req = { kind: row.match.isDir ? "dir" : "file", path: row.match.path };
     } else if (row.kind === "recent-file") {
@@ -105,7 +107,11 @@ export function SearchPreviewPane(props: {
     };
   });
 
-  const targetLine = () => props.row?.kind === "file" ? props.row.match.line : undefined;
+  const targetLine = () => {
+    const row = props.row;
+    if (row?.kind === "file" || row?.kind === "symbol") return row.match.line;
+    return undefined;
+  };
   const filePreview = () => {
     const current = loaded();
     return current?.kind === "file" ? current.data : null;
@@ -124,6 +130,7 @@ export function SearchPreviewPane(props: {
     const row = props.row;
     if (!row) return null;
     if (row.kind === "file") return { title: row.match.path, action: "Open in Editor", isDir: false, path: row.match.path };
+    if (row.kind === "symbol") return { title: `${row.match.name} · ${row.match.path}:${row.match.line}`, action: "Open in Editor", isDir: false, path: row.match.path };
     if (row.kind === "path") return {
       title: row.match.isDir ? `${row.match.path}/` : row.match.path,
       action: row.match.isDir ? "Reveal in Files" : "Open in Editor",
@@ -212,7 +219,7 @@ export function SearchPreviewPane(props: {
       </Scroll>
     </If>
 
-    <If when={props.row?.kind === "file" || props.row?.kind === "path" || props.row?.kind === "recent-file"}>
+    <If when={props.row?.kind === "file" || props.row?.kind === "symbol" || props.row?.kind === "path" || props.row?.kind === "recent-file"}>
       <If when={loading()}>
         <View class="flex-1 items-center justify-center"><Type role="caption" tone="muted-foreground">Loading preview…</Type></View>
       </If>

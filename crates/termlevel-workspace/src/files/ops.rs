@@ -199,6 +199,7 @@ pub(crate) fn create_file(root: &str, relative: &str, text: String) -> Result<Fi
     drop(file);
     let saved = std::fs::metadata(&dest).map_err(|_| "The file is unavailable.".to_owned())?;
     crate::search::paths::invalidate_cache(Some(&canonical_root));
+    crate::symbols::invalidate_cache(Some(&canonical_root));
     Ok(FileText {
         text,
         binary: false,
@@ -225,6 +226,7 @@ pub(crate) fn create_dir(root: &str, relative: &str) -> Result<(), String> {
         }
     })?;
     crate::search::paths::invalidate_cache(Some(&canonical_root));
+    crate::symbols::invalidate_cache(Some(&canonical_root));
     Ok(())
 }
 
@@ -260,6 +262,7 @@ pub(crate) fn rename_entry(root: &str, from: &str, to: &str) -> Result<String, S
     std::fs::rename(&located.path, &dest)
         .map_err(|_| "The entry could not be renamed.".to_owned())?;
     crate::search::paths::invalidate_cache(Some(&canonical_root));
+    crate::symbols::invalidate_cache(Some(&canonical_root));
     Ok(if parent_rel.is_empty() {
         leaf
     } else {
@@ -289,6 +292,7 @@ pub(crate) fn delete_entry(root: &str, relative: &str, recursive: bool) -> Resul
             .map_err(|_| "The folder is not empty or could not be deleted.".to_owned())?;
     }
     crate::search::paths::invalidate_cache(Some(&canonical_root));
+    crate::symbols::invalidate_cache(Some(&canonical_root));
     Ok(())
 }
 

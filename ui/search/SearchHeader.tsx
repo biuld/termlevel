@@ -31,6 +31,7 @@ export function SearchHeader(props: {
   onSelectScope: (scope: SearchScopeTab) => void;
   hasOutput: boolean;
   hasFileSearch: boolean;
+  hasSymbolSearch?: boolean;
   dirScopes: readonly SearchDirectoryScope[];
   activeDirScope: SearchDirectoryScope | undefined;
   onSelectDirScope: (scopeId: string) => void;
@@ -45,10 +46,10 @@ export function SearchHeader(props: {
 }) {
   const isTab = () => props.mode === "tab";
   const showHosts = () => props.hosts.length > 1;
-  const showDirScope = () => (props.scope === "all" || props.scope === "files" || props.scope === "text")
+  const showDirScope = () => (props.scope === "all" || props.scope === "files" || props.scope === "symbols" || props.scope === "text")
     && props.dirScopes.length > 0;
   const showTextOptions = () => props.scope === "text" && props.hasFileSearch;
-  const showVisibilityOptions = () => (props.scope === "files" || props.scope === "text") && props.hasFileSearch;
+  const showVisibilityOptions = () => (props.scope === "files" || props.scope === "symbols" || props.scope === "text") && props.hasFileSearch;
   const showGlobRow = () => isTab() && showTextOptions();
 
   function openScopeMenu() {
@@ -157,6 +158,7 @@ export function SearchHeader(props: {
         <ScopeTab value="all" label="All" />
         <ScopeTab value="terminals" label="Terminals" />
         <ScopeTab value="files" label="Files" />
+        <If when={!!props.hasSymbolSearch}><ScopeTab value="symbols" label="Symbols" /></If>
         <ScopeTab value="text" label="Text" />
         <If when={props.hasOutput}><ScopeTab value="output" label="Output" /></If>
       </View>

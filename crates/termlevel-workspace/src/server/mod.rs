@@ -5,6 +5,7 @@ mod discovery_search_svc;
 mod files_svc;
 mod git_ops_svc;
 mod git_svc;
+mod search_svc;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -166,6 +167,8 @@ impl WorkspaceHost {
             (path_search_active, path_search_waiting),
             path_cache_entries,
         ) = crate::search::diagnostics();
+        let ((symbol_search_active, symbol_search_waiting), symbol_cache_entries) =
+            crate::symbols::diagnostics();
         let (os_watched_paths, watcher_subscriptions) = crate::fs_watch::shared_watcher_stats();
         termlevel_protocol::pb::WorkspaceDiagnostics {
             active_clients,
@@ -187,6 +190,9 @@ impl WorkspaceHost {
             path_search_active,
             path_search_waiting,
             path_cache_entries,
+            symbol_search_active,
+            symbol_search_waiting,
+            symbol_cache_entries,
         }
     }
 }
@@ -231,7 +237,7 @@ pub fn add_services(router: Router, host: Arc<WorkspaceHost>) -> Router {
         .accept_compressed(CompressionEncoding::Zstd)
         .send_compressed(CompressionEncoding::Zstd);
 
-    let search = FileSearchServiceServer::new(discovery_search_svc::FileSearchSvc)
+    let search = FileSearchServiceServer::new(search_svc::FileSearchSvc)
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
         .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
         .accept_compressed(CompressionEncoding::Zstd)

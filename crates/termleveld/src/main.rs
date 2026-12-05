@@ -334,7 +334,7 @@ fn cmd_status(args: &[String]) -> Result<(), String> {
         );
         if let Some(ws) = workspace {
             println!(
-                "workspace clients={} git_leases={} discovery_subs={} watches={}/{} os_paths={} path_cache={}",
+                "workspace clients={} git_leases={} discovery_subs={} watches={}/{} os_paths={} path_cache={} symbol_cache={}",
                 ws.active_clients,
                 ws.active_git_leases,
                 ws.active_discovery_subs,
@@ -342,6 +342,7 @@ fn cmd_status(args: &[String]) -> Result<(), String> {
                 ws.active_file_watches,
                 ws.os_watched_paths,
                 ws.path_cache_entries,
+                ws.symbol_cache_entries,
             );
         }
     }

@@ -2,6 +2,7 @@ import { cleanup, effect, signal } from "nsh";
 import type {
   CancelableHandle, PathSearchResults, PathSearchStreamChunk,
   SearchMatch, SearchResults, SearchStreamChunk,
+  SymbolSearchResults, SymbolSearchStreamChunk,
 } from "./types";
 
 const DEFAULT_DEBOUNCE_MS = 150;
@@ -212,25 +213,43 @@ export function createStreamLane(
   };
 }
 
-export interface PathStreamLaneStarter {
+export interface SnapshotStreamChunk<TMatch> {
+  matches: TMatch[];
+  scanned: number;
+  done: boolean;
+  truncated: boolean;
+  timedOut: boolean;
+}
+
+export interface SnapshotStreamResults<TMatch> {
+  matches: TMatch[];
+  scanned: number;
+  truncated: boolean;
+  timedOut: boolean;
+}
+
+export interface SnapshotStreamLaneStarter<TMatch> {
   start: (handlers: {
-    onChunk: (chunk: PathSearchStreamChunk) => void;
+    onChunk: (chunk: SnapshotStreamChunk<TMatch>) => void;
     onError: (error: string) => void;
   }) => CancelableHandle;
 }
 
+export type PathStreamLaneStarter = SnapshotStreamLaneStarter<PathSearchStreamChunk["matches"][number]>;
+export type SymbolStreamLaneStarter = SnapshotStreamLaneStarter<SymbolSearchStreamChunk["matches"][number]>;
+
 /**
- * Single-flight streaming path search lane. Each incoming chunk is a complete
- * ranked Top-K snapshot, so coalescing keeps only the latest snapshot while
- * flushing the first non-empty snapshot immediately and supporting explicit Stop.
+ * Single-flight streaming ranked-snapshot search lane (used for fuzzy paths and
+ * workspace symbols). Coalesces to the latest Top-K snapshot while flushing the
+ * first non-empty snapshot immediately and supporting explicit Stop.
  */
-export function createPathStreamLane(
-  prepare: () => PathStreamLaneStarter | undefined,
+function createSnapshotStreamLane<TMatch>(
+  prepare: () => SnapshotStreamLaneStarter<TMatch> | undefined,
   options?: {
     debounceMs?: () => number;
   },
 ) {
-  const result = signal<PathSearchResults | null>(null);
+  const result = signal<SnapshotStreamResults<TMatch> | null>(null);
   const pending = signal(false);
   const error = signal("");
   let activeHandle: CancelableHandle | null = null;
@@ -253,7 +272,7 @@ export function createPathStreamLane(
     if (!starter) return;
 
     let current = true;
-    let latest: PathSearchResults | null = null;
+    let latest: SnapshotStreamResults<TMatch> | null = null;
     let done = false;
     let firstFlushed = false;
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -350,4 +369,28 @@ export function createPathStreamLane(
     error,
     stop: () => activeStop?.(),
   };
+}
+
+export function createPathStreamLane(
+  prepare: () => PathStreamLaneStarter | undefined,
+  options?: { debounceMs?: () => number },
+): {
+  result: () => PathSearchResults | null;
+  pending: () => boolean;
+  error: () => string;
+  stop: () => void;
+} {
+  return createSnapshotStreamLane(prepare, options);
+}
+
+export function createSymbolStreamLane(
+  prepare: () => SymbolStreamLaneStarter | undefined,
+  options?: { debounceMs?: () => number },
+): {
+  result: () => SymbolSearchResults | null;
+  pending: () => boolean;
+  error: () => string;
+  stop: () => void;
+} {
+  return createSnapshotStreamLane(prepare, options);
 }

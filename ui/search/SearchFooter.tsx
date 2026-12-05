@@ -1,7 +1,7 @@
 import { Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { Type } from "../shared/type";
-import type { PathSearchResults, SearchResults, SearchScopeTab } from "./types";
+import type { PathSearchResults, SearchResults, SearchScopeTab, SymbolSearchResults } from "./types";
 
 export interface SearchStatusInput {
   openError: string;
@@ -12,11 +12,15 @@ export interface SearchStatusInput {
   query: string;
   hasOutput: boolean;
   hasFileSearch: boolean;
+  hasSymbolSearch?: boolean;
   groupSuffix: string;
   terminalCount: number;
   pathResults: PathSearchResults | null;
   pathPending: boolean;
   pathError: string;
+  symbolResults?: SymbolSearchResults | null;
+  symbolPending?: boolean;
+  symbolError?: string;
   textResults: SearchResults | null;
   textPending: boolean;
   textError: string;
@@ -37,19 +41,24 @@ export function formatSearchStatus(input: SearchStatusInput): string {
     if (input.scope === "files") {
       return (input.hasFileSearch ? `Search file and folder names.${input.groupSuffix}` : "Select a group to search files.") + staleSuffix;
     }
+    if (input.scope === "symbols") {
+      return (input.hasSymbolSearch ? `Search functions, types, structs and classes.${input.groupSuffix}` : "Select a group to search symbols.") + staleSuffix;
+    }
     if (input.scope === "text") {
       return (input.hasFileSearch ? `Search file contents.${input.groupSuffix}` : "Select a group to search file contents.") + staleSuffix;
     }
     return (input.hasFileSearch
-      ? `Search terminals, files, text${input.hasOutput ? " and output" : ""}.${input.groupSuffix}`
+      ? `Search terminals, files, ${input.hasSymbolSearch ? "symbols, " : ""}text${input.hasOutput ? " and output" : ""}.${input.groupSuffix}`
       : `Search terminals${input.hasOutput ? " and output" : ""}.`) + staleSuffix;
   }
 
   const parts: string[] = [];
   const pathCount = input.pathResults?.matches.length ?? 0;
+  const symbolCount = input.symbolResults?.matches.length ?? 0;
   const textCount = input.textResults?.matches.length ?? 0;
   if (input.terminalCount) parts.push(`${input.terminalCount} ${input.terminalCount === 1 ? "terminal" : "terminals"}`);
   if (pathCount) parts.push(`${pathCount} ${pathCount === 1 ? "path" : "paths"}`);
+  if (symbolCount) parts.push(`${symbolCount} ${symbolCount === 1 ? "symbol" : "symbols"}`);
   if (textCount && input.textResults) {
     parts.push(`${textCount} ${textCount === 1 ? "match" : "matches"} in ${input.textResults.files} ${input.textResults.files === 1 ? "file" : "files"}`);
   }
@@ -63,17 +72,26 @@ export function formatSearchStatus(input: SearchStatusInput): string {
   } else if (input.pathResults?.truncated) {
     parts.push("Path scan limited");
   }
+  if (input.symbolPending) {
+    parts.push(input.symbolResults?.scanned
+      ? `Indexing symbols (${input.symbolResults.scanned.toLocaleString()})…`
+      : "Indexing symbols…");
+  } else if (input.symbolResults?.timedOut) {
+    parts.push("Symbol index stopped at safety limit");
+  } else if (input.symbolResults?.truncated) {
+    parts.push("Symbol index limited");
+  }
   if (input.textPending) parts.push("Streaming…");
   else if (input.textResults?.timedOut) parts.push("Scan stopped at time limit");
   else if (input.textResults?.truncated) parts.push("Results limited");
   if (input.outputPartial) parts.push("Output scan limited");
   if (parts.length) return parts.join(" · ") + input.groupSuffix + staleSuffix;
-  if (input.textPending || input.pathPending || input.outputPending || input.textError || input.pathError || input.outputError) {
+  if (input.textPending || input.pathPending || input.symbolPending || input.outputPending || input.textError || input.pathError || input.symbolError || input.outputError) {
     return "";
   }
   if (input.scope === "terminals") return "No terminals." + staleSuffix;
   if (input.scope === "output") return "No matches in terminal buffers." + staleSuffix;
-  if ((input.scope === "files" || input.scope === "text") && !input.hasFileSearch) return "Select a group to search files." + staleSuffix;
+  if ((input.scope === "files" || input.scope === "symbols" || input.scope === "text") && !input.hasFileSearch) return "Select a group to search files." + staleSuffix;
   return `No matches.${input.groupSuffix}${staleSuffix}`;
 }
 

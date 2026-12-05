@@ -46,8 +46,8 @@ Termlevel brings Firefox-style vertical tabs, colored project groups, split pane
 
 ![Search Everywhere in dual-pane mode with live code preview](docs/assets/screenshots/06-search-everywhere.png)
 
-- Tap **Double Shift** to search open terminals, terminal scrollback, files, folders, and code from one floating overlay — or pin a search into its own workspace tab.
-- Fuzzy file and folder matching, parallel text search with regex/glob filters, host scoping, and a resizable dual-pane live preview.
+- Tap **Double Shift** to search open terminals, terminal scrollback, files, folders, symbols, and code from one floating overlay — or pin a search into its own workspace tab.
+- Fuzzy file, folder, and tree-sitter symbol matching, parallel text search with regex/glob filters, host scoping, and a resizable dual-pane live preview.
 
 ## Getting Started
 
