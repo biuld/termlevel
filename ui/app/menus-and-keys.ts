@@ -83,12 +83,15 @@ export function installMenusAndKeys(options: {
     for (const remove of unbind) remove();
   });
 
-  // Bind Control-based editor shortcuts only while an Editor view is showing so
-  // terminal sessions retain full access to shell Control sequences.
+  // Bind Control-based and Editor-scoped shortcuts only while an Editor view is
+  // showing so terminal sessions retain Control sequences and ⌘⇧O link opening.
   effect(() => {
     if (!editorShowing()) return;
     const editorOnly = [
       keymap.bind("ctrl+g", () => { store.editorActions.goToLine?.(); }, { when: "always" }),
+      keymap.bind("mod+shift+o", () => { store.editorActions.openSymbolOutline?.(); }, { when: "always" }),
+      keymap.bind("ctrl+-", () => { store.editorActions.navigateBack?.(); }, { when: "always" }),
+      keymap.bind("ctrl+shift+-", () => { store.editorActions.navigateForward?.(); }, { when: "always" }),
     ];
     cleanup(() => {
       for (const remove of editorOnly) remove();
@@ -129,6 +132,9 @@ export function installMenusAndKeys(options: {
         { label: "Find…", shortcut: "mod+f", onSelect: openFindInTerminal },
         { label: "Find and replace…", shortcut: "mod+alt+f", onSelect: shortcuts["mod+alt+f"] },
         { label: "Go to line…", ...(inEditor ? { shortcut: "ctrl+g" } : {}), disabled: !inEditor, onSelect: () => { if (editorShowing()) store.editorActions.goToLine?.(); } },
+        { label: "Go to symbol in file…", ...(inEditor ? { shortcut: "mod+shift+o" } : {}), disabled: !inEditor, onSelect: () => { if (editorShowing()) store.editorActions.openSymbolOutline?.(); } },
+        { label: "Navigate back", ...(inEditor ? { shortcut: "ctrl+-" } : {}), disabled: !inEditor, onSelect: () => { if (editorShowing()) store.editorActions.navigateBack?.(); } },
+        { label: "Navigate forward", ...(inEditor ? { shortcut: "ctrl+shift+-" } : {}), disabled: !inEditor, onSelect: () => { if (editorShowing()) store.editorActions.navigateForward?.(); } },
       ] },
       { label: "View", submenu: [
         { label: "Refresh workspace", shortcut: "mod+r", onSelect: refreshWorkspace },

@@ -1,28 +1,26 @@
-import { batch, cleanup, Clipboard, computed, effect, signal, untracked, View, type Signal } from "nsh";
+import { batch, cleanup, computed, effect, signal, untracked, View, type Signal } from "nsh";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import { IconButton } from "../../shared/controls";
 import { createTrailingDebounce } from "../../shared/async";
-import { errorMessage, pathDirname } from "../../shared/format";
 import type { VirtualTreeRef } from "../../shared/VirtualTree";
 import type { AsyncWatchHandle } from "../../shared/watch";
 import { watchGitHunks } from "../git-hunks";
 import { createPanelGitLens } from "../git-lens";
-import { previewKind } from "../FilePreview";
+import { createEditorNavigation } from "../navigation";
 import { createPendingAnchorTracker, openGroupMarkdownFileLink } from "../preview-link-nav";
 import { isMarker } from "../tree";
 import { startOpenFileWatch } from "../watch";
 import {
   createBufferStore, createEditorFind, createEditorLeaveGuard,
-  EditorDock, EditorStatusBar, GoToLineDialog, isVirtualTab, jumpEditorToLine, LeaveDialog,
+  EditorDock, EditorStatusBar, isVirtualTab, jumpEditorToLine,
 } from "../editor";
-import { matchesPathOrPrefix } from "../editor/buffer-store";
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
-import { openFilesTreeContextMenu } from "./context-menu";
 import { createDirectoryTreeController } from "./directory-tree";
 import { buildFilesEditorTarget } from "./editor-commands";
 import { EditorSidebar } from "./EditorSidebar";
-import { createFileOpController, FileOpDialogs, TrashConfirmDialog } from "./FileOpDialogs";
+import { FilesPanelDialogs } from "./FilesPanelDialogs";
 import type { FilesPanelProps } from "./index";
+import { createFilesPanelActions } from "./panel-actions";
 import { createPanelLayoutHelpers } from "./panel-scroll";
 import { createEditorTabOrder } from "./tab-order";
 import { createTreeRevealController } from "./tree-reveal";
@@ -235,6 +233,28 @@ export function FilesPanel(props: FilesPanelProps) {
     notify: props.notify,
   });
 
+  const nav = createEditorNavigation({
+    root: () => props.root,
+    fileSymbols: () => props.fileSymbols,
+    searchSymbols: () => props.searchSymbols,
+    activeEntry,
+    onJumpToLocation: (loc) => {
+      if (loc.path === tabOrder.activeFilePath()) {
+        const entry = activeEntry();
+        if (entry) {
+          if (entry.previewMode()) entry.previewMode.set(false);
+          jumpEditorToLine(entry, loc.line, loc.column);
+        }
+      } else if (props.workspace && props.groupId) {
+        props.workspace.revealFileInGroup(props.groupId, loc.path, loc.line, loc.column);
+      } else {
+        tabOrder.clearActiveVirtual();
+        props.onOpenTab(loc.path);
+      }
+    },
+    notify: props.notify,
+  });
+
   effect(() => {
     if (!isVisible() || !props.registerEditorTarget) return;
     const unregister = props.registerEditorTarget(buildFilesEditorTarget({
@@ -251,6 +271,9 @@ export function FilesPanel(props: FilesPanelProps) {
       closeTabGuarded: guard.requestCloseTab,
       closeFiles: props.onCloseFiles,
       openGoToLine: () => goToLineOpen.set(true),
+      openSymbolOutline: nav.openOutline,
+      navigateBack: nav.navigateBack,
+      navigateForward: nav.navigateForward,
       openHistorySearch: gitBridge?.openHistorySearch,
       toggleTree: () => props.onTreeOpen(!props.treeOpen),
       refresh: () => {
@@ -287,80 +310,24 @@ export function FilesPanel(props: FilesPanelProps) {
     });
   };
 
-  async function run(title: string, action: () => Promise<void>) {
-    try {
-      await action();
-    } catch (error) {
-      props.notify("error", title, errorMessage(error, "The action failed."));
-    }
-  }
-
-  const isRemote = () => !!props.transport?.remote;
-
-  const openWithDefaultApp = (path: string) => {
-    if (props.transport && !isRemote()) void run("Could not open file", () => props.transport!.openWithDefaultApp(props.root, path));
-  };
-  const revealInFinder = (path: string) => {
-    if (props.transport && !isRemote()) void run("Could not reveal file", () => props.transport!.reveal(props.root, path));
-  };
-  const copyPath = (path: string) => {
-    if (props.transport) void run("Could not copy path", async () => { await Clipboard.writeText(await props.transport!.absolute(props.root, path)); });
-  };
-
-  const closeAffectedTabs = (target: string) => {
-    const affected = props.openTabs.filter((id) => matchesPathOrPrefix(id, target));
-    for (const id of affected) buffers.discard(id);
-    if (props.onClosePrefix) props.onClosePrefix(target);
-    else for (const id of affected) props.onCloseTab(id);
-  };
-
-  const fileOps = createFileOpController({
+  const { isRemote, openWithDefaultApp, revealInFinder, copyPath, fileOps, menu, confirmMoveToTrash } = createFilesPanelActions({
     root: () => props.root,
     transport: () => props.transport,
-    onCreatedFile: (rel, parent) => {
-      treeCtrl.reloadDirectory(parent);
-      tabOrder.clearActiveVirtual();
-      props.onOpenTab(rel);
-    },
-    onCreatedDir: (parent) => treeCtrl.reloadDirectory(parent),
-    onRenamed: (from, to) => {
-      buffers.renamePrefix(from, to);
-      if (props.onRenamePath) {
-        props.onRenamePath(from, to);
-      } else if (props.openTabs.includes(from)) {
-        props.onCloseTab(from);
-        props.onOpenTab(to);
-      }
-      treeCtrl.reloadDirectory(pathDirname(from));
-      const nextParent = pathDirname(to);
-      if (nextParent !== pathDirname(from)) treeCtrl.reloadDirectory(nextParent);
-    },
-    onDeleted: (path) => {
-      closeAffectedTabs(path);
-      treeCtrl.reloadDirectory(pathDirname(path));
-    },
+    openTabs: () => props.openTabs,
+    tree: treeCtrl.tree,
+    buffers,
+    history: nav.history,
+    confirmTrash,
+    trashPath,
+    notify: props.notify,
+    onOpenTab: props.onOpenTab,
+    onCloseTab: props.onCloseTab,
+    onClosePrefix: props.onClosePrefix,
+    onRenamePath: props.onRenamePath,
+    onOpenTerminal: props.onOpenTerminal,
+    clearActiveVirtual: tabOrder.clearActiveVirtual,
+    reloadDirectory: treeCtrl.reloadDirectory,
   });
-
-  function menu(path: string, at?: { x: number; y: number }) {
-    if (!props.transport) return;
-    openFilesTreeContextMenu({
-      path, at, root: props.root, transport: props.transport, item: treeCtrl.tree().entries.get(path),
-      fileOps, onRevealInFinder: revealInFinder, onOpenWithDefaultApp: openWithDefaultApp,
-      onOpenTerminal: props.onOpenTerminal, onCopyPath: copyPath,
-      onRequestTrash: (target) => { trashPath.set(target); confirmTrash.set(true); }, run,
-    });
-  }
-
-  const confirmMoveToTrash = () => {
-    const path = trashPath();
-    confirmTrash.set(false);
-    if (!path || !props.transport) return;
-    void run("Could not move to Trash", async () => {
-      await props.transport!.trash(props.root, path);
-      closeAffectedTabs(path);
-      treeCtrl.reloadDirectory(pathDirname(path));
-    });
-  };
 
   return <View testID="files-panel" class="h-full min-h-0 flex-col">
     <View class="min-h-0 flex-1 flex-row">
@@ -414,6 +381,11 @@ export function FilesPanel(props: FilesPanelProps) {
           find={find}
           editorPrefs={layoutHelpers.editorPrefs}
           gitLensFor={gitLens.paneAdapter}
+          navigationFor={nav.paneAdapter}
+          onRevealDirectory={(dirPath) => {
+            if (dirPath && props.workspace && props.groupId) props.workspace.revealDirectoryInGroup(props.groupId, dirPath);
+            else if (dirPath) treeReveal.revealManual(dirPath);
+          }}
           onGoToLine={() => goToLineOpen.set(true)}
           testPrefix="files"
           editorTestID="files-editor"
@@ -467,15 +439,16 @@ export function FilesPanel(props: FilesPanelProps) {
           custom={() => gitBridge?.statusFor(tabOrder.activeTabId()) ?? null} />
       </View>
     </View>
-    <LeaveDialog open={guard.confirmDiscard} pending={guard.pending}
-      dirtyCount={() => buffers.dirtyPaths().length} testPrefix="files"
-      onKeepEditing={guard.keepEditing} onDiscard={guard.discardAndContinue}
-      onSave={() => { void guard.saveAndContinue(); }} />
-    <TrashConfirmDialog open={confirmTrash()} path={trashPath()}
-      dirtyCount={trashPath() ? buffers.matchingDirtyPaths(trashPath()!).length : 0}
-      onCancel={() => confirmTrash.set(false)} onConfirm={confirmMoveToTrash} />
-    <FileOpDialogs ctrl={fileOps} dirtyCountFor={(target) => buffers.matchingDirtyPaths(target).length} />
-    <GoToLineDialog open={goToLineOpen} onClose={() => goToLineOpen.set(false)}
-      onJump={(line, column) => { jumpEditorToLine(activeEntry(), line, column); }} />
+    <FilesPanelDialogs
+      buffers={buffers}
+      activeEntry={activeEntry}
+      activeFilePath={tabOrder.activeFilePath}
+      guard={guard}
+      confirmTrash={confirmTrash}
+      trashPath={trashPath}
+      onConfirmTrash={confirmMoveToTrash}
+      fileOps={fileOps}
+      goToLineOpen={goToLineOpen}
+      nav={nav} />
   </View>;
 }

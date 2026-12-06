@@ -12,6 +12,7 @@ import { isSearchablePreviewKind } from "../preview-find";
 import type { PendingAnchorTracker } from "../preview-link-nav";
 import type { MarkdownFileOpenRequest } from "../preview-links";
 import type { EditorGitLensPaneAdapter } from "../git-lens";
+import type { EditorNavigationPaneAdapter } from "../navigation";
 import type { BufferEntry, BufferStore } from "./buffer-store";
 import { closeGroup, groupsOf, orderPinnedPanels, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topLeftGroup, topRightGroup } from "./dock-layout";
 import { openEditorTabMenu } from "./dock-menu";
@@ -50,6 +51,8 @@ export interface EditorDockProps {
   find: EditorFindState;
   editorPrefs?: EditorDisplayPrefs;
   gitLensFor?: (path: string, entry: BufferEntry) => EditorGitLensPaneAdapter | undefined;
+  navigationFor?: (path: string, entry: BufferEntry) => EditorNavigationPaneAdapter | undefined;
+  onRevealDirectory?: (dirPath: string) => void;
   onGoToLine?: () => void;
   testPrefix: "files" | "standalone";
   editorTestID: string;
@@ -335,7 +338,11 @@ export function EditorDock(props: EditorDockProps) {
     return <EditorPaneContent id={id}
       buffers={props.buffers} find={props.find} activePath={props.activePath} visible={panelVisible}
       testPrefix={props.testPrefix} editorTestID={props.editorTestID}
-      editorPrefs={props.editorPrefs} gitLensFor={props.gitLensFor} onGoToLine={props.onGoToLine}
+      editorPrefs={props.editorPrefs} gitLensFor={props.gitLensFor}
+      navigationFor={props.navigationFor}
+      onRevealInFiles={props.onRevealInFiles}
+      onRevealDirectory={props.onRevealDirectory}
+      onGoToLine={props.onGoToLine}
       onSelectTab={props.onSelectTab} onOpenTab={props.onOpenTab}
       onOpenMarkdownFileLink={props.onOpenMarkdownFileLink}
       onOpenExternalUrl={props.onOpenExternalUrl}

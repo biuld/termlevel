@@ -5,6 +5,7 @@ import { splitHostKey } from "../../hosts";
 import { monoFont } from "../../shared/fonts";
 import type { EditorScrollOffset } from "../../state/session";
 import { BlameHoverOverlay, type BlameHoverState, type EditorGitLensPaneAdapter } from "../git-lens";
+import type { EditorNavigationPaneAdapter } from "../navigation";
 import type { BufferEntry } from "./buffer-store";
 import type { EditorFindState } from "./EditorFindBar";
 
@@ -32,6 +33,7 @@ export function MountedEditor(props: {
   find: EditorFindState;
   prefs?: EditorDisplayPrefs;
   gitLens?: EditorGitLensPaneAdapter;
+  navigation?: EditorNavigationPaneAdapter;
   onGoToLine?: () => void;
   getScroll?: () => EditorScrollOffset | undefined;
   onScrollChange?: (offset: EditorScrollOffset) => void;
@@ -150,6 +152,9 @@ export function MountedEditor(props: {
       } : undefined}
       onHover={lens ? handleHover : undefined}
       onHoverEnd={lens ? handleHoverEnd : undefined}
+      onDefinitionRequest={props.navigation ? (req) => {
+        if (mounted) props.navigation!.onDefinitionRequest(mounted, req);
+      } : undefined}
       onScroll={({ offset, contentSize, size }) => {
         dismissHover();
         if (!alive || !props.onScrollChange) return;
@@ -218,6 +223,10 @@ export function MountedEditor(props: {
           { label: "Find…", shortcut: "mod+f", onSelect: () => props.find.openWith() },
           { label: "Replace…", shortcut: "mod+alt+f", onSelect: () => props.find.openReplace() },
           ...(props.onGoToLine ? [{ label: "Go to Line…", shortcut: "ctrl+g", onSelect: () => props.onGoToLine!() }] : []),
+          ...(props.navigation ? [
+            { label: "Go to Symbol…", shortcut: "mod+shift+o", onSelect: () => props.navigation!.onOpenOutline() },
+            { label: "Go to Definition", shortcut: "f12", onSelect: () => ref.run("goToDefinition") },
+          ] : []),
           ...gitItems,
         ], { x, y });
       }}

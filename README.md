@@ -98,8 +98,10 @@ Builds a self-contained, ad-hoc signed `Termlevel.app` (including the bundled `t
 | Find in terminal, editor, preview, or History | `⌘F` |
 | Find and replace in editor | `⌘⌥F` |
 | Go to line in editor | `⌃G` |
+| Go to symbol in file (editor) / Open link (terminal) | `⌘⇧O` |
+| Go to definition in editor | `⌘Click` / `F12` |
+| Navigate back / forward in editor | `⌃-` / `⌃⇧-` |
 | Search everywhere | `Double Shift` |
-| Open link under pointer / cursor | `⌘⇧O` |
 | Toggle Editor / terminal | `⌘⇧E` |
 | Save active file | `⌘S` |
 | Previous / next editor tab | `⌘⇧[` / `⌘⇧]` |

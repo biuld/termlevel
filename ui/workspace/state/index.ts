@@ -27,6 +27,9 @@ export interface EditorCommandTarget {
   find(): void;
   replace?(): void;
   goToLine?(): void;
+  openSymbolOutline?(): void;
+  navigateBack?(): void;
+  navigateForward?(): void;
   stepTab?(delta: 1 | -1): void;
   reopenClosedTab?(): void;
   togglePreview?(): void;
@@ -69,6 +72,9 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     find: () => activeEditorTarget?.find(),
     replace: () => activeEditorTarget?.replace?.(),
     goToLine: () => activeEditorTarget?.goToLine?.(),
+    openSymbolOutline: () => activeEditorTarget?.openSymbolOutline?.(),
+    navigateBack: () => activeEditorTarget?.navigateBack?.(),
+    navigateForward: () => activeEditorTarget?.navigateForward?.(),
     stepTab: (delta) => activeEditorTarget?.stepTab?.(delta),
     reopenClosedTab: () => activeEditorTarget?.reopenClosedTab?.(),
     togglePreview: () => activeEditorTarget?.togglePreview?.(),

@@ -9,6 +9,7 @@ import { isSearchablePreviewKind } from "../preview-find";
 import type { PendingAnchorTracker } from "../preview-link-nav";
 import type { MarkdownFileOpenRequest } from "../preview-links";
 import type { EditorGitLensPaneAdapter } from "../git-lens";
+import { EditorBreadcrumbs, type EditorNavigationPaneAdapter } from "../navigation";
 import type { BufferEntry, BufferStore } from "./buffer-store";
 import { DiskCompareDialog } from "./DiskCompareDialog";
 import { EditorConflictBanner } from "./EditorConflictBanner";
@@ -26,6 +27,9 @@ export interface EditorPaneContentProps {
   editorTestID: string;
   editorPrefs?: EditorDisplayPrefs;
   gitLensFor?: (path: string, entry: BufferEntry) => EditorGitLensPaneAdapter | undefined;
+  navigationFor?: (path: string, entry: BufferEntry) => EditorNavigationPaneAdapter | undefined;
+  onRevealInFiles?: (path: string) => void;
+  onRevealDirectory?: (dirPath: string) => void;
   onGoToLine?: () => void;
   onSelectTab: (id: string) => void;
   onOpenTab?: (path: string) => void;
@@ -92,11 +96,30 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
     if (isVisible()) entry()?.ensureLoaded();
   });
 
+  const nav = computed(() => {
+    const current = entry();
+    return current ? props.navigationFor?.(id, current) : undefined;
+  });
+
   return <View class="relative h-full min-h-0 flex-col bg-terminal-background"
     onLayout={({ bounds }) => {
       if (paneWidth() !== bounds.size.width) paneWidth.set(bounds.size.width);
     }}
     onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
+    <If when={isVisible() && !!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
+      <EditorBreadcrumbs
+        path={id}
+        line={() => entry()!.cursor().line}
+        symbols={nav() ? () => nav()!.symbols() : undefined}
+        canBack={nav() ? () => nav()!.canBack() : undefined}
+        canForward={nav() ? () => nav()!.canForward() : undefined}
+        onRevealDirectory={props.onRevealDirectory}
+        onRevealFile={props.onRevealInFiles}
+        onOpenOutline={nav() ? () => nav()!.onOpenOutline() : undefined}
+        onBack={nav() ? () => nav()!.onBack() : undefined}
+        onForward={nav() ? () => nav()!.onForward() : undefined} />
+    </If>
+    <View class="relative min-h-0 flex-1 flex-col">
     <If when={isVisible() && (!entry() || !entry()!.isLoaded() || entry()!.loading())}>
       <View class="flex-1 items-center justify-center">
         <Type role="body" tone="muted-foreground">Loading file…</Type>
@@ -177,6 +200,7 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         isActive={() => isVisible() && isActive()} find={props.find}
         prefs={props.editorPrefs}
         gitLens={props.gitLensFor?.(id, entry()!)}
+        navigation={nav()}
         onGoToLine={props.onGoToLine}
         getScroll={props.getEditorScroll ? () => props.getEditorScroll!(id) : undefined}
         onScrollChange={props.onEditorScrollChange ? (offset) => props.onEditorScrollChange!(id, offset) : undefined}
@@ -188,5 +212,6 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         previewTarget={() => (entry()?.previewMode() && searchablePreview()) ? previewFindTarget() : null}
         readOnly={() => !!entry()?.readOnly()} paneWidth={paneWidth} />
     </If>
+    </View>
   </View>;
 }

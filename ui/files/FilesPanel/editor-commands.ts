@@ -35,6 +35,9 @@ export function buildFilesEditorTarget(deps: {
   closeTabGuarded: (id: string) => void;
   closeFiles: () => void;
   openGoToLine: () => void;
+  openSymbolOutline?: () => void;
+  navigateBack?: () => void;
+  navigateForward?: () => void;
   openHistorySearch?: () => void;
   toggleTree: () => void;
   refresh: () => void;
@@ -69,6 +72,14 @@ export function buildFilesEditorTarget(deps: {
       if (current.previewMode()) current.previewMode.set(false);
       deps.openGoToLine();
     },
+    openSymbolOutline: () => {
+      const current = deps.activeEntry();
+      if (!current || current.loading() || current.fileNote() || current.readOnly()) return;
+      if (current.previewMode()) current.previewMode.set(false);
+      deps.openSymbolOutline?.();
+    },
+    navigateBack: () => deps.navigateBack?.(),
+    navigateForward: () => deps.navigateForward?.(),
     stepTab: (delta) => {
       const next = nextTabInOrder(deps.allTabs(), deps.activeTabId(), delta);
       if (next) deps.selectTab(next);

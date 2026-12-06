@@ -55,6 +55,7 @@ export function FilesWorkspace(props: {
     transport={resolvedFiles()}
     git={resolvedGit()}
     fileSymbols={resolvedSearch()?.fileSymbols}
+    searchSymbols={resolvedSearch()?.querySymbolsStream}
     notify={props.notify}
     onShowHidden={(value) => store.settings.showHiddenFiles.set(value)}
     onTreeOpen={(value) => store.patchFiles(groupId(), { treeOpen: value })}
