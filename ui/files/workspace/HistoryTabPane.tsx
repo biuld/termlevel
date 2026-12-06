@@ -77,7 +77,7 @@ export function HistoryTabPane(props: {
 
           {(() => {
             const renderGraph = () => (
-              <View class="relative h-full min-h-0 flex-1 flex-col"
+              <View class="relative min-h-0 flex-1 flex-col"
                 onLayout={({ bounds }) => {
                   if (graphWidth() !== bounds.size.width) graphWidth.set(bounds.size.width);
                 }}>
@@ -134,7 +134,9 @@ export function HistoryTabPane(props: {
                 <ResizablePanelGroup axis="horizontal" class="min-h-0 flex-1"
                   handleClass={resizeHandleClass} handleAccessibilityLabel="Resize commit graph and inspector">
                   <ResizablePanel minSize={300}>
-                    {renderGraph()}
+                    <View class="h-full min-h-0 flex-col">
+                      {renderGraph()}
+                    </View>
                   </ResizablePanel>
                   <ResizablePanel size={props.inspectorWidth()} minSize={220} maxSize={460}
                     onResize={({ size }) => props.onInspectorWidth(size)}>

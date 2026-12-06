@@ -301,3 +301,44 @@ test("failed commit detail renders retry state instead of epoch timestamp and re
     app.dispose();
   }
 });
+
+test("load more commits button stays completely inside the visible history pane bounds when scrolled to bottom", async () => {
+  const app = await open("./fixtures/MultiRepositoryFixture.tsx", {
+    platform: "macos",
+    width: 1300,
+    height: 800,
+    colorScheme: "dark",
+  });
+  try {
+    await app.waitFor("text:alpha commit 0");
+    await app.scroll("id:history-commits", 10000);
+    await app.waitFor("id:history-load-more");
+
+    const checkVisible = () => {
+      const pane = app.layout("id:history-tab-pane");
+      const list = app.layout("id:history-commits");
+      const button = app.layout("id:history-load-more");
+      expect(pane).not.toBeNull();
+      expect(list).not.toBeNull();
+      expect(button).not.toBeNull();
+      expect(list!.y + list!.height).toBeLessThanOrEqual(pane!.y + pane!.height + 0.5);
+      expect(button!.y + button!.height).toBeLessThanOrEqual(pane!.y + pane!.height + 0.5);
+      expect(button!.clipped).toBe(false);
+    };
+
+    checkVisible();
+
+    // Also verify when the commit detail inspector is collapsed.
+    await app.press("id:history-toggle-inspector");
+    await app.scroll("id:history-commits", 10000);
+    await app.waitFor("id:history-load-more");
+    checkVisible();
+
+    // Clicking Load more loads the next page of commits.
+    await app.press("id:history-load-more");
+    await app.scroll("id:history-commits", 400);
+    await app.waitFor("text:alpha commit 200");
+  } finally {
+    app.dispose();
+  }
+});

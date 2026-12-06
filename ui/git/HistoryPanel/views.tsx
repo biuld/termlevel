@@ -270,7 +270,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
 
   function CommitPane() {
     const rowHeight = () => columnWidths().compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
-    return <View class="h-full min-h-0 flex-col"
+    return <View class="min-h-0 flex-1 flex-col"
       onLayout={({ bounds }) => {
         const next = Math.round(bounds.size.width);
         if (commitWidth() !== next) commitWidth.set(next);
