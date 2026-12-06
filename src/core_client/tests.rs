@@ -354,6 +354,16 @@ fn remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect()
     registry::disconnect_host(&host_id).expect("disconnect host");
     assert!(!cli.is_connected());
     assert!(cli.live_channel().is_err());
+    assert!(cli.workspace_channel().is_err());
+    assert!(
+        shared_runtime()
+            .block_on(cli.workspace_channel_async())
+            .is_err()
+    );
+    assert!(
+        !cli.is_connected(),
+        "workspace_channel must not auto-dial disconnected remote host"
+    );
     assert!(cli.get_handle(raw_id).is_err());
     assert_eq!(
         viewport.ensure_subscribed(0, true),

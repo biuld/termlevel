@@ -107,7 +107,7 @@ fn parse_socket_and_flags(
         i += 1;
     }
     Ok((
-        socket.unwrap_or_else(daemon::default_socket_path),
+        socket.unwrap_or_else(daemon::resolve_default_socket),
         json,
         foreground,
         exit_on_stdin_eof,
@@ -140,10 +140,15 @@ fn cmd_proxy(args: &[String]) -> Result<(), String> {
     if !positional.is_empty() {
         return Err(format!("unexpected argument '{}'", positional[0]));
     }
-    build_rt()?.block_on(async {
+    let rt = build_rt()?;
+    let result = rt.block_on(async {
         let stream = daemon::connect_or_spawn(&socket).await?;
         client::run_proxy(stream).await
-    })
+    });
+    // `tokio::io::stdin()` uses Tokio's blocking pool; shut down without
+    // blocking if stdin is still open when the daemon exits or a signal fires.
+    rt.shutdown_background();
+    result
 }
 
 fn cmd_ls(args: &[String]) -> Result<(), String> {
@@ -227,7 +232,7 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
         }
         i += 1;
     }
-    let socket = socket.unwrap_or_else(daemon::default_socket_path);
+    let socket = socket.unwrap_or_else(daemon::resolve_default_socket);
     let cwd = cwd.unwrap_or_else(|| {
         env::current_dir()
             .map(|p| p.to_string_lossy().into_owned())

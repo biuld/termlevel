@@ -96,6 +96,19 @@ export function WorkspaceDialogs(props: {
     return "All terminals in this group will close and their processes will end.";
   };
 
+  const usedRemoteHostIds = () => {
+    const used = new Set<string>();
+    for (const group of store.groups()) {
+      const hid = groupHostId(group);
+      if (hid !== "local") used.add(hid);
+    }
+    for (const tab of store.tabs()) {
+      const hid = resolveTabHostId(tab.id, tab.groupId ? store.group(tab.groupId) : undefined);
+      if (hid !== "local") used.add(hid);
+    }
+    return used;
+  };
+
   const nameComposing = signal(false);
   const searchComposing = signal(false);
 
@@ -196,6 +209,7 @@ export function WorkspaceDialogs(props: {
       systemNotificationStatus={props.systemNotificationStatus}
       setSystemNotifications={props.toggleSystemNotifications}
       system={props.system}
+      usedHostIds={usedRemoteHostIds}
       onHostChanged={props.onHostChanged}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
 

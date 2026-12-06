@@ -4,6 +4,7 @@ import { groupHostId, resolveTabHostId, sessionHostId } from "../../hosts";
 import { errorMessage } from "../../shared/format";
 import { hostIconName, LOCAL_HOST_ICON, resolveHostIconId } from "../../shared/host-icons";
 import type { IconName } from "../../shared/icons";
+import { resolveHostAutoConnect } from "../../state";
 import type { DaemonGroupMeta, SessionListItem, Workspace } from "../state";
 
 export type HostVisualState = "connected" | "disconnected" | "error" | "connecting";
@@ -36,7 +37,7 @@ export function hostStateLabel(state: HostVisualState, stage?: string | null): s
       return stage === "auth"
         ? "Waiting for authentication…"
         : stage === "daemon"
-          ? "Starting remote termleveld…"
+          ? "Connecting to remote termleveld…"
           : "Connecting…";
     case "error": return "Error";
     default: return "Disconnected";
@@ -219,19 +220,22 @@ export function createHostStatusMonitor(options: {
     refreshStatuses();
   });
 
-  // Non-interactive background auto-connect on startup for remote hosts that
-  // already have open groups/tabs in the restored workspace.
+  // Non-interactive background auto-connect once on startup for remote hosts
+  // opted into startup auto-connect (legacy configs without an explicit choice
+  // fall back to hosts already used by open groups/tabs).
+  let startupAutoConnectDone = false;
   effect(() => {
-    if (preview) return;
-    const configured = store.settings.hosts();
-    const used = hostsUsedByWorkspace();
-    const live = statuses();
+    if (preview || startupAutoConnectDone) return;
+    startupAutoConnectDone = true;
+    const configured = untracked(() => store.settings.hosts());
+    const used = untracked(() => hostsUsedByWorkspace());
+    const live = untracked(() => statuses());
     const connectSilentFn = (Hosts as unknown as {
       connectSilent?: (id: string) => Promise<HostStatusInfo>;
     }).connectSilent;
     if (typeof connectSilentFn !== "function") return;
     for (const host of configured) {
-      if (!used.has(host.id) || silentTried.has(host.id) || manuallyDisconnected.has(host.id)) continue;
+      if (!resolveHostAutoConnect(host, used) || silentTried.has(host.id) || manuallyDisconnected.has(host.id)) continue;
       const current = live.get(host.id);
       if (current && current.state !== "disconnected") continue;
       silentTried.add(host.id);

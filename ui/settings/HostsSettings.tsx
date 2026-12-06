@@ -1,19 +1,19 @@
 import { cleanup, effect, signal, token, View, type Signal } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Switch } from "nsh/base";
 import { Hosts, type HostSpec, type HostStatusInfo, type SshConfigEntry } from "termlevel/native";
-import { Action, fieldClass, Hint } from "../shared/controls";
+import { Action } from "../shared/controls";
 import { errorMessage } from "../shared/format";
 import {
   hostIconName,
-  hostIconPalette,
   nextDefaultHostIcon,
   resolveHostIconId,
   type HostIconId,
 } from "../shared/host-icons";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
-import type { RemoteHostConfig } from "../state";
+import { resolveHostAutoConnect, type RemoteHostConfig } from "../state";
 import { HostErrorCard } from "./hosts/HostErrorCard";
+import { HostForm, type HostProbeFailure } from "./hosts/HostForm";
 import { LocalHostCard } from "./hosts/LocalHostCard";
 import {
   loadSshConfigSafe,
@@ -28,6 +28,7 @@ import {
 export function HostsSettings(props: {
   hosts: Signal<RemoteHostConfig[]>;
   preview: boolean;
+  usedHostIds?: () => ReadonlySet<string>;
   onHostChanged?: () => void;
 }) {
   const statuses = signal<ReadonlyMap<string, HostStatusInfo>>(new Map());
@@ -39,11 +40,12 @@ export function HostsSettings(props: {
   const draftLabel = signal("");
   const draftTarget = signal("");
   const draftIcon = signal<HostIconId>("server");
+  const draftAutoConnect = signal(true);
   const draftPort = signal("");
   const draftBin = signal("");
   const draftSocket = signal("");
   const formError = signal("");
-  const formProbeFailure = signal<{ target: string; port: number | null; code: string | null; summary: string; detail: string | null } | null>(null);
+  const formProbeFailure = signal<HostProbeFailure | null>(null);
   const formNotice = signal("");
   const testing = signal(false);
   const sshConfigHosts = signal<SshConfigEntry[]>([]);
@@ -91,6 +93,7 @@ export function HostsSettings(props: {
     draftLabel.set("");
     draftTarget.set("");
     draftIcon.set(nextDefaultHostIcon(props.hosts()));
+    draftAutoConnect.set(true);
     draftPort.set("");
     draftBin.set("");
     draftSocket.set("");
@@ -111,6 +114,7 @@ export function HostsSettings(props: {
     draftLabel.set(host.label);
     draftTarget.set(host.target);
     draftIcon.set(resolveHostIconId(host, props.hosts()));
+    draftAutoConnect.set(resolveHostAutoConnect(host, props.usedHostIds?.()));
     draftPort.set(host.port ? String(host.port) : "");
     draftBin.set(host.remoteBin ?? "");
     draftSocket.set(host.socket ?? "");
@@ -149,7 +153,17 @@ export function HostsSettings(props: {
     const id = mode && mode !== "new"
       ? mode
       : makeHostId(label, props.hosts());
-    return { id, label, kind: "ssh", target: parsed.target, port, remoteBin, socket, icon: draftIcon() };
+    return {
+      id,
+      label,
+      kind: "ssh",
+      target: parsed.target,
+      port,
+      remoteBin,
+      socket,
+      icon: draftIcon(),
+      autoConnect: draftAutoConnect(),
+    };
   }
 
   function persistDraft(next: RemoteHostConfig) {
@@ -251,6 +265,10 @@ export function HostsSettings(props: {
     }
   }
 
+  function setHostAutoConnect(id: string, enabled: boolean) {
+    props.hosts.update((all) => all.map((item) => item.id === id ? { ...item, autoConnect: enabled } : item));
+  }
+
   function removeHost(id: string) {
     props.hosts.update((all) => all.filter((item) => item.id !== id));
     if (editing() === id) editing.set(null);
@@ -342,146 +360,45 @@ export function HostsSettings(props: {
           <If when={!!note()}>
             <Type role="caption" tone={note()!.ok ? "git-added" : "destructive"}>{note()!.text}</Type>
           </If>
+          <View class="flex-row items-center justify-between gap-2 border-t border-sidebar-border pt-2">
+            <Type role="caption" tone="muted-foreground">Auto-connect on startup</Type>
+            <Switch
+              testID={`host-auto-connect-${host.id}`}
+              accessibilityLabel={`Auto-connect ${host.label} on startup`}
+              checked={resolveHostAutoConnect(host, props.usedHostIds?.())}
+              onChange={({ checked }) => setHostAutoConnect(host.id, checked)}
+              class="shrink-0"
+              trackClass="h-5 w-8 rounded-full bg-muted p-0.5 checked:bg-primary transition-colors"
+              thumbClass="h-4 w-4 rounded-full bg-background checked:translate-x-3 transition-transform"
+            />
+          </View>
         </View>;
       }}</Each>
     </View>
 
     <If when={editing() !== null}>
-      <View testID="host-form" class="gap-2.5 rounded-(--radius-tab) border border-border bg-chrome p-3">
-        <Type role="body" class="font-medium">{editing() === "new" ? "New SSH host" : "Edit SSH host"}</Type>
-
-        <If when={editing() === "new" && availableConfigSuggestions().length > 0}>
-          <View testID="ssh-config-suggestions" class="gap-1.5">
-            <Type role="caption" tone="muted-foreground">From ~/.ssh/config</Type>
-            <View class="flex-row flex-wrap gap-1.5">
-              <Each of={availableConfigSuggestions()}>{(entry) => {
-                const cfg = entry();
-                const subtitle = cfg.user && cfg.hostname
-                  ? `${cfg.user}@${cfg.hostname}`
-                  : cfg.hostname ?? cfg.user ?? "";
-                return <Button
-                  testID={`ssh-config-pick-${cfg.alias}`}
-                  onPress={() => applySshConfigEntry(cfg)}
-                  class="flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-sidebar px-2 py-1 hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring"
-                >
-                  <Type role="mono" tone="foreground">{cfg.alias}</Type>
-                  <If when={!!subtitle}>
-                    <Type role="caption" tone="muted-foreground">{subtitle}</Type>
-                  </If>
-                </Button>;
-              }}</Each>
-            </View>
-          </View>
-        </If>
-
-        <View class="gap-1">
-          <Type role="caption">SSH host or command</Type>
-          <Input testID="host-target-input" accessibilityLabel="SSH destination" value={draftTarget()}
-            placeholder="alice@macbookpro.lan, ssh-alias, or ssh user@host" maxLength={256}
-            autoCorrect={false} autoCapitalize="none"
-            onChange={({ value }) => draftTarget.set(value)} class={fieldClass} />
-        </View>
-        <View class="gap-1">
-          <Type role="caption">Display name (optional)</Type>
-          <Input testID="host-label-input" accessibilityLabel="Host display name" value={draftLabel()}
-            placeholder="MacBook Pro" maxLength={80}
-            onChange={({ value }) => draftLabel.set(value)} class={fieldClass} />
-        </View>
-        <View class="gap-1.5" role="group" accessibilityLabel="Host icon">
-          <Type role="caption">Icon</Type>
-          <View class="flex-row flex-wrap gap-1.5">
-            <Each of={hostIconPalette}>{(entry) => {
-              const selected = () => draftIcon() === entry().id;
-              return <Button
-                testID={`host-icon-${entry().id}`}
-                accessibilityLabel={`${entry().label} icon`}
-                tooltip={<Hint>{entry().label}</Hint>}
-                selected={selected()}
-                onPress={() => draftIcon.set(entry().id)}
-                class="h-7 w-7 items-center justify-center rounded-(--radius-control) border border-border bg-sidebar hover:bg-control-hover selected:border-ring selected:bg-tab-selected focus-visible:ring-2 ring-sidebar-ring"
-              >
-                <Icon name={entry().icon} size={14} color={token(selected() ? "icon-active" : "icon")} />
-              </Button>;
-            }}</Each>
-          </View>
-        </View>
-
-        <View class="flex-row items-center">
-          <Button
-            testID="host-advanced-toggle"
-            onPress={() => showAdvanced.update((v) => !v)}
-            class="rounded-(--radius-control) px-1.5 py-0.5 hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring"
-          >
-            <Type role="caption" tone="muted-foreground">
-              {showAdvanced() ? "▾ Advanced options" : "▸ Advanced options (port, remote binary, socket)"}
-            </Type>
-          </Button>
-        </View>
-
-        <If when={showAdvanced()}>
-          <View testID="host-advanced-fields" class="gap-2.5 rounded-(--radius-control) border border-border bg-sidebar p-2.5">
-            <View class="flex-row gap-2">
-              <View class="w-24 gap-1">
-                <Type role="caption">Port</Type>
-                <Input testID="host-port-input" accessibilityLabel="SSH port" value={draftPort()}
-                  placeholder="22" maxLength={5}
-                  onChange={({ value }) => draftPort.set(value)} class={fieldClass} />
-              </View>
-              <View class="min-w-0 flex-1 gap-1">
-                <Type role="caption">Remote termleveld or Termlevel.app path</Type>
-                <Input testID="host-bin-input" accessibilityLabel="Remote termleveld binary path" value={draftBin()}
-                  placeholder="Auto-detect (Termlevel.app or PATH)" maxLength={512}
-                  autoCorrect={false} autoCapitalize="none"
-                  onChange={({ value }) => draftBin.set(value)} class={fieldClass} />
-              </View>
-            </View>
-            <Type role="caption" tone="muted-foreground">
-              Leave blank to auto-detect Termlevel.app (/Applications or ~/Applications), PATH, Homebrew, ~/.local/bin, and ~/.cargo/bin.
-            </Type>
-            <View class="gap-1">
-              <Type role="caption">Remote socket path (optional)</Type>
-              <Input testID="host-socket-input" accessibilityLabel="Remote daemon socket path" value={draftSocket()}
-                placeholder="Default daemon socket" maxLength={512}
-                autoCorrect={false} autoCapitalize="none"
-                onChange={({ value }) => draftSocket.set(value)} class={fieldClass} />
-            </View>
-          </View>
-        </If>
-
-        <If when={!!formError()}>
-          <Type testID="host-form-error" role="caption" tone="destructive">{formError()}</Type>
-        </If>
-        <If when={formProbeFailure() !== null}>
-          <HostErrorCard
-            testID="host-form-error"
-            target={formProbeFailure()!.target}
-            port={formProbeFailure()!.port}
-            code={formProbeFailure()!.code}
-            summary={formProbeFailure()!.summary}
-            detail={formProbeFailure()!.detail}
-            onRetry={() => { void testDraft(); }}
-            onEditPath={() => showAdvanced.set(true)}
-          />
-        </If>
-        <If when={!!formNotice()}>
-          <Type testID="host-form-notice" role="caption" tone="git-added">{formNotice()}</Type>
-        </If>
-        <View class="flex-row items-center justify-end gap-2 pt-1">
-          <If when={!props.preview}>
-            <Action testID="host-test" disabled={testing()} onPress={() => { void testDraft(); }}>
-              {testing() ? "Testing…" : "Test"}
-            </Action>
-          </If>
-          <Action testID="host-cancel" onPress={() => editing.set(null)}>Cancel</Action>
-          <If when={props.preview}>
-            <Action primary testID="host-save" onPress={saveDraft}>Save host</Action>
-          </If>
-          <If when={!props.preview}>
-            <Action testID="host-save" onPress={saveDraft}>Save</Action>
-            <Action primary testID="host-save-connect" onPress={() => { void saveAndConnectDraft(); }}>Save & Connect</Action>
-          </If>
-        </View>
-      </View>
+      <HostForm
+        mode={editing()!}
+        preview={props.preview}
+        showAdvanced={showAdvanced}
+        draftLabel={draftLabel}
+        draftTarget={draftTarget}
+        draftIcon={draftIcon}
+        draftAutoConnect={draftAutoConnect}
+        draftPort={draftPort}
+        draftBin={draftBin}
+        draftSocket={draftSocket}
+        formError={formError}
+        formProbeFailure={formProbeFailure}
+        formNotice={formNotice}
+        testing={testing}
+        configSuggestions={availableConfigSuggestions}
+        onApplyConfig={applySshConfigEntry}
+        onTest={() => { void testDraft(); }}
+        onCancel={() => editing.set(null)}
+        onSave={saveDraft}
+        onSaveAndConnect={() => { void saveAndConnectDraft(); }}
+      />
     </If>
   </View>;
 }

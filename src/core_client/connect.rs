@@ -70,10 +70,15 @@ impl CoreClient {
             return Ok(existing.clone());
         }
         let _connect_guard = self.connect_lock.lock().unwrap();
-        if let Some(existing) = self.conn.lock().unwrap().as_ref()
-            && !existing.is_closed()
         {
-            return Ok(existing.clone());
+            let mut slot = self.conn.lock().unwrap();
+            if let Some(existing) = slot.as_ref() {
+                if !existing.is_closed() {
+                    return Ok(existing.clone());
+                }
+                // Tear down any closed SSH proxy before opening a replacement tunnel.
+                slot.take();
+            }
         }
         if record_failure
             && let Some((at, err)) = self.last_failure.lock().unwrap().as_ref()

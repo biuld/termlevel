@@ -15,32 +15,85 @@ use termlevel_core::{
 use termlevel_workspace::server::{WorkspaceHost, add_services as add_workspace_services};
 use tokio::net::{UnixListener, UnixStream};
 
-pub fn default_socket_path() -> PathBuf {
+pub fn default_socket_candidates() -> Vec<PathBuf> {
     if let Some(path) = std::env::var_os("TERMLEVEL_DAEMON_SOCKET")
         && !path.is_empty()
     {
-        return PathBuf::from(path);
+        return vec![PathBuf::from(path)];
     }
     #[cfg(target_os = "macos")]
     {
-        termlevel_core::sessions::home_directory()
-            .join("Library/Application Support/app.termlevel.desktop/daemon.sock")
+        vec![
+            termlevel_core::sessions::home_directory()
+                .join("Library/Application Support/app.termlevel.desktop/daemon.sock"),
+        ]
     }
     #[cfg(not(target_os = "macos"))]
     {
+        let mut candidates = Vec::new();
         if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
             && !runtime.is_empty()
         {
-            return PathBuf::from(runtime).join("termlevel/daemon.sock");
+            candidates.push(PathBuf::from(runtime).join("termlevel/daemon.sock"));
         }
-        termlevel_core::sessions::home_directory().join(".local/state/termlevel/daemon.sock")
+        let uid = unsafe { libc::geteuid() };
+        let run_user_dir = PathBuf::from(format!("/run/user/{uid}"));
+        if let Ok(meta) = fs::metadata(&run_user_dir)
+            && meta.is_dir()
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.uid() == uid {
+                let run_sock = run_user_dir.join("termlevel/daemon.sock");
+                if !candidates.contains(&run_sock) {
+                    candidates.push(run_sock);
+                }
+            }
+        }
+        let state_sock =
+            termlevel_core::sessions::home_directory().join(".local/state/termlevel/daemon.sock");
+        if !candidates.contains(&state_sock) {
+            candidates.push(state_sock);
+        }
+        candidates
     }
+}
+
+/// Prefer an already-running (or currently starting) daemon on any default
+/// candidate socket before falling back to the primary default socket path.
+/// Prevents non-interactive SSH sessions (which may differ in `XDG_RUNTIME_DIR`
+/// on Linux) from spawning a duplicate daemon alongside an existing one.
+pub fn resolve_default_socket() -> PathBuf {
+    let candidates = default_socket_candidates();
+    for candidate in &candidates {
+        if std::os::unix::net::UnixStream::connect(candidate).is_ok() || is_lock_held(candidate) {
+            return candidate.clone();
+        }
+    }
+    candidates
+        .into_iter()
+        .next()
+        .expect("default socket candidates are never empty")
 }
 
 fn lock_path(socket: &Path) -> PathBuf {
     let mut name = socket.as_os_str().to_os_string();
     name.push(".lock");
     PathBuf::from(name)
+}
+
+fn is_lock_held(socket: &Path) -> bool {
+    let Ok(lock_file) = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(lock_path(socket))
+    else {
+        return false;
+    };
+    let rc = unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if rc == 0 {
+        return false;
+    }
+    std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
 }
 
 fn acquire_exclusive_lock(socket: &Path) -> Result<File, String> {
@@ -113,7 +166,16 @@ pub async fn run_foreground(socket: &Path, exit_on_stdin_eof: bool) -> Result<()
     });
 
     let router = add_workspace_services(build_router(host.clone()), workspace.clone());
-    let serve_result = serve_router_unix_listener(router, host.clone(), listener).await;
+    let stop_watch = host.clone();
+    let serve_fut = serve_router_unix_listener(router, host.clone(), listener);
+    tokio::pin!(serve_fut);
+    let serve_result = tokio::select! {
+        res = &mut serve_fut => res,
+        () = async {
+            stop_watch.stopped().await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        } => Ok(()),
+    };
     workspace.shutdown();
     host.request_stop();
 
@@ -128,9 +190,44 @@ pub async fn run_foreground(socket: &Path, exit_on_stdin_eof: bool) -> Result<()
     serve_result.map_err(|e| format!("daemon listener error: {e}"))
 }
 
+fn wait_for_socket(socket: &Path, mut child: Option<std::process::Child>) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if std::os::unix::net::UnixStream::connect(socket).is_ok() {
+            return Ok(());
+        }
+        if let Some(proc) = child.as_mut()
+            && let Ok(Some(status)) = proc.try_wait()
+        {
+            if std::os::unix::net::UnixStream::connect(socket).is_ok() {
+                return Ok(());
+            }
+            return Err(format!("termlevel daemon exited early with {status}"));
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    Err(format!(
+        "timed out waiting for termlevel daemon at {}",
+        socket.display()
+    ))
+}
+
 pub fn spawn_background(socket: &Path) -> Result<(), String> {
     if std::os::unix::net::UnixStream::connect(socket).is_ok() {
         return Ok(());
+    }
+    // If another daemon already holds the lock (e.g. concurrent startup), wait
+    // for it to finish binding instead of spawning a redundant process.
+    if is_lock_held(socket) {
+        if wait_for_socket(socket, None).is_ok() {
+            return Ok(());
+        }
+        if is_lock_held(socket) {
+            return Err(format!(
+                "timed out waiting for existing termlevel daemon at {}",
+                socket.display()
+            ));
+        }
     }
     let exe = std::env::current_exe().map_err(|e| format!("locate termlevel executable: {e}"))?;
     let mut cmd = Command::new(exe);
@@ -138,6 +235,7 @@ pub fn spawn_background(socket: &Path) -> Result<(), String> {
         .arg("--foreground")
         .arg("--socket")
         .arg(socket)
+        .env("TERMLEVEL_DAEMON_CHILD", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -147,20 +245,10 @@ pub fn spawn_background(socket: &Path) -> Result<(), String> {
             Ok(())
         });
     }
-    cmd.spawn()
+    let child = cmd
+        .spawn()
         .map_err(|e| format!("spawn termlevel daemon: {e}"))?;
-
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline {
-        if std::os::unix::net::UnixStream::connect(socket).is_ok() {
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(15));
-    }
-    Err(format!(
-        "timed out waiting for termlevel daemon at {}",
-        socket.display()
-    ))
+    wait_for_socket(socket, Some(child))
 }
 
 pub async fn connect_or_spawn(socket: &Path) -> Result<UnixStream, String> {

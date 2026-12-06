@@ -37,6 +37,21 @@ export interface RemoteHostConfig {
   remoteBin: string | null;
   socket: string | null;
   icon?: HostIconId | null;
+  /** Whether to silently auto-connect to this remote host when Termlevel launches. */
+  autoConnect?: boolean;
+}
+
+/**
+ * Effective startup auto-connect policy for a configured remote host.
+ * Explicit boolean values always win; legacy configs without `autoConnect`
+ * preserve the prior behavior of auto-connecting only when the workspace
+ * already has groups or tabs on that host.
+ */
+export function resolveHostAutoConnect(
+  host: Pick<RemoteHostConfig, "id" | "autoConnect">,
+  usedHostIds?: ReadonlySet<string>,
+): boolean {
+  return host.autoConnect ?? (usedHostIds?.has(host.id) ?? false);
 }
 
 export const linkEditors: readonly LinkEditor[] = ["system", "files", "zed", "custom"];
@@ -183,7 +198,18 @@ function parseHosts(value: unknown): RemoteHostConfig[] {
     const remoteBin = boundedText(raw.remoteBin, 512)?.trim() || null;
     const socket = boundedText(raw.socket, 512)?.trim() || null;
     const icon = isHostIconId(raw.icon) ? raw.icon : null;
-    hosts.push({ id, label, kind: "ssh", target, port, remoteBin, socket, ...(icon ? { icon } : {}) });
+    const autoConnect = typeof raw.autoConnect === "boolean" ? raw.autoConnect : undefined;
+    hosts.push({
+      id,
+      label,
+      kind: "ssh",
+      target,
+      port,
+      remoteBin,
+      socket,
+      ...(icon ? { icon } : {}),
+      ...(autoConnect !== undefined ? { autoConnect } : {}),
+    });
   }
   return hosts;
 }

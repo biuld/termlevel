@@ -232,3 +232,77 @@ async fn grpc_over_proxy_streams_delta_viewports_and_survives_disconnect() {
             .success()
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn proxy_reuses_existing_daemon_and_exits_cleanly_on_disconnect_or_shutdown() {
+    let socket = temp_socket("reuse");
+    let _guard = SocketGuard(socket.clone());
+
+    let daemon_pid = |sock: &PathBuf| -> u64 {
+        let out = Command::new(bin())
+            .args(["status", "--json", "--socket"])
+            .arg(sock)
+            .output()
+            .expect("run termleveld status");
+        assert!(out.status.success());
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        json["daemon_pid"].as_u64().expect("daemon_pid present")
+    };
+
+    // Start daemon once.
+    assert!(
+        Command::new(bin())
+            .args(["daemon", "--socket"])
+            .arg(&socket)
+            .status()
+            .expect("start daemon")
+            .success()
+    );
+    let initial_pid = daemon_pid(&socket);
+
+    // 1. Proxy connects to the existing daemon (same PID) and exits promptly on stdin EOF.
+    let mut proxy1 = tokio::process::Command::new(bin())
+        .args(["proxy", "--socket"])
+        .arg(&socket)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn proxy 1");
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(daemon_pid(&socket), initial_pid);
+    drop(proxy1.stdin.take());
+    let status1 = tokio::time::timeout(Duration::from_secs(2), proxy1.wait())
+        .await
+        .expect("proxy 1 must exit promptly when stdin closes")
+        .expect("wait proxy 1");
+    assert!(status1.success(), "proxy 1 exited with {status1}");
+    assert_eq!(daemon_pid(&socket), initial_pid);
+
+    // 2. Proxy exits promptly when the daemon shuts down even if stdin stays open.
+    let mut proxy2 = tokio::process::Command::new(bin())
+        .args(["proxy", "--socket"])
+        .arg(&socket)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn proxy 2");
+    let _keep_stdin_open = proxy2.stdin.take();
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(daemon_pid(&socket), initial_pid);
+
+    assert!(
+        Command::new(bin())
+            .args(["shutdown", "--socket"])
+            .arg(&socket)
+            .status()
+            .expect("shutdown daemon")
+            .success()
+    );
+    let status2 = tokio::time::timeout(Duration::from_secs(2), proxy2.wait())
+        .await
+        .expect("proxy 2 must exit promptly when daemon shuts down")
+        .expect("wait proxy 2");
+    assert!(status2.success(), "proxy 2 exited with {status2}");
+}

@@ -27,6 +27,7 @@ export {
   migrateLegacySettings,
   parseSettingsRecord,
   parseSettingsSnapshot,
+  resolveHostAutoConnect,
   serializeSettingsSnapshot,
   SETTINGS_VERSION,
   windowTranslucencies,

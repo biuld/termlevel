@@ -192,7 +192,7 @@ export function hostStageText(stage: string | null | undefined): string {
     case "auth":
       return "Waiting for authentication…";
     case "daemon":
-      return "Starting remote termleveld…";
+      return "Connecting to remote termleveld…";
     default:
       return "Connecting…";
   }

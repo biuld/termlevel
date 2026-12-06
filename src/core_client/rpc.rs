@@ -171,7 +171,7 @@ impl CoreClient {
         if self.host_id() != LOCAL_HOST_ID && !self.is_connected() {
             return Vec::new();
         }
-        let Ok(ch) = self.channel() else {
+        let Ok(ch) = self.live_channel() else {
             return Vec::new();
         };
         self.flush_control();
@@ -372,7 +372,7 @@ impl CoreClient {
         ids: Vec<String>,
         query: String,
     ) -> Result<OutputResults, String> {
-        let ch = self.channel()?;
+        let ch = self.live_channel()?;
         block_on_result(self.runtime(), SEARCH_RPC_TIMEOUT, async move {
             terminal_search_client(ch)
                 .query_output(OutputSearchQueryRequest { ids, query })
@@ -383,7 +383,7 @@ impl CoreClient {
     }
 
     pub(crate) fn output_search_cancel(&self) {
-        let Ok(ch) = self.channel() else {
+        let Ok(ch) = self.live_channel() else {
             return;
         };
         let _ = block_on_opt(self.runtime(), SEARCH_RPC_TIMEOUT, async move {
@@ -396,7 +396,7 @@ impl CoreClient {
         session_id: String,
         hit: String,
     ) -> Result<(), String> {
-        let ch = self.channel()?;
+        let ch = self.live_channel()?;
         block_on_result(self.runtime(), SEARCH_RPC_TIMEOUT, async move {
             terminal_search_client(ch)
                 .reveal_output(OutputSearchRevealRequest { session_id, hit })

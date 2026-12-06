@@ -294,12 +294,25 @@ impl CoreClient {
     }
 
     pub(crate) fn workspace_channel(&self) -> Result<(RpcChannel, Option<String>), String> {
+        if !self.is_local() {
+            let slot = self.conn.lock().unwrap();
+            if let Some(existing) = slot.as_ref()
+                && !existing.is_closed()
+            {
+                return Ok((
+                    existing.channel.clone(),
+                    existing.workspace_client_id.clone(),
+                ));
+            }
+            return Err("Remote host is disconnected.".into());
+        }
         let conn = self.connection()?;
         Ok((conn.channel.clone(), conn.workspace_client_id.clone()))
     }
 
     /// Returns a live `(RpcChannel, workspace_client_id)` without blocking the caller
-    /// executor if initial daemon connection/spawn is needed.
+    /// executor if initial local daemon connection/spawn is needed. Never implicitly
+    /// dials disconnected remote SSH hosts.
     pub(crate) async fn workspace_channel_async(
         self: &Arc<Self>,
     ) -> Result<(RpcChannel, Option<String>), String> {
@@ -313,6 +326,9 @@ impl CoreClient {
                     existing.workspace_client_id.clone(),
                 ));
             }
+        }
+        if !self.is_local() {
+            return Err("Remote host is disconnected.".into());
         }
         let client = Arc::clone(self);
         let (tx, rx) = tokio::sync::oneshot::channel();

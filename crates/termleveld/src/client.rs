@@ -65,8 +65,10 @@ pub async fn connect_or_spawn(socket: &Path) -> Result<CliClient, String> {
     Ok(from_channel(channel))
 }
 
-/// Bridge stdin/stdout directly to the daemon Unix socket (enables `ssh host termlevel proxy`
+/// Bridge stdin/stdout directly to the daemon Unix socket (enables `ssh host termleveld proxy`
 /// to carry full HTTP/2 gRPC with zero open ports on the remote host).
+/// Exits promptly as soon as either side closes or a termination signal arrives
+/// so disconnected SSH sessions never leave orphaned `termleveld proxy` processes behind.
 pub async fn run_proxy(mut stream: UnixStream) -> Result<(), String> {
     let (mut sock_read, mut sock_write) = stream.split();
     let mut stdin = tokio::io::stdin();
@@ -80,7 +82,33 @@ pub async fn run_proxy(mut stream: UnixStream) -> Result<(), String> {
         let _ = tokio::io::copy(&mut sock_read, &mut stdout).await;
         let _ = stdout.flush().await;
     };
+    let term_signal = async {
+        let mut sigint =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).ok();
+        let mut sigterm =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+        let mut sighup =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()).ok();
+        tokio::select! {
+            _ = async {
+                if let Some(s) = sigint.as_mut() { s.recv().await; }
+                else { std::future::pending::<()>().await; }
+            } => {}
+            _ = async {
+                if let Some(s) = sigterm.as_mut() { s.recv().await; }
+                else { std::future::pending::<()>().await; }
+            } => {}
+            _ = async {
+                if let Some(s) = sighup.as_mut() { s.recv().await; }
+                else { std::future::pending::<()>().await; }
+            } => {}
+        }
+    };
 
-    tokio::join!(to_daemon, from_daemon);
+    tokio::select! {
+        () = to_daemon => {}
+        () = from_daemon => {}
+        () = term_signal => {}
+    }
     Ok(())
 }

@@ -48,6 +48,7 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
     await app.type("id:host-label-input", "Mac Studio");
     await app.type("id:host-target-input", "alice@192.168.1.20");
     await app.press("id:host-icon-laptop");
+    await app.press("id:host-auto-connect");
     await app.press("id:host-advanced-toggle");
     await app.waitFor("id:host-advanced-fields");
     await app.type("id:host-port-input", "2222");
@@ -62,7 +63,16 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
       return Array.isArray(parsed.hosts)
         && parsed.hosts.length === 1
         && parsed.hosts[0].id === "mac-studio"
-        && parsed.hosts[0].icon === "laptop";
+        && parsed.hosts[0].icon === "laptop"
+        && parsed.hosts[0].autoConnect === false;
+    });
+    // Toggle auto-connect back on directly from the host row card.
+    await app.press("id:host-auto-connect-mac-studio");
+    await app.waitUntil(() => {
+      const raw = app.storage().settings;
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      return parsed.hosts?.[0]?.autoConnect === true;
     });
     await app.press("label:Close settings");
 

@@ -368,3 +368,108 @@ test("Startup preserves remote session IDs, auto-connects silently when possible
     }
   }
 });
+
+test("Per-host autoConnect controls startup silent connect independently of open workspace tabs", async () => {
+  const calls: string[] = [];
+  const connected = new Set<string>();
+  const makeStatus = (id: string, label: string, target: string) => ({
+    id,
+    label,
+    kind: "ssh",
+    target,
+    state: connected.has(id) ? "connected" : "disconnected",
+    daemonVersion: connected.has(id) ? "0.1.0" : null,
+    daemonPid: connected.has(id) ? 4242 : null,
+    sessionCount: 0,
+    capabilities: connected.has(id) ? ["sessions", "workspace"] : [],
+    error: null,
+  });
+
+  const app = await open("./fixtures/DaemonGroupsFixture.tsx", {
+    ...baseOptions,
+    storage: {
+      workspace: JSON.stringify({
+        version: 1,
+        groups: [
+          { id: "group-1", title: "Projects", cwd: "~/Projects", color: "orange", collapsed: false, hostId: "no-auto", remoteGroupId: "rg-projects" },
+        ],
+        tabs: [
+          { id: "no-auto::rs-1", title: "saved remote", cwd: "~/Projects", groupId: "group-1", pinned: false, customTitle: false },
+        ],
+        activeTabId: "no-auto::rs-1",
+        workspaceKey: "group-1",
+      }),
+      settings: JSON.stringify({
+        version: 1,
+        hosts: [
+          { id: "no-auto", label: "Manual Host", kind: "ssh", target: "alice@manual.lan", port: null, remoteBin: null, socket: null, autoConnect: false },
+          { id: "always-auto", label: "Auto Host", kind: "ssh", target: "alice@auto.lan", port: null, remoteBin: null, socket: null, autoConnect: true },
+        ],
+      }),
+    },
+    modules: {
+      "termlevel/native": {
+        "Runtime.previewMode": false,
+        "Hosts.list": () => [
+          { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 101, sessionCount: 0, capabilities: ["sessions"], error: null },
+          makeStatus("no-auto", "Manual Host", "alice@manual.lan"),
+          makeStatus("always-auto", "Auto Host", "alice@auto.lan"),
+        ],
+        "Hosts.status": (id: string) => id === "no-auto"
+          ? makeStatus("no-auto", "Manual Host", "alice@manual.lan")
+          : id === "always-auto"
+            ? makeStatus("always-auto", "Auto Host", "alice@auto.lan")
+            : { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 101, sessionCount: 0, capabilities: ["sessions"], error: null },
+        "Hosts.upsert": () => {},
+        "Hosts.remove": () => {},
+        "Hosts.connectSilent": async (id: string) => {
+          calls.push(`connectSilent:${id}`);
+          connected.add(id);
+          return id === "no-auto"
+            ? makeStatus("no-auto", "Manual Host", "alice@manual.lan")
+            : makeStatus("always-auto", "Auto Host", "alice@auto.lan");
+        },
+        "Hosts.connect": async (id: string) => {
+          calls.push(`connect:${id}`);
+          connected.add(id);
+          return id === "no-auto"
+            ? makeStatus("no-auto", "Manual Host", "alice@manual.lan")
+            : makeStatus("always-auto", "Auto Host", "alice@auto.lan");
+        },
+        "Sessions.list": [],
+        "Sessions.listGroups": [],
+        "Sessions.listHostWorkspace": async (hostId: string) => ({
+          hostId,
+          connected: hostId === "local" || connected.has(hostId),
+          groups: [],
+          sessions: [],
+        }),
+        "Sessions.open": () => {
+          calls.push("open");
+          return { id: "unexpected", cwd: "~", title: "zsh", state: "running", groupId: null };
+        },
+        "Sessions.close": () => {},
+        "Sessions.detach": () => {},
+        "Sessions.acknowledge": () => {},
+        "Sessions.setClipboardRead": () => {},
+        "Sessions.setScrollback": () => {},
+        "Sessions.shutdown": () => {},
+        "Sessions.settled": () => true,
+        "Sessions.upsertGroup": () => {},
+        "Sessions.removeGroup": () => {},
+        "Sessions.setGroup": () => {},
+      },
+    },
+  });
+
+  try {
+    await app.waitFor("id:tab-no-auto::rs-1");
+    await app.waitUntil(() => calls.includes("connectSilent:always-auto"));
+    // `always-auto` connected even with zero workspace tabs; `no-auto` stayed offline despite having an open tab.
+    expect(calls).toEqual(["connectSilent:always-auto"]);
+    await app.waitFor("text:Disconnected from Manual Host");
+    expect(app.shows("text:2/3")).toBe(true);
+  } finally {
+    app.dispose();
+  }
+});
