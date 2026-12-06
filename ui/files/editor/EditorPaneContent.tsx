@@ -8,7 +8,8 @@ import { FilePreview, previewKind } from "../FilePreview";
 import { isSearchablePreviewKind } from "../preview-find";
 import type { PendingAnchorTracker } from "../preview-link-nav";
 import type { MarkdownFileOpenRequest } from "../preview-links";
-import type { BufferStore } from "./buffer-store";
+import type { EditorGitLensPaneAdapter } from "../git-lens";
+import type { BufferEntry, BufferStore } from "./buffer-store";
 import { EditorConflictBanner } from "./EditorConflictBanner";
 import { EditorFindBar, type EditorFindState, type PreviewFindTarget } from "./EditorFindBar";
 import { LargeFileViewer } from "./LargeFileViewer";
@@ -23,6 +24,7 @@ export interface EditorPaneContentProps {
   testPrefix: "files" | "standalone";
   editorTestID: string;
   editorPrefs?: EditorDisplayPrefs;
+  gitLensFor?: (path: string, entry: BufferEntry) => EditorGitLensPaneAdapter | undefined;
   onGoToLine?: () => void;
   onSelectTab: (id: string) => void;
   onOpenTab?: (path: string) => void;
@@ -137,6 +139,7 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
         isActive={() => isVisible() && isActive()} find={props.find}
         prefs={props.editorPrefs}
+        gitLens={props.gitLensFor?.(id, entry()!)}
         onGoToLine={props.onGoToLine}
         getScroll={props.getEditorScroll ? () => props.getEditorScroll!(id) : undefined}
         onScrollChange={props.onEditorScrollChange ? (offset) => props.onEditorScrollChange!(id, offset) : undefined}

@@ -1,9 +1,10 @@
-import { cleanup, token, untracked, View } from "nsh";
-import { Editor, type EditorRef } from "nsh/base";
+import { cleanup, signal, token, untracked, View } from "nsh";
+import { Editor, type EditorHoverEvent, type EditorRef } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { splitHostKey } from "../../hosts";
 import { monoFont } from "../../shared/fonts";
 import type { EditorScrollOffset } from "../../state/session";
+import { BlameHoverOverlay, type BlameHoverState, type EditorGitLensPaneAdapter } from "../git-lens";
 import type { BufferEntry } from "./buffer-store";
 import type { EditorFindState } from "./EditorFindBar";
 
@@ -13,10 +14,14 @@ export interface EditorDisplayPrefs {
   showWhitespaces: () => boolean;
 }
 
+const HOVER_OPEN_DELAY_MS = 450;
+const HOVER_CLOSE_DELAY_MS = 180;
+
 /**
  * Wraps the native `Editor` so its `EditorRef` clears immediately on unmount,
  * its scroll offset is tracked via native `onScroll` and restored across
- * remounts, and its vertical scrollbar clears the floating Find bar when open.
+ * remounts, its vertical scrollbar clears the floating Find bar when open,
+ * and native GitLens decorations/blocks/hover/context-menu hooks stay bound.
  */
 export function MountedEditor(props: {
   id: string;
@@ -25,12 +30,14 @@ export function MountedEditor(props: {
   isActive: () => boolean;
   find: EditorFindState;
   prefs?: EditorDisplayPrefs;
+  gitLens?: EditorGitLensPaneAdapter;
   onGoToLine?: () => void;
   getScroll?: () => EditorScrollOffset | undefined;
   onScrollChange?: (offset: EditorScrollOffset) => void;
   onSelect: () => void;
 }) {
   const target = props.entry;
+  const lens = props.gitLens;
   let mounted: EditorRef | null = null;
   let alive = true;
   const initialScroll = untracked(() => props.getScroll?.());
@@ -41,6 +48,51 @@ export function MountedEditor(props: {
   let userInteracted = false;
   let lastSaved: EditorScrollOffset | null = pendingRestore ? { ...pendingRestore } : null;
 
+  const hoverState = signal<BlameHoverState | null>(null);
+  let hoverOpenTimer: ReturnType<typeof setTimeout> | null = null;
+  let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
+  let pointerInHoverCard = false;
+
+  const clearHoverTimers = () => {
+    if (hoverOpenTimer !== null) { clearTimeout(hoverOpenTimer); hoverOpenTimer = null; }
+    if (hoverCloseTimer !== null) { clearTimeout(hoverCloseTimer); hoverCloseTimer = null; }
+  };
+
+  const dismissHover = () => {
+    clearHoverTimers();
+    pointerInHoverCard = false;
+    if (untracked(hoverState) !== null) hoverState.set(null);
+  };
+
+  const handleHover = (event: EditorHoverEvent) => {
+    if (!lens || !lens.hoverEnabled()) return;
+    clearHoverTimers();
+    const line0 = event.position.line;
+    const commit = lens.commitAtLine(line0);
+    if (!commit) {
+      if (untracked(hoverState) !== null) hoverState.set(null);
+      return;
+    }
+    const pageBounds = event.pageBounds;
+    const delay = untracked(hoverState) !== null ? 80 : HOVER_OPEN_DELAY_MS;
+    hoverOpenTimer = setTimeout(() => {
+      hoverOpenTimer = null;
+      if (!alive || !lens.hoverEnabled()) return;
+      const latest = lens.commitAtLine(line0);
+      if (latest) hoverState.set({ line0, commit: latest, pageBounds });
+    }, delay);
+  };
+
+  const handleHoverEnd = () => {
+    if (hoverOpenTimer !== null) { clearTimeout(hoverOpenTimer); hoverOpenTimer = null; }
+    if (untracked(hoverState) === null) return;
+    if (hoverCloseTimer !== null) clearTimeout(hoverCloseTimer);
+    hoverCloseTimer = setTimeout(() => {
+      hoverCloseTimer = null;
+      if (alive && !pointerInHoverCard) hoverState.set(null);
+    }, HOVER_CLOSE_DELAY_MS);
+  };
+
   const findBarScrollbarInset = () => {
     if (!props.isActive() || !props.find.open()) return undefined;
     const base = token("gap-pane") + 42;
@@ -49,6 +101,7 @@ export function MountedEditor(props: {
 
   cleanup(() => {
     alive = false;
+    clearHoverTimers();
     if (mounted && untracked(target.editor) === mounted) {
       target.editor.set(null);
     }
@@ -60,6 +113,7 @@ export function MountedEditor(props: {
     onWheel={() => {
       userInteracted = true;
       pendingRestore = null;
+      dismissHover();
     }}>
     <Editor testID={props.testID}
       class="min-h-0 flex-1" defaultValue={initialText} language={splitHostKey(props.id).raw}
@@ -71,14 +125,27 @@ export function MountedEditor(props: {
         target.editor.set(ref);
       }}
       readOnly={false} autoFocus={false} fontFamily={monoFont()} fontSize={token("text-body")}
-      lineHeight={token("leading-body") + 4} decorations={target.lineMarks()} gutterDecorationsWidth={4}
+      lineHeight={token("leading-body") + 4}
+      decorations={lens ? lens.decorations() : target.lineMarks()}
+      blocks={lens ? lens.blocks() : undefined}
+      renderBlock={lens ? lens.renderBlock : undefined}
+      gutterDecorationsWidth={4}
       scrollbarInset={findBarScrollbarInset()}
       softWrap={props.prefs?.softWrap() ?? false}
       tabSize={props.prefs?.tabSize() ?? null}
       showWhitespaces={props.prefs?.showWhitespaces() ?? false}
       search={props.find.search()}
       onFocus={() => { if (!props.isActive()) props.onSelect(); }}
+      onBlur={dismissHover}
+      onLineNumberPress={lens ? ({ line }) => {
+        dismissHover();
+        if (!props.isActive()) props.onSelect();
+        lens.toggleInlineCommit(line);
+      } : undefined}
+      onHover={lens ? handleHover : undefined}
+      onHoverEnd={lens ? handleHoverEnd : undefined}
       onScroll={({ offset, contentSize, size }) => {
+        dismissHover();
         if (!alive || !props.onScrollChange) return;
         const x = Number.isFinite(offset.x) ? Math.max(0, offset.x) : 0;
         const y = Number.isFinite(offset.y) ? Math.max(0, offset.y) : 0;
@@ -105,10 +172,36 @@ export function MountedEditor(props: {
         lastSaved = { x, y };
         props.onScrollChange({ x, y });
       }}
-      onContextMenu={({ x, y }) => {
+      onContextMenu={({ position, x, y }) => {
+        dismissHover();
         if (!props.isActive()) props.onSelect();
         const ref = mounted;
         if (!ref) return;
+        const commit = lens?.commitAtLine(position.line) ?? null;
+        const gitItems = lens
+          ? [
+            { type: "separator" as const },
+            ...(commit
+              ? [
+                { label: "Inspect Line Commit", onSelect: () => lens.toggleInlineCommit(position.line) },
+                ...(!commit.uncommitted
+                  ? [
+                    { label: `Open Commit Diff (${commit.short})`, onSelect: () => lens.openCommitDiff(commit) },
+                    { label: "Copy Commit SHA", onSelect: () => lens.copyCommitSha(commit) },
+                  ]
+                  : []),
+              ]
+              : []),
+            {
+              label: lens.codeLensEnabled() ? "Hide Git CodeLens" : "Show Git CodeLens",
+              onSelect: () => lens.toggleCodeLens(),
+            },
+            {
+              label: lens.heatmapEnabled() ? "Hide Blame Heatmap" : "Show Blame Heatmap",
+              onSelect: () => lens.toggleHeatmap(),
+            },
+          ]
+          : [];
         void Menu.popup([
           { label: "Cut", shortcut: "mod+x", onSelect: () => ref.run("cut") },
           { label: "Copy", shortcut: "mod+c", onSelect: () => ref.run("copy") },
@@ -118,9 +211,13 @@ export function MountedEditor(props: {
           { label: "Toggle Comment", shortcut: "mod+/", onSelect: () => ref.run("toggleComment") },
           { label: "Find…", shortcut: "mod+f", onSelect: () => props.find.openWith() },
           ...(props.onGoToLine ? [{ label: "Go to Line…", onSelect: () => props.onGoToLine!() }] : []),
+          ...gitItems,
         ], { x, y });
       }}
-      onChange={({ value }) => target.syncFromEditor(value)}
+      onChange={({ value }) => {
+        dismissHover();
+        target.syncFromEditor(value);
+      }}
       onSelectionChange={({ selections }) => {
         const primary = selections[selections.length - 1];
         if (!primary) return;
@@ -136,5 +233,21 @@ export function MountedEditor(props: {
         props.onSelect();
         props.find.openWith(query);
       }} />
+    <If when={!!lens}>
+      <BlameHoverOverlay
+        hover={hoverState}
+        onCardEnter={() => {
+          pointerInHoverCard = true;
+          if (hoverCloseTimer !== null) { clearTimeout(hoverCloseTimer); hoverCloseTimer = null; }
+        }}
+        onCardLeave={() => {
+          pointerInHoverCard = false;
+          handleHoverEnd();
+        }}
+        onInspectInline={(line0) => lens?.toggleInlineCommit(line0)}
+        onOpenCommitDiff={(commit) => lens?.openCommitDiff(commit)}
+        onCopySha={(commit) => lens?.copyCommitSha(commit)}
+        onDismiss={dismissHover} />
+    </If>
   </View>;
 }

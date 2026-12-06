@@ -110,6 +110,8 @@ pub(crate) fn extract_file(lang: SupportedLanguage, source: &str) -> Vec<FileSym
         let rel_end = end_byte.saturating_sub(line_start_byte);
         let column = utf16_col(line_str, rel_start) + 1;
         let end_column = utf16_col(line_str, rel_end) + 1;
+        let def_start_line = (def_node.start_position().row as u32) + 1;
+        let def_end_line = ((def_node.end_position().row as u32) + 1).max(def_start_line);
         let container = resolve_container(compiled, def_node, bytes);
         items.push((
             start_byte,
@@ -117,6 +119,8 @@ pub(crate) fn extract_file(lang: SupportedLanguage, source: &str) -> Vec<FileSym
                 name: name.to_owned(),
                 kind,
                 line: (line_idx as u32) + 1,
+                def_start_line,
+                def_end_line,
                 column,
                 end_column,
                 container,

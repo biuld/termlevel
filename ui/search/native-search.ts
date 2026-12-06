@@ -99,6 +99,7 @@ export function createNativeSearch(hostId?: string | null): SearchTransport {
         },
       };
     },
+    fileSymbols: (root, path) => Search.fileSymbols(root, path, host),
   };
 }
 

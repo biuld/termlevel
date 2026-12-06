@@ -1,0 +1,249 @@
+import { signal } from "nsh";
+import { expect, test } from "nsh/test";
+import type { GitBlame, GitTransport } from "../../ui/git/git-types";
+import type { FileSymbolSpan } from "../../ui/search/types";
+import { createBufferStore } from "../../ui/files/editor/buffer-store";
+import { diffDecorations } from "../../ui/files/git-hunks";
+import {
+  buildBlameIndex,
+  CODE_LENS_BLOCK_HEIGHT,
+  computeBlameDecorations,
+  computeCodeLenses,
+  createEditorGitLens,
+  formatCodeLensText,
+  formatRelativeAge,
+  formatStatusBarBlame,
+  INLINE_COMMIT_SUMMARY_HEIGHT,
+} from "../../ui/files/git-lens";
+
+const sampleBlame: GitBlame = {
+  commits: [
+    {
+      oid: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      short: "aaaaaaa",
+      author: "Alice",
+      email: "alice@example.com",
+      authorTime: 1_700_000_000,
+      summary: "Initial implementation",
+      uncommitted: false,
+    },
+    {
+      oid: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      short: "bbbbbbb",
+      author: "Bob",
+      email: "bob@example.com",
+      authorTime: 1_700_200_000,
+      summary: "Handle edge case",
+      uncommitted: false,
+    },
+    {
+      oid: "0000000000000000000000000000000000000000",
+      short: "0000000",
+      author: "Not Committed Yet",
+      email: "",
+      authorTime: 0,
+      summary: "",
+      uncommitted: true,
+    },
+  ],
+  spans: [
+    { startLine: 1, lineCount: 3, commitIndex: 0, origLine: 1 },
+    { startLine: 4, lineCount: 2, commitIndex: 1, origLine: 4 },
+    { startLine: 6, lineCount: 1, commitIndex: 2, origLine: 6 },
+    { startLine: 7, lineCount: 2, commitIndex: 0, origLine: 7 },
+  ],
+  oldestTime: 1_700_000_000,
+  newestTime: 1_700_200_000,
+  truncated: false,
+  error: null,
+};
+
+test("buildBlameIndex looks up lines, ranges, commit spans, and heat buckets", () => {
+  const index = buildBlameIndex(sampleBlame);
+  expect(index).not.toBeNull();
+  expect(index!.totalLines).toBe(8);
+  expect(index!.commitAtLine(1)?.short).toBe("aaaaaaa");
+  expect(index!.commitAtLine(4)?.short).toBe("bbbbbbb");
+  expect(index!.commitAtLine(6)?.uncommitted).toBe(true);
+  expect(index!.commitAtLine(99)).toBeNull();
+
+  expect(index!.spansForCommit("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").length).toBe(2);
+  expect(index!.heatBucket(1_700_000_000)).toBe(1);
+  expect(index!.heatBucket(1_700_200_000)).toBe(5);
+
+  const range = index!.rangeSummary(1, 6)!;
+  expect(range.latest.short).toBe("bbbbbbb");
+  expect(range.authorCount).toBe(2);
+  expect(range.commitCount).toBe(2);
+  expect(range.uncommittedLines).toBe(1);
+
+  expect(formatRelativeAge(1_700_000_000, 1_700_000_180)).toBe("3m ago");
+  expect(formatStatusBarBlame(sampleBlame.commits[2]!)).toBe("Not committed yet");
+  expect(formatStatusBarBlame(sampleBlame.commits[0]!, 1_700_086_400)).toBe("Alice, 1d ago · aaaaaaa");
+  expect(formatCodeLensText(range, 1_700_286_400)).toBe("Bob, 1d ago · 2 authors · 2 commits");
+});
+
+test("computeCodeLenses builds file and structural symbol lenses without line collisions", () => {
+  const index = buildBlameIndex(sampleBlame)!;
+  const symbols: FileSymbolSpan[] = [
+    { name: "CONST_IGNORED", kind: "constant", line: 2, defStartLine: 2, defEndLine: 2, container: "" },
+    { name: "helper", kind: "function", line: 4, defStartLine: 4, defEndLine: 6, container: "" },
+    { name: "duplicateOnLine4", kind: "method", line: 4, defStartLine: 4, defEndLine: 5, container: "" },
+    { name: "tail", kind: "function", line: 7, defStartLine: 7, defEndLine: 8, container: "" },
+  ];
+  const lenses = computeCodeLenses(index, symbols);
+  expect(lenses.map((l) => [l.id, l.line])).toEqual([
+    ["gitlens:file", 0],
+    ["gitlens:sym:3:helper", 3],
+    ["gitlens:sym:6:tail", 6],
+  ]);
+  expect(lenses[1]!.summary.latest.author).toBe("Bob");
+  expect(lenses[2]!.summary.latest.author).toBe("Alice");
+});
+
+test("computeBlameDecorations preserves working-tree diff marks over heatmap and highlights same commit", () => {
+  const index = buildBlameIndex(sampleBlame)!;
+  const diffMarks = diffDecorations("@@ -1,4 +1,4 @@\n line1\n-old2\n+new2\n line3\n line4\n");
+  const merged = computeBlameDecorations({
+    diffMarks,
+    blameIndex: index,
+    highlightOid: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    heatmapEnabled: true,
+    heatmapColors: ["#111", "#222", "#333", "#444", "#555"],
+    sameCommitBg: "#0000ff11",
+    sameCommitRulerColor: "#0000ff",
+  });
+
+  // Diff mark covers 0-based line 1, so heatmap for lines 0..3 splits into [0..1) and [2..3).
+  const heatmapMarks = merged.filter((m) => m.gutter && m.gutter.style && (m.gutter.style as { backgroundColor?: string }).backgroundColor === "#111");
+  expect(heatmapMarks.map((m) => [m.range.start.line, m.range.end.line])).toEqual([
+    [0, 1],
+    [2, 3],
+    [6, 8],
+  ]);
+
+  const sameCommitMarks = merged.filter((m) => !!m.lineStyle);
+  expect(sameCommitMarks.map((m) => [m.range.start.line, m.range.end.line])).toEqual([
+    [0, 3],
+    [6, 8],
+  ]);
+
+  // Working-tree diff marks stay appended at the end.
+  expect(merged.slice(-diffMarks.length)).toEqual(diffMarks);
+});
+
+test("createEditorGitLens caches blame and symbols, tracks cursor status, and toggles inline commit block", async () => {
+  const blameCalls: string[] = [];
+  const symbolCalls: string[] = [];
+  const openedCommits: Array<{ root: string; oid: string; path: string }> = [];
+
+  const active = signal<string | null>("src/main.rs");
+  const openTabs = signal(["src/main.rs"]);
+  const heatmap = signal(false);
+  const codeLens = signal(true);
+
+  const buffers = createBufferStore({
+    scopeKey: () => "g",
+    openTabs,
+    activePath: active,
+    reveal: () => null,
+    notify: () => {},
+    io: () => ({
+      read: async () => ({
+        text: "l1\nl2\nl3\nfn helper() {\n  1\n}\nfn tail() {\n}\n",
+        binary: false,
+        truncated: false,
+        lossy: false,
+        bytes: 40,
+        modifiedMs: 100,
+      }),
+      save: async (_path, value) => ({
+        text: value,
+        binary: false,
+        truncated: false,
+        lossy: false,
+        bytes: value.length,
+        modifiedMs: 200,
+      }),
+    }),
+  });
+
+  const git = {
+    blame: async (_root: string, path: string) => {
+      blameCalls.push(path);
+      return sampleBlame;
+    },
+    commit: async (_root: string, oid: string) => ({
+      commit: { oid, short: oid.slice(0, 7), parents: [], author: "Bob", email: "bob@example.com", timestamp: 1_700_200_000, refs: [], subject: "Handle edge case" },
+      body: "Detailed body",
+      files: [],
+      additions: 2,
+      deletions: 0,
+      patch: "@@ -1,1 +1,2 @@\n a\n+b\n",
+      truncated: false,
+      error: null,
+    }),
+  } as unknown as GitTransport;
+
+  const lens = createEditorGitLens({
+    git: () => git,
+    fileSymbols: () => async (_root, path) => {
+      symbolCalls.push(path);
+      return [{ name: "helper", kind: "function", line: 4, defStartLine: 4, defEndLine: 6, container: "" }];
+    },
+    root: () => "/repo",
+    repoRoot: () => "/repo",
+    repoPrefix: () => "",
+    activeEntry: () => buffers.entry(active()),
+    gitMarkFor: () => undefined,
+    prefs: {
+      statusBar: () => true,
+      hover: () => true,
+      heatmap,
+      codeLens,
+      ignoreWhitespace: () => false,
+      diffLayout: () => "unified",
+      toggleHeatmap: () => heatmap.update((v) => !v),
+      toggleCodeLens: () => codeLens.update((v) => !v),
+    },
+    onOpenCommitTab: (root, oid, path) => openedCommits.push({ root, oid, path }),
+    notify: () => {},
+  });
+
+  await new Promise((r) => setTimeout(r, 25));
+  const entry = buffers.entry("src/main.rs")!;
+  const adapter = lens.paneAdapter("src/main.rs", entry);
+
+  expect(blameCalls).toEqual(["src/main.rs"]);
+  expect(symbolCalls).toEqual(["src/main.rs"]);
+
+  // Status bar reflects cursor line 1 (Alice), then updates to line 4 (Bob).
+  expect(lens.statusBlame()?.commit.author).toBe("Alice");
+  entry.cursor.set({ line: 4, column: 1 });
+  expect(lens.statusBlame()?.commit.author).toBe("Bob");
+
+  // CodeLens blocks exist for file header (line 0) and helper (line 3).
+  expect(adapter.blocks()).toEqual([
+    { id: "gitlens:file", line: 0, placement: "above", height: CODE_LENS_BLOCK_HEIGHT },
+    { id: "gitlens:sym:3:helper", line: 3, placement: "above", height: CODE_LENS_BLOCK_HEIGHT },
+  ]);
+
+  // Clicking line number 3 toggles the inline commit block below line 3 and highlights Bob's span.
+  adapter.toggleInlineCommit(3);
+  expect(adapter.blocks().some((b) => b.placement === "below" && b.line === 3 && b.height === INLINE_COMMIT_SUMMARY_HEIGHT)).toBe(true);
+  expect(adapter.decorations().some((d) => !!d.lineStyle)).toBe(true);
+
+  // Opening commit diff delegates cleanly with repoRoot, oid, and gitPath.
+  adapter.openCommitDiff(sampleBlame.commits[1]!);
+  expect(openedCommits).toEqual([{
+    root: "/repo",
+    oid: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    path: "src/main.rs",
+  }]);
+
+  // Editing the buffer hides stale blocks/status blame cleanly.
+  entry.text.set("modified unsaved");
+  await new Promise((r) => setTimeout(r, 15));
+  expect(adapter.blocks()).toEqual([]);
+  expect(lens.statusBlame()).toBeNull();
+});

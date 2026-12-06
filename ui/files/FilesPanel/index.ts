@@ -1,6 +1,7 @@
 import type { Signal } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
 import type { GitTransport } from "../../git/git-types";
+import type { FileSymbolSpan } from "../../search/types";
 import type { NotifyFn } from "../../shared/notify";
 import type { SessionStore } from "../../state/session";
 import type { EditorCommandTarget, Workspace } from "../../workspace/state";
@@ -30,6 +31,7 @@ export interface FilesPanelProps {
   onRevealed?: () => void;
   transport?: FilesTransport;
   git?: GitTransport;
+  fileSymbols?: (root: string, path: string) => Promise<FileSymbolSpan[]>;
   notify: NotifyFn;
   onShowHidden: (value: boolean) => void;
   onTreeOpen: (value: boolean) => void;

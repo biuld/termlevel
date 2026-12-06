@@ -5,12 +5,13 @@ use super::WorkspaceHost;
 use crate::git::{self, Git, requests::GitQueries};
 use std::sync::Arc;
 use termlevel_protocol::pb::{
-    BoolValue, Empty, GitBranchPageRequest, GitBranchesRequest, GitCancelReadRequest,
-    GitCommitFileDiffRequest, GitCommitRequest, GitDiffRequest, GitFormatPatchRequest,
-    GitIgnoredRequest, GitLogRequest, GitMatchRefsRequest, GitOpenLeaseRequest,
-    GitResumeHistoryRequest, GitRootOwnerRequest, GraphEdge, GraphRow, RepoBranch, RepoBranches,
-    RepoCommit, RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog, RepoStatus, RepoWorktree,
-    RepoWorktrees, StringList, StringValue, U32Value, git_service_server::GitService,
+    BlameCommit, BlameSpan, BoolValue, Empty, GitBlameRequest, GitBranchPageRequest,
+    GitBranchesRequest, GitCancelReadRequest, GitCommitFileDiffRequest, GitCommitRequest,
+    GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest, GitMatchRefsRequest,
+    GitOpenLeaseRequest, GitResumeHistoryRequest, GitRootOwnerRequest, GraphEdge, GraphRow,
+    RepoBlame, RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail, RepoCommitFile, RepoEntry,
+    RepoLog, RepoStatus, RepoWorktree, RepoWorktrees, StringList, StringValue, U32Value,
+    git_service_server::GitService,
 };
 use tonic::{Request, Response, Status};
 
@@ -155,6 +156,40 @@ fn to_pb_commit_detail(detail: git::RepoCommitDetail) -> RepoCommitDetail {
         patch: detail.patch,
         truncated: detail.truncated,
         error: detail.error,
+    }
+}
+
+fn to_pb_blame(blame: git::RepoBlame) -> RepoBlame {
+    RepoBlame {
+        commits: blame
+            .commits
+            .into_iter()
+            .map(|c| BlameCommit {
+                oid: c.oid,
+                short: c.short,
+                author: c.author,
+                email: c.email,
+                author_time: c.author_time,
+                summary: c.summary,
+                uncommitted: c.uncommitted,
+                previous_oid: c.previous_oid,
+                previous_path: c.previous_path,
+            })
+            .collect(),
+        spans: blame
+            .spans
+            .into_iter()
+            .map(|s| BlameSpan {
+                start_line: s.start_line,
+                line_count: s.line_count,
+                commit_index: s.commit_index,
+                orig_line: s.orig_line,
+            })
+            .collect(),
+        oldest_time: blame.oldest_time,
+        newest_time: blame.newest_time,
+        truncated: blame.truncated,
+        error: blame.error,
     }
 }
 
@@ -307,5 +342,12 @@ impl GitService for GitSvc {
             .await
             .map_err(to_status)?;
         Ok(Response::new(StringValue { value }))
+    }
+
+    async fn blame(&self, req: Request<GitBlameRequest>) -> Result<Response<RepoBlame>, Status> {
+        let req = req.into_inner();
+        Ok(Response::new(to_pb_blame(
+            Git::blame(req.root, req.path, req.ignore_whitespace, req.owner).await,
+        )))
     }
 }

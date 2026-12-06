@@ -11,13 +11,18 @@ pub mod types;
 mod tests;
 
 use std::{
-    path::Path,
+    fs::File,
+    io::Read,
+    path::{Component, Path},
     time::{Duration, Instant},
 };
 
 use tokio::sync::mpsc;
 
-use crate::{admission::Pool, paths::canonical_dir};
+use crate::{
+    admission::Pool,
+    paths::{canonical_dir, within},
+};
 
 pub use types::{
     FileSymbol, SymbolKind, SymbolMatch, SymbolSearchOptions, SymbolSearchStreamChunk,
@@ -27,6 +32,7 @@ const SLOTS: usize = 2;
 const DEFAULT_LIMIT: usize = 50;
 const MAX_LIMIT: usize = 200;
 const MAX_QUERY_CHARS: usize = 256;
+const MAX_SINGLE_FILE_BYTES: u64 = 512 * 1024;
 const STREAM_EMIT_INTERVAL: Duration = Duration::from_millis(50);
 
 static SYMBOL_POOL: Pool = Pool::new(SLOTS);
@@ -64,10 +70,63 @@ fn sort_symbol_matches(hits: &mut [SymbolMatch]) {
     });
 }
 
+fn extract_single_file(root: &str, relative: &str) -> Result<Vec<FileSymbol>, String> {
+    if relative.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rel_path = Path::new(relative);
+    if rel_path.is_absolute()
+        || rel_path
+            .components()
+            .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return Err("Path must stay inside the root folder.".to_owned());
+    }
+    let Some(lang) = languages::SupportedLanguage::from_path(rel_path) else {
+        return Ok(Vec::new());
+    };
+    let root_path = canonical_dir(
+        root,
+        |_, _| "The root folder is unavailable.".to_owned(),
+        |_| "The root folder is not a directory.".to_owned(),
+    )?;
+    let full = root_path.join(rel_path);
+    let canonical = full
+        .canonicalize()
+        .map_err(|_| "The file is unavailable.".to_owned())?;
+    if !within(&root_path, &canonical) {
+        return Err("Path must stay inside the root folder.".to_owned());
+    }
+    let meta = std::fs::metadata(&canonical).map_err(|_| "The file is unavailable.".to_owned())?;
+    if !meta.is_file() || meta.len() > MAX_SINGLE_FILE_BYTES {
+        return Ok(Vec::new());
+    }
+    let mut file = File::open(&canonical).map_err(|_| "The file is unavailable.".to_owned())?;
+    let mut buf = Vec::with_capacity(meta.len() as usize);
+    file.by_ref()
+        .take(MAX_SINGLE_FILE_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|_| "Could not read file.".to_owned())?;
+    if buf.len() as u64 > MAX_SINGLE_FILE_BYTES || buf.iter().take(4096).any(|b| *b == 0) {
+        return Ok(Vec::new());
+    }
+    let Ok(source) = String::from_utf8(buf) else {
+        return Ok(Vec::new());
+    };
+    Ok(extract::extract_file(lang, &source))
+}
+
 /// Workspace symbol search entry point.
 pub struct Symbols;
 
 impl Symbols {
+    /// Extract tree-sitter symbol definitions and line ranges for a single file under `root`.
+    pub async fn file_symbols(root: String, path: String) -> Result<Vec<FileSymbol>, String> {
+        crate::runtime::spawn_blocking(move || extract_single_file(&root, &path))
+            .await
+            .map_err(|_| "Symbol extraction task failed.".to_owned())?
+    }
+
     /// Streams incremental ranked Top-K symbol matches under `root`.
     /// Dropping the returned receiver cancels the subscription promptly.
     pub fn query_symbols_stream(

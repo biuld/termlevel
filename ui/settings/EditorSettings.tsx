@@ -100,6 +100,30 @@ export function EditorSettings(props: { settings: SettingsStore }) {
         <SegmentedControl options={changedFilesViewOptions} value={s.changedFilesView()}
           onChange={(view) => s.changedFilesView.set(view)} />
       </View>
+      <SwitchRow
+        label="Git CodeLens"
+        detail="Show recent author and commit counts above files and symbol declarations."
+        testID="setting-editor-git-codelens"
+        checked={s.editorGitCodeLens()}
+        onChange={(checked) => s.editorGitCodeLens.set(checked)} />
+      <SwitchRow
+        label="Blame in status bar"
+        detail="Display the active line's commit author and age in the editor status bar."
+        testID="setting-editor-git-blame-statusbar"
+        checked={s.editorGitBlameStatusBar()}
+        onChange={(checked) => s.editorGitBlameStatusBar.set(checked)} />
+      <SwitchRow
+        label="Blame hover card"
+        detail="Show commit details when resting the pointer over a tracked source line."
+        testID="setting-editor-git-blame-hover"
+        checked={s.editorGitBlameHover()}
+        onChange={(checked) => s.editorGitBlameHover.set(checked)} />
+      <SwitchRow
+        label="Blame heatmap"
+        detail="Color gutter lines by commit age and tint lines sharing the active line's commit."
+        testID="setting-editor-git-heatmap"
+        checked={s.editorGitHeatmap()}
+        onChange={(checked) => s.editorGitHeatmap.set(checked)} />
     </View>
   </View>;
 }

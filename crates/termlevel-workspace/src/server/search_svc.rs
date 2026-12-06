@@ -5,8 +5,8 @@ use std::pin::Pin;
 use termlevel_protocol::pb::{
     FilePathMatch, FilePathSearchChunk, FilePathSearchRequest, FilePathSearchResults,
     FileSearchChunk, FileSearchMatch, FileSearchRange, FileSearchRequest, FileSearchResults,
-    SymbolMatch, SymbolSearchChunk, SymbolSearchRequest,
-    file_search_service_server::FileSearchService,
+    FileSymbolSpan, FileSymbolsReply, FileSymbolsRequest, SymbolMatch, SymbolSearchChunk,
+    SymbolSearchRequest, file_search_service_server::FileSearchService,
 };
 use tokio::sync::mpsc;
 use tokio_stream::{Stream, wrappers::UnboundedReceiverStream};
@@ -275,5 +275,28 @@ impl FileSearchService for FileSearchSvc {
         Ok(Response::new(Box::pin(UnboundedReceiverStream::new(
             out_rx,
         ))))
+    }
+
+    async fn file_symbols(
+        &self,
+        req: Request<FileSymbolsRequest>,
+    ) -> Result<Response<FileSymbolsReply>, Status> {
+        let req = req.into_inner();
+        let items = Symbols::file_symbols(req.root, req.path)
+            .await
+            .map_err(Status::failed_precondition)?;
+        Ok(Response::new(FileSymbolsReply {
+            symbols: items
+                .into_iter()
+                .map(|sym| FileSymbolSpan {
+                    name: sym.name,
+                    kind: sym.kind.as_str().to_owned(),
+                    line: sym.line,
+                    def_start_line: sym.def_start_line,
+                    def_end_line: sym.def_end_line,
+                    container: sym.container.unwrap_or_default(),
+                })
+                .collect(),
+        }))
     }
 }

@@ -30,6 +30,7 @@ const MAX_UNTRACKED_BYTES: u64 = 512 * 1024;
 const MAX_UNTRACKED_LINES: usize = 5000;
 const MAX_ENTRIES: usize = 5000;
 
+mod blame;
 mod cli;
 mod decorations;
 mod diff;
@@ -199,5 +200,19 @@ impl Git {
             patch::format_patch_sync(&root, &oids)
         })
         .await?
+    }
+
+    /// Per-line blame for one tracked file.
+    pub async fn blame(
+        root: String,
+        path: String,
+        ignore_whitespace: bool,
+        owner: u32,
+    ) -> RepoBlame {
+        requests::run(owner, "blame", move |_| {
+            blame::blame_sync(&root, &path, ignore_whitespace)
+        })
+        .await
+        .unwrap_or_else(RepoBlame::failed)
     }
 }

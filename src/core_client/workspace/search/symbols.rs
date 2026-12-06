@@ -2,16 +2,20 @@
 
 use super::next_handle_id;
 use crate::{
-    core_client::{host_client, shared_runtime, transport::file_search_client},
-    search::types::{SearchRange, SymbolMatch, SymbolSearchOptions, SymbolSearchStreamChunk},
+    core_client::{
+        host_client, shared_runtime, transport::file_search_client, workspace::run_async_on,
+    },
+    search::types::{
+        FileSymbolSpan, SearchRange, SymbolMatch, SymbolSearchOptions, SymbolSearchStreamChunk,
+    },
 };
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, OnceLock},
 };
 use termlevel_protocol::pb::{
-    SymbolMatch as PbSymbolMatch, SymbolSearchOptions as PbSymbolSearchOptions,
-    SymbolSearchRequest as PbSymbolSearchRequest,
+    FileSymbolsRequest as PbFileSymbolsRequest, SymbolMatch as PbSymbolMatch,
+    SymbolSearchOptions as PbSymbolSearchOptions, SymbolSearchRequest as PbSymbolSearchRequest,
 };
 use tokio::{
     sync::{Mutex as AsyncMutex, mpsc},
@@ -206,4 +210,34 @@ fn done_symbol_chunk() -> SymbolSearchStreamChunk {
         truncated: false,
         timed_out: false,
     }
+}
+
+pub(crate) async fn file_symbols(
+    root: String,
+    path: String,
+    host_id: Option<String>,
+) -> Result<Vec<FileSymbolSpan>, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        match file_search_client(ch)
+            .file_symbols(PbFileSymbolsRequest { root, path })
+            .await
+        {
+            Ok(resp) => Ok(resp
+                .into_inner()
+                .symbols
+                .into_iter()
+                .map(|s| FileSymbolSpan {
+                    name: s.name,
+                    kind: s.kind,
+                    line: s.line,
+                    def_start_line: s.def_start_line,
+                    def_end_line: s.def_end_line,
+                    container: s.container,
+                })
+                .collect()),
+            Err(err) if err.code() == tonic::Code::Unimplemented => Ok(Vec::new()),
+            Err(err) => Err(err.message().to_owned()),
+        }
+    })
+    .await
 }

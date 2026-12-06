@@ -143,3 +143,14 @@ pub struct SymbolSearchStreamChunk {
     pub truncated: bool,
     pub timed_out: bool,
 }
+
+/// One tree-sitter symbol definition and its enclosing line range inside a file.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct FileSymbolSpan {
+    pub name: String,
+    pub kind: String,
+    pub line: u32,
+    pub def_start_line: u32,
+    pub def_end_line: u32,
+    pub container: String,
+}

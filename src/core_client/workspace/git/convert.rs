@@ -1,8 +1,8 @@
 //! Protobuf-to-domain conversions for `GitService` responses.
 
 use crate::git::{
-    GraphEdge, GraphRow, RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail, RepoCommitFile,
-    RepoEntry, RepoLog, RepoStatus, RepoWorktree, RepoWorktrees,
+    BlameCommit, BlameSpan, GraphEdge, GraphRow, RepoBlame, RepoBranch, RepoBranches, RepoCommit,
+    RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog, RepoStatus, RepoWorktree, RepoWorktrees,
 };
 use termlevel_protocol::pb;
 
@@ -145,6 +145,40 @@ pub(super) fn from_pb_commit_detail(
         additions: pb.additions,
         deletions: pb.deletions,
         patch: pb.patch,
+        truncated: pb.truncated,
+        error: pb.error,
+    }
+}
+
+pub(super) fn from_pb_blame(pb: pb::RepoBlame) -> RepoBlame {
+    RepoBlame {
+        commits: pb
+            .commits
+            .into_iter()
+            .map(|c| BlameCommit {
+                oid: c.oid,
+                short: c.short,
+                author: c.author,
+                email: c.email,
+                author_time: c.author_time,
+                summary: c.summary,
+                uncommitted: c.uncommitted,
+                previous_oid: c.previous_oid,
+                previous_path: c.previous_path,
+            })
+            .collect(),
+        spans: pb
+            .spans
+            .into_iter()
+            .map(|s| BlameSpan {
+                start_line: s.start_line,
+                line_count: s.line_count,
+                commit_index: s.commit_index,
+                orig_line: s.orig_line,
+            })
+            .collect(),
+        oldest_time: pb.oldest_time,
+        newest_time: pb.newest_time,
         truncated: pb.truncated,
         error: pb.error,
     }

@@ -3,7 +3,9 @@ import { isRemoteHost, splitHostKey } from "../../hosts";
 import { Hint } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { gitScopeLabel, gitStatusColor } from "../../shared/format";
+import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
+import type { StatusBarBlameInfo } from "../git-lens";
 import type { PathGit } from "../git-status";
 import type { BufferEntry } from "./buffer-store";
 import { languageLabel } from "./dock-layout";
@@ -20,6 +22,8 @@ export function EditorStatusBar(props: {
   path: () => string | null;
   entry: () => BufferEntry | undefined;
   git?: () => PathGit | undefined;
+  blame?: () => StatusBarBlameInfo | null;
+  onBlamePress?: () => void;
   custom?: () => CustomStatusInfo | null;
   hostLabel?: (hostId: string) => string | undefined;
   onGoToLine?: () => void;
@@ -36,6 +40,7 @@ export function EditorStatusBar(props: {
   });
   const entry = () => props.entry();
   const git = () => props.git?.();
+  const blame = () => props.blame?.() ?? null;
   const language = computed(() => languageLabel(path()));
   const modeLabel = computed(() => {
     const current = entry();
@@ -85,6 +90,20 @@ export function EditorStatusBar(props: {
       </View>
       <If when={!!path()}>
         <View class="shrink-0 flex-row items-center gap-3">
+          <If when={!!blame()}>
+            <View testID="editor-status-blame"
+              role={props.onBlamePress ? "button" : undefined}
+              accessibilityLabel={blame()!.text}
+              tooltip={<Hint>{blame()!.tooltip}</Hint>}
+              class="max-w-[260px] flex-row items-center gap-1 rounded-(--radius-control) px-1.5 py-0.5 hover:bg-control-hover"
+              style={props.onBlamePress ? { cursor: "pointer" } : undefined}
+              onPress={props.onBlamePress}>
+              <Icon name="gitCommit" size={11} color={token("muted-foreground")} />
+              <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 shrink" lines={1}>
+                {blame()!.text}
+              </Type>
+            </View>
+          </If>
           <If when={!!entry()?.dirty()}>
             <View class="flex-row items-center gap-1">
               <View class="h-1.5 w-1.5 rounded-full bg-notification-warning" />

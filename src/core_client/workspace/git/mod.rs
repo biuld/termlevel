@@ -8,16 +8,17 @@ pub(crate) use lease::{cancel_lease, cancel_read, close_lease, open_lease};
 use super::run_async_on;
 use crate::{
     core_client::transport::git_client,
-    git::{RepoBranches, RepoCommitDetail, RepoLog, RepoStatus, RepoWorktrees},
+    git::{RepoBlame, RepoBranches, RepoCommitDetail, RepoLog, RepoStatus, RepoWorktrees},
 };
 use convert::{
-    from_pb_branches, from_pb_commit_detail, from_pb_log, from_pb_status, from_pb_worktrees,
+    from_pb_blame, from_pb_branches, from_pb_commit_detail, from_pb_log, from_pb_status,
+    from_pb_worktrees,
 };
 use lease::{await_barriers, resolve_read};
 use termlevel_protocol::pb::{
-    GitBranchPageRequest, GitBranchesRequest, GitCommitFileDiffRequest, GitCommitRequest,
-    GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest, GitMatchRefsRequest,
-    GitResumeHistoryRequest, GitRootOwnerRequest,
+    GitBlameRequest, GitBranchPageRequest, GitBranchesRequest, GitCommitFileDiffRequest,
+    GitCommitRequest, GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest,
+    GitMatchRefsRequest, GitResumeHistoryRequest, GitRootOwnerRequest,
 };
 
 pub(crate) async fn status(root: String, owner: u32) -> RepoStatus {
@@ -251,4 +252,31 @@ pub(crate) async fn format_patch(
             .map_err(|e| e.message().to_owned())
     })
     .await
+}
+
+pub(crate) async fn blame(
+    root: String,
+    path: String,
+    ignore_whitespace: bool,
+    owner: u32,
+) -> RepoBlame {
+    let (host_id, remote_owner, barriers) = resolve_read(owner, "blame");
+    run_async_on(host_id, move |ch, _| async move {
+        await_barriers(barriers).await;
+        match git_client(ch)
+            .blame(GitBlameRequest {
+                root,
+                path,
+                owner: remote_owner,
+                ignore_whitespace,
+            })
+            .await
+        {
+            Ok(resp) => Ok(from_pb_blame(resp.into_inner())),
+            Err(e) if e.code() == tonic::Code::Unimplemented => Ok(RepoBlame::default()),
+            Err(e) => Err(e.message().to_owned()),
+        }
+    })
+    .await
+    .unwrap_or_else(RepoBlame::failed)
 }

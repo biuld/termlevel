@@ -260,3 +260,48 @@ fn stream_symbols_and_invalidate_file_refresh_warm_cache() {
     super::invalidate_cache(Some(&dir));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn file_symbols_returns_enclosing_line_ranges() {
+    let dir = std::env::temp_dir().join(format!(
+        "termlevel-file-symbols-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    let file_path = dir.join("sample.rs");
+    fs::write(
+        &file_path,
+        "pub struct Widget {\n    id: u32,\n}\n\npub fn build_widget() -> Widget {\n    Widget { id: 1 }\n}\n",
+    )
+    .unwrap();
+
+    let root = dir.to_string_lossy().into_owned();
+    let rt = crate::runtime::runtime();
+    let symbols = rt
+        .block_on(Symbols::file_symbols(root.clone(), "sample.rs".to_owned()))
+        .unwrap();
+
+    let widget = symbols
+        .iter()
+        .find(|s| s.name == "Widget")
+        .expect("Widget symbol");
+    assert_eq!(widget.def_start_line, 1);
+    assert_eq!(widget.def_end_line, 3);
+
+    let builder = symbols
+        .iter()
+        .find(|s| s.name == "build_widget")
+        .expect("build_widget symbol");
+    assert_eq!(builder.def_start_line, 5);
+    assert_eq!(builder.def_end_line, 7);
+
+    // Traversal outside root must be rejected.
+    assert!(
+        rt.block_on(Symbols::file_symbols(root, "../outside.rs".to_owned()))
+            .is_err()
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

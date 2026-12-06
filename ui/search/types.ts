@@ -1,5 +1,5 @@
 import type {
-  PathMatch, PathSearchOptions, PathSearchResults, PathSearchStreamChunk,
+  FileSymbolSpan, PathMatch, PathSearchOptions, PathSearchResults, PathSearchStreamChunk,
   SearchMatch, SearchOptions, SearchResults, SearchStreamChunk,
   SymbolMatch, SymbolSearchOptions, SymbolSearchStreamChunk, TerminalStatusInfo,
 } from "termlevel/native";
@@ -7,7 +7,7 @@ import type { IconName } from "../shared/icons";
 import type { GroupColor } from "../shared/theme";
 
 export type {
-  PathMatch, PathSearchOptions, PathSearchResults, PathSearchStreamChunk,
+  FileSymbolSpan, PathMatch, PathSearchOptions, PathSearchResults, PathSearchStreamChunk,
   SearchMatch, SearchOptions, SearchRange, SearchResults, SearchStreamChunk,
   SymbolMatch, SymbolSearchOptions, SymbolSearchStreamChunk, TerminalStatusInfo,
 } from "termlevel/native";
@@ -91,6 +91,7 @@ export interface SearchTransport {
       onError: (error: string) => void;
     },
   ): CancelableHandle;
+  fileSymbols?(root: string, path: string): Promise<FileSymbolSpan[]>;
 }
 
 /** Preview data loader used when the search view widens past the dual-pane threshold. */

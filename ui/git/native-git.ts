@@ -64,6 +64,7 @@ export function createNativeGit(hostId?: string | null): GitTransport {
     matchRefs: (query) => Git.matchRefs(query, lease()),
     commit: (root, oid) => Git.commit(root, oid, lease()),
     commitFileDiff: (root, oid, path) => Git.commitFileDiff(root, oid, path, lease()),
+    blame: (root, path, ignoreWhitespace = false) => Git.blame(root, path, ignoreWhitespace, lease()),
     formatPatch: (root, oids) => Git.formatPatch(root, oids, lease()),
     exportPatch: (root, oids, suggestedName) => Git.exportPatch(root, oids, suggestedName, lease()),
     fetch: (root) => GitOps.fetch(root, host),

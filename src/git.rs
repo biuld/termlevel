@@ -191,6 +191,46 @@ pub struct RepoCommitDetail {
     pub error: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct BlameCommit {
+    pub oid: String,
+    pub short: String,
+    pub author: String,
+    pub email: String,
+    pub author_time: i64,
+    pub summary: String,
+    pub uncommitted: bool,
+    pub previous_oid: Option<String>,
+    pub previous_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct BlameSpan {
+    pub start_line: u32,
+    pub line_count: u32,
+    pub commit_index: u32,
+    pub orig_line: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub struct RepoBlame {
+    pub commits: Vec<BlameCommit>,
+    pub spans: Vec<BlameSpan>,
+    pub oldest_time: i64,
+    pub newest_time: i64,
+    pub truncated: bool,
+    pub error: Option<String>,
+}
+
+impl RepoBlame {
+    pub(crate) fn failed(error: String) -> Self {
+        Self {
+            error: Some(error),
+            ..Default::default()
+        }
+    }
+}
+
 impl RepoCommitDetail {
     pub(crate) fn failed(oid: String, error: String) -> Self {
         Self {
@@ -315,6 +355,16 @@ impl Git {
         owner: u32,
     ) -> Result<String, String> {
         rpc::format_patch(root, oids, owner).await
+    }
+
+    /// Per-line blame for one tracked file.
+    pub async fn blame(
+        root: String,
+        path: String,
+        ignore_whitespace: bool,
+        owner: u32,
+    ) -> RepoBlame {
+        rpc::blame(root, path, ignore_whitespace, owner).await
     }
 
     /// Prompt locally for a destination path, fetch the formatted patch from

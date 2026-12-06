@@ -115,6 +115,37 @@ export interface GitCommitDetail {
   error?: string | null;
 }
 
+export interface GitBlameCommit {
+  oid: string;
+  short: string;
+  author: string;
+  email: string;
+  /** Author time, seconds since the Unix epoch. */
+  authorTime: number;
+  summary: string;
+  uncommitted: boolean;
+  previousOid?: string | null;
+  previousPath?: string | null;
+}
+
+export interface GitBlameSpan {
+  /** 1-based inclusive starting line in the current file. */
+  startLine: number;
+  lineCount: number;
+  /** Index into `GitBlame.commits`. */
+  commitIndex: number;
+  origLine: number;
+}
+
+export interface GitBlame {
+  commits: GitBlameCommit[];
+  spans: GitBlameSpan[];
+  oldestTime: number;
+  newestTime: number;
+  truncated: boolean;
+  error?: string | null;
+}
+
 export interface GitRepository {
   id: number; root: string; gitDir: string; commonDir: string; label: string;
   kind: string;
@@ -151,6 +182,7 @@ export interface GitTransport {
   matchRefs?(query: string): Promise<string[]>;
   commit(root: string, oid: string): Promise<GitCommitDetail>;
   commitFileDiff?(root: string, oid: string, path: string): Promise<string>;
+  blame?(root: string, path: string, ignoreWhitespace?: boolean): Promise<GitBlame>;
   formatPatch?(root: string, oids: string[]): Promise<string>;
   exportPatch?(root: string, oids: string[], suggestedName: string): Promise<string | null>;
   fetch(root: string): Promise<string>;

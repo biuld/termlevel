@@ -339,6 +339,41 @@ message GitFormatPatchRequest {
   uint32 owner = 3;
 }
 
+message GitBlameRequest {
+  string root = 1;
+  string path = 2;
+  uint32 owner = 3;
+  bool ignore_whitespace = 4;
+}
+
+message BlameCommit {
+  string oid = 1;
+  string short = 2;
+  string author = 3;
+  string email = 4;
+  int64 author_time = 5;
+  string summary = 6;
+  bool uncommitted = 7;
+  optional string previous_oid = 8;
+  optional string previous_path = 9;
+}
+
+message BlameSpan {
+  uint32 start_line = 1;
+  uint32 line_count = 2;
+  uint32 commit_index = 3;
+  uint32 orig_line = 4;
+}
+
+message RepoBlame {
+  repeated BlameCommit commits = 1;
+  repeated BlameSpan spans = 2;
+  int64 oldest_time = 3;
+  int64 newest_time = 4;
+  bool truncated = 5;
+  optional string error = 6;
+}
+
 message RepoEntry {
   string path = 1;
   optional string old_path = 2;
@@ -470,6 +505,7 @@ service GitService {
   rpc Commit(GitCommitRequest) returns (RepoCommitDetail);
   rpc CommitFileDiff(GitCommitFileDiffRequest) returns (StringValue);
   rpc FormatPatch(GitFormatPatchRequest) returns (StringValue);
+  rpc Blame(GitBlameRequest) returns (RepoBlame);
 }
 
 // ---------- Git Explicit Write Operations ----------
@@ -695,10 +731,29 @@ message SymbolSearchChunk {
   bool timed_out = 5;
 }
 
+message FileSymbolsRequest {
+  string root = 1;
+  string path = 2;
+}
+
+message FileSymbolSpan {
+  string name = 1;
+  string kind = 2;
+  uint32 line = 3;
+  uint32 def_start_line = 4;
+  uint32 def_end_line = 5;
+  string container = 6;
+}
+
+message FileSymbolsReply {
+  repeated FileSymbolSpan symbols = 1;
+}
+
 service FileSearchService {
   rpc Query(FileSearchRequest) returns (FileSearchResults);
   rpc QueryStream(FileSearchRequest) returns (stream FileSearchChunk);
   rpc QueryPaths(FilePathSearchRequest) returns (FilePathSearchResults);
   rpc QueryPathsStream(FilePathSearchRequest) returns (stream FilePathSearchChunk);
   rpc QuerySymbolsStream(SymbolSearchRequest) returns (stream SymbolSearchChunk);
+  rpc FileSymbols(FileSymbolsRequest) returns (FileSymbolsReply);
 }

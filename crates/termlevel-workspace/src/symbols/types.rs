@@ -55,8 +55,12 @@ impl SymbolKind {
 pub struct FileSymbol {
     pub name: String,
     pub kind: SymbolKind,
-    /// 1-based line number.
+    /// 1-based line number of the identifier.
     pub line: u32,
+    /// 1-based inclusive start line of the enclosing definition node.
+    pub def_start_line: u32,
+    /// 1-based inclusive end line of the enclosing definition node.
+    pub def_end_line: u32,
     /// 1-based UTF-16 start column of the identifier.
     pub column: u32,
     /// 1-based UTF-16 exclusive end column of the identifier.

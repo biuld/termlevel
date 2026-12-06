@@ -8,8 +8,8 @@ use crate::core_client::workspace::search as rpc;
 use nsh_core::prelude::*;
 
 pub use types::{
-    PathSearchOptions, PathSearchResults, PathSearchStreamChunk, SearchOptions, SearchResults,
-    SearchStreamChunk, SymbolSearchOptions, SymbolSearchStreamChunk,
+    FileSymbolSpan, PathSearchOptions, PathSearchResults, PathSearchStreamChunk, SearchOptions,
+    SearchResults, SearchStreamChunk, SymbolSearchOptions, SymbolSearchStreamChunk,
 };
 
 /// Workspace text and path search backed by `termleveld`.
@@ -117,5 +117,14 @@ impl Search {
     /// Cancel an active symbol search stream and drop its gRPC stream promptly.
     pub fn cancel_symbol_stream(id: u32) {
         rpc::cancel_symbol_stream(id);
+    }
+
+    /// Extract tree-sitter symbol definitions and line ranges for one file under `root`.
+    pub async fn file_symbols(
+        root: String,
+        path: String,
+        host_id: Option<String>,
+    ) -> Result<Vec<FileSymbolSpan>, String> {
+        rpc::file_symbols(root, path, host_id).await
     }
 }

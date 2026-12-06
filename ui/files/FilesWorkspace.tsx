@@ -1,6 +1,9 @@
 import { computed } from "nsh";
+import { nativeGit } from "../git/native-git";
 import type { GitTransport } from "../git/git-types";
 import { createHostTransportRegistry, groupHostId } from "../hosts";
+import { nativeSearch } from "../search/native-search";
+import type { SearchTransport } from "../search/types";
 import type { NotifyFn } from "../shared/notify";
 import { FilesPanel } from "./FilesPanel";
 import type { FilesTransport } from "./types";
@@ -13,15 +16,18 @@ export function FilesWorkspace(props: {
   preview?: boolean;
   files?: FilesTransport;
   git?: GitTransport;
+  search?: SearchTransport;
   notify: NotifyFn;
 }) {
   const store = props.workspace;
-  const transports = createHostTransportRegistry({ files: props.files, git: props.git });
+  const searchDefault = props.search ?? (!props.preview && props.git === nativeGit ? nativeSearch : undefined);
+  const transports = createHostTransportRegistry({ files: props.files, git: props.git, search: searchDefault });
   const groupId = computed(() => props.groupId ?? store.workspaceKey());
   const hostId = computed(() => groupHostId(store.group(groupId())));
   const root = computed(() => store.group(groupId())?.cwd ?? "");
   const resolvedFiles = computed<FilesTransport | undefined>(() => transports.filesFor(hostId()));
   const resolvedGit = computed<GitTransport | undefined>(() => transports.gitFor(hostId()));
+  const resolvedSearch = computed<SearchTransport | undefined>(() => transports.searchFor(hostId()));
   const state = () => store.files()[groupId()];
   const reveal = () => {
     const request = store.filesRevealState();
@@ -48,6 +54,7 @@ export function FilesWorkspace(props: {
     onRevealed={store.clearFilesReveal}
     transport={resolvedFiles()}
     git={resolvedGit()}
+    fileSymbols={resolvedSearch()?.fileSymbols}
     notify={props.notify}
     onShowHidden={(value) => store.settings.showHiddenFiles.set(value)}
     onTreeOpen={(value) => store.patchFiles(groupId(), { treeOpen: value })}

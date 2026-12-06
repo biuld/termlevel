@@ -1,12 +1,12 @@
-import { batch, cleanup, Clipboard, computed, effect, signal, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
+import { batch, cleanup, Clipboard, computed, effect, signal, untracked, View, type Signal } from "nsh";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
-import type { EditorScrollOffset } from "../../state/session";
 import { IconButton } from "../../shared/controls";
 import { createTrailingDebounce } from "../../shared/async";
 import { errorMessage, pathDirname } from "../../shared/format";
 import type { VirtualTreeRef } from "../../shared/VirtualTree";
 import type { AsyncWatchHandle } from "../../shared/watch";
 import { watchGitHunks } from "../git-hunks";
+import { createPanelGitLens } from "../git-lens";
 import { previewKind } from "../FilePreview";
 import { isSearchablePreviewKind } from "../preview-find";
 import { createPendingAnchorTracker, openGroupMarkdownFileLink } from "../preview-link-nav";
@@ -23,6 +23,7 @@ import { createDirectoryTreeController } from "./directory-tree";
 import { EditorSidebar } from "./EditorSidebar";
 import { createFileOpController, FileOpDialogs, TrashConfirmDialog } from "./FileOpDialogs";
 import type { FilesPanelProps } from "./index";
+import { createPanelLayoutHelpers } from "./panel-scroll";
 import { createEditorTabOrder } from "./tab-order";
 import { createTreeRevealController } from "./tree-reveal";
 
@@ -31,16 +32,9 @@ export function FilesPanel(props: FilesPanelProps) {
   const trashPath = signal<string | null>(null);
   const goToLineOpen = signal(false);
   const treeRef = signal<VirtualTreeRef | null>(null);
-  const localPreviewScrolls = new Map<string, number>();
-  const localEditorScrolls = new Map<string, EditorScrollOffset>();
   const session = props.session ?? props.workspace?.session;
   const sessionScope = () => props.groupId ?? props.root;
-  const localTreeWidth = signal(260);
-  const treeWidth = () => session ? session.treeWidth(sessionScope()) : localTreeWidth();
-  const setTreeWidth = (width: number) => {
-    if (session) session.setTreeWidth(sessionScope(), width);
-    else localTreeWidth.set(width);
-  };
+  const layoutHelpers = createPanelLayoutHelpers({ session, workspace: props.workspace, scope: sessionScope });
 
   const isVisible = () => props.visible !== false;
   const mode = (): EditorPanelMode => props.panelMode ?? "files";
@@ -219,6 +213,19 @@ export function FilesPanel(props: FilesPanelProps) {
     prefix: () => treeCtrl.gitMarks().prefix,
   });
 
+  const gitLens = createPanelGitLens({
+    settings: props.workspace?.settings,
+    git: () => props.git,
+    fileSymbols: () => props.fileSymbols,
+    root: () => props.root,
+    repoRoot: () => treeCtrl.gitMarks().repoRoot ?? null,
+    repoPrefix: () => treeCtrl.gitMarks().prefix,
+    activeEntry,
+    gitMarkFor: (path) => treeCtrl.gitMarks().files.get(path),
+    openVirtualTab: props.workspace ? tabOrder.openVirtualTab : undefined,
+    notify: props.notify,
+  });
+
   effect(() => {
     if (!isVisible() || !props.registerEditorTarget) return;
     const unregister = props.registerEditorTarget({
@@ -343,32 +350,6 @@ export function FilesPanel(props: FilesPanelProps) {
     });
   }
 
-  let dragStart: { x: number; width: number } | null = null;
-  const beginResize = (event: GestureResponderEvent) => { if (!dragStart) dragStart = { x: event.pageX, width: treeWidth() }; };
-  const moveResize = (event: GestureResponderEvent) => {
-    if (!dragStart) return;
-    setTreeWidth(Math.min(480, Math.max(220, dragStart.width + event.pageX - dragStart.x)));
-  };
-  const endResize = () => { dragStart = null; };
-
-  const getPreviewScroll = (path: string) => session ? session.previewScrollFor(sessionScope(), path) : (localPreviewScrolls.get(path) ?? 0);
-  const setPreviewScroll = (path: string, y: number) => {
-    if (session) session.setPreviewScroll(sessionScope(), path, y);
-    else if (y > 0) localPreviewScrolls.set(path, y);
-    else localPreviewScrolls.delete(path);
-  };
-  const getEditorScroll = (path: string) => session ? session.editorScrollFor(sessionScope(), path) : localEditorScrolls.get(path);
-  const setEditorScroll = (path: string, offset: EditorScrollOffset) => {
-    if (session) session.setEditorScroll(sessionScope(), path, offset);
-    else localEditorScrolls.set(path, offset);
-  };
-  const editorPrefs = props.workspace
-    ? {
-      softWrap: () => props.workspace!.settings.editorSoftWrap(),
-      tabSize: () => props.workspace!.settings.editorTabSize(),
-      showWhitespaces: () => props.workspace!.settings.editorShowWhitespaces(),
-    }
-    : undefined;
   const confirmMoveToTrash = () => {
     const path = trashPath();
     confirmTrash.set(false);
@@ -384,7 +365,7 @@ export function FilesPanel(props: FilesPanelProps) {
     <View class="min-h-0 flex-1 flex-row">
       <If when={isVisible() && props.treeOpen}>
         <EditorSidebar
-          width={treeWidth()}
+          width={layoutHelpers.treeWidth()}
           mode={mode()}
           hasModeSwitcher={!!props.onPanelMode}
           hasTransport={!!props.transport}
@@ -413,9 +394,9 @@ export function FilesPanel(props: FilesPanelProps) {
           onContextMenu={menu}
           renderChanges={() => gitBridge?.renderChangesSidebar()}
           renderHistory={() => gitBridge?.renderHistorySidebar()}
-          onBeginResize={beginResize}
-          onMoveResize={moveResize}
-          onEndResize={endResize} />
+          onBeginResize={layoutHelpers.beginResize}
+          onMoveResize={layoutHelpers.moveResize}
+          onEndResize={layoutHelpers.endResize} />
       </If>
 
       <View class="h-full min-h-0 min-w-0 flex-1 flex-col">
@@ -430,7 +411,8 @@ export function FilesPanel(props: FilesPanelProps) {
           onTogglePinTab={session ? (id) => session.togglePinnedTab(sessionScope(), id) : undefined}
           buffers={buffers}
           find={find}
-          editorPrefs={editorPrefs}
+          editorPrefs={layoutHelpers.editorPrefs}
+          gitLensFor={gitLens.paneAdapter}
           onGoToLine={() => goToLineOpen.set(true)}
           testPrefix="files"
           editorTestID="files-editor"
@@ -474,11 +456,12 @@ export function FilesPanel(props: FilesPanelProps) {
           onRevealInFiles={props.transport ? revealInFiles : undefined}
           onRevealInFinder={props.transport && !isRemote() ? revealInFinder : undefined}
           onCopyPath={props.transport ? copyPath : undefined}
-          getPreviewScroll={getPreviewScroll}
-          onPreviewScrollChange={setPreviewScroll}
-          getEditorScroll={getEditorScroll}
-          onEditorScrollChange={setEditorScroll} />
+          getPreviewScroll={layoutHelpers.getPreviewScroll}
+          onPreviewScrollChange={layoutHelpers.setPreviewScroll}
+          getEditorScroll={layoutHelpers.getEditorScroll}
+          onEditorScrollChange={layoutHelpers.setEditorScroll} />
         <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} git={selectedGit}
+          blame={gitLens.statusBlame} onBlamePress={gitLens.onStatusBlamePress}
           onGoToLine={() => goToLineOpen.set(true)}
           custom={() => gitBridge?.statusFor(tabOrder.activeTabId()) ?? null} />
       </View>

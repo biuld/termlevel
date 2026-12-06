@@ -179,7 +179,14 @@
       "git-added": "#1f7452",
       "git-deleted": "#be3244",
       "git-conflicted": "#ba5010",
-      "git-ignored": "#968e80"
+      "git-ignored": "#968e80",
+      "git-heatmap-1": "#d6dce6",
+      "git-heatmap-2": "#9ec0e6",
+      "git-heatmap-3": "#5fa1d8",
+      "git-heatmap-4": "#e09c52",
+      "git-heatmap-5": "#d45c3e",
+      "git-blame-line": "#1f66c114",
+      "git-lens-surface": "#f5f3ee"
     },
     "dark": {
       "background": "#1a1a1b",
@@ -293,7 +300,14 @@
       "git-added": "#6cc48c",
       "git-deleted": "#e8616f",
       "git-conflicted": "#e29a68",
-      "git-ignored": "#6a6a6f"
+      "git-ignored": "#6a6a6f",
+      "git-heatmap-1": "#353942",
+      "git-heatmap-2": "#2f537c",
+      "git-heatmap-3": "#4782c4",
+      "git-heatmap-4": "#d48d4a",
+      "git-heatmap-5": "#e0644c",
+      "git-blame-line": "#5b99ec1f",
+      "git-lens-surface": "#202023"
     }
   }
 }

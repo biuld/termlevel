@@ -25,7 +25,9 @@ pub(crate) use paths::{
     await_path_query, cancel_path_query, cancel_path_stream, next_path_stream_chunk, query_paths,
     start_path_query, start_path_stream,
 };
-pub(crate) use symbols::{cancel_symbol_stream, next_symbol_stream_chunk, start_symbol_stream};
+pub(crate) use symbols::{
+    cancel_symbol_stream, file_symbols, next_symbol_stream_chunk, start_symbol_stream,
+};
 
 type StreamRx = Arc<AsyncMutex<mpsc::UnboundedReceiver<Result<SearchStreamChunk, String>>>>;
 

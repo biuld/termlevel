@@ -189,6 +189,45 @@ pub struct RepoCommitDetail {
     pub error: Option<String>,
 }
 
+/// Deduplicated commit metadata referenced by one or more `BlameSpan`s.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlameCommit {
+    pub oid: String,
+    pub short: String,
+    pub author: String,
+    pub email: String,
+    /// Author time, seconds since the Unix epoch.
+    pub author_time: i64,
+    pub summary: String,
+    /// True when the line is modified in the working tree and not yet committed.
+    pub uncommitted: bool,
+    pub previous_oid: Option<String>,
+    pub previous_path: Option<String>,
+}
+
+/// One contiguous run of lines attributed to the same commit in `RepoBlame`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlameSpan {
+    /// 1-based inclusive starting line in the current file.
+    pub start_line: u32,
+    pub line_count: u32,
+    /// Index into `RepoBlame::commits`.
+    pub commit_index: u32,
+    /// 1-based line number in the original commit.
+    pub orig_line: u32,
+}
+
+/// Per-line Git blame for one file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RepoBlame {
+    pub commits: Vec<BlameCommit>,
+    pub spans: Vec<BlameSpan>,
+    pub oldest_time: i64,
+    pub newest_time: i64,
+    pub truncated: bool,
+    pub error: Option<String>,
+}
+
 impl RepoBranches {
     pub(super) fn failed(error: String) -> Self {
         Self {
@@ -227,6 +266,15 @@ impl RepoCommitDetail {
             patch: String::new(),
             truncated: false,
             error: Some(error),
+        }
+    }
+}
+
+impl RepoBlame {
+    pub(super) fn failed(error: String) -> Self {
+        Self {
+            error: Some(error),
+            ..Default::default()
         }
     }
 }
