@@ -1,5 +1,5 @@
 import { signal, type ViewRef } from "nsh";
-import { expect, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import type { GitBlame, GitTransport } from "../../ui/git/git-types";
 import type { FileSymbolSpan } from "../../ui/search/types";
 import { createBufferStore } from "../../ui/files/editor/buffer-store";
@@ -272,4 +272,17 @@ test("lineIndentColumns measures spaces, tabs, and mixed indentation for CodeLen
   expect(lineIndentColumns(src, 3, 4)).toBe(4);
   expect(lineIndentColumns(src, 4, 4)).toBe(8);
   expect(lineIndentColumns(src, 99, 4)).toBe(0);
+});
+
+test("indented CodeLensBlock shifts right to match its symbol's leading indentation in native Editor", async () => {
+  const app = await open("./fixtures/CodeLensFixture.tsx", { platform: "macos", width: 800, height: 400 });
+  try {
+    await app.waitFor("id:gitlens-codelens-pill-0");
+    await app.waitFor("id:gitlens-codelens-pill-1");
+    const pill0 = app.layout("id:gitlens-codelens-pill-0")!;
+    const pill1 = app.layout("id:gitlens-codelens-pill-1")!;
+    const dx = pill1.x - pill0.x;
+    expect(dx).toBeGreaterThanOrEqual(20);
+    expect(dx).toBeLessThanOrEqual(40);
+  } finally { app.dispose(); }
 });

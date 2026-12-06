@@ -44,24 +44,27 @@ export function CodeLensBlock(props: {
     : label;
   const indentText = () => {
     const cols = props.indentColumns?.() ?? 0;
-    return cols > 0 ? "\u00A0".repeat(cols) : "";
+    return cols > 0 ? "0".repeat(cols) : "";
   };
   const codeFontSize = () => props.editorFontSize?.() ?? token("text-body");
 
   return <View testID={`gitlens-codelens-${props.item.line}`}
     class="h-full w-full flex-row items-center">
     <If when={indentText().length > 0}>
-      <Text class="shrink-0" style={{
+      <Text class="shrink-0" accessibilityElementsHidden={true} style={{
         fontFamily: monoFont(),
         fontSize: codeFontSize(),
+        opacity: 0,
+        pointerEvents: "none",
         numberOfLines: 1,
       }}>{indentText()}</Text>
     </If>
     <View
+      testID={`gitlens-codelens-pill-${props.item.line}`}
       ref={(ref) => { pillRef = ref; }}
       role="button"
       accessibilityLabel={`Git CodeLens: ${title}`}
-      class={`flex-row items-center gap-1 rounded-(--radius-control) pl-0 pr-1.5 py-0.5 hover:bg-control-hover ${props.active ? "bg-control-selected" : ""}`}
+      class={`h-[18px] flex-row items-center gap-1 rounded-(--radius-control) pl-0 pr-1.5 hover:bg-control-hover ${props.active ? "bg-control-selected" : ""}`}
       style={{ cursor: "pointer" }}
       onPress={() => { if (pillRef) props.onPress(pillRef); }}>
       <Icon name="gitCommit" size={11} color={token(props.active ? "primary" : "subtle-foreground")} />
