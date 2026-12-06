@@ -305,3 +305,91 @@ fn file_symbols_returns_enclosing_line_ranges() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn file_symbols_attaches_leading_attributes_decorators_and_doc_comments() {
+    let dir = std::env::temp_dir().join(format!(
+        "termlevel-file-symbols-ast-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+
+    fs::write(
+        dir.join("annotated.rs"),
+        concat!(
+            "//! Module doc stays detached.\n",
+            "#[derive(Clone, Debug)]\n",
+            "pub struct Repo;\n",
+            "\n",
+            "// Detached section comment.\n",
+            "\n",
+            "#[module]\n",
+            "impl Repo {\n",
+            "    /// Doc for start.\n",
+            "    pub fn start() {}\n",
+            "    const X: u32 = 1; // trailing comment\n",
+            "    pub fn poll() {}\n",
+            "}\n",
+        ),
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("sample.ts"),
+        concat!(
+            "/** JSDoc for greet. */\n",
+            "export function greet() {\n",
+            "  return 1;\n",
+            "}\n",
+        ),
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("sample.py"),
+        concat!("@staticmethod\n", "def run():\n", "    return 1\n",),
+    )
+    .unwrap();
+
+    let root = dir.to_string_lossy().into_owned();
+    let rt = crate::runtime::runtime();
+
+    let rs = rt
+        .block_on(Symbols::file_symbols(
+            root.clone(),
+            "annotated.rs".to_owned(),
+        ))
+        .unwrap();
+    let repo = rs.iter().find(|s| s.name == "Repo").expect("Repo");
+    assert_eq!(repo.def_start_line, 2, "must include #[derive] but not //!");
+    assert_eq!(repo.line, 3);
+
+    let start = rs.iter().find(|s| s.name == "start").expect("start");
+    assert_eq!(start.def_start_line, 9, "must include leading /// doc");
+    assert_eq!(start.line, 10);
+
+    let poll = rs.iter().find(|s| s.name == "poll").expect("poll");
+    assert_eq!(
+        poll.def_start_line, 12,
+        "must not pull trailing inline comment from previous statement"
+    );
+
+    let ts = rt
+        .block_on(Symbols::file_symbols(root.clone(), "sample.ts".to_owned()))
+        .unwrap();
+    let greet = ts.iter().find(|s| s.name == "greet").expect("greet");
+    assert_eq!(greet.def_start_line, 1, "must include JSDoc above export");
+    assert_eq!(greet.line, 2);
+
+    let py = rt
+        .block_on(Symbols::file_symbols(root, "sample.py".to_owned()))
+        .unwrap();
+    let run = py.iter().find(|s| s.name == "run").expect("run");
+    assert_eq!(run.def_start_line, 1, "must include @decorator");
+    assert_eq!(run.line, 2);
+
+    let _ = fs::remove_dir_all(&dir);
+}

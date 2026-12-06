@@ -110,7 +110,7 @@ pub(crate) fn extract_file(lang: SupportedLanguage, source: &str) -> Vec<FileSym
         let rel_end = end_byte.saturating_sub(line_start_byte);
         let column = utf16_col(line_str, rel_start) + 1;
         let end_column = utf16_col(line_str, rel_end) + 1;
-        let def_start_line = (def_node.start_position().row as u32) + 1;
+        let def_start_line = (effective_def_start_row(lang, def_node, bytes) as u32) + 1;
         let def_end_line = ((def_node.end_position().row as u32) + 1).max(def_start_line);
         let container = resolve_container(compiled, def_node, bytes);
         items.push((
@@ -131,6 +131,91 @@ pub(crate) fn extract_file(lang: SupportedLanguage, source: &str) -> Vec<FileSym
     items.sort_unstable_by_key(|(start, _)| *start);
     items.truncate(MAX_SYMBOLS_PER_FILE);
     items.into_iter().map(|(_, sym)| sym).collect()
+}
+
+/// Walks up enclosing AST wrappers (`export_statement`, `decorated_definition`,
+/// `template_declaration`) and contiguous preceding sibling attributes,
+/// decorators, and doc/leading comments so symbol spans and CodeLens blocks
+/// stay above the full annotated declaration instead of splitting attributes
+/// or doc comments from their item.
+fn effective_def_start_row(lang: SupportedLanguage, def_node: Node<'_>, bytes: &[u8]) -> usize {
+    let mut anchor = def_node;
+    match lang {
+        SupportedLanguage::TypeScript | SupportedLanguage::Tsx | SupportedLanguage::JavaScript => {
+            while let Some(parent) = anchor.parent() {
+                if matches!(
+                    parent.kind(),
+                    "lexical_declaration" | "variable_declaration" | "export_statement"
+                ) {
+                    anchor = parent;
+                } else {
+                    break;
+                }
+            }
+        }
+        SupportedLanguage::Python => {
+            if let Some(parent) = anchor.parent()
+                && parent.kind() == "decorated_definition"
+            {
+                anchor = parent;
+            }
+        }
+        SupportedLanguage::C | SupportedLanguage::Cpp => {
+            if let Some(parent) = anchor.parent()
+                && parent.kind() == "template_declaration"
+            {
+                anchor = parent;
+            }
+        }
+        SupportedLanguage::Rust | SupportedLanguage::Go | SupportedLanguage::Java => {}
+    }
+
+    let mut cur_start_row = anchor.start_position().row;
+    let mut cursor = anchor;
+    while let Some(prev) = cursor.prev_sibling() {
+        let prev_end_row = prev.end_position().row;
+        if prev_end_row + 1 < cur_start_row {
+            break;
+        }
+        if !is_attached_leading_node(lang, prev, bytes) {
+            break;
+        }
+        cur_start_row = prev.start_position().row;
+        cursor = prev;
+    }
+    cur_start_row
+}
+
+fn is_trailing_inline_comment(node: Node<'_>) -> bool {
+    node.prev_sibling()
+        .is_some_and(|prev| prev.end_position().row == node.start_position().row)
+}
+
+fn is_attached_leading_node(lang: SupportedLanguage, node: Node<'_>, bytes: &[u8]) -> bool {
+    let kind = node.kind();
+    match kind {
+        "attribute_item" | "decorator" | "annotation" | "marker_annotation" | "attribute" => {
+            return true;
+        }
+        "comment" | "line_comment" | "block_comment" => {}
+        _ => return false,
+    }
+    if is_trailing_inline_comment(node) {
+        return false;
+    }
+    let Ok(raw) = std::str::from_utf8(&bytes[node.start_byte()..node.end_byte()]) else {
+        return false;
+    };
+    let trimmed = raw.trim_start();
+    // Never pull file/module inner doc comments or shebangs onto a following symbol.
+    if trimmed.starts_with("#!") {
+        return false;
+    }
+    if lang == SupportedLanguage::Rust && (trimmed.starts_with("//!") || trimmed.starts_with("/*!"))
+    {
+        return false;
+    }
+    true
 }
 
 fn is_top_level_js_const(node: Node<'_>) -> bool {
