@@ -1,4 +1,4 @@
-import { cleanup, effect, keymap, platform } from "nsh";
+import { cleanup, effect, keymap, platform, token } from "nsh";
 import { Menu } from "nsh/desktop";
 import type { SidebarActions } from "../workspace/Sidebar";
 import type { Workspace } from "../workspace/state";
@@ -94,6 +94,18 @@ export function installMenusAndKeys(options: {
       keymap.bind("ctrl+shift+-", () => { store.editorActions.navigateForward?.(); }, { when: "always" }),
       keymap.bind("alt+f5", () => { store.editorActions.stepGitChange?.(1); }, { when: "always" }),
       keymap.bind("shift+alt+f5", () => { store.editorActions.stepGitChange?.(-1); }, { when: "always" }),
+      keymap.bind("mod+=", () => {
+        store.settings.editorFontSize.set(Math.min(24, (store.settings.editorFontSize() ?? token("text-body")) + 1));
+      }, { when: "always" }),
+      keymap.bind("mod+shift+=", () => {
+        store.settings.editorFontSize.set(Math.min(24, (store.settings.editorFontSize() ?? token("text-body")) + 1));
+      }, { when: "always" }),
+      keymap.bind("mod+-", () => {
+        store.settings.editorFontSize.set(Math.max(10, (store.settings.editorFontSize() ?? token("text-body")) - 1));
+      }, { when: "always" }),
+      keymap.bind("mod+0", () => {
+        store.settings.editorFontSize.set(null);
+      }, { when: "always" }),
     ];
     cleanup(() => {
       for (const remove of editorOnly) remove();

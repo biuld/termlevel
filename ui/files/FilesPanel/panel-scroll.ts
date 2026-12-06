@@ -47,6 +47,11 @@ export function createPanelLayoutHelpers(input: {
     ? {
       softWrap: () => input.workspace!.settings.editorSoftWrap(),
       tabSize: () => input.workspace!.settings.editorTabSize(),
+      hardTabs: () => input.workspace!.settings.editorHardTabs(),
+      fontSize: () => input.workspace!.settings.editorFontSize(),
+      rulers: () => input.workspace!.settings.editorRulers(),
+      indentGuides: () => input.workspace!.settings.editorIndentGuides(),
+      autoClose: () => input.workspace!.settings.editorAutoClose(),
       showWhitespaces: () => input.workspace!.settings.editorShowWhitespaces(),
       autoSave: () => input.workspace!.settings.editorAutoSave(),
     }

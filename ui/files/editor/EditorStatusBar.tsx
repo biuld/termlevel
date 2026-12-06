@@ -1,13 +1,15 @@
 import { computed, Text, token, View } from "nsh";
+import { Menu } from "nsh/desktop";
 import { isRemoteHost, splitHostKey } from "../../hosts";
 import { Hint } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { gitScopeLabel, gitStatusColor } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
+import type { EditorHardTabs, EditorTabSize, SettingsStore } from "../../state";
 import type { StatusBarBlameInfo } from "../git-lens";
 import type { PathGit } from "../git-status";
-import type { BufferEntry } from "./buffer-store";
+import type { BufferEntry, LineEnding } from "./buffer-store";
 import { languageLabel } from "./dock-layout";
 
 export interface CustomStatusInfo {
@@ -17,10 +19,30 @@ export interface CustomStatusInfo {
   meta?: string;
 }
 
+export function formatPositionLabel(
+  cursor: { line: number; column: number },
+  stats?: { selectionCount: number; selectedChars: number; selectedLines: number },
+): string {
+  const base = `Ln ${cursor.line}, Col ${cursor.column}`;
+  if (!stats) return base;
+  if (stats.selectionCount > 1) {
+    return stats.selectedChars > 0
+      ? `${base} (${stats.selectionCount} cursors, ${stats.selectedChars} selected)`
+      : `${base} (${stats.selectionCount} cursors)`;
+  }
+  if (stats.selectedChars > 0) {
+    return stats.selectedLines > 1
+      ? `${base} (${stats.selectedChars} selected, ${stats.selectedLines} lines)`
+      : `${base} (${stats.selectedChars} selected)`;
+  }
+  return base;
+}
+
 /** Compact 24 pt status strip anchored at the bottom of the editor area. */
 export function EditorStatusBar(props: {
   path: () => string | null;
   entry: () => BufferEntry | undefined;
+  settings?: SettingsStore;
   git?: () => PathGit | undefined;
   blame?: () => StatusBarBlameInfo | null;
   onBlamePress?: () => void;
@@ -53,6 +75,39 @@ export function EditorStatusBar(props: {
     const current = entry();
     return !!current && current.isLoaded() && !current.loading() && !current.fileNote() && !current.readOnly() && !current.previewMode();
   });
+  const indentLabel = computed(() => {
+    const s = props.settings;
+    if (!s) return "";
+    const hard = s.editorHardTabs();
+    const size = s.editorTabSize();
+    const kind = hard === true ? "Tabs" : hard === false ? "Spaces" : "Indent";
+    return size === null ? `${kind}: Auto` : `${kind}: ${size}`;
+  });
+  const openIndentMenu = () => {
+    const s = props.settings;
+    if (!s) return;
+    const setTab = (size: EditorTabSize) => s.editorTabSize.set(size);
+    const setHard = (hard: EditorHardTabs) => s.editorHardTabs.set(hard);
+    void Menu.popup([
+      { label: "Indent Using Auto", checked: s.editorHardTabs() === null, onSelect: () => setHard(null) },
+      { label: "Indent Using Spaces", checked: s.editorHardTabs() === false, onSelect: () => setHard(false) },
+      { label: "Indent Using Tabs", checked: s.editorHardTabs() === true, onSelect: () => setHard(true) },
+      { type: "separator" },
+      { label: "Tab Size: Auto", checked: s.editorTabSize() === null, onSelect: () => setTab(null) },
+      { label: "Tab Size: 2", checked: s.editorTabSize() === 2, onSelect: () => setTab(2) },
+      { label: "Tab Size: 4", checked: s.editorTabSize() === 4, onSelect: () => setTab(4) },
+      { label: "Tab Size: 8", checked: s.editorTabSize() === 8, onSelect: () => setTab(8) },
+    ]);
+  };
+  const openEolMenu = () => {
+    const current = entry();
+    if (!current || current.readOnly() || current.previewMode()) return;
+    const setEol = (next: LineEnding) => current.setLineEnding(next);
+    void Menu.popup([
+      { label: "LF (Unix / macOS)", checked: current.eol() === "\n", onSelect: () => setEol("\n") },
+      { label: "CRLF (Windows)", checked: current.eol() === "\r\n", onSelect: () => setEol("\r\n") },
+    ]);
+  };
 
   return <View testID={props.testID ?? "editor-statusbar"}
     class="h-(--height-statusbar) shrink-0 flex-row items-center gap-3 border-t border-border bg-editor-statusbar px-3">
@@ -104,22 +159,53 @@ export function EditorStatusBar(props: {
               </Type>
             </View>
           </If>
-          <If when={!!entry()?.dirty()}>
+          <If when={!!entry()?.saving()}>
+            <Type testID="editor-status-saving" role="caption" tone="muted-foreground">Saving…</Type>
+          </If>
+          <If when={!entry()?.saving() && !!entry()?.dirty()}>
             <View class="flex-row items-center gap-1">
               <View class="h-1.5 w-1.5 rounded-full bg-notification-warning" />
               <Type role="caption" tone="muted-foreground">Modified</Type>
+            </View>
+          </If>
+          <If when={showPosition() && !!props.settings}>
+            <View testID="editor-status-wrap" role="button"
+              accessibilityLabel="Toggle word wrap"
+              tooltip={<Hint>Toggle word wrap</Hint>}
+              class="rounded-(--radius-control) px-1 hover:bg-control-hover"
+              style={{ cursor: "pointer" }}
+              onPress={() => props.settings!.editorSoftWrap.update((v) => !v)}>
+              <Type role="caption" tone={props.settings!.editorSoftWrap() ? "foreground" : "muted-foreground"}>
+                {props.settings!.editorSoftWrap() ? "Wrap" : "No Wrap"}
+              </Type>
+            </View>
+            <View testID="editor-status-indent" role="button"
+              accessibilityLabel="Change indentation"
+              tooltip={<Hint>Configure tab size &amp; spaces/tabs</Hint>}
+              class="rounded-(--radius-control) px-1 hover:bg-control-hover"
+              style={{ cursor: "pointer" }}
+              onPress={openIndentMenu}>
+              <Type role="caption" tone="muted-foreground">{indentLabel()}</Type>
             </View>
           </If>
           <If when={!!language()}>
             <Type testID="editor-status-language" role="caption" tone="muted-foreground">{language()}</Type>
           </If>
           <If when={!!modeLabel()}>
-            <Type role="caption" tone="muted-foreground">{modeLabel()}</Type>
+            <View testID="editor-status-eol"
+              role={showPosition() ? "button" : undefined}
+              accessibilityLabel={showPosition() ? "Change line ending" : undefined}
+              tooltip={showPosition() ? <Hint>Switch LF / CRLF line endings</Hint> : undefined}
+              class={showPosition() ? "rounded-(--radius-control) px-1 hover:bg-control-hover" : undefined}
+              style={showPosition() ? { cursor: "pointer" } : undefined}
+              onPress={showPosition() ? openEolMenu : undefined}>
+              <Type role="caption" tone="muted-foreground">{modeLabel()}</Type>
+            </View>
           </If>
           <If when={showPosition()}>
             <View role={props.onGoToLine ? "button" : undefined}
               accessibilityLabel={props.onGoToLine ? "Go to line" : undefined}
-              tooltip={props.onGoToLine ? <Hint>Go to line…</Hint> : undefined}
+              tooltip={props.onGoToLine ? <Hint>Go to line… (⌃G)</Hint> : undefined}
               class={props.onGoToLine ? "rounded-(--radius-control) px-1 hover:bg-control-hover" : undefined}
               style={props.onGoToLine ? { cursor: "pointer" } : undefined}
               onPress={props.onGoToLine ? () => props.onGoToLine!() : undefined}>
@@ -127,7 +213,7 @@ export function EditorStatusBar(props: {
                 fontFamily: monoFont(),
                 fontSize: token("text-caption"),
                 color: token("muted-foreground"),
-              }}>{`Ln ${entry()!.cursor().line}, Col ${entry()!.cursor().column}`}</Text>
+              }}>{formatPositionLabel(entry()!.cursor(), entry()!.selectionStats())}</Text>
             </View>
           </If>
         </View>

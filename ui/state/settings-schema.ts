@@ -12,6 +12,7 @@ export type LinkEditor = "system" | "files" | "zed" | "custom";
 export type ChangedFilesView = "tree" | "list";
 export type DiffLayout = "unified" | "split";
 export type EditorTabSize = 2 | 4 | 8 | null;
+export type EditorHardTabs = boolean | null;
 export type EditorAutoSave = "off" | "afterDelay" | "onFocusChange";
 export const editorAutoSaveModes: readonly EditorAutoSave[] = ["off", "afterDelay", "onFocusChange"];
 /** How much of the desktop shows through the frosted macOS window floor. */
@@ -80,6 +81,16 @@ export interface SettingsSnapshot {
   editorSoftWrap: boolean;
   /** Tab/indent width in columns (`null` uses the language default). */
   editorTabSize: EditorTabSize;
+  /** Indent with tabs (`true`), spaces (`false`), or language default (`null`). */
+  editorHardTabs: EditorHardTabs;
+  /** Independent editor font size in points (`null` uses body size, 12 pt). */
+  editorFontSize: number | null;
+  /** Column ruler guides in the source editor (e.g. `[80, 120]`). */
+  editorRulers: number[];
+  /** Draw indentation guides in source editors. */
+  editorIndentGuides: boolean;
+  /** Automatically close matching brackets and quotes while typing. */
+  editorAutoClose: boolean;
   /** Render visible markers for spaces and tabs in source editors. */
   editorShowWhitespaces: boolean;
   /** Automatic save behavior for dirty text buffers. */
@@ -179,6 +190,18 @@ function parseHosts(value: unknown): RemoteHostConfig[] {
   return hosts;
 }
 
+function parseRulers(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const out: number[] = [];
+  for (const item of value) {
+    if (out.length === 4) break;
+    if (typeof item === "number" && Number.isInteger(item) && item >= 20 && item <= 240 && !out.includes(item)) {
+      out.push(item);
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
+
 /** Extracts normalized settings fields from a validated v1 JSON object (settings or legacy workspace). */
 export function parseSettingsRecord(document: Record<string, unknown>): SettingsSnapshot {
   return {
@@ -219,6 +242,14 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     editorTabSize: document.editorTabSize === 2 || document.editorTabSize === 4 || document.editorTabSize === 8
       ? document.editorTabSize
       : null,
+    editorHardTabs: typeof document.editorHardTabs === "boolean" ? document.editorHardTabs : null,
+    editorFontSize: (() => {
+      const n = finite(document.editorFontSize);
+      return n !== null ? Math.min(24, Math.max(10, Math.round(n))) : null;
+    })(),
+    editorRulers: parseRulers(document.editorRulers),
+    editorIndentGuides: document.editorIndentGuides !== false,
+    editorAutoClose: document.editorAutoClose !== false,
     editorShowWhitespaces: document.editorShowWhitespaces === true,
     editorAutoSave: typeof document.editorAutoSave === "string"
       && (editorAutoSaveModes as readonly string[]).includes(document.editorAutoSave)

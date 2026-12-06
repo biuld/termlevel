@@ -34,6 +34,7 @@ export {
   type ChangedFilesView,
   type DiffLayout,
   type EditorAutoSave,
+  type EditorHardTabs,
   type EditorTabSize,
   type LinkEditor,
   type LinkRule,

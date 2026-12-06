@@ -14,8 +14,41 @@ import type { EditorFindState } from "./EditorFindBar";
 export interface EditorDisplayPrefs {
   softWrap: () => boolean;
   tabSize: () => number | null;
+  hardTabs?: () => boolean | null;
+  fontSize?: () => number | null;
+  rulers?: () => number[];
+  indentGuides?: () => boolean;
+  autoClose?: () => boolean;
   showWhitespaces: () => boolean;
   autoSave?: () => "off" | "afterDelay" | "onFocusChange";
+}
+
+function computeSelectionStats(
+  text: string,
+  selections: ReadonlyArray<{ anchor: { line: number; column: number }; head: { line: number; column: number } }>,
+): { selectionCount: number; selectedChars: number; selectedLines: number } {
+  if (selections.length === 0) return { selectionCount: 1, selectedChars: 0, selectedLines: 0 };
+  let selectedChars = 0;
+  let selectedLines = 0;
+  let lineOffsets: number[] | null = null;
+  const offsetOf = (line: number, column: number) => {
+    if (!lineOffsets) {
+      lineOffsets = [0];
+      for (let i = 0; i < text.length; i++) {
+        if (text.charCodeAt(i) === 10) lineOffsets.push(i + 1);
+      }
+    }
+    const base = lineOffsets[Math.max(0, Math.min(line, lineOffsets.length - 1))] ?? text.length;
+    return Math.min(text.length, base + Math.max(0, column));
+  };
+  for (const sel of selections) {
+    if (sel.anchor.line === sel.head.line && sel.anchor.column === sel.head.column) continue;
+    const a = offsetOf(sel.anchor.line, sel.anchor.column);
+    const b = offsetOf(sel.head.line, sel.head.column);
+    selectedChars += Math.abs(b - a);
+    selectedLines += Math.abs(sel.head.line - sel.anchor.line) + 1;
+  }
+  return { selectionCount: selections.length, selectedChars, selectedLines };
 }
 
 const HOVER_OPEN_DELAY_MS = 450;
@@ -165,6 +198,7 @@ export function MountedEditor(props: {
     mounted = null;
   });
 
+  const editorFontSize = () => props.prefs?.fontSize?.() ?? token("text-body");
   const initialText = untracked(target.text);
   return <View class="min-h-0 flex-1 flex-col"
     onWheel={() => {
@@ -181,8 +215,8 @@ export function MountedEditor(props: {
         if (pendingRestore) ref.setScrollOffset(pendingRestore);
         target.editor.set(ref);
       }}
-      readOnly={false} autoFocus={false} fontFamily={monoFont()} fontSize={token("text-body")}
-      lineHeight={token("leading-body") + 4}
+      readOnly={false} autoFocus={false} fontFamily={monoFont()} fontSize={editorFontSize()}
+      lineHeight={editorFontSize() + 8}
       decorations={lens ? lens.decorations() : target.lineMarks()}
       blocks={mergedBlocks()}
       renderBlock={renderMergedBlock}
@@ -190,6 +224,10 @@ export function MountedEditor(props: {
       scrollbarInset={findBarScrollbarInset()}
       softWrap={props.prefs?.softWrap() ?? false}
       tabSize={props.prefs?.tabSize() ?? null}
+      hardTabs={props.prefs?.hardTabs?.() ?? null}
+      rulers={props.prefs?.rulers?.()}
+      indentGuides={props.prefs?.indentGuides?.() ?? true}
+      autoClose={props.prefs?.autoClose?.() ?? true}
       showWhitespaces={props.prefs?.showWhitespaces() ?? false}
       search={props.find.search()}
       onFocus={() => { if (!props.isActive()) props.onSelect(); }}
@@ -293,6 +331,16 @@ export function MountedEditor(props: {
           { label: "Select All", shortcut: "mod+a", onSelect: () => ref.run("selectAll") },
           { type: "separator" as const },
           { label: "Toggle Comment", shortcut: "mod+/", onSelect: () => ref.run("toggleComment") },
+          {
+            label: "Folding",
+            submenu: [
+              { label: "Fold", onSelect: () => ref.run("fold") },
+              { label: "Unfold", onSelect: () => ref.run("unfold") },
+              { type: "separator" as const },
+              { label: "Fold All", onSelect: () => ref.run("foldAll") },
+              { label: "Unfold All", onSelect: () => ref.run("unfoldAll") },
+            ],
+          },
           { label: "Find…", shortcut: "mod+f", onSelect: () => props.find.openWith() },
           { label: "Replace…", shortcut: "mod+alt+f", onSelect: () => props.find.openReplace() },
           ...(props.onGoToLine ? [{ label: "Go to Line…", shortcut: "ctrl+g", onSelect: () => props.onGoToLine!() }] : []),
@@ -316,6 +364,15 @@ export function MountedEditor(props: {
         const prev = untracked(target.cursor);
         if (prev.line !== line || prev.column !== column) {
           target.cursor.set({ line, column });
+        }
+        const stats = computeSelectionStats(untracked(target.text), selections);
+        const prevStats = untracked(target.selectionStats);
+        if (
+          prevStats.selectionCount !== stats.selectionCount
+          || prevStats.selectedChars !== stats.selectedChars
+          || prevStats.selectedLines !== stats.selectedLines
+        ) {
+          target.selectionStats.set(stats);
         }
       }}
       onSearchChange={({ result }) => props.find.setResultFor(props.id, result, props.isActive())}

@@ -102,6 +102,7 @@ Builds a self-contained, ad-hoc signed `Termlevel.app` (including the bundled `t
 | Go to definition in editor | `⌘Click` / `F12` |
 | Navigate back / forward in editor | `⌃-` / `⌃⇧-` |
 | Next / previous Git change in editor | `⌥F5` / `⇧⌥F5` |
+| Zoom editor font in / out / reset | `⌘+` / `⌘-` / `⌘0` |
 | Search everywhere | `Double Shift` |
 | Toggle Editor / terminal | `⌘⇧E` |
 | Save active file | `⌘S` |

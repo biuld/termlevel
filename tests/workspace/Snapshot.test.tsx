@@ -330,6 +330,11 @@ test("standalone settings snapshot parses, round-trips, and migrates legacy work
     changedFilesView: "list",
     editorAutoSave: "afterDelay",
     editorTrimTrailingWhitespace: true,
+    editorFontSize: 15,
+    editorHardTabs: true,
+    editorRulers: [80, 120],
+    editorIndentGuides: false,
+    editorAutoClose: false,
   }));
   expect(customSettings?.showHiddenFiles).toBe(true);
   expect(customSettings?.autoFocusActiveFile).toBe(false);
@@ -338,6 +343,11 @@ test("standalone settings snapshot parses, round-trips, and migrates legacy work
   expect(customSettings?.changedFilesView).toBe("list");
   expect(customSettings?.editorAutoSave).toBe("afterDelay");
   expect(customSettings?.editorTrimTrailingWhitespace).toBe(true);
+  expect(customSettings?.editorFontSize).toBe(15);
+  expect(customSettings?.editorHardTabs).toBe(true);
+  expect(customSettings?.editorRulers).toEqual([80, 120]);
+  expect(customSettings?.editorIndentGuides).toBe(false);
+  expect(customSettings?.editorAutoClose).toBe(false);
 
   const roundTripped = parseSettingsSnapshot(serializeSettingsSnapshot(migrated));
   expect(roundTripped).toEqual(migrated);

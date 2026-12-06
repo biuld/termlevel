@@ -18,6 +18,12 @@ export interface EditorRevealRequest {
   nonce: number;
 }
 
+export interface EditorSelectionStats {
+  selectionCount: number;
+  selectedChars: number;
+  selectedLines: number;
+}
+
 export interface BufferEntry {
   path: string;
   text: Signal<string>;
@@ -39,7 +45,9 @@ export interface BufferEntry {
   hunks: Signal<ParsedHunk[]>;
   activeHunkIndex: Signal<number | null>;
   cursor: Signal<{ line: number; column: number }>;
+  selectionStats: Signal<EditorSelectionStats>;
   editor: Signal<EditorRef | null>;
+  setLineEnding(next: LineEnding): void;
   syncFromEditor(value: string): void;
   isLoaded(): boolean;
   ensureLoaded(): void;

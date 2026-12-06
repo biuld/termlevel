@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
-import { buildUnifiedDiff, createEditorFind, parseLineColumnInput } from "../../ui/files/editor";
+import { buildUnifiedDiff, createEditorFind, formatPositionLabel, parseLineColumnInput } from "../../ui/files/editor";
 import { nextTabInOrder } from "../../ui/files/FilesPanel/editor-commands";
 import { createSessionStore } from "../../ui/state";
 import {
@@ -431,4 +431,33 @@ test("SessionStore closed-tab history, nextTabInOrder, and EditorFindState.openR
   find.query.set("hello");
   find.openReplace();
   expect(find.consumeReplaceFocus()).toBe(true);
+});
+
+test("formatPositionLabel reports selection/multi-cursor telemetry and setLineEnding marks buffer dirty", async () => {
+  expect(formatPositionLabel({ line: 1, column: 1 }, { selectionCount: 1, selectedChars: 0, selectedLines: 0 })).toBe("Ln 1, Col 1");
+  expect(formatPositionLabel({ line: 2, column: 5 }, { selectionCount: 1, selectedChars: 12, selectedLines: 1 })).toBe("Ln 2, Col 5 (12 selected)");
+  expect(formatPositionLabel({ line: 2, column: 5 }, { selectionCount: 1, selectedChars: 24, selectedLines: 3 })).toBe("Ln 2, Col 5 (24 selected, 3 lines)");
+  expect(formatPositionLabel({ line: 4, column: 2 }, { selectionCount: 3, selectedChars: 0, selectedLines: 0 })).toBe("Ln 4, Col 2 (3 cursors)");
+  expect(formatPositionLabel({ line: 4, column: 2 }, { selectionCount: 2, selectedChars: 8, selectedLines: 2 })).toBe("Ln 4, Col 2 (2 cursors, 8 selected)");
+
+  const disk = makeDisk({ "eol.txt": { text: "a\nb\n" } });
+  const tabs = signal<string[]>(["eol.txt"]);
+  const store = createBufferStore({
+    scopeKey: () => "g\0/proj",
+    openTabs: () => tabs(),
+    activePath: () => "eol.txt",
+    reveal: () => null,
+    io: () => disk.io,
+    notify: () => {},
+  });
+  const entry = store.entry("eol.txt")!;
+  await entry.load();
+  expect(entry.eol()).toBe("\n");
+  expect(entry.dirty()).toBe(false);
+
+  entry.setLineEnding("\r\n");
+  expect(entry.dirty()).toBe(true);
+  expect(await store.save("eol.txt")).toBe(true);
+  expect(entry.dirty()).toBe(false);
+  expect(disk.files.get("eol.txt")?.text).toBe("a\r\nb\r\n");
 });

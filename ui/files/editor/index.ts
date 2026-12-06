@@ -4,7 +4,7 @@ export { DiskCompareDialog } from "./DiskCompareDialog";
 export { closeGroup, groupOf, groupsOf, languageLabel, orderPinnedPanels, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topRightGroup } from "./dock-layout";
 export { EditorDock, type CustomTabAdapter, type CustomTabInfo, type EditorDockProps } from "./EditorDock";
 export { createEditorFind, EditorFindBar, type EditorFindState } from "./EditorFindBar";
-export { EditorStatusBar, type CustomStatusInfo } from "./EditorStatusBar";
+export { EditorStatusBar, formatPositionLabel, type CustomStatusInfo } from "./EditorStatusBar";
 export { GoToLineDialog, jumpEditorToLine, parseLineColumnInput } from "./GoToLineDialog";
 export { LeaveDialog, type PendingEditorLeave } from "./LeaveDialog";
 export { createEditorLeaveGuard, type ExternalLeaveSignal } from "./leave-guard";

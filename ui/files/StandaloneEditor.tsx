@@ -110,6 +110,11 @@ export function StandaloneEditor(props: {
   const editorPrefs = {
     softWrap: () => store.settings.editorSoftWrap(),
     tabSize: () => store.settings.editorTabSize(),
+    hardTabs: () => store.settings.editorHardTabs(),
+    fontSize: () => store.settings.editorFontSize(),
+    rulers: () => store.settings.editorRulers(),
+    indentGuides: () => store.settings.editorIndentGuides(),
+    autoClose: () => store.settings.editorAutoClose(),
     showWhitespaces: () => store.settings.editorShowWhitespaces(),
     autoSave: () => store.settings.editorAutoSave(),
   };
@@ -294,7 +299,7 @@ export function StandaloneEditor(props: {
       onPreviewScrollChange={(path, y) => store.session.setPreviewScroll(STANDALONE_EDITOR_SCOPE, path, y)}
       getEditorScroll={(path) => store.session.editorScrollFor(STANDALONE_EDITOR_SCOPE, path)}
       onEditorScrollChange={(path, offset) => store.session.setEditorScroll(STANDALONE_EDITOR_SCOPE, path, offset)} />
-    <EditorStatusBar path={activePath} entry={activeEntry} hostLabel={resolveHostLabel}
+    <EditorStatusBar path={activePath} entry={activeEntry} settings={store.settings} hostLabel={resolveHostLabel}
       onGoToLine={() => goToLineOpen.set(true)} testID="standalone-statusbar" />
     <LeaveDialog open={guard.confirmDiscard} pending={guard.pending}
       dirtyCount={() => buffers.dirtyPaths().length} testPrefix="standalone"

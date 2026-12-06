@@ -5,7 +5,7 @@ import { previewKind } from "../../FilePreview";
 import type { ParsedHunk } from "../../git-hunks";
 import type { FileText } from "../../types";
 import { applyLineEnding, detectLineEnding, normalizeToLf, trimTrailingWhitespace, type LineEnding } from "./eol";
-import type { BufferEntry, BufferIO } from "./types";
+import type { BufferEntry, BufferIO, EditorSelectionStats } from "./types";
 import type { EditorAutoSave } from "../../../state/settings-schema";
 
 const AUTO_SAVE_DELAY_MS = 1000;
@@ -36,6 +36,7 @@ export function makeBufferEntry(
   const rawText = signal("");
   const saved = signal("");
   const eol = signal<LineEnding>("\n");
+  const savedEol = signal<LineEnding>("\n");
   const dirtySignal = signal(false);
   const diskConflict = signal(false);
   const diskVersion = signal(0);
@@ -52,6 +53,7 @@ export function makeBufferEntry(
   const hunks = signal<ParsedHunk[]>([]);
   const activeHunkIndex = signal<number | null>(null);
   const cursor = signal<{ line: number; column: number }>({ line: 1, column: 1 });
+  const selectionStats = signal<EditorSelectionStats>({ selectionCount: 1, selectedChars: 0, selectedLines: 0 });
   const editor = signal<EditorRef | null>(null);
   const loaded = signal(false);
   let generation = 0;
@@ -79,8 +81,8 @@ export function makeBufferEntry(
     }, delay);
   };
 
-  const isDirtyText = (value: string, baseline: string) =>
-    value.length !== baseline.length || value !== baseline;
+  const isDirtyState = (value: string, baseline: string, curEol = untracked(eol), baseEol = untracked(savedEol)) =>
+    curEol !== baseEol || value.length !== baseline.length || value !== baseline;
 
   function setUserPreviewMode(next: boolean) {
     if (untracked(rawPreviewMode) === next) return;
@@ -100,9 +102,18 @@ export function makeBufferEntry(
   function syncFromEditor(value: string) {
     if (value === untracked(rawText)) return;
     rawText.set(value);
-    const nextDirty = isDirtyText(value, untracked(saved));
+    const nextDirty = isDirtyState(value, untracked(saved));
     if (untracked(dirtySignal) !== nextDirty) dirtySignal.set(nextDirty);
     if (!nextDirty && untracked(diskConflict)) diskConflict.set(false);
+    if (nextDirty) scheduleAutoSave();
+    else cancelAutoSave();
+  }
+
+  function setLineEnding(next: LineEnding) {
+    if (untracked(readOnly) || untracked(eol) === next) return;
+    eol.set(next);
+    const nextDirty = isDirtyState(untracked(rawText), untracked(saved), next, untracked(savedEol));
+    if (untracked(dirtySignal) !== nextDirty) dirtySignal.set(nextDirty);
     if (nextDirty) scheduleAutoSave();
     else cancelAutoSave();
   }
@@ -111,7 +122,7 @@ export function makeBufferEntry(
     const normalized = normalizeToLf(value);
     const prev = untracked(rawText);
     rawText.set(normalized);
-    dirtySignal.set(isDirtyText(normalized, untracked(saved)));
+    dirtySignal.set(isDirtyState(normalized, untracked(saved)));
     if (normalized !== prev) untracked(editor)?.setValue(normalized);
   }
 
@@ -129,7 +140,7 @@ export function makeBufferEntry(
     const prev = untracked(rawText);
     rawText.set(nextText);
     saved.set(nextSaved);
-    dirtySignal.set(isDirtyText(nextText, nextSaved));
+    dirtySignal.set(isDirtyState(nextText, nextSaved));
     if (nextText !== prev) untracked(editor)?.setValue(nextText);
   }
 
@@ -157,6 +168,7 @@ export function makeBufferEntry(
       return;
     }
     eol.set(nextEol);
+    savedEol.set(nextEol);
     setSavedAndText(content, content);
     modifiedMs.set(file.modifiedMs);
     savedBytes.set(file.bytes);
@@ -306,11 +318,12 @@ export function makeBufferEntry(
         untracked(editor)?.setValue(sent);
       }
       saved.set(sent);
+      savedEol.set(untracked(eol));
       modifiedMs.set(file.modifiedMs);
       savedBytes.set(file.bytes);
       diskConflict.set(false);
       diskVersion.update((v) => v + 1);
-      dirtySignal.set(isDirtyText(untracked(rawText), sent));
+      dirtySignal.set(isDirtyState(untracked(rawText), sent));
       return !dirty();
     } catch (error) {
       if (!disposed) {
@@ -363,7 +376,8 @@ export function makeBufferEntry(
     get path() { return currentPath; },
     set path(next: string) { currentPath = next; },
     text, saved, eol, dirty, diskConflict, diskVersion, modifiedMs, savedBytes, loading, saving,
-    readOnly, isOversized, fileNote, previewUrl, previewMode, lineMarks, hunks, activeHunkIndex, cursor, editor,
+    readOnly, isOversized, fileNote, previewUrl, previewMode, lineMarks, hunks, activeHunkIndex, cursor, selectionStats, editor,
+    setLineEnding,
     syncFromEditor,
     isLoaded: loaded,
     ensureLoaded,
@@ -377,6 +391,7 @@ export function makeBufferEntry(
     },
     markClean: () => {
       cancelAutoSave();
+      eol.set(untracked(savedEol));
       rawText.set(untracked(saved));
       dirtySignal.set(false);
       diskConflict.set(false);

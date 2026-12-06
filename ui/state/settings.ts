@@ -8,6 +8,7 @@ import {
   type ChangedFilesView,
   type DiffLayout,
   type EditorAutoSave,
+  type EditorHardTabs,
   type EditorTabSize,
   type LinkEditor,
   type LinkRule,
@@ -67,6 +68,16 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       ? initial.editorTabSize
       : null,
   );
+  const editorHardTabs = signal<EditorHardTabs>(
+    typeof initial?.editorHardTabs === "boolean" ? initial.editorHardTabs : null,
+  );
+  const savedEditorFont = initial?.editorFontSize;
+  const editorFontSize = signal<number | null>(
+    savedEditorFont != null ? Math.min(24, Math.max(10, Math.round(savedEditorFont))) : null,
+  );
+  const editorRulers = signal<number[]>(initial?.editorRulers ? [...initial.editorRulers] : []);
+  const editorIndentGuides = signal(initial?.editorIndentGuides !== false);
+  const editorAutoClose = signal(initial?.editorAutoClose !== false);
   const editorShowWhitespaces = signal(initial?.editorShowWhitespaces === true);
   const editorAutoSave = signal<EditorAutoSave>(
     initial?.editorAutoSave === "afterDelay" || initial?.editorAutoSave === "onFocusChange"
@@ -154,6 +165,11 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       changedFilesView: changedFilesView(),
       editorSoftWrap: editorSoftWrap(),
       editorTabSize: editorTabSize(),
+      editorHardTabs: editorHardTabs(),
+      editorFontSize: editorFontSize(),
+      editorRulers: editorRulers(),
+      editorIndentGuides: editorIndentGuides(),
+      editorAutoClose: editorAutoClose(),
       editorShowWhitespaces: editorShowWhitespaces(),
       editorAutoSave: editorAutoSave(),
       editorTrimTrailingWhitespace: editorTrimTrailingWhitespace(),
@@ -195,6 +211,11 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     changedFilesView,
     editorSoftWrap,
     editorTabSize,
+    editorHardTabs,
+    editorFontSize,
+    editorRulers,
+    editorIndentGuides,
+    editorAutoClose,
     editorShowWhitespaces,
     editorAutoSave,
     editorTrimTrailingWhitespace,

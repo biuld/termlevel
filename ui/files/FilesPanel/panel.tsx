@@ -433,7 +433,7 @@ export function FilesPanel(props: FilesPanelProps) {
           onPreviewScrollChange={layoutHelpers.setPreviewScroll}
           getEditorScroll={layoutHelpers.getEditorScroll}
           onEditorScrollChange={layoutHelpers.setEditorScroll} />
-        <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} git={selectedGit}
+        <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} settings={props.workspace?.settings} git={selectedGit}
           blame={gitLens.statusBlame} onBlamePress={gitLens.onStatusBlamePress}
           onGoToLine={() => goToLineOpen.set(true)}
           custom={() => gitBridge?.statusFor(tabOrder.activeTabId()) ?? null} />
