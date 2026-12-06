@@ -1,9 +1,9 @@
 import { splitHostKey } from "../../hosts";
-import type { SessionStore } from "../../state/session";
+import type { SessionStore } from "../../state";
 import type { EditorCommandTarget } from "../../workspace/state";
-import { previewKind } from "../FilePreview";
-import { nextHunk } from "../git-hunks";
-import { isSearchablePreviewKind } from "../preview-find";
+import { previewKind } from "../preview";
+import { nextHunk } from "../git";
+import { isSearchablePreviewKind } from "../preview";
 import { HISTORY_TAB, isVirtualTab, jumpEditorToLine, type BufferEntry, type BufferStore, type EditorFindState } from "../editor";
 
 /** Whether a file path supports toggling between source editing and document/diagram preview. */

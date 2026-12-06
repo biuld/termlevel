@@ -1,6 +1,6 @@
 import { computed, effect, signal, untracked } from "nsh";
-import type { TabOrderState } from "../../state/session";
-import { isVirtualTab } from "../editor/tabs";
+import type { TabOrderState } from "../../state";
+import { isVirtualTab } from "../editor";
 
 function reconcile(current: readonly string[], real: readonly string[]): string[] {
   const realSet = new Set(real);

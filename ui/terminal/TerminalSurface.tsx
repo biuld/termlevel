@@ -5,7 +5,7 @@ import { errorMessage } from "../shared/format";
 import { hostIconName, resolveHostIconId } from "../shared/host-icons";
 import { hostCapabilities, resolveTabHostId } from "../hosts";
 import type { Workspace } from "../workspace/state";
-import type { HostStatusMonitor, HostVisualState } from "../workspace/Sidebar/host-status";
+import type { HostStatusMonitor, HostVisualState } from "../workspace/Sidebar";
 import { FindBar } from "./FindBar";
 import { RemoteTerminalOverlay } from "./RemoteTerminalOverlay";
 import { Type } from "../shared/type";

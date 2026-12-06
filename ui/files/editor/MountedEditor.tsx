@@ -3,10 +3,13 @@ import { Editor, type EditorBlock, type EditorRef } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { splitHostKey } from "../../hosts";
 import { monoFont } from "../../shared/fonts";
-import type { EditorScrollOffset } from "../../state/session";
-import { findHunkAtLine, nextHunk, type ParsedHunk } from "../git-hunks";
-import type { EditorGitLensPaneAdapter } from "../git-lens";
-import { InlineHunkBlock, inlineHunkBlockHeight } from "../git-lens/InlineHunkBlock";
+import type { EditorScrollOffset } from "../../state";
+import { findHunkAtLine, nextHunk, type ParsedHunk } from "../git";
+import {
+  InlineHunkBlock,
+  inlineHunkBlockHeight,
+  type EditorGitLensPaneAdapter,
+} from "../git";
 import type { EditorNavigationPaneAdapter } from "../navigation";
 import type { BufferEntry } from "./buffer-store";
 import { MAX_FIND_SEED_LENGTH, type EditorFindState } from "./EditorFindBar";

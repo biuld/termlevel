@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
-import { createDirectoryTreeController } from "../../ui/files/FilesPanel/directory-tree";
+import { createDirectoryTreeController } from "../../ui/files/FilesPanel";
 import type { FilesTransport, WatchNote } from "../../ui/files/types";
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 30));

@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { remapPathPrefix } from "../editor/buffer-store/eol";
+import { remapPathPrefix } from "../../shared/format";
 
 export interface JumpLocation {
   path: string;

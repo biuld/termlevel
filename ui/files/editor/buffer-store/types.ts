@@ -1,6 +1,6 @@
 import type { Signal } from "nsh";
 import type { EditorDecoration, EditorRef } from "nsh/base";
-import type { ParsedHunk } from "../../git-hunks";
+import type { ParsedHunk } from "../../git";
 import type { FileRangeText, FileText } from "../../types";
 import type { LineEnding } from "./eol";
 

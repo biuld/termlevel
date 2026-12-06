@@ -1,8 +1,8 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
-import { createBufferStore } from "../../ui/files/editor/buffer-store";
-import { diffHunks, findHunkAtLine, nextHunk, parsePatchHunks, watchGitHunks } from "../../ui/files/git-hunks";
-import { repoPath, type PathGit } from "../../ui/files/git-status";
+import { createBufferStore } from "../../ui/files/editor";
+import { diffHunks, findHunkAtLine, nextHunk, parsePatchHunks, watchGitHunks } from "../../ui/files/git";
+import { repoPath, type PathGit } from "../../ui/files/git";
 
 test("a replacement, an insertion, and a trailing deletion keep working-tree lines", () => {
   const patch = [

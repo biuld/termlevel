@@ -2,10 +2,10 @@ import { cleanup, computed, effect, signal, untracked, type Signal } from "nsh";
 import type { EditorDefinitionRequest, EditorRef } from "nsh/base";
 import type { FileSymbolSpan, SearchTransport, SymbolMatch } from "../../search/types";
 import type { NotifyFn } from "../../shared/notify";
-import type { BufferEntry } from "../editor/buffer-store";
+import type { BufferEntry } from "../editor";
 import { createJumpHistory, type JumpLocation } from "./jump-history";
-import { extractWordAtRange, resolveDefinitions, type DefinitionCandidate } from "./symbol-nav";
-import { extractMarkdownSymbols, isMarkdownOutlinePath } from "./symbol-tree";
+import { extractWordAtRange, resolveDefinitions, type DefinitionCandidate } from "./symbols";
+import { extractMarkdownSymbols, isMarkdownOutlinePath } from "./symbols";
 
 export interface EditorNavigationPaneAdapter {
   symbols(): readonly FileSymbolSpan[];

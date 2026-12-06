@@ -1,7 +1,7 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
-import { fileGitTone, gitOverlay, gitScope, groupFilePath, isPathIgnored, parentDirectories } from "../../ui/files/git-status";
-import { createDirectoryTreeController } from "../../ui/files/FilesPanel/directory-tree";
+import { fileGitTone, gitOverlay, gitScope, groupFilePath, isPathIgnored, parentDirectories } from "../../ui/files/git";
+import { createDirectoryTreeController } from "../../ui/files/FilesPanel";
 import { buildFileTree, rowTitle } from "../../ui/files/tree";
 import type { GitChange, GitTransport } from "../../ui/git/git-types";
 import type { DirectoryListing, FilesTransport } from "../../ui/files/types";

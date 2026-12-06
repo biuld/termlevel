@@ -7,10 +7,10 @@ import { gitScopeLabel, gitStatusColor } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import type { EditorHardTabs, EditorTabSize, SettingsStore } from "../../state";
-import type { StatusBarBlameInfo } from "../git-lens";
-import type { PathGit } from "../git-status";
+import type { StatusBarBlameInfo } from "../git";
+import type { PathGit } from "../git";
 import type { BufferEntry, LineEnding } from "./buffer-store";
-import { languageLabel } from "./dock-layout";
+import { languageLabel } from "./dock";
 
 export interface CustomStatusInfo {
   label: string;

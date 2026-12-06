@@ -1,5 +1,5 @@
 import type { TreeItem } from "nsh/base";
-import { isPathIgnored, type GitOverlay } from "./git-status";
+import { isPathIgnored, type GitOverlay } from "./git";
 import type { DirectoryListing, FileEntry } from "./types";
 
 export const MAX_EXPANDED = 128;

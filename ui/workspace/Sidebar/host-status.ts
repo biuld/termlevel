@@ -2,12 +2,18 @@ import { cleanup, computed, effect, signal, token, untracked } from "nsh";
 import { Hosts, Sessions, type HostStatusInfo } from "termlevel/native";
 import { groupHostId, resolveTabHostId, sessionHostId } from "../../hosts";
 import { errorMessage } from "../../shared/format";
-import { hostIconName, LOCAL_HOST_ICON, resolveHostIconId } from "../../shared/host-icons";
+import {
+  hostIconName,
+  hostStatusIconColor,
+  LOCAL_HOST_ICON,
+  resolveHostIconId,
+  type HostVisualState,
+} from "../../shared/host-icons";
 import type { IconName } from "../../shared/icons";
 import { resolveHostAutoConnect } from "../../state";
 import type { DaemonGroupMeta, SessionListItem, Workspace } from "../state";
 
-export type HostVisualState = "connected" | "disconnected" | "error" | "connecting";
+export { hostStatusIconColor, type HostVisualState };
 
 export interface HostRowItem {
   id: string;
@@ -63,16 +69,6 @@ export function hostMetaStyle(state: HostVisualState) {
       return { tone: "destructive" as const, dot: token("destructive"), hollow: false };
     default:
       return { tone: "subtle-foreground" as const, dot: token("subtle-foreground"), hollow: true };
-  }
-}
-
-/** Semantic icon color representing host connection health across the sidebar. */
-export function hostStatusIconColor(state: HostVisualState): string {
-  switch (state) {
-    case "connected": return token("notification-success");
-    case "connecting": return token("primary");
-    case "error": return token("destructive");
-    default: return token("subtle-foreground");
   }
 }
 

@@ -2,9 +2,9 @@ import { batch, cleanup } from "nsh";
 import { Hosts, Sessions, type DaemonSyncBatch, type Notice } from "termlevel/native";
 import { noticeHostId, type NotificationCenter } from "../notifications/notifications";
 import { startPushWatch } from "../shared/watch";
-import type { HostStatusMonitor } from "../workspace/Sidebar/host-status";
+import type { HostStatusMonitor } from "../workspace/Sidebar";
 import type { DaemonGroupMeta, SessionListItem, Workspace } from "../workspace/state";
-import { daemonGroupId, groupHostId, sessionHostId } from "../workspace/state/daemon-sync";
+import { daemonGroupId, groupHostId, sessionHostId } from "../workspace/state";
 
 /**
  * Workspace-scoped remote notification filter:

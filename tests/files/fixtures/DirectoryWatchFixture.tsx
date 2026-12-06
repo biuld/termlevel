@@ -4,7 +4,7 @@ import { Sessions, SessionTerminal } from "termlevel/native";
 import { FilesPanel } from "../../../ui/files/FilesPanel";
 import { nativeFileTransport } from "../../../ui/files/native-files";
 import type { FilesTransport } from "../../../ui/files/types";
-import type { FilesLeave } from "../../../ui/workspace/state/files";
+import type { FilesLeave } from "../../../ui/workspace/state";
 
 mount(() => {
   const session = Sessions.open({ cwd: "/tmp", shell: "/bin/sh" });

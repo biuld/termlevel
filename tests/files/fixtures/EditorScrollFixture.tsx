@@ -1,9 +1,9 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { createBufferStore, type BufferIO } from "../../../ui/files/editor/buffer-store";
-import { createEditorFind } from "../../../ui/files/editor/EditorFindBar";
-import { MountedEditor } from "../../../ui/files/editor/MountedEditor";
-import type { EditorScrollOffset } from "../../../ui/state/session";
+import { createBufferStore, type BufferIO } from "../../../ui/files/editor";
+import { createEditorFind } from "../../../ui/files/editor";
+import { MountedEditor } from "../../../ui/files/editor";
+import type { EditorScrollOffset } from "../../../ui/state";
 
 const longText = Array.from({ length: 120 }, (_, i) => `const line${i + 1} = "item-${i + 1}";`).join("\n") + "\n";
 

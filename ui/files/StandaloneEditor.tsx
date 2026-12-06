@@ -11,10 +11,10 @@ import { errorMessage } from "../shared/format";
 import type { AsyncWatchHandle } from "../shared/watch";
 import { STANDALONE_EDITOR_SCOPE } from "../state";
 import type { Workspace } from "../workspace/state";
-import { previewKind } from "./FilePreview";
-import { isPreviewToggleablePath, nextTabInOrder } from "./FilesPanel/editor-commands";
-import { isSearchablePreviewKind } from "./preview-find";
-import { createPendingAnchorTracker, openStandaloneMarkdownFileLink } from "./preview-link-nav";
+import { previewKind } from "./preview";
+import { isPreviewToggleablePath, nextTabInOrder } from "./FilesPanel";
+import { isSearchablePreviewKind } from "./preview";
+import { createPendingAnchorTracker, openStandaloneMarkdownFileLink } from "./preview";
 import type { FilesTransport } from "./types";
 import { startOpenFileWatch } from "./watch";
 import {

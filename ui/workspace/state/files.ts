@@ -1,6 +1,6 @@
 import { signal, type Signal } from "nsh";
 import { parentDirectories } from "../../shared/format";
-import type { SessionStore } from "../../state/session";
+import type { SessionStore } from "../../state";
 import type { EditorPanelMode } from "../workspace-snapshot";
 
 const MAX_EXPANDED = 128;

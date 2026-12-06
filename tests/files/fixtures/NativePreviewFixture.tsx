@@ -1,7 +1,7 @@
 import { mount, signal, View } from "nsh";
 import { FilesPanel } from "../../../ui/files/FilesPanel";
 import { nativeFileTransport } from "../../../ui/files/native-files";
-import type { FilesLeave } from "../../../ui/workspace/state/files";
+import type { FilesLeave } from "../../../ui/workspace/state";
 
 mount(() => {
   const openTabs = signal<string[]>([]);

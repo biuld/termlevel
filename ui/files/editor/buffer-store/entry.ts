@@ -1,12 +1,12 @@
 import { signal, untracked, type Signal } from "nsh";
 import type { EditorDecoration, EditorRef } from "nsh/base";
 import { errorMessage } from "../../../shared/format";
-import { previewKind } from "../../FilePreview";
-import type { ParsedHunk } from "../../git-hunks";
+import { previewKind } from "../../preview";
+import type { ParsedHunk } from "../../git";
 import type { FileText } from "../../types";
 import { applyLineEnding, detectLineEnding, normalizeToLf, trimTrailingWhitespace, type LineEnding } from "./eol";
 import type { BufferEntry, BufferIO, EditorSelectionStats } from "./types";
-import type { EditorAutoSave } from "../../../state/settings-schema";
+import type { EditorAutoSave } from "../../../state";
 
 const AUTO_SAVE_DELAY_MS = 1000;
 

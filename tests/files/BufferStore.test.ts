@@ -1,7 +1,7 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
 import { buildUnifiedDiff, createEditorFind, formatPositionLabel, parseLineColumnInput } from "../../ui/files/editor";
-import { nextTabInOrder } from "../../ui/files/FilesPanel/editor-commands";
+import { nextTabInOrder } from "../../ui/files/FilesPanel";
 import { createSessionStore } from "../../ui/state";
 import {
   applyLineEnding,
@@ -11,7 +11,7 @@ import {
   remapPathPrefix,
   trimTrailingWhitespace,
   type BufferIO,
-} from "../../ui/files/editor/buffer-store";
+} from "../../ui/files/editor";
 import type { FileText } from "../../ui/files/types";
 import { createWorkspace } from "../../ui/workspace/state";
 

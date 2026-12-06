@@ -1,4 +1,17 @@
+import { token } from "nsh";
 import type { IconName } from "./icons";
+
+export type HostVisualState = "connected" | "disconnected" | "error" | "connecting";
+
+/** Semantic icon color representing host connection health. */
+export function hostStatusIconColor(state: HostVisualState): string {
+  switch (state) {
+    case "connected": return token("notification-success");
+    case "connecting": return token("primary");
+    case "error": return token("destructive");
+    default: return token("subtle-foreground");
+  }
+}
 
 export const hostIconIds = [
   "server",

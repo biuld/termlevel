@@ -9,7 +9,7 @@ export {
   resolveDefinitions,
   symbolKindBadge,
   type DefinitionCandidate,
-} from "./symbol-nav";
+} from "./symbols";
 export {
   allParentSymbolIds,
   buildSymbolTree,
@@ -20,6 +20,6 @@ export {
   isMarkdownOutlinePath,
   type FlatSymbolTreeRow,
   type SymbolTreeNode,
-} from "./symbol-tree";
+} from "./symbols";
 export { OutlineSidebar } from "./OutlineSidebar";
-export { SymbolOutlinePanel } from "./SymbolOutlinePanel";
+export { SymbolOutlinePanel } from "./symbols";

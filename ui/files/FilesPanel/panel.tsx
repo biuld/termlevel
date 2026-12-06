@@ -5,17 +5,17 @@ import { createTrailingDebounce } from "../../shared/async";
 import { pathDirname } from "../../shared/format";
 import type { VirtualTreeRef } from "../../shared/VirtualTree";
 import type { AsyncWatchHandle } from "../../shared/watch";
-import { watchGitHunks } from "../git-hunks";
-import { createPanelGitLens } from "../git-lens";
+import { watchGitHunks } from "../git";
+import { createPanelGitLens } from "../git";
 import { createEditorNavigation, OutlineSidebar } from "../navigation";
-import { createPendingAnchorTracker, openGroupMarkdownFileLink } from "../preview-link-nav";
+import { createPendingAnchorTracker, openGroupMarkdownFileLink } from "../preview";
 import { isMarker } from "../tree";
 import { startOpenFileWatch } from "../watch";
 import {
   cloneTabId, createBufferStore, createEditorFind, createEditorLeaveGuard,
   EditorDock, EditorStatusBar, isVirtualTab, jumpEditorToLine, previewTabId,
 } from "../editor";
-import { createWorkspaceGitBridge } from "../workspace/workspace-git";
+import { createWorkspaceGitBridge } from "../workspace";
 import { createDirectoryTreeController } from "./directory-tree";
 import { buildFilesEditorTarget } from "./editor-commands";
 import { EditorSidebar } from "./EditorSidebar";

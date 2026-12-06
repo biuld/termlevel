@@ -45,7 +45,7 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `assets/` | Crate assets registered via Rust `assets!()` (`fonts/`, `icons/`, `licenses/`) and shipped under `asset:/@termlevel-native/`. |
 | `resources/` | Frontend-imported UI assets (`agents/`, `brand/termlevel-tray.svg`) and packaging icon source (`brand/termlevel-icon-v1.png`, referenced by `nsh.json`). Kept outside `assets/` so Rust `assets!()` does not duplicate TSX-imported files or ship unimported documentation/source PNGs. |
 
-The stable entry points are `App.tsx`, `ui/app/WorkspaceApp.tsx`, `src/lib.rs`, `src/sessions.rs`, `src/session_view/`, `crates/termlevel-protocol/src/lib.rs`, `crates/termlevel-core/src/lib.rs` and `crates/termleveld/src/main.rs`. Their contracts and data flow belong in [architecture](architecture/README.md), not here.
+The stable entry points are `App.tsx`, `ui/app/WorkspaceApp/`, `src/lib.rs`, `src/sessions.rs`, `src/session_view/`, `crates/termlevel-protocol/src/lib.rs`, `crates/termlevel-core/src/lib.rs` and `crates/termleveld/src/main.rs`. Their contracts and data flow belong in [architecture](architecture/README.md), not here.
 
 TSX application wiring lives in `app`; workspace state and operations live in `workspace`; the terminal view lives in `terminal`; stateless presentation lives in `shared`. Components use PascalCase; state and utility modules use lower-case and hyphens. Keep the existing two-space TSX indentation and avoid whole-file formatting rewrites during moves.
 
@@ -74,6 +74,8 @@ Rust:
 
 A source code file must not exceed 500 lines. Split an oversized Rust module into a directory with `mod.rs`; split TypeScript or TSX into a directory with `index.ts`. Keep responsibilities and public exports clear.
 
+These structural constraints—the 500-line hard limit (excluding generated `rust-bindgen` bindings), Rust `<dir>/mod.rs` layout, TypeScript/TSX sub-module `<dir>/index.ts` layout, external barrel imports through `index.ts`, and preventing 3+ flat `<prefix>-*` / `<prefix>_*` sibling files—are enforced automatically by `tests/module_structure/` as part of `cargo test --workspace` (or standalone via `cargo test --test module_structure`).
+
 ## Testing layout
 
 - `tests/workspace/`: workspace interaction, layout, persistence, Files entry and Git views, with deterministic fixtures.
@@ -82,6 +84,7 @@ A source code file must not exceed 500 lines. Split an oversized Rust module int
 - `tests/native/*.acceptance.tsx`: AppKit acceptance that needs a foreground window; these files are excluded from default headless discovery.
 - `tests/screenshots/*.acceptance.tsx`: opt-in captures for the documentation gallery. Run `tests/screenshots/setup.sh` first and follow its README; these files are also excluded from default discovery.
 - `tests/probes/`: Python protocol and payload probes launched by acceptance tests. They are not product runtime dependencies.
+- `tests/module_structure/`: Rust structure lint tests enforcing the 500-line limit, `mod.rs` / `index.ts` directory layout, barrel imports, and flat prefix-cluster limits during `cargo test --workspace`.
 - Rust unit tests live beside their modules. Integration tests for an independent crate stay under that crate's `tests/` directory.
 
 Test files use the `*.test.tsx` suffix; fixtures do not. NSH resolves `open()` relative to the test module. `scripts/test-native` copies an acceptance source to the repository root and runs it there, so acceptance `open()` paths are root-relative; Python probes also run with the repository root as the working directory. Temporary files are removed on exit, and `.nsh` caches next to fixtures must not be committed.
@@ -94,6 +97,7 @@ Test files use the `*.test.tsx` suffix; fixtures do not. NSH resolves `open()` r
 ./scripts/nsh build
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace
 git diff --check
 ```
 

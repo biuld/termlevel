@@ -5,7 +5,7 @@ import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
-import { enclosingSymbolAtLine, symbolKindBadge } from "./symbol-nav";
+import { enclosingSymbolAtLine, symbolKindBadge } from "./symbols";
 
 /**
  * 28 pt (`h-7`) pane sub-header aligned with the left sidebar sub-headers:

@@ -3,9 +3,8 @@ import type { DockAreaLayout } from "nsh/base";
 import type { GitTransport } from "../../git/git-types";
 import type { FileSymbolSpan, SearchTransport } from "../../search/types";
 import type { NotifyFn } from "../../shared/notify";
-import type { SessionStore } from "../../state/session";
-import type { EditorCommandTarget, Workspace } from "../../workspace/state";
-import type { FilesLeave, FilesReveal } from "../../workspace/state/files";
+import type { SessionStore } from "../../state";
+import type { EditorCommandTarget, FilesLeave, FilesReveal, Workspace } from "../../workspace/state";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import type { FilesTransport } from "../types";
 
@@ -53,4 +52,8 @@ export interface FilesPanelProps {
   registerEditorTarget?: (target: EditorCommandTarget) => () => void;
 }
 
+export { createDirectoryTreeController } from "./directory-tree";
+export { isPreviewToggleablePath, nextTabInOrder } from "./editor-commands";
+export { createFileOpController, suggestDuplicateName } from "./FileOpDialogs";
 export { FilesPanel } from "./panel";
+export { createEditorTabOrder } from "./tab-order";

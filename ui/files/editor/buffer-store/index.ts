@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, signal, untracked } from "nsh";
 import { pathDirname } from "../../../shared/format";
-import type { EditorAutoSave } from "../../../state/settings-schema";
+import type { EditorAutoSave } from "../../../state";
 import { makeBufferEntry } from "./entry";
 import { matchesPathOrPrefix, remapPathPrefix } from "./eol";
 import type { BufferEntry, BufferIO, EditorRevealRequest } from "./types";

@@ -5,7 +5,7 @@ import { interfaceFont } from "../shared/fonts";
 import { groupColor, groupPalette } from "../shared/theme";
 import { Type } from "../shared/type";
 import type { Workspace } from "./state";
-import { isRemoteGroup } from "./state/daemon-sync";
+import { isRemoteGroup } from "./state";
 
 /** Inline group editing, anchored to the group label rather than a modal. */
 export function GroupEditor(props: {

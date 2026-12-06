@@ -2,8 +2,8 @@ import { signal, type ViewRef } from "nsh";
 import { expect, open, test } from "nsh/test";
 import type { GitBlame, GitTransport } from "../../ui/git/git-types";
 import type { FileSymbolSpan } from "../../ui/search/types";
-import { createBufferStore } from "../../ui/files/editor/buffer-store";
-import { diffDecorations } from "../../ui/files/git-hunks";
+import { createBufferStore } from "../../ui/files/editor";
+import { diffDecorations } from "../../ui/files/git";
 import {
   buildBlameIndex,
   CODE_LENS_BLOCK_HEIGHT,
@@ -14,7 +14,7 @@ import {
   formatRelativeAge,
   formatStatusBarBlame,
   lineIndentColumns,
-} from "../../ui/files/git-lens";
+} from "../../ui/files/git";
 
 const sampleBlame: GitBlame = {
   commits: [

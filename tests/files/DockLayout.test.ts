@@ -1,10 +1,10 @@
 import { batch, effect, signal } from "nsh";
 import { expect, test } from "nsh/test";
 import type { DockAreaLayout } from "nsh/base";
-import { createBufferStore } from "../../ui/files/editor/buffer-store";
-import { diffTabId, HISTORY_TAB } from "../../ui/files/editor/tabs";
-import { createEditorTabOrder } from "../../ui/files/FilesPanel/tab-order";
-import { createSessionStore } from "../../ui/state/session";
+import { createBufferStore } from "../../ui/files/editor";
+import { diffTabId, HISTORY_TAB } from "../../ui/files/editor";
+import { createEditorTabOrder } from "../../ui/files/FilesPanel";
+import { createSessionStore } from "../../ui/state";
 import {
   closeGroup,
   groupsOf,
@@ -18,7 +18,7 @@ import {
   tabDisplayNames,
   topLeftGroup,
   topRightGroup,
-} from "../../ui/files/editor/dock-layout";
+} from "../../ui/files/editor";
 
 test("syncLayout adds, activates, and prunes tabs while collapsing empty splits", () => {
   const empty: DockAreaLayout = { center: { type: "tabs", panels: [] } };

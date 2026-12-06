@@ -3,7 +3,7 @@ import { AppDialog } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
-import { symbolKindBadge, type DefinitionCandidate } from "./symbol-nav";
+import { symbolKindBadge, type DefinitionCandidate } from "./symbols";
 
 /** Disambiguation picker shown when Go to Definition (`⌘+Click` / `F12`) finds multiple candidates. */
 export function DefinitionPickerDialog(props: {

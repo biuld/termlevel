@@ -2,9 +2,9 @@ import { computed, effect, View } from "nsh";
 import { qualifyHostKey, splitHostKey } from "../../hosts";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
-import { FilePreview, previewKind } from "../FilePreview";
-import type { PendingAnchorTracker } from "../preview-link-nav";
-import type { MarkdownFileOpenRequest } from "../preview-links";
+import { FilePreview, previewKind } from "../preview";
+import type { PendingAnchorTracker } from "../preview";
+import type { MarkdownFileOpenRequest } from "../preview";
 import type { BufferStore } from "./buffer-store";
 
 /**

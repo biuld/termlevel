@@ -19,6 +19,15 @@ import { daemonGroupId, syncGroupToDaemon, syncInitialWorkspaceToDaemon, tabFrom
 import { remoteSyncOperations } from "./remote-sync";
 import type { DaemonGroupMeta, SessionListItem, SessionTransport, Tab, TabGroup, WorkspaceOptions } from "./types";
 
+export {
+  daemonGroupId,
+  groupHostId,
+  isRemoteGroup,
+  isRemoteSession,
+  normalizeGroupColor,
+  sessionHostId,
+} from "./daemon-sync";
+export type { FilesLeave, FilesReveal } from "./files";
 export type { DaemonGroupMeta, SessionListItem, SessionTransport, Tab, TabActivity, TabGroup, TabProgress, TabStatus, WorkspaceOptions } from "./types";
 export type { TabRuntime } from "./runtime";
 

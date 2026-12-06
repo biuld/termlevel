@@ -9,7 +9,7 @@ import {
   parsePreviewDocument,
   preprocessHtmlAnchors,
   slugifyHeading,
-} from "../../ui/files/preview-links";
+} from "../../ui/files/preview";
 
 const options = { platform: "macos" as const, width: 1100, height: 720 };
 

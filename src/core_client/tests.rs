@@ -46,10 +46,17 @@ impl IsolatedDaemon {
             .spawn()
             .expect("spawn isolated termleveld");
         let stdin = child.stdin.take();
-        let deadline = Instant::now() + Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
             if UnixStream::connect(&sock).is_ok() {
                 break;
+            }
+            if let Ok(Some(status)) = child.try_wait() {
+                panic!(
+                    "isolated termleveld ({}) exited early with {status} before listening at {}",
+                    bin.display(),
+                    sock.display()
+                );
             }
             thread::sleep(Duration::from_millis(15));
         }

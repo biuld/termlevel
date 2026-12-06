@@ -2,10 +2,9 @@ import { token, View, type InputRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { Hint, IconButton } from "../shared/controls";
-import { hostIconName, LOCAL_HOST_ICON } from "../shared/host-icons";
+import { hostIconName, hostStatusIconColor, LOCAL_HOST_ICON } from "../shared/host-icons";
 import { Icon, type IconName } from "../shared/icons";
 import { Type } from "../shared/type";
-import { hostStatusIconColor } from "../workspace/Sidebar/host-status";
 import type { SearchDirectoryScope, SearchHostOption, SearchOptions, SearchScopeTab } from "./types";
 
 function resolveHostIcon(host: SearchHostOption): IconName {

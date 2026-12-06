@@ -6,18 +6,18 @@ import {
   IMAGE_ZOOM_MAX,
   IMAGE_ZOOM_MIN,
   nextZoomStep,
-} from "../../ui/files/ImageViewer";
+} from "../../ui/files/preview";
 import {
   computeEmbeddedMediaSize,
   FIGURE_MAX_HEIGHT,
   MERMAID_MAX_HEIGHT,
-} from "../../ui/files/MarkdownMedia";
+} from "../../ui/files/preview";
 import {
   collectDocumentImageSources,
   promoteBlockImages,
   resolveDocumentImagePath,
   rewriteDocumentImages,
-} from "../../ui/files/preview-images";
+} from "../../ui/files/preview";
 import {
   collectMermaidBlocks,
   mermaidDiagramLabel,
@@ -25,7 +25,7 @@ import {
   promoteMermaidBlocks,
   rewriteMermaidBlocks,
   toRenderedMermaid,
-} from "../../ui/files/preview-mermaid";
+} from "../../ui/files/preview";
 
 test("resolveDocumentImagePath resolves group-relative and standalone paths while blocking root escapes", () => {
   expect(resolveDocumentImagePath("README.md", "docs/assets/08.png")).toBe("docs/assets/08.png");

@@ -6,14 +6,14 @@ import { interfaceFont, monoFont } from "../../shared/fonts";
 import { pathBasename } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
-import { symbolKindBadge } from "./symbol-nav";
+import { symbolKindBadge } from "./symbols";
 import {
   allParentSymbolIds,
   buildSymbolTree,
   filterSymbolTree,
   findActiveSymbolNodeId,
   flattenSymbolTree,
-} from "./symbol-tree";
+} from "./symbols";
 
 /**
  * 4th sidebar tab in the unified group Editor: renders the active source or

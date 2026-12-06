@@ -17,7 +17,7 @@ import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
 import { canJoinGroup, createHostTransportRegistry, isRemoteHost, isRemoteSession, resolveTabHostId } from "../hosts";
 import type { Workspace } from "./state";
-import type { HostStatusMonitor } from "./Sidebar/host-status";
+import type { HostStatusMonitor } from "./Sidebar";
 import type { Divider, Direction, Rect } from "./tiling";
 
 export function TilingCanvas(props: {

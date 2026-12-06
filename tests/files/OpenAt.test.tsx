@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { FileLink } from "termlevel/native";
-import { languageLabel, tabDisplayNames } from "../../ui/files/editor/dock-layout";
+import { languageLabel, tabDisplayNames } from "../../ui/files/editor";
 import { openFileAt, revealInFiles } from "../../ui/files/open-at";
 import type { FilesTransport } from "../../ui/files/types";
 import { createWorkspace } from "../../ui/workspace/state";

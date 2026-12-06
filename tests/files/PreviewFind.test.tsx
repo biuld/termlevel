@@ -3,7 +3,7 @@ import { TextView, type TextViewBlock, type TextViewInline } from "nsh/base";
 import {
   countDocumentMatches,
   highlightDocumentMatches,
-} from "../../ui/files/preview-find";
+} from "../../ui/files/preview";
 
 const options = { platform: "macos" as const, width: 1100, height: 720 };
 const colors = { match: "#cfe3fc", active: "#ff9632" };

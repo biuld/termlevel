@@ -1,6 +1,6 @@
 import { mount, signal, View } from "nsh";
-import { createEditorFind, EditorFindBar, type PreviewFindTarget } from "../../../ui/files/editor/EditorFindBar";
-import { FilePreview } from "../../../ui/files/FilePreview";
+import { createEditorFind, EditorFindBar, type PreviewFindTarget } from "../../../ui/files/editor";
+import { FilePreview } from "../../../ui/files/preview";
 
 const markdown = [
   "Split oversized Rust modules into a directory with `mod.rs`, and TypeScript with `index.ts`.",

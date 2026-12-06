@@ -2,7 +2,7 @@ import { Clipboard, type Signal } from "nsh";
 import { errorMessage, pathDirname } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
 import type { BufferStore } from "../editor";
-import { matchesPathOrPrefix } from "../editor/buffer-store";
+import { matchesPathOrPrefix } from "../editor";
 import type { JumpHistory } from "../navigation";
 import type { FileTree } from "../tree";
 import type { FilesTransport } from "../types";

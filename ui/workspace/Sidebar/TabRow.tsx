@@ -6,7 +6,7 @@ import { Type } from "../../shared/type";
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
 import { openSidebarTabMenu } from "../sidebar-tab-menu";
 import type { Tab, Workspace } from "../state";
-import { groupHostId, isRemoteSession, sessionHostId } from "../state/daemon-sync";
+import { groupHostId, isRemoteSession, sessionHostId } from "../state";
 import type { TabDropAction } from "../workspace-snapshot";
 import type { SidebarDrag } from "./drag";
 import type { HostStatusMonitor } from "./host-status";

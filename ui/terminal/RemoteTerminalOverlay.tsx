@@ -2,7 +2,7 @@ import { token, View } from "nsh";
 import { Action } from "../shared/controls";
 import { Icon, type IconName } from "../shared/icons";
 import { Type } from "../shared/type";
-import type { HostVisualState } from "../workspace/Sidebar/host-status";
+import type { HostVisualState } from "../workspace/Sidebar";
 
 /**
  * Full-surface placeholder or non-destructive top banner for remote terminals

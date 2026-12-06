@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
-import type { HistoryProps } from "../../../ui/git/HistoryPanel/common";
-import { createHistoryController, HistorySidebar } from "../../../ui/files/workspace/HistorySidebar";
-import { HistoryTabPane } from "../../../ui/files/workspace/HistoryTabPane";
+import type { HistoryProps } from "../../../ui/git/HistoryPanel";
+import { createHistoryController, HistorySidebar } from "../../../ui/files/workspace";
+import { HistoryTabPane } from "../../../ui/files/workspace";
 
 /**
  * Minimal test host that mounts the real production HistorySidebar and

@@ -1,5 +1,5 @@
 import { Storage } from "nsh";
-import { WORKSPACE_STORAGE_KEY, writeWorkspaceSnapshot } from "../state/persistence";
+import { WORKSPACE_STORAGE_KEY, writeWorkspaceSnapshot } from "../state";
 import { parseSnapshot, type WorkspaceSnapshot } from "./workspace-snapshot";
 
 export { WORKSPACE_STORAGE_KEY, writeWorkspaceSnapshot };

@@ -1,4 +1,4 @@
-import { normalizeToLf } from "./buffer-store/eol";
+import { normalizeToLf } from "./buffer-store";
 
 type EditOp = { kind: "eq" | "del" | "add"; line: string };
 

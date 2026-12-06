@@ -7,8 +7,7 @@ import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import type { GitCommitDetail, GitTransport } from "../../git/git-types";
 import { scopedGit } from "../../git/scoped-git";
-import { fileLineStats, patchForFile, patchLineStats, statusColor } from "../../git/HistoryPanel/common";
-import { LineDelta } from "../../git/HistoryPanel/CommitChangedFiles";
+import { fileLineStats, LineDelta, patchForFile, patchLineStats, statusColor } from "../../git/HistoryPanel";
 import { createDiffScrollTracker } from "./diff-scroll";
 
 const COMMIT_DETAIL_CACHE_CAP = 16;

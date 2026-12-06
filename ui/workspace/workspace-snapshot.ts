@@ -11,7 +11,7 @@ import {
   type SidebarPosition,
   type TabDropAction,
   type TerminalIdentity,
-} from "../state/settings-schema";
+} from "../state";
 import { nodeIds, panes, type LayoutNode, type TilingState } from "./tiling";
 
 export {

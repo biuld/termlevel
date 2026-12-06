@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { createFileOpController, suggestDuplicateName } from "../../ui/files/FilesPanel/FileOpDialogs";
+import { createFileOpController, suggestDuplicateName } from "../../ui/files/FilesPanel";
 import type { FilesTransport } from "../../ui/files/types";
 
 function makeTransport(calls: string[]): FilesTransport {

@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
-import { createBufferStore } from "../../ui/files/editor/buffer-store";
+import { createBufferStore } from "../../ui/files/editor";
 import { FilesWorkspace } from "../../ui/files/FilesWorkspace";
 import type { FilesTransport, FileText } from "../../ui/files/types";
 import { startOpenFileWatch } from "../../ui/files/watch";

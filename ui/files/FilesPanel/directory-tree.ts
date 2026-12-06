@@ -3,7 +3,7 @@ import type { GitRepoStatus, GitTransport } from "../../git/git-types";
 import { createTrailingDebounce } from "../../shared/async";
 import { errorMessage, pathDirname } from "../../shared/format";
 import type { AsyncWatchHandle } from "../../shared/watch";
-import { emptyGitOverlay, startGitStatus, type GitOverlay } from "../git-status";
+import { emptyGitOverlay, startGitStatus, type GitOverlay } from "../git";
 import { buildFileTree, type FileTree } from "../tree";
 import type { DirectoryListing, FilesTransport } from "../types";
 import { startDirectoryWatch } from "../watch";

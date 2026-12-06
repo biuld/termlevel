@@ -4,7 +4,7 @@ import { Icon } from "../../shared/icons";
 import { groupColor } from "../../shared/theme";
 import { Type } from "../../shared/type";
 import type { DaemonGroupMeta, SessionListItem } from "../state";
-import { normalizeGroupColor } from "../state/daemon-sync";
+import { normalizeGroupColor } from "../state";
 
 export interface DaemonGroupEntry {
   group: DaemonGroupMeta;

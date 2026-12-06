@@ -23,8 +23,8 @@ import { ChangeDiffPane } from "./ChangeDiffPane";
 import { ChangesSidebar, type ChangesState } from "./ChangesSidebar";
 import { CommitDetailPane } from "./CommitDetailPane";
 import { createGroupGitContext, type GroupGitContext } from "./git-context";
-import { createHistoryController, HistorySidebar, type HistoryController } from "./HistorySidebar";
-import { HistoryTabPane } from "./HistoryTabPane";
+import { createHistoryController, HistorySidebar, type HistoryController } from "./history";
+import { HistoryTabPane } from "./history";
 
 /**
  * Coordinates the shared Git repository context, lazily-mounted Changes &

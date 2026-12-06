@@ -1,6 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button, type DiffViewRef } from "nsh/base";
-import { ChangeDiffPane } from "../../../ui/files/workspace/ChangeDiffPane";
+import { ChangeDiffPane } from "../../../ui/files/workspace";
 import type { GitTransport } from "../../../ui/git/git-types";
 
 const manyLines = Array.from({ length: 80 }, (_, i) => `+const row${i + 1} = ${i + 1};`).join("\n");

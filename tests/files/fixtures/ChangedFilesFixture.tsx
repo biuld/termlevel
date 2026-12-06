@@ -1,6 +1,6 @@
 import { mount, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { CommitChangedFiles } from "../../../ui/git/HistoryPanel/CommitChangedFiles";
+import { CommitChangedFiles } from "../../../ui/git/HistoryPanel";
 import type { GitCommitDetail } from "../../../ui/git/git-types";
 import { Type } from "../../../ui/shared/type";
 import { createSettingsStore, parseSettingsSnapshot, serializeSettingsSnapshot } from "../../../ui/state";

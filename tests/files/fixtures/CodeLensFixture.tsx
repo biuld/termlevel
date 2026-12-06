@@ -1,7 +1,7 @@
 import { mount, View } from "nsh";
 import { Editor, type EditorBlock } from "nsh/base";
 import { monoFont } from "../../../ui/shared/fonts";
-import { CODE_LENS_BLOCK_HEIGHT, CodeLensBlock, lineIndentColumns, type CodeLensItem } from "../../../ui/files/git-lens";
+import { CODE_LENS_BLOCK_HEIGHT, CodeLensBlock, lineIndentColumns, type CodeLensItem } from "../../../ui/files/git";
 
 const SOURCE = [
   "impl Foo {",

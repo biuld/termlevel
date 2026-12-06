@@ -4,7 +4,7 @@ import { groupHostId, LOCAL_HOST_ID, resolveTabHostId } from "../hosts";
 import type { NotificationCenter } from "../notifications/notifications";
 import { errorMessage } from "../shared/format";
 import type { Workspace } from "../workspace/state";
-import type { HostStatusMonitor } from "../workspace/Sidebar/host-status";
+import type { HostStatusMonitor } from "../workspace/Sidebar";
 
 export const GLOBAL_REFRESH_COOLDOWN_MS = 1_000;
 

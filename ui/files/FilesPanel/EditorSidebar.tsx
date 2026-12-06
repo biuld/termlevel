@@ -8,7 +8,7 @@ import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import { VirtualTree, type VirtualTreeRef } from "../../shared/VirtualTree";
-import { fileGitTone, isPathIgnored, type GitOverlay } from "../git-status";
+import { fileGitTone, isPathIgnored, type GitOverlay } from "../git";
 import { isMarker, rememberExpanded, rowTitle, type FileTree } from "../tree";
 
 /**

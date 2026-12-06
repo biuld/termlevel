@@ -1,5 +1,5 @@
 import { signal, type GestureResponderEvent } from "nsh";
-import type { EditorScrollOffset, SessionStore } from "../../state/session";
+import type { EditorScrollOffset, SessionStore } from "../../state";
 import type { Workspace } from "../../workspace/state";
 import type { EditorDisplayPrefs } from "../editor";
 

@@ -1,6 +1,6 @@
 import { signal, type Signal } from "nsh";
 import { qualifyHostKey, splitHostKey } from "../../hosts";
-import { STANDALONE_EDITOR_SCOPE, type SessionStore } from "../../state/session";
+import { STANDALONE_EDITOR_SCOPE, type SessionStore } from "../../state";
 import { addCappedTab } from "./files";
 
 const MAX_STANDALONE_TABS = 32;
