@@ -230,18 +230,29 @@ export function HomeGroupRow(props: {
           <View class="group relative my-0.5 h-(--height-tab) flex-row items-center rounded-(--radius-tab) hover:bg-tab-hover"
             classList={{ "w-(--height-tab) self-center": !props.expanded(), "bg-tab-selected hover:bg-tab-selected": store.editorShowing() }}>
             <Button testID="standalone-editor-tab" role="tab" selected={store.editorShowing()}
-              accessibilityLabel={`Editor ${pathBasename(splitHostKey(store.standaloneEditor().activePath ?? "").raw)}`}
+              accessibilityLabel={`Editor ${pathBasename(splitHostKey(store.standaloneEditor().activePath ?? "").raw)}${store.standaloneUnsaved() ? ", unsaved changes" : ""}`}
               onPress={store.showEditor}
-              tooltip={<Hint>{store.standaloneEditor().openTabs.length > 1
+              tooltip={<Hint>{(store.standaloneEditor().openTabs.length > 1
                 ? `Editor · ${store.standaloneEditor().openTabs.length} open files`
-                : `Editor · ${splitHostKey(store.standaloneEditor().activePath ?? "").raw}`}</Hint>}
+                : `Editor · ${splitHostKey(store.standaloneEditor().activePath ?? "").raw}`)
+                + (store.standaloneUnsaved() ? " (unsaved changes)" : "")}</Hint>}
               class="h-full min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
               style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 7 : 0 }}>
-              <Icon name="file" size={token("size-sidebar-icon")} color={token(store.editorShowing() ? "icon-active" : "icon")} />
+              <View class="relative shrink-0">
+                <Icon name="file" size={token("size-sidebar-icon")} color={token(store.editorShowing() ? "icon-active" : "icon")} />
+                <If when={!props.expanded() && store.standaloneUnsaved()}>
+                  <View testID="standalone-editor-dirty" class="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-notification-warning"
+                    style={{ pointerEvents: "none" }} />
+                </If>
+              </View>
               <If when={props.expanded()}>
                 <Text class="min-w-0 flex-1 text-(length:--text-body) text-sidebar-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
                   {pathBasename(splitHostKey(store.standaloneEditor().activePath ?? "").raw)}
                 </Text>
+                <If when={store.standaloneUnsaved()}>
+                  <View testID="standalone-editor-dirty" class="h-2 w-2 shrink-0 rounded-full bg-notification-warning"
+                    style={{ pointerEvents: "none" }} />
+                </If>
                 <If when={store.standaloneEditor().openTabs.length > 1}>
                   <Text testID="standalone-editor-count" class="shrink-0 rounded-(--radius-control) bg-muted px-1 text-(length:--text-caption) text-muted-foreground tabular-nums">
                     {String(store.standaloneEditor().openTabs.length)}

@@ -63,6 +63,8 @@ export function FilesPanel(props: FilesPanelProps) {
     isDeleted: (path) => !!dirTree?.gitMarks().files.get(path)?.deleted,
     initialPreviewMode: (path) => props.previewModes?.[path],
     onPreviewModeChange: props.onPreviewModeChange,
+    autoSave: props.workspace ? () => props.workspace!.settings.editorAutoSave() : undefined,
+    trimTrailingWhitespace: props.workspace ? () => props.workspace!.settings.editorTrimTrailingWhitespace() : undefined,
     io: () => ({
       read: (path) => props.transport ? props.transport.read(props.root, path) : Promise.reject(new Error("Files are unavailable.")),
       save: (path, value, modifiedMs, bytes) => props.transport
@@ -197,10 +199,14 @@ export function FilesPanel(props: FilesPanelProps) {
 
   const guard = createEditorLeaveGuard({
     buffers,
+    groupId: () => props.groupId,
     active: isVisible,
     unsavedSignal: props.filesUnsaved,
     dirtyPathsSignal: props.filesDirtyPaths,
-    leaveSignal: props.filesLeave as Signal<{ action: "hide" | "close" | "switch" | "quit"; then?: () => void } | null>,
+    onDirtyPathsChange: props.groupId && props.workspace
+      ? (paths) => props.workspace!.setGroupDirtyPaths(props.groupId!, paths)
+      : undefined,
+    leaveSignal: props.filesLeave as Signal<{ id?: string; action: "hide" | "close" | "switch" | "quit"; then?: () => void } | null>,
     releaseLeave: props.releaseFiles,
     closeTab: tabOrder.closeTab,
   });

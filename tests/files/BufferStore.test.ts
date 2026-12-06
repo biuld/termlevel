@@ -7,6 +7,7 @@ import {
   detectLineEnding,
   normalizeToLf,
   remapPathPrefix,
+  trimTrailingWhitespace,
   type BufferIO,
 } from "../../ui/files/editor/buffer-store";
 import type { FileText } from "../../ui/files/types";
@@ -299,4 +300,72 @@ test("silent watch reload recovers a recreated file even before stale isDeleted 
   expect(entry.fileNote()).toBe("");
   expect(entry.readOnly()).toBe(false);
   expect(entry.text()).toBe("reborn\n");
+});
+
+test("trimTrailingWhitespace strips trailing spaces and tabs on save when enabled", async () => {
+  expect(trimTrailingWhitespace("foo   \nbar\t \n  baz\n")).toBe("foo\nbar\n  baz\n");
+  const disk = makeDisk({ "fmt.ts": { text: "const a = 1;\n", modifiedMs: 100 } });
+  const tabs = signal<string[]>(["fmt.ts"]);
+  const store = createBufferStore({
+    scopeKey: () => "g\0/proj",
+    openTabs: () => tabs(),
+    activePath: () => "fmt.ts",
+    reveal: () => null,
+    trimTrailingWhitespace: () => true,
+    io: () => disk.io,
+    notify: () => {},
+  });
+
+  const entry = store.entry("fmt.ts")!;
+  await entry.load();
+  entry.syncFromEditor("const a = 1;   \nconst b = 2;\t\n");
+  expect(await store.save("fmt.ts")).toBe(true);
+  expect(disk.files.get("fmt.ts")?.text).toBe("const a = 1;\nconst b = 2;\n");
+  expect(entry.text()).toBe("const a = 1;\nconst b = 2;\n");
+  expect(entry.dirty()).toBe(false);
+});
+
+test("autoSave saves dirty non-conflicted buffers after delay and on tab/visibility switch", async () => {
+  const disk = makeDisk({ "a.ts": { text: "v1\n" }, "b.ts": { text: "b1\n" } });
+  const tabs = signal<string[]>(["a.ts", "b.ts"]);
+  const active = signal<string | null>("a.ts");
+  const visible = signal(true);
+  const autoSave = signal<"off" | "afterDelay" | "onFocusChange">("afterDelay");
+  const store = createBufferStore({
+    scopeKey: () => "g\0/proj",
+    openTabs: () => tabs(),
+    activePath: () => active(),
+    visible: () => visible(),
+    reveal: () => null,
+    autoSave: () => autoSave(),
+    autoSaveDelayMs: 25,
+    io: () => disk.io,
+    notify: () => {},
+  });
+
+  const a = store.entry("a.ts")!;
+  await a.load();
+  a.syncFromEditor("v2\n");
+  expect(a.dirty()).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(a.dirty()).toBe(false);
+  expect(disk.files.get("a.ts")?.text).toBe("v2\n");
+
+  // Switch to onFocusChange: switching active tab saves the previously active dirty tab.
+  autoSave.set("onFocusChange");
+  a.syncFromEditor("v3\n");
+  expect(a.dirty()).toBe(true);
+  active.set("b.ts");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(a.dirty()).toBe(false);
+  expect(disk.files.get("a.ts")?.text).toBe("v3\n");
+
+  // Hiding the editor also flushes dirty buffers in onFocusChange mode.
+  const b = store.entry("b.ts")!;
+  await b.load();
+  b.syncFromEditor("b2\n");
+  visible.set(false);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(b.dirty()).toBe(false);
+  expect(disk.files.get("b.ts")?.text).toBe("b2\n");
 });

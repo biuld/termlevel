@@ -125,9 +125,16 @@ mount(() => {
       <Type testID="file-calls" role="caption">{calls().join(" ")}</Type>
       <Type testID="file-preview-calls" role="caption">{previewCalls().join(" ")}</Type>
     </View>
-    <View class="min-h-0 flex-1">
-      <If when={workspace.filesShowing()}>
-        <FilesWorkspace workspace={workspace} files={transport} notify={() => {}} />
+    <View class="relative min-h-0 flex-1">
+      <If when={workspace.files()["termlevel"]?.open}>
+        <View class="absolute inset-0"
+          style={{
+            visibility: workspace.filesShowing() ? "visible" : "hidden",
+            opacity: workspace.filesShowing() ? 1 : 0,
+            pointerEvents: workspace.filesShowing() ? "auto" : "none",
+          }}>
+          <FilesWorkspace workspace={workspace} visible={workspace.filesShowing()} files={transport} notify={() => {}} />
+        </View>
       </If>
     </View>
   </View>;

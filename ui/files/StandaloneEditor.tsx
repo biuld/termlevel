@@ -62,6 +62,8 @@ export function StandaloneEditor(props: {
     notify: props.notify,
     initialPreviewMode: (path) => store.standalonePreviewModes()[path],
     onPreviewModeChange: store.setStandalonePreviewMode,
+    autoSave: () => store.settings.editorAutoSave(),
+    trimTrailingWhitespace: () => store.settings.editorTrimTrailingWhitespace(),
     io: () => ({
       read: (key) => {
         const { raw } = splitHostKey(key);
@@ -108,6 +110,7 @@ export function StandaloneEditor(props: {
     softWrap: () => store.settings.editorSoftWrap(),
     tabSize: () => store.settings.editorTabSize(),
     showWhitespaces: () => store.settings.editorShowWhitespaces(),
+    autoSave: () => store.settings.editorAutoSave(),
   };
 
   const guard = createEditorLeaveGuard({

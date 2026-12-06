@@ -83,11 +83,50 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
   const files = signal(initial);
   const unsaved = signal(false);
   const dirtyPaths = signal<ReadonlySet<string>>(new Set());
+  const dirtyByGroup = signal<Record<string, ReadonlySet<string>>>({});
   const leave = signal<FilesLeave | null>(null);
   const reveal = signal<FilesReveal | null>(null);
   let revealNonce = 0;
   const write = (id: string, next: FilesState) => {
     files.update((all) => ({ ...all, [id]: next }));
+  };
+  const setGroupDirtyPaths = (id: string, paths: ReadonlySet<string>) => {
+    if (!id) return;
+    dirtyByGroup.update((all) => {
+      const prev = all[id];
+      if (paths.size === 0) {
+        if (!prev || prev.size === 0) return all;
+        const copy = { ...all };
+        delete copy[id];
+        return copy;
+      }
+      if (prev && prev.size === paths.size && [...paths].every((p) => prev.has(p))) return all;
+      return { ...all, [id]: paths };
+    });
+  };
+  const groupDirtyPaths = (id: string): ReadonlySet<string> => {
+    const tracked = dirtyByGroup()[id];
+    if (tracked && tracked.size > 0) return tracked;
+    const state = files()[id];
+    if (state?.showing && dirtyPaths().size > 0) return dirtyPaths();
+    return new Set();
+  };
+  const groupHasUnsaved = (id: string): boolean => {
+    const state = files()[id];
+    if (!state?.open) return false;
+    if ((dirtyByGroup()[id]?.size ?? 0) > 0) return true;
+    return !!state.showing && unsaved();
+  };
+  const firstUnsavedGroupId = (exclude?: ReadonlySet<string>): string | null => {
+    const all = files();
+    let hiddenHit: string | null = null;
+    for (const id of Object.keys(all)) {
+      if (exclude?.has(id)) continue;
+      if (!groupHasUnsaved(id)) continue;
+      if (all[id]?.showing) return id;
+      if (!hiddenHit) hiddenHit = id;
+    }
+    return hiddenHit;
   };
   const prunePreviewModes = (id: string, openTabs: readonly string[]) => {
     session.prunePreviewModes(id, openTabs);
@@ -96,12 +135,6 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
     session.setPreviewMode(id, path, enabled);
   };
   const current = (id: string) => files()[id] ?? emptyFiles();
-  const blocked = (id: string, action: "hide" | "close" | "switch", then?: () => void) => {
-    const old = files()[id];
-    if (!unsaved() || !old?.showing) return false;
-    leave.set({ id, action, then });
-    return true;
-  };
   const applyHide = (id: string) => {
     const old = files()[id];
     if (!old?.showing) return;
@@ -110,6 +143,7 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
   const applyClose = (id: string) => {
     const old = files()[id];
     if (!old?.open && !old?.showing) return;
+    setGroupDirtyPaths(id, new Set());
     write(id, { ...(old ?? emptyFiles()), open: false, showing: false });
   };
   return {
@@ -118,6 +152,11 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
     setPreviewMode,
     unsaved,
     dirtyPaths,
+    dirtyByGroup,
+    setGroupDirtyPaths,
+    groupDirtyPaths,
+    groupHasUnsaved,
+    firstUnsavedGroupId,
     leave,
     reveal,
     /** Requests one editor reveal; the nonce makes the same path retrigger. */
@@ -134,7 +173,7 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
       if (parents.length > MAX_EXPANDED) return false;
       const expanded = mergeExpanded(state.expanded, [...state.expanded, ...parents]);
       if (!parents.every((parent) => expanded.includes(parent))) return false;
-      const openTabs = addCappedTab(state.openTabs, relative, dirtyPaths(), MAX_OPEN_TABS, new Set(session.pinnedTabsFor(id)));
+      const openTabs = addCappedTab(state.openTabs, relative, groupDirtyPaths(id), MAX_OPEN_TABS, new Set(session.pinnedTabsFor(id)));
       write(id, {
         ...state,
         open: true,
@@ -171,7 +210,7 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
     /** Opens or activates a relative file path as a tab without leaving Files. */
     openTab(id: string, relative: string) {
       const state = current(id);
-      const openTabs = addCappedTab(state.openTabs, relative, dirtyPaths(), MAX_OPEN_TABS, new Set(session.pinnedTabsFor(id)));
+      const openTabs = addCappedTab(state.openTabs, relative, groupDirtyPaths(id), MAX_OPEN_TABS, new Set(session.pinnedTabsFor(id)));
       write(id, {
         ...state,
         openTabs,
@@ -240,11 +279,12 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
     clearReveal() {
       reveal.set(null);
     },
-    /** Completes a blocked hide or close after the edits are saved or discarded. */
+    /** Completes a blocked close after edits are saved or discarded. */
     release() {
       const request = leave();
       unsaved.set(false);
       dirtyPaths.set(new Set());
+      if (request?.id) setGroupDirtyPaths(request.id, new Set());
       leave.set(null);
       if (!request) return;
       if (request.action === "close") applyClose(request.id);
@@ -260,19 +300,20 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
       write(id, { ...state, panelMode: mode });
     },
     hide(id: string, then?: () => void): boolean {
-      if (blocked(id, "hide", then)) return false;
       applyHide(id);
       then?.();
       return true;
     },
-    /** Guards switching away from a group without clearing its remembered `showing` flag. */
-    guardSwitch(id: string, then?: () => void): boolean {
-      if (blocked(id, "switch", then)) return false;
+    /** Switching away from a group keeps its mounted Editor and unsaved buffers intact. */
+    guardSwitch(_id: string, then?: () => void): boolean {
       then?.();
       return true;
     },
     close(id: string, then?: () => void): boolean {
-      if (blocked(id, "close", then)) return false;
+      if (groupHasUnsaved(id)) {
+        leave.set({ id, action: "close", then });
+        return false;
+      }
       applyClose(id);
       then?.();
       return true;
@@ -281,7 +322,7 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
       const state = current(id);
       const next: FilesState = { ...state, ...patch };
       if (patch.selected && !next.openTabs.includes(patch.selected)) {
-        next.openTabs = addCappedTab(next.openTabs, patch.selected, dirtyPaths(), MAX_OPEN_TABS, new Set(session.pinnedTabsFor(id)));
+        next.openTabs = addCappedTab(next.openTabs, patch.selected, groupDirtyPaths(id), MAX_OPEN_TABS, new Set(session.pinnedTabsFor(id)));
       }
       write(id, next);
       if (patch.openTabs !== undefined || patch.selected !== undefined) {
@@ -289,6 +330,7 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
       }
     },
     forget(id: string) {
+      setGroupDirtyPaths(id, new Set());
       files.update((all) => {
         if (!(id in all)) return all;
         const copy = { ...all };

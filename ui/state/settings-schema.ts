@@ -12,6 +12,8 @@ export type LinkEditor = "system" | "files" | "zed" | "custom";
 export type ChangedFilesView = "tree" | "list";
 export type DiffLayout = "unified" | "split";
 export type EditorTabSize = 2 | 4 | 8 | null;
+export type EditorAutoSave = "off" | "afterDelay" | "onFocusChange";
+export const editorAutoSaveModes: readonly EditorAutoSave[] = ["off", "afterDelay", "onFocusChange"];
 /** How much of the desktop shows through the frosted macOS window floor. */
 export type WindowTranslucency = "off" | "low" | "medium" | "high";
 export const windowTranslucencies: readonly WindowTranslucency[] = ["off", "low", "medium", "high"];
@@ -80,6 +82,10 @@ export interface SettingsSnapshot {
   editorTabSize: EditorTabSize;
   /** Render visible markers for spaces and tabs in source editors. */
   editorShowWhitespaces: boolean;
+  /** Automatic save behavior for dirty text buffers. */
+  editorAutoSave: EditorAutoSave;
+  /** Strip trailing spaces and tabs from every line when saving. */
+  editorTrimTrailingWhitespace: boolean;
   /** Show the current line's Git blame summary in the editor status bar. */
   editorGitBlameStatusBar: boolean;
   /** Show a Git commit card when hovering source lines in tracked files. */
@@ -214,6 +220,11 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
       ? document.editorTabSize
       : null,
     editorShowWhitespaces: document.editorShowWhitespaces === true,
+    editorAutoSave: typeof document.editorAutoSave === "string"
+      && (editorAutoSaveModes as readonly string[]).includes(document.editorAutoSave)
+      ? document.editorAutoSave as EditorAutoSave
+      : "off",
+    editorTrimTrailingWhitespace: document.editorTrimTrailingWhitespace === true,
     editorGitBlameStatusBar: document.editorGitBlameStatusBar !== false,
     editorGitBlameHover: document.editorGitBlameHover !== false,
     editorGitHeatmap: document.editorGitHeatmap === true,

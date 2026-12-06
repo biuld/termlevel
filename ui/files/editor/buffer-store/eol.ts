@@ -17,6 +17,11 @@ export function applyLineEnding(text: string, eol: LineEnding): string {
   return lf.replace(/\n/g, "\r\n");
 }
 
+/** Strips trailing spaces and tabs from every LF-normalized line while preserving line breaks. */
+export function trimTrailingWhitespace(text: string): string {
+  return text.replace(/[ \t]+(?=\n|$)/g, "");
+}
+
 /** True when `path` equals `target` or sits inside folder `target/`. */
 export function matchesPathOrPrefix(path: string, target: string): boolean {
   if (!target) return false;

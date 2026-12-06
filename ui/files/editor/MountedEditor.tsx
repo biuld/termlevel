@@ -12,6 +12,7 @@ export interface EditorDisplayPrefs {
   softWrap: () => boolean;
   tabSize: () => number | null;
   showWhitespaces: () => boolean;
+  autoSave?: () => "off" | "afterDelay" | "onFocusChange";
 }
 
 const HOVER_OPEN_DELAY_MS = 450;
@@ -136,7 +137,12 @@ export function MountedEditor(props: {
       showWhitespaces={props.prefs?.showWhitespaces() ?? false}
       search={props.find.search()}
       onFocus={() => { if (!props.isActive()) props.onSelect(); }}
-      onBlur={dismissHover}
+      onBlur={() => {
+        dismissHover();
+        if (props.prefs?.autoSave?.() === "onFocusChange" && target.dirty() && !target.diskConflict() && !target.saving()) {
+          void target.save();
+        }
+      }}
       onLineNumberPress={lens ? ({ line }) => {
         dismissHover();
         if (!props.isActive()) props.onSelect();

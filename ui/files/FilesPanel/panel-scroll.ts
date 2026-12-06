@@ -48,6 +48,7 @@ export function createPanelLayoutHelpers(input: {
       softWrap: () => input.workspace!.settings.editorSoftWrap(),
       tabSize: () => input.workspace!.settings.editorTabSize(),
       showWhitespaces: () => input.workspace!.settings.editorShowWhitespaces(),
+      autoSave: () => input.workspace!.settings.editorAutoSave(),
     }
     : undefined;
 

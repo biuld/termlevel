@@ -1,4 +1,5 @@
 import { batch, type Signal } from "nsh";
+import { Application } from "nsh/desktop";
 import type { SearchHandoffState } from "../../search/types";
 import type { SettingsStore } from "../../state";
 import type { EditorPanelMode, GitView } from "../workspace-snapshot";
@@ -30,21 +31,63 @@ export function createViewActions(deps: {
 }) {
   const { workspaceKey, filesShowing, editorShowing, fileViews, standalone, searchTabs, settings, group, patchGroup } = deps;
 
-  function leaveActiveEditor(target: LeaveTarget, proceed: () => void): boolean {
-    if (editorShowing() && target.kind !== "standalone" && standalone.unsaved()) return standalone.hide(proceed);
-    const currentKey = workspaceKey();
-    if (filesShowing() && currentKey && !((target.kind === "files" || target.kind === "switch-workspace") && target.id === currentKey) && fileViews.unsaved()) {
-      return target.kind === "terminal" && target.groupKey === currentKey
-        ? fileViews.hide(currentKey, proceed) : fileViews.guardSwitch(currentKey, proceed);
-    }
+  /** Switching between editors, terminals, search, and groups never blocks on unsaved edits. */
+  function leaveActiveEditor(_target: LeaveTarget, proceed: () => void): boolean {
     proceed();
     return true;
   }
 
-  function requestAppQuit(onProceed?: () => void): boolean {
-    if (editorShowing() && standalone.unsaved()) { standalone.leave.set({ action: "quit", then: onProceed }); return false; }
-    const currentKey = workspaceKey();
-    if (filesShowing() && currentKey && fileViews.unsaved()) { fileViews.leave.set({ id: currentKey, action: "quit", then: onProceed }); return false; }
+  function revealGroupEditorForPrompt(id: string) {
+    batch(() => {
+      standalone.hide();
+      searchTabs.hide(id);
+      workspaceKey.set(id);
+      patchGroup(id, { collapsed: false });
+      fileViews.show(id);
+    });
+  }
+
+  function revealStandaloneEditorForPrompt() {
+    batch(() => {
+      const key = workspaceKey();
+      if (key) fileViews.hide(key);
+      searchTabs.hide("");
+      workspaceKey.set("");
+      standalone.show();
+    });
+  }
+
+  function requestAppQuit(onProceed?: () => void, resolvedGroups?: Set<string>, standaloneResolved = false): boolean {
+    if (!standaloneResolved && standalone.state().open && standalone.unsaved()) {
+      revealStandaloneEditorForPrompt();
+      standalone.leave.set({
+        action: "quit",
+        then: () => {
+          if (requestAppQuit(onProceed, resolvedGroups, true)) {
+            if (onProceed) onProceed();
+            else Application.quit();
+          }
+        },
+      });
+      return false;
+    }
+    const dirtyGroup = fileViews.firstUnsavedGroupId(resolvedGroups);
+    if (dirtyGroup) {
+      revealGroupEditorForPrompt(dirtyGroup);
+      const nextResolved = new Set(resolvedGroups);
+      nextResolved.add(dirtyGroup);
+      fileViews.leave.set({
+        id: dirtyGroup,
+        action: "quit",
+        then: () => {
+          if (requestAppQuit(onProceed, nextResolved, standaloneResolved)) {
+            if (onProceed) onProceed();
+            else Application.quit();
+          }
+        },
+      });
+      return false;
+    }
     return true;
   }
 
@@ -172,9 +215,18 @@ export function createViewActions(deps: {
     revealDirectoryInGroup,
     openEditorFile,
     showEditor,
-    closeEditor: () => standalone.close(),
-    closeFiles: (id: string) => fileViews.close(id),
-    closeGitView: (id: string, _kind: GitView) => fileViews.close(id),
+    closeEditor: () => {
+      if (standalone.state().open && standalone.unsaved()) revealStandaloneEditorForPrompt();
+      return standalone.close();
+    },
+    closeFiles: (id: string) => {
+      if (fileViews.groupHasUnsaved(id)) revealGroupEditorForPrompt(id);
+      return fileViews.close(id);
+    },
+    closeGitView: (id: string, _kind: GitView) => {
+      if (fileViews.groupHasUnsaved(id)) revealGroupEditorForPrompt(id);
+      return fileViews.close(id);
+    },
     openSearchTab,
     showSearchTab,
     closeSearchTab: (key: string) => searchTabs.close(key),

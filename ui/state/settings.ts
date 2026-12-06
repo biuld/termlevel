@@ -7,6 +7,7 @@ import {
   type Appearance,
   type ChangedFilesView,
   type DiffLayout,
+  type EditorAutoSave,
   type EditorTabSize,
   type LinkEditor,
   type LinkRule,
@@ -67,6 +68,12 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       : null,
   );
   const editorShowWhitespaces = signal(initial?.editorShowWhitespaces === true);
+  const editorAutoSave = signal<EditorAutoSave>(
+    initial?.editorAutoSave === "afterDelay" || initial?.editorAutoSave === "onFocusChange"
+      ? initial.editorAutoSave
+      : "off",
+  );
+  const editorTrimTrailingWhitespace = signal(initial?.editorTrimTrailingWhitespace === true);
   const editorGitBlameStatusBar = signal(initial?.editorGitBlameStatusBar !== false);
   const editorGitBlameHover = signal(initial?.editorGitBlameHover !== false);
   const editorGitHeatmap = signal(initial?.editorGitHeatmap === true);
@@ -148,6 +155,8 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       editorSoftWrap: editorSoftWrap(),
       editorTabSize: editorTabSize(),
       editorShowWhitespaces: editorShowWhitespaces(),
+      editorAutoSave: editorAutoSave(),
+      editorTrimTrailingWhitespace: editorTrimTrailingWhitespace(),
       editorGitBlameStatusBar: editorGitBlameStatusBar(),
       editorGitBlameHover: editorGitBlameHover(),
       editorGitHeatmap: editorGitHeatmap(),
@@ -187,6 +196,8 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     editorSoftWrap,
     editorTabSize,
     editorShowWhitespaces,
+    editorAutoSave,
+    editorTrimTrailingWhitespace,
     editorGitBlameStatusBar,
     editorGitBlameHover,
     editorGitHeatmap,

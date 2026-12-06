@@ -367,7 +367,8 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   });
 
   function ungroup(id: string) {
-    if (workspaceKey() === id && filesShowing() && fileViews.unsaved()) {
+    if (fileViews.groupHasUnsaved(id)) {
+      openFiles(id);
       fileViews.close(id, () => rawUngroup(id));
       return;
     }
@@ -409,7 +410,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     ...repositories, activeGitView, files: fileViews.files, filesShowing, openFiles, closeFiles, revealFileInGroup, revealDirectoryInGroup,
     searchTabs: searchTabs.tabs, searchShowing, openSearchTab, showSearchTab, closeSearchTab, updateSearchTab,
     openFilesTab: fileViews.openTab, closeFilesTab: fileViews.closeTab, closeFilesPrefix: fileViews.closePrefix, renameFilesPath: fileViews.renamePath, setFilesMode: fileViews.setMode,
-    patchFiles: fileViews.patch, filesPreviewModes: fileViews.previewModes, setFilesPreviewMode: fileViews.setPreviewMode, filesUnsaved: fileViews.unsaved, filesDirtyPaths: fileViews.dirtyPaths, filesLeave: fileViews.leave, releaseFiles: fileViews.release, filesReveal: fileViews.revealFile, filesRevealState: fileViews.reveal, clearFilesReveal: fileViews.clearReveal,
+    patchFiles: fileViews.patch, filesPreviewModes: fileViews.previewModes, setFilesPreviewMode: fileViews.setPreviewMode, filesUnsaved: fileViews.unsaved, filesDirtyPaths: fileViews.dirtyPaths, filesDirtyByGroup: fileViews.dirtyByGroup, groupHasUnsaved: fileViews.groupHasUnsaved, setGroupDirtyPaths: fileViews.setGroupDirtyPaths, filesLeave: fileViews.leave, releaseFiles: fileViews.release, filesReveal: fileViews.revealFile, filesRevealState: fileViews.reveal, clearFilesReveal: fileViews.clearReveal,
     standaloneEditor: standalone.state, standalonePreviewModes: standalone.previewModes, setStandalonePreviewMode: standalone.setPreviewMode, editorShowing, openEditorFile, showEditor, closeEditor,
     selectStandaloneTab: standalone.selectTab, closeStandaloneTab: standalone.closeTab, setStandaloneTabs: standalone.setTabs,
     standaloneUnsaved: standalone.unsaved, standaloneDirtyPaths: standalone.dirtyPaths, standaloneLeave: standalone.leave, releaseStandaloneEditor: standalone.release,

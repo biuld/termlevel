@@ -1,10 +1,11 @@
 import { cleanup, computed, effect, signal, untracked } from "nsh";
 import { pathDirname } from "../../../shared/format";
+import type { EditorAutoSave } from "../../../state/settings-schema";
 import { makeBufferEntry } from "./entry";
 import { matchesPathOrPrefix, remapPathPrefix } from "./eol";
 import type { BufferEntry, BufferIO, EditorRevealRequest } from "./types";
 
-export { applyLineEnding, detectLineEnding, matchesPathOrPrefix, normalizeToLf, remapPathPrefix, type LineEnding } from "./eol";
+export { applyLineEnding, detectLineEnding, matchesPathOrPrefix, normalizeToLf, remapPathPrefix, trimTrailingWhitespace, type LineEnding } from "./eol";
 export type { BufferEntry, BufferIO, EditorRevealRequest } from "./types";
 
 function clampLineColumn(text: string, rawLine?: number, rawColumn?: number): { line: number; column: number } {
@@ -50,6 +51,9 @@ export function createBufferStore(input: {
   isDeleted?: (path: string) => boolean;
   initialPreviewMode?: (path: string) => boolean | undefined;
   onPreviewModeChange?: (path: string, enabled: boolean) => void;
+  autoSave?: () => EditorAutoSave;
+  trimTrailingWhitespace?: () => boolean;
+  autoSaveDelayMs?: number;
 }) {
   const entries = signal<Map<string, BufferEntry>>(new Map());
   const previewRevision = signal(0);
@@ -89,6 +93,11 @@ export function createBufferStore(input: {
             input.isDeleted,
             input.initialPreviewMode,
             input.onPreviewModeChange,
+            {
+              autoSave: input.autoSave,
+              trimTrailingWhitespace: input.trimTrailingWhitespace,
+              autoSaveDelayMs: input.autoSaveDelayMs,
+            },
           );
           next.set(path, item);
           created.push(item);
@@ -111,12 +120,30 @@ export function createBufferStore(input: {
   });
 
   // Lazily load the active tab (and any reveal target) only while visible.
+  let previousActive: string | null = null;
+  let wasVisible = untracked(isVisible);
   effect(() => {
-    if (!isVisible()) return;
-    const active = input.activePath?.();
+    const vis = isVisible();
+    const active = input.activePath?.() ?? null;
     const revealPath = input.reveal()?.path;
     const map = entries();
     untracked(() => {
+      if (input.autoSave?.() === "onFocusChange") {
+        if (previousActive && previousActive !== active) {
+          const prevEntry = map.get(previousActive);
+          if (prevEntry && prevEntry.dirty() && !prevEntry.diskConflict() && !prevEntry.saving()) {
+            void prevEntry.save();
+          }
+        }
+        if (wasVisible && !vis) {
+          for (const item of map.values()) {
+            if (item.dirty() && !item.diskConflict() && !item.saving()) void item.save();
+          }
+        }
+      }
+      previousActive = active;
+      wasVisible = vis;
+      if (!vis) return;
       if (active) map.get(active)?.ensureLoaded();
       if (revealPath) map.get(revealPath)?.ensureLoaded();
     });

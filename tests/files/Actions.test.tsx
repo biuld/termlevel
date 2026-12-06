@@ -21,13 +21,20 @@ test("a row context menu acts on that row without discarding the open edit", asy
   expect(app.shows("text:!hello")).toBe(true);
 });
 
-test("closing Files or returning to the terminal asks before discarding an edit", async () => {
+test("switching to the terminal keeps unsaved edits without blocking, while closing Files prompts", async () => {
   const app = await editReadme();
+  // Switching to the terminal does not prompt and preserves the dirty buffer when returning.
+  await app.press("id:show-terminal");
+  expect(app.shows("text:Discard unsaved changes?")).toBe(false);
+  await app.press("id:reopen-files");
+  await app.waitFor("text:!hello");
+
+  // Explicitly closing Files still asks before discarding or saving edits.
   await app.press("id:close-files");
   await app.waitFor("text:Discard unsaved changes?");
   await app.press("text:Keep editing");
   expect(app.shows("id:files-panel")).toBe(true);
-  await app.press("id:show-terminal");
+  await app.press("id:close-files");
   await app.waitFor("text:Discard unsaved changes?");
   await app.press("id:files-save-leave");
   await app.waitFor("text:save:readme.md:!hello");

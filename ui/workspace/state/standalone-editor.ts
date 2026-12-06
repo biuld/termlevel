@@ -120,15 +120,6 @@ export function createStandaloneEditor(session: SessionStore) {
       state.set({ ...current, showing: true });
     },
     hide(then?: () => void): boolean {
-      const current = state();
-      if (!current.showing) {
-        then?.();
-        return true;
-      }
-      if (unsaved()) {
-        leave.set({ action: "hide", then });
-        return false;
-      }
       applyHide();
       then?.();
       return true;
@@ -139,7 +130,7 @@ export function createStandaloneEditor(session: SessionStore) {
         then?.();
         return true;
       }
-      if (unsaved() && current.showing) {
+      if (unsaved()) {
         leave.set({ action: "close", then });
         return false;
       }

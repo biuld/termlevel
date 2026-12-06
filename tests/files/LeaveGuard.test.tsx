@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { createWorkspace } from "../../ui/workspace/state";
 
-test("switching groups, ungrouped, or terminals blocks when Files has unsaved edits and completes on release", () => {
+test("switching groups, ungrouped, or terminals never blocks on unsaved edits while close still guards", () => {
   const store = createWorkspace();
   const groupB = store.addGroup("/tmp/other");
   const tabB = store.tabs().find((tab) => tab.groupId === groupB)!.id;
@@ -9,101 +9,117 @@ test("switching groups, ungrouped, or terminals blocks when Files has unsaved ed
 
   store.openFiles("termlevel");
   store.openFilesTab("termlevel", "readme.md");
-  store.filesUnsaved.set(true);
+  store.setGroupDirtyPaths("termlevel", new Set(["readme.md"]));
+  expect(store.groupHasUnsaved("termlevel")).toBe(true);
 
-  // Switching to another group must block instead of silently dropping edits.
+  // Switching to another group keeps dirty buffers alive without blocking.
   store.selectGroup(groupB);
-  expect(store.workspaceKey()).toBe("termlevel");
-  expect(store.filesShowing()).toBe(true);
-  expect(store.filesLeave()?.action).toBe("switch");
-  store.releaseFiles();
   expect(store.workspaceKey()).toBe(groupB);
-  // Group A still remembers its Editor view when returning later.
+  expect(store.filesLeave()).toBe(null);
   expect(store.files()["termlevel"]?.showing).toBe(true);
+  expect(store.groupHasUnsaved("termlevel")).toBe(true);
 
-  // Switching to Ungrouped while Files is dirty also blocks and completes on release.
+  // Switching to Ungrouped or a terminal in the same/other group never prompts.
   store.openFiles("termlevel");
-  store.filesUnsaved.set(true);
   store.selectUngrouped();
-  expect(store.workspaceKey()).toBe("termlevel");
-  expect(store.filesLeave()?.action).toBe("switch");
-  store.releaseFiles();
   expect(store.workspaceKey()).toBe("");
+  expect(store.filesLeave()).toBe(null);
 
-  // Selecting a terminal in another group blocks on the currently showing Files group.
   store.openFiles("termlevel");
-  store.filesUnsaved.set(true);
   store.select(tabB);
-  expect(store.workspaceKey()).toBe("termlevel");
-  expect(store.filesShowing()).toBe(true);
-  expect(store.filesLeave()?.id).toBe("termlevel");
-  expect(store.filesLeave()?.action).toBe("switch");
-  store.releaseFiles();
   expect(store.workspaceKey()).toBe(groupB);
   expect(store.activeId()).toBe(tabB);
+  expect(store.filesLeave()).toBe(null);
 
-  // Selecting a terminal in the SAME group hides Files after release.
   const tabA = store.tabs().find((tab) => tab.groupId === "termlevel")!.id;
   store.openFiles("termlevel");
-  store.filesUnsaved.set(true);
   store.select(tabA);
-  expect(store.filesLeave()?.action).toBe("hide");
-  store.releaseFiles();
   expect(store.files()["termlevel"]?.showing).toBe(false);
   expect(store.activeId()).toBe(tabA);
+  expect(store.filesLeave()).toBe(null);
+  expect(store.groupHasUnsaved("termlevel")).toBe(true);
 
-  // Selecting an ungrouped terminal blocks too.
   store.openFiles("termlevel");
-  store.filesUnsaved.set(true);
   store.select(looseTab);
-  expect(store.workspaceKey()).toBe("termlevel");
-  expect(store.filesLeave()?.id).toBe("termlevel");
-  store.releaseFiles();
   expect(store.workspaceKey()).toBe("");
   expect(store.activeId()).toBe(looseTab);
+  expect(store.filesLeave()).toBe(null);
+
+  // Closing a hidden dirty group Editor reveals it and prompts to save or discard.
+  expect(store.closeFiles("termlevel")).toBe(false);
+  expect(store.workspaceKey()).toBe("termlevel");
+  expect(store.filesShowing()).toBe(true);
+  expect(store.filesLeave()?.action).toBe("close");
+  store.releaseFiles();
+  expect(store.files()["termlevel"]?.open).toBe(false);
+  expect(store.groupHasUnsaved("termlevel")).toBe(false);
 });
 
-test("leaving a dirty StandaloneEditor via group switch or terminal selection is guarded and completes on release", () => {
+test("leaving a dirty StandaloneEditor never blocks, while closing it reveals and guards", () => {
   const store = createWorkspace();
   const groupTab = store.tabs().find((tab) => tab.groupId === "termlevel")!.id;
   store.openEditorFile("/tmp/draft.md");
   store.standaloneUnsaved.set(true);
 
   store.selectGroup("termlevel");
-  expect(store.workspaceKey()).toBe("");
-  expect(store.editorShowing()).toBe(true);
-  expect(store.standaloneLeave()?.action).toBe("hide");
-  store.releaseStandaloneEditor();
   expect(store.workspaceKey()).toBe("termlevel");
   expect(store.editorShowing()).toBe(false);
+  expect(store.standaloneLeave()).toBe(null);
+  expect(store.standaloneUnsaved()).toBe(true);
 
-  // Re-open standalone, mark dirty, and select a terminal in a group.
+  // Selecting a terminal in a group while StandaloneEditor is visible also stays non-blocking.
   store.showEditor();
-  store.standaloneUnsaved.set(true);
   store.select(groupTab);
-  expect(store.editorShowing()).toBe(true);
-  expect(store.standaloneLeave()?.action).toBe("hide");
-  store.releaseStandaloneEditor();
   expect(store.workspaceKey()).toBe("termlevel");
   expect(store.activeId()).toBe(groupTab);
+  expect(store.standaloneLeave()).toBe(null);
+
+  // Explicitly closing the hidden dirty StandaloneEditor reveals it and prompts.
+  expect(store.closeEditor()).toBe(false);
+  expect(store.editorShowing()).toBe(true);
+  expect(store.standaloneLeave()?.action).toBe("close");
+  store.releaseStandaloneEditor();
+  expect(store.standaloneEditor().open).toBe(false);
 });
 
-test("requestAppQuit guards dirty Files and StandaloneEditor centrally", () => {
+test("requestAppQuit guards hidden and visible dirty Files and StandaloneEditor sequentially", () => {
   const store = createWorkspace();
   expect(store.requestAppQuit()).toBe(true);
 
   store.openFiles("termlevel");
-  store.filesUnsaved.set(true);
+  store.setGroupDirtyPaths("termlevel", new Set(["a.ts"]));
+  // Hide Files behind a terminal — quit must still detect and reveal it.
+  const tabA = store.tabs().find((tab) => tab.groupId === "termlevel")!.id;
+  store.select(tabA);
+  expect(store.filesShowing()).toBe(false);
+
   expect(store.requestAppQuit()).toBe(false);
+  expect(store.filesShowing()).toBe(true);
   expect(store.filesLeave()?.action).toBe("quit");
   store.filesLeave.set(null);
-  store.filesUnsaved.set(false);
+  store.setGroupDirtyPaths("termlevel", new Set());
   expect(store.requestAppQuit()).toBe(true);
 
+  // Dirty StandaloneEditor + dirty hidden group Editor chain sequentially on quit.
+  store.setGroupDirtyPaths("termlevel", new Set(["a.ts"]));
   store.openEditorFile("/tmp/draft.md");
   store.standaloneUnsaved.set(true);
-  expect(store.requestAppQuit()).toBe(false);
+  let quitProceeded = 0;
+  expect(store.requestAppQuit(() => { quitProceeded++; })).toBe(false);
+  expect(store.editorShowing()).toBe(true);
   expect(store.standaloneLeave()?.action).toBe("quit");
+  const afterStandalone = store.standaloneLeave()?.then;
+  store.standaloneLeave.set(null);
+  store.standaloneUnsaved.set(false);
+  afterStandalone?.();
+  expect(quitProceeded).toBe(0);
+  expect(store.filesShowing()).toBe(true);
+  expect(store.filesLeave()?.action).toBe("quit");
+  const afterFiles = store.filesLeave()?.then;
+  store.filesLeave.set(null);
+  store.setGroupDirtyPaths("termlevel", new Set());
+  afterFiles?.();
+  expect(quitProceeded).toBe(1);
 });
 
 test("opening past 32 tabs never silently evicts a dirty tab and background exits preserve StandaloneEditor", () => {

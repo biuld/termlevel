@@ -3,8 +3,11 @@ import type { EditorDecoration, EditorRef } from "nsh/base";
 import { errorMessage } from "../../../shared/format";
 import { previewKind } from "../../FilePreview";
 import type { FileText } from "../../types";
-import { applyLineEnding, detectLineEnding, normalizeToLf, type LineEnding } from "./eol";
+import { applyLineEnding, detectLineEnding, normalizeToLf, trimTrailingWhitespace, type LineEnding } from "./eol";
 import type { BufferEntry, BufferIO } from "./types";
+import type { EditorAutoSave } from "../../../state/settings-schema";
+
+const AUTO_SAVE_DELAY_MS = 1000;
 
 function isToggleablePreview(path: string): boolean {
   return ["markdown", "html", "mermaid"].includes(previewKind(path)) || path.toLowerCase().endsWith(".svg");
@@ -22,6 +25,11 @@ export function makeBufferEntry(
   isDeleted?: (path: string) => boolean,
   initialPreviewMode?: (path: string) => boolean | undefined,
   onPreviewModeChange?: (path: string, enabled: boolean) => void,
+  options?: {
+    autoSave?: () => EditorAutoSave;
+    trimTrailingWhitespace?: () => boolean;
+    autoSaveDelayMs?: number;
+  },
 ): BufferEntry {
   let currentPath = initialPath;
   const rawText = signal("");
@@ -46,6 +54,27 @@ export function makeBufferEntry(
   let generation = 0;
   let disposed = false;
   let pendingSilentReload = false;
+  let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const cancelAutoSave = () => {
+    if (autoSaveTimer !== null) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+  };
+
+  const scheduleAutoSave = () => {
+    cancelAutoSave();
+    if (disposed || options?.autoSave?.() !== "afterDelay") return;
+    if (untracked(readOnly) || untracked(saving) || untracked(diskConflict) || !untracked(dirtySignal)) return;
+    const delay = options?.autoSaveDelayMs ?? AUTO_SAVE_DELAY_MS;
+    autoSaveTimer = setTimeout(() => {
+      autoSaveTimer = null;
+      if (disposed || options?.autoSave?.() !== "afterDelay") return;
+      if (!untracked(dirtySignal) || untracked(saving) || untracked(diskConflict) || untracked(readOnly)) return;
+      void save();
+    }, delay);
+  };
 
   const isDirtyText = (value: string, baseline: string) =>
     value.length !== baseline.length || value !== baseline;
@@ -71,6 +100,8 @@ export function makeBufferEntry(
     const nextDirty = isDirtyText(value, untracked(saved));
     if (untracked(dirtySignal) !== nextDirty) dirtySignal.set(nextDirty);
     if (!nextDirty && untracked(diskConflict)) diskConflict.set(false);
+    if (nextDirty) scheduleAutoSave();
+    else cancelAutoSave();
   }
 
   function setProgrammaticText(value: string) {
@@ -224,12 +255,18 @@ export function makeBufferEntry(
     if (!untracked(loaded) && !disposed) void load();
   }
 
-  async function writeWithMeta(sent: string, seenModified: number, seenBytes: number): Promise<boolean> {
+  async function writeWithMeta(rawSent: string, seenModified: number, seenBytes: number): Promise<boolean> {
+    cancelAutoSave();
+    const sent = options?.trimTrailingWhitespace?.() ? trimTrailingWhitespace(rawSent) : rawSent;
     const payload = applyLineEnding(sent, untracked(eol));
     saving.set(true);
     try {
       const file = await io().save(currentPath, payload, seenModified, seenBytes);
       if (disposed) return false;
+      if (sent !== rawSent && untracked(rawText) === rawSent) {
+        rawText.set(sent);
+        untracked(editor)?.setValue(sent);
+      }
       saved.set(sent);
       modifiedMs.set(file.modifiedMs);
       savedBytes.set(file.bytes);
@@ -299,11 +336,12 @@ export function makeBufferEntry(
       currentPath = nextPath;
     },
     markClean: () => {
+      cancelAutoSave();
       rawText.set(untracked(saved));
       dirtySignal.set(false);
       diskConflict.set(false);
     },
-    dispose: () => { disposed = true; pendingSilentReload = false; generation++; },
+    dispose: () => { disposed = true; pendingSilentReload = false; cancelAutoSave(); generation++; },
   };
 
   return entry;

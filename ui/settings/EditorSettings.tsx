@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { SegmentedControl, SwitchRow } from "../shared/controls";
 import { Type } from "../shared/type";
-import type { ChangedFilesView, DiffLayout, EditorTabSize, SettingsStore } from "../state";
+import type { ChangedFilesView, DiffLayout, EditorAutoSave, EditorTabSize, SettingsStore } from "../state";
 
 const diffLayoutOptions: readonly { value: DiffLayout; label: string; testID: string; accessibilityLabel: string }[] = [
   { value: "unified", label: "Unified", testID: "setting-diff-layout-unified", accessibilityLabel: "Unified diff layout" },
@@ -20,6 +20,12 @@ const tabSizeOptions: readonly { value: TabSizeChoice; label: string; testID: st
   { value: "2", label: "2", testID: "setting-editor-tab-size-2", accessibilityLabel: "2 spaces tab size" },
   { value: "4", label: "4", testID: "setting-editor-tab-size-4", accessibilityLabel: "4 spaces tab size" },
   { value: "8", label: "8", testID: "setting-editor-tab-size-8", accessibilityLabel: "8 spaces tab size" },
+];
+
+const autoSaveOptions: readonly { value: EditorAutoSave; label: string; testID: string; accessibilityLabel: string }[] = [
+  { value: "off", label: "Off", testID: "setting-editor-autosave-off", accessibilityLabel: "Manual save only" },
+  { value: "afterDelay", label: "After delay", testID: "setting-editor-autosave-delay", accessibilityLabel: "Auto save after a short typing pause" },
+  { value: "onFocusChange", label: "On focus change", testID: "setting-editor-autosave-focus", accessibilityLabel: "Auto save when leaving the editor or switching tabs" },
 ];
 
 function tabSizeToChoice(size: EditorTabSize): TabSizeChoice {
@@ -76,6 +82,18 @@ export function EditorSettings(props: { settings: SettingsStore }) {
         <SegmentedControl options={tabSizeOptions} value={tabSizeToChoice(s.editorTabSize())}
           onChange={(choice) => s.editorTabSize.set(choiceToTabSize(choice))} />
       </View>
+      <View class="gap-1.5">
+        <Type role="body">Auto save</Type>
+        <Type role="caption">Automatically save edited files without pressing Save; files with disk conflicts are skipped.</Type>
+        <SegmentedControl options={autoSaveOptions} value={s.editorAutoSave()}
+          onChange={(mode) => s.editorAutoSave.set(mode)} />
+      </View>
+      <SwitchRow
+        label="Trim trailing whitespace"
+        detail="Remove trailing spaces and tabs from every line when saving."
+        testID="setting-editor-trim-trailing-whitespace"
+        checked={s.editorTrimTrailingWhitespace()}
+        onChange={(checked) => s.editorTrimTrailingWhitespace.set(checked)} />
     </View>
 
     <View class="h-px bg-sidebar-border" />

@@ -20,6 +20,7 @@ export {
   type SettingsStore,
 } from "./settings";
 export {
+  editorAutoSaveModes,
   isValidHostId,
   isValidSshTarget,
   linkEditors,
@@ -32,6 +33,7 @@ export {
   type Appearance,
   type ChangedFilesView,
   type DiffLayout,
+  type EditorAutoSave,
   type EditorTabSize,
   type LinkEditor,
   type LinkRule,

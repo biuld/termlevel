@@ -4,20 +4,22 @@ import type { BufferStore } from "./buffer-store";
 import type { PendingEditorLeave } from "./LeaveDialog";
 
 export interface ExternalLeaveSignal {
+  id?: string;
   action: "hide" | "close" | "switch" | "quit";
   then?: () => void;
 }
 
 /**
- * Coordinates unsaved-changes confirmation across single-tab closes, view
- * hide/close transitions, and application quit requests for both Files and
- * StandaloneEditor.
+ * Coordinates unsaved-changes confirmation across single-tab closes, explicit
+ * editor closes, and application quit requests for both Files and StandaloneEditor.
  */
 export function createEditorLeaveGuard(input: {
   buffers: BufferStore;
+  groupId?: () => string | undefined;
   active?: () => boolean;
   unsavedSignal: Signal<boolean>;
   dirtyPathsSignal?: Signal<ReadonlySet<string>>;
+  onDirtyPathsChange?: (paths: ReadonlySet<string>) => void;
   leaveSignal: Signal<ExternalLeaveSignal | null>;
   releaseLeave: () => void;
   closeTab: (path: string) => void;
@@ -27,22 +29,31 @@ export function createEditorLeaveGuard(input: {
   let queuedCloseTabs: string[] = [];
   const isActive = () => input.active ? input.active() : true;
 
+  // Keep per-scope dirty tracking synchronized even while hidden so sidebar
+  // badges, close actions, and app quit guard every mounted editor reliably.
   effect(() => {
-    if (!isActive()) return;
     const dirty = input.buffers.dirtyPaths();
-    input.unsavedSignal.set(dirty.length > 0);
-    input.dirtyPathsSignal?.set(new Set(dirty));
+    const dirtySet = new Set(dirty);
+    input.onDirtyPathsChange?.(dirtySet);
+    if (!input.onDirtyPathsChange || isActive()) {
+      input.unsavedSignal.set(dirty.length > 0);
+      input.dirtyPathsSignal?.set(dirtySet);
+    }
   });
   cleanup(() => {
-    if (!untracked(isActive)) return;
-    input.unsavedSignal.set(false);
-    input.dirtyPathsSignal?.set(new Set());
+    input.onDirtyPathsChange?.(new Set());
+    if (!input.onDirtyPathsChange || untracked(isActive)) {
+      input.unsavedSignal.set(false);
+      input.dirtyPathsSignal?.set(new Set());
+    }
   });
 
   effect(() => {
-    if (!isActive()) return;
     const leave = input.leaveSignal();
     if (!leave) return;
+    const gid = input.groupId?.();
+    if (gid !== undefined && leave.id !== undefined && leave.id !== gid) return;
+    if (gid === undefined && !isActive()) return;
     if (leave.action !== "quit" && untracked(() => pending()?.kind === "quit")) return;
     pending.set({ kind: leave.action });
     confirmDiscard.set(true);
