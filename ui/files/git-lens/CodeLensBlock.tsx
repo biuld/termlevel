@@ -20,10 +20,10 @@ export function CodeLensBlock(props: {
   return <View testID={`gitlens-codelens-${props.item.line}`}
     role="button"
     accessibilityLabel={`Git CodeLens: ${title}`}
-    class="h-full w-full flex-row items-center px-1"
+    class="h-full w-full flex-row items-center"
     style={{ cursor: "pointer" }}
     onPress={props.onPress}>
-    <View class={`flex-row items-center gap-1 rounded-(--radius-control) px-1.5 py-0.5 hover:bg-control-hover ${props.active ? "bg-control-selected" : ""}`}>
+    <View class={`flex-row items-center gap-1 rounded-(--radius-control) pl-0 pr-1.5 py-0.5 hover:bg-control-hover ${props.active ? "bg-control-selected" : ""}`}>
       <Icon name="gitCommit" size={11} color={token(props.active ? "primary" : "subtle-foreground")} />
       <Text style={{
         fontFamily: monoFont(),
