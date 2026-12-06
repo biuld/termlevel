@@ -17,6 +17,8 @@ export interface EditorTabMenuInput {
   onRequestCloseTabs?: (ids: string[]) => void;
   onRequestCloseOthers?: (keepId: string) => void;
   onSplit: (id: string, axis: "horizontal" | "vertical") => void;
+  onOpenSidePreview?: (id: string) => void;
+  canSidePreview?: boolean;
   onMergeGroup: (id: string) => void;
   onRevealInFiles?: (id: string) => void;
   onRevealInFinder?: (id: string) => void;
@@ -56,6 +58,9 @@ export function openEditorTabMenu(input: EditorTabMenuInput) {
     { type: "separator" as const },
     { label: "Split right", disabled: !canSplit, onSelect: () => input.onSplit(id, "horizontal") },
     { label: "Split down", disabled: !canSplit, onSelect: () => input.onSplit(id, "vertical") },
+    ...(input.canSidePreview && input.onOpenSidePreview
+      ? [{ label: "Open preview to the side", onSelect: () => input.onOpenSidePreview!(id) }]
+      : []),
     ...(multiGroup ? [{ label: "Merge pane", onSelect: () => input.onMergeGroup(id) }] : []),
     ...(!virtual ? [
       { type: "separator" as const },

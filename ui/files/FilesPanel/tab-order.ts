@@ -121,15 +121,19 @@ export function createEditorTabOrder(input: {
     });
   });
 
-  function openVirtualTab(id: string) {
+  function openVirtualTab(id: string, focus = true) {
     syncScope();
     let next = untracked(ordered);
     if (!next.includes(id)) {
       next = [...next, id];
       ordered.set(next);
     }
-    activeVirtual.set(id);
-    persist(next, id);
+    if (focus) {
+      activeVirtual.set(id);
+      persist(next, id);
+    } else {
+      persist(next, untracked(activeVirtual));
+    }
   }
 
   function closeTab(id: string) {

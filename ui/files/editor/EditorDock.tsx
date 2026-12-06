@@ -1,9 +1,9 @@
 import { computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type ViewRef } from "nsh";
 import { DockArea, type DockAreaLayout, type DockTab } from "nsh/base";
-import { isRemoteHost, splitHostKey } from "../../hosts";
+import { splitHostKey } from "../../hosts";
 import { Hint, IconButton, splitHandleClass } from "../../shared/controls";
 import { slugifyId } from "../../shared/format";
-import { Icon, type IconName } from "../../shared/icons";
+import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import type { EditorScrollOffset } from "../../state/session";
@@ -16,20 +16,15 @@ import type { EditorNavigationPaneAdapter } from "../navigation";
 import type { BufferEntry, BufferStore } from "./buffer-store";
 import { closeGroup, groupsOf, orderPinnedPanels, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topLeftGroup, topRightGroup } from "./dock-layout";
 import { openEditorTabMenu } from "./dock-menu";
+import { canTogglePreview, describeDockTab, TabCloseButton, TabDragPreview, type CustomTabInfo } from "./dock-tab-helpers";
 import { ReloadDirtyDialog } from "./EditorConflictBanner";
 import type { EditorFindState } from "./EditorFindBar";
 import { EditorPaneContent } from "./EditorPaneContent";
 import type { EditorDisplayPrefs } from "./MountedEditor";
-import { isVirtualTab } from "./tabs";
+import { SidePreviewPane } from "./SidePreviewPane";
+import { isPreviewTab, isVirtualTab, parsePreviewTab, previewTabId } from "./tabs";
 
-export interface CustomTabInfo {
-  title: string;
-  detail?: string;
-  tooltip?: string;
-  icon?: IconName;
-  filePath?: string;
-  testID?: string;
-}
+export type { CustomTabInfo };
 
 export interface CustomTabAdapter {
   describe(id: string): CustomTabInfo | null;
@@ -62,6 +57,7 @@ export interface EditorDockProps {
   trailingActions?: () => JSX.Element | null;
   onSelectTab: (id: string) => void;
   onOpenTab?: (path: string) => void;
+  onOpenSidePreview?: (path: string) => void;
   onOpenMarkdownFileLink?: (request: MarkdownFileOpenRequest, hostId: string) => void | Promise<void>;
   onOpenExternalUrl?: (url: string) => void | Promise<void>;
   onLinkNotice?: (level: "info" | "error", title: string, body: string) => void;
@@ -84,24 +80,6 @@ export interface EditorDockProps {
   onEditorScrollChange?: (path: string, offset: EditorScrollOffset) => void;
 }
 
-function canTogglePreview(path: string, entry: BufferEntry | undefined): boolean {
-  if (!entry || entry.readOnly()) return false;
-  const raw = splitHostKey(path).raw;
-  return ["markdown", "html", "mermaid"].includes(previewKind(raw)) || raw.toLowerCase().endsWith(".svg");
-}
-
-function TabCloseMark(props: { dirty: boolean; pinned: boolean; active: boolean; slug: string }) {
-  return <If when={props.dirty} else={
-    <If when={props.pinned} else={<Icon name="close" size={11} color={token("muted-foreground")} />}>
-      <View testID={`editor-tab-pinned-${props.slug}`} class="items-center justify-center">
-        <Icon name="pin" size={11} color={token(props.active ? "primary" : "muted-foreground")} />
-      </View>
-    </If>
-  }>
-    <View testID={`editor-tab-dirty-${props.slug}`} class="h-2 w-2 rounded-full bg-notification-warning" />
-  </If>;
-}
-
 /** Shared multi-tab + split-pane editor workspace built on NSH `DockArea`. */
 export function EditorDock(props: EditorDockProps) {
   const emptyLayout = (): DockAreaLayout => ({ center: { type: "tabs", panels: [] } });
@@ -110,6 +88,7 @@ export function EditorDock(props: EditorDockProps) {
   const pendingReloadPath = signal<string | null>(null);
   let seenScope = props.scopeKey?.() ?? "";
   let near: string | null = null;
+  let pendingSplitPanel: string | null = null;
 
   function requestReload(id: string) {
     const entry = props.buffers.entry(id);
@@ -151,7 +130,13 @@ export function EditorDock(props: EditorDockProps) {
         const kept = localPinned().filter((id) => keySet.has(id));
         if (kept.length !== localPinned().length) localPinned.set(kept);
       }
-      const next = syncLayout(base, keys, active, near, pinned);
+      let next = syncLayout(base, keys, active, near, pinned);
+      if (pendingSplitPanel && keys.includes(pendingSplitPanel)) {
+        const splitTarget = pendingSplitPanel;
+        pendingSplitPanel = null;
+        const split = splitPane(next, splitTarget, "horizontal");
+        if (split) next = split;
+      }
       if (active == null || panelsOf(next).includes(active)) near = active;
       if (!sameLayout(next, layout())) commitLayout(next);
     });
@@ -189,13 +174,29 @@ export function EditorDock(props: EditorDockProps) {
     props.onReorderTabs?.(panelsOf(next));
   }
 
+  function openSidePreview(path: string) {
+    if (!props.onOpenSidePreview) return;
+    const entry = props.buffers.entry(path);
+    if (entry?.previewMode()) entry.previewMode.set(false);
+    const previewId = previewTabId(path);
+    if (!props.openTabs().includes(previewId)) {
+      pendingSplitPanel = previewId;
+    } else {
+      const split = splitPane(layout(), previewId, "horizontal");
+      if (split) commitLayout(split);
+    }
+    props.onOpenSidePreview(path);
+  }
+
   function openTabMenu(id: string, at?: { x: number; y: number }) {
     openEditorTabMenu({
       id, at, layout: layout(), openTabs: props.openTabs(), pinned: pinnedSet(),
       multiGroup: multiGroup(), buffers: props.buffers,
       onTogglePin: togglePin, onRequestCloseTab: props.onRequestCloseTab,
       onRequestCloseTabs: props.onRequestCloseTabs, onRequestCloseOthers: props.onRequestCloseOthers,
-      onSplit: applySplit, onMergeGroup: applyCloseGroup,
+      onSplit: applySplit, onOpenSidePreview: props.onOpenSidePreview ? openSidePreview : undefined,
+      canSidePreview: !isVirtualTab(id) && canTogglePreview(id, props.buffers.entry(id)),
+      onMergeGroup: applyCloseGroup,
       onRevealInFiles: props.onRevealInFiles, onRevealInFinder: props.onRevealInFinder,
       canRevealInFinder: props.canRevealInFinder, onOpenWithDefaultApp: props.onOpenWithDefaultApp,
       canOpenWithDefaultApp: props.canOpenWithDefaultApp, onCopyPath: props.onCopyPath,
@@ -211,13 +212,9 @@ export function EditorDock(props: EditorDockProps) {
     effect(() => {
       if (props.activePath() === id) node?.reveal({ horizontal: "nearest", animated: false });
     });
-    const info = computed<CustomTabInfo>(() => {
-      if (virtual) return props.customTab?.describe(id) ?? { title: "Tab" };
-      const { hostId, raw } = splitHostKey(id);
-      const label = fileLabels().get(id) ?? { title: raw };
-      const tooltip = isRemoteHost(hostId) ? `${props.hostLabel?.(hostId) ?? hostId}: ${raw}` : raw;
-      return { title: label.title, detail: label.detail, tooltip, filePath: raw };
-    });
+    const info = computed<CustomTabInfo>(() =>
+      describeDockTab(id, fileLabels(), props.hostLabel, props.customTab ? (tabId) => props.customTab!.describe(tabId) : undefined),
+    );
     const isActive = computed(() => props.activePath() === id);
     const isPinned = computed(() => pinnedSet().has(id));
     const entry = computed(() => virtual ? undefined : props.buffers.entry(id));
@@ -250,15 +247,12 @@ export function EditorDock(props: EditorDockProps) {
           {info().detail}
         </Text>
       </If>
-      <View testID={isPinned() ? `editor-tab-unpin-${slug}` : `editor-tab-close-${slug}`} role="button"
-        accessibilityLabel={isPinned() ? `Unpin ${info().title}` : `Close ${info().title}`}
-        class="ml-0.5 h-5 w-5 items-center justify-center rounded-(--radius-control) hover:bg-control-hover"
+      <TabCloseButton dirty={isDirty()} pinned={isPinned()} active={isActive()} slug={slug}
+        title={info().title}
         onPress={() => {
           if (isPinned()) togglePin(id);
           else props.onRequestCloseTab(id);
-        }}>
-        <TabCloseMark dirty={isDirty()} pinned={isPinned()} active={isActive()} slug={slug} />
-      </View>
+        }} />
     </View>;
   }
 
@@ -293,6 +287,12 @@ export function EditorDock(props: EditorDockProps) {
           testID={isActive() ? `${props.testPrefix}-preview-toggle` : `${props.testPrefix}-preview-toggle-${slug}`}
           tooltipPlacement="bottom" selected={!!entry()?.previewMode()}
           onPress={() => entry()?.previewMode.update((value) => !value)} />
+        <If when={!!props.onOpenSidePreview}>
+          <IconButton icon="splitRight" label="Open preview to the side"
+            testID={isActive() ? `${props.testPrefix}-split-preview` : `${props.testPrefix}-split-preview-${slug}`}
+            tooltipPlacement="bottom"
+            onPress={() => openSidePreview(id)} />
+        </If>
       </If>
       <If when={showSave()}>
         <IconButton icon="save" label="Save file"
@@ -327,6 +327,24 @@ export function EditorDock(props: EditorDockProps) {
   function renderPanel(panel: { id: string }) {
     const id = panel.id;
     const panelVisible = () => dockVisible() && displayedPanels().has(id);
+    if (isPreviewTab(id)) {
+      const sourcePath = parsePreviewTab(id) ?? "";
+      return <View class="h-full min-h-0 flex-col bg-terminal-background"
+        onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
+        <If when={panelVisible() && !!sourcePath}>
+          <SidePreviewPane sourcePath={sourcePath} tabId={id}
+            active={() => props.activePath() === id} visible={panelVisible}
+            buffers={props.buffers} linkSchemes={props.linkSchemes}
+            pendingAnchors={props.pendingAnchors} onOpenTab={props.onOpenTab}
+            onOpenMarkdownFileLink={props.onOpenMarkdownFileLink}
+            onOpenExternalUrl={props.onOpenExternalUrl} onLinkNotice={props.onLinkNotice}
+            onOpenWithDefaultApp={props.onOpenWithDefaultApp}
+            canOpenWithDefaultApp={props.canOpenWithDefaultApp}
+            getPreviewScroll={props.getPreviewScroll}
+            onPreviewScrollChange={props.onPreviewScrollChange} />
+        </If>
+      </View>;
+    }
     if (isVirtualTab(id)) {
       return <View class="h-full min-h-0 flex-col bg-terminal-background"
         onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
@@ -409,23 +427,9 @@ export function EditorDock(props: EditorDockProps) {
         renderTab={renderTab}
         renderTabBarPrefix={renderTabBarPrefix}
         renderToolbar={renderToolbar}
-        renderDragPreview={(tab) => {
-          const virtual = isVirtualTab(tab.panel);
-          const custom = virtual ? props.customTab?.describe(tab.panel) : null;
-          const title = virtual
-            ? custom?.title ?? "Tab"
-            : fileLabels().get(tab.panel)?.title ?? tab.panel;
-          const filePath = virtual ? custom?.filePath : splitHostKey(tab.panel).raw;
-          return <View class="h-(--height-toolbar) flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-popover px-3 opacity-90">
-            <If when={!!filePath}>
-              <MaterialFileIcon path={filePath!} size={14} />
-            </If>
-            <If when={!filePath && !!custom?.icon}>
-              <Icon name={custom!.icon!} size={13} color={token("icon")} />
-            </If>
-            <Type role="body">{title}</Type>
-          </View>;
-        }}
+        renderDragPreview={(tab) => (
+          <TabDragPreview info={describeDockTab(tab.panel, fileLabels(), props.hostLabel, props.customTab ? (tabId) => props.customTab!.describe(tabId) : undefined)} />
+        )}
         groupClass="bg-terminal-background"
         tabBarClass="flex-row h-(--height-toolbar) items-center justify-between bg-editor-tab-bar border-b border-border"
         tabClass="h-[35px] cursor-pointer border-r border-border/60 selected:bg-editor-tab-active hover:bg-tab-hover"

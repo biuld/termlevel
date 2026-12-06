@@ -12,7 +12,7 @@ import { isMarker } from "../tree";
 import { startOpenFileWatch } from "../watch";
 import {
   createBufferStore, createEditorFind, createEditorLeaveGuard,
-  EditorDock, EditorStatusBar, isVirtualTab, jumpEditorToLine,
+  EditorDock, EditorStatusBar, isVirtualTab, jumpEditorToLine, previewTabId,
 } from "../editor";
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
 import { createDirectoryTreeController } from "./directory-tree";
@@ -46,6 +46,7 @@ export function FilesPanel(props: FilesPanelProps) {
     onSelectReal: (path) => props.onSelectTab(path),
     onCloseReal: (path) => {
       session?.pushClosedTab(sessionScope(), path);
+      tabOrder.closeTab(previewTabId(path));
       props.onCloseTab(path);
     },
     onReorderReal: props.onReorderTabs,
@@ -400,6 +401,7 @@ export function FilesPanel(props: FilesPanelProps) {
             : null}
           onSelectTab={tabOrder.selectTab}
           onOpenTab={(path) => { tabOrder.clearActiveVirtual(); props.onOpenTab(path); }}
+          onOpenSidePreview={(path) => { tabOrder.openVirtualTab(previewTabId(path), false); }}
           linkSchemes={props.workspace ? () => props.workspace!.linkSchemes() : undefined}
           pendingAnchors={pendingAnchors}
           onLinkNotice={props.notify}

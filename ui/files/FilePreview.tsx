@@ -18,6 +18,8 @@ import {
 import { previewKind, type PreviewKind } from "./preview-kind";
 import { createPreviewAnchorRegistry, dispatchMarkdownLink } from "./preview-link-nav";
 import { injectDocumentAnchors, parsePreviewDocument, type MarkdownFileOpenRequest } from "./preview-links";
+import { extractDocumentHeadings } from "./preview-anchors";
+import { PreviewToc } from "./PreviewToc";
 import {
   collectMermaidBlocks,
   createStandaloneMermaidState,
@@ -116,6 +118,11 @@ export function FilePreview(props: {
     const doc = parsedDocument();
     if (!doc) return null;
     return injectDocumentAnchors(promoteMermaidBlocks(promoteBlockImages(doc)));
+  });
+
+  const documentHeadings = computed(() => {
+    const doc = promotedDocument();
+    return doc ? extractDocumentHeadings(doc) : [];
   });
 
   // Only inline images left after figure promotion need AST URL rewriting.
@@ -377,6 +384,7 @@ export function FilePreview(props: {
           }}
           onImagePress={({ image }) => openLightbox(image)} />
       </Scroll>
+      <PreviewToc headings={documentHeadings} onSelect={(anchor) => { anchors.scrollTo(anchor); }} />
       <ImageLightbox
         images={lightboxImages}
         index={lightboxIndex}

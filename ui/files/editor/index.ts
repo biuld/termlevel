@@ -16,7 +16,10 @@ export {
   isCommitTab,
   isDiffTab,
   isHistoryTab,
+  isPreviewTab,
   isVirtualTab,
   parseCommitTab,
   parseDiffTab,
+  parsePreviewTab,
+  previewTabId,
 } from "./tabs";

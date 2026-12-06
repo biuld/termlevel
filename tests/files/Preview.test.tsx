@@ -415,3 +415,36 @@ test("standalone image tabs and embedded Markdown preview images refresh when lo
     await app.waitFor("id:file-image-preview");
   } finally { app.dispose(); }
 });
+
+test("Markdown preview offers a collapsible Table of Contents and live side-by-side split preview", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    // Open long.md in Preview mode and open the TOC outline.
+    await app.press("id:file-long-md");
+    await app.waitFor("id:files-editor");
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:preview-toc-toggle");
+    await app.press("id:preview-toc-toggle");
+    await app.waitFor("id:preview-toc-panel");
+    expect(app.texts()).toContain("Section 1");
+    expect(app.texts()).toContain("Section 2");
+
+    // Type in the source editor, then open live side-by-side preview and verify both stay visible & synced.
+    await app.press("id:file-readme-md");
+    await app.waitFor("id:files-editor");
+    await app.type("id:files-editor", "LIVE ");
+    await app.waitFor("text:LIVE hello");
+    await app.press("id:files-split-preview");
+    await app.waitFor("id:editor-tab-preview-readme-md");
+    await app.waitFor("id:side-preview-pane");
+    await app.waitFor("id:file-text-preview");
+    const edBox = app.layout("id:files-editor");
+    const pvBox = app.layout("id:side-preview-pane");
+    expect(edBox).not.toBeNull();
+    expect(pvBox).not.toBeNull();
+    expect(edBox!.width).toBeGreaterThan(100);
+    expect(pvBox!.x).toBeGreaterThan(edBox!.x + edBox!.width - 2);
+    // Both source editor and live side-by-side preview render the unsaved edit simultaneously.
+    await app.waitUntil(() => app.texts().filter((line) => line.includes("LIVE hello")).length >= 2);
+  } finally { app.dispose(); }
+});

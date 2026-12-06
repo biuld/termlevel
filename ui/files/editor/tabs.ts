@@ -22,6 +22,18 @@ export function isCommitTab(id: string): boolean {
   return id.startsWith("\0commit\0");
 }
 
+export function isPreviewTab(id: string): boolean {
+  return id.startsWith("\0preview\0");
+}
+
+export function previewTabId(path: string): string {
+  return `\0preview\0${path}`;
+}
+
+export function parsePreviewTab(id: string): string | null {
+  return id.startsWith("\0preview\0") ? id.slice("\0preview\0".length) || null : null;
+}
+
 export function diffTabId(repoRoot: string, path: string): string {
   return `\0diff\0${repoRoot}\0${path}`;
 }
