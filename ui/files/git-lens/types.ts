@@ -4,7 +4,6 @@ import type { GitBlameCommit, GitBlameSpan } from "../../git/git-types";
 
 export interface GitLensPrefs {
   statusBar: () => boolean;
-  hover: () => boolean;
   heatmap: () => boolean;
   codeLens: () => boolean;
   ignoreWhitespace: () => boolean;
@@ -57,8 +56,7 @@ export interface EditorGitLensPaneAdapter {
   blocks(): EditorBlock[];
   renderBlock(block: EditorBlock): JSX.Element;
   commitAtLine(line0: number): GitBlameCommit | null;
-  toggleInlineCommit(line0: number): void;
-  hoverEnabled(): boolean;
+  dismissPopover(): void;
   heatmapEnabled(): boolean;
   codeLensEnabled(): boolean;
   toggleHeatmap(): void;

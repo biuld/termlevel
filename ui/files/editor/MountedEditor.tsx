@@ -1,11 +1,11 @@
-import { cleanup, computed, signal, token, untracked, View, type JSX } from "nsh";
-import { Editor, type EditorBlock, type EditorHoverEvent, type EditorRef } from "nsh/base";
+import { cleanup, computed, token, untracked, View, type JSX } from "nsh";
+import { Editor, type EditorBlock, type EditorRef } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { splitHostKey } from "../../hosts";
 import { monoFont } from "../../shared/fonts";
 import type { EditorScrollOffset } from "../../state/session";
 import { findHunkAtLine, nextHunk, type ParsedHunk } from "../git-hunks";
-import { BlameHoverOverlay, type BlameHoverState, type EditorGitLensPaneAdapter } from "../git-lens";
+import type { EditorGitLensPaneAdapter } from "../git-lens";
 import { InlineHunkBlock, inlineHunkBlockHeight } from "../git-lens/InlineHunkBlock";
 import type { EditorNavigationPaneAdapter } from "../navigation";
 import type { BufferEntry } from "./buffer-store";
@@ -60,14 +60,12 @@ function computeSelectionStats(
   return { selectionCount: selections.length, selectedChars, selectedLines, primaryText };
 }
 
-const HOVER_OPEN_DELAY_MS = 450;
-const HOVER_CLOSE_DELAY_MS = 180;
-
 /**
  * Wraps the native `Editor` so its `EditorRef` clears immediately on unmount,
  * its scroll offset is tracked via native `onScroll` and restored across
  * remounts, its vertical scrollbar clears the floating Find bar when open,
- * and native GitLens decorations/blocks/hover/context-menu hooks stay bound.
+ * and native GitLens CodeLens/heatmap/context-menu hooks stay bound while
+ * leaving `Editor.onHover` free for future LSP hovers.
  */
 export function MountedEditor(props: {
   id: string;
@@ -94,51 +92,6 @@ export function MountedEditor(props: {
   let reappliedAfterLayout = false;
   let userInteracted = false;
   let lastSaved: EditorScrollOffset | null = pendingRestore ? { ...pendingRestore } : null;
-
-  const hoverState = signal<BlameHoverState | null>(null);
-  let hoverOpenTimer: ReturnType<typeof setTimeout> | null = null;
-  let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
-  let pointerInHoverCard = false;
-
-  const clearHoverTimers = () => {
-    if (hoverOpenTimer !== null) { clearTimeout(hoverOpenTimer); hoverOpenTimer = null; }
-    if (hoverCloseTimer !== null) { clearTimeout(hoverCloseTimer); hoverCloseTimer = null; }
-  };
-
-  const dismissHover = () => {
-    clearHoverTimers();
-    pointerInHoverCard = false;
-    if (untracked(hoverState) !== null) hoverState.set(null);
-  };
-
-  const handleHover = (event: EditorHoverEvent) => {
-    if (!lens || !lens.hoverEnabled()) return;
-    clearHoverTimers();
-    const line0 = event.position.line;
-    const commit = lens.commitAtLine(line0);
-    if (!commit) {
-      if (untracked(hoverState) !== null) hoverState.set(null);
-      return;
-    }
-    const pageBounds = event.pageBounds;
-    const delay = untracked(hoverState) !== null ? 80 : HOVER_OPEN_DELAY_MS;
-    hoverOpenTimer = setTimeout(() => {
-      hoverOpenTimer = null;
-      if (!alive || !lens.hoverEnabled()) return;
-      const latest = lens.commitAtLine(line0);
-      if (latest) hoverState.set({ line0, commit: latest, pageBounds });
-    }, delay);
-  };
-
-  const handleHoverEnd = () => {
-    if (hoverOpenTimer !== null) { clearTimeout(hoverOpenTimer); hoverOpenTimer = null; }
-    if (untracked(hoverState) === null) return;
-    if (hoverCloseTimer !== null) clearTimeout(hoverCloseTimer);
-    hoverCloseTimer = setTimeout(() => {
-      hoverCloseTimer = null;
-      if (alive && !pointerInHoverCard) hoverState.set(null);
-    }, HOVER_CLOSE_DELAY_MS);
-  };
 
   const findBarScrollbarInset = () => {
     if (!props.isActive() || !props.find.open()) return undefined;
@@ -200,7 +153,6 @@ export function MountedEditor(props: {
 
   cleanup(() => {
     alive = false;
-    clearHoverTimers();
     if (mounted && untracked(target.editor) === mounted) {
       target.editor.set(null);
     }
@@ -213,7 +165,7 @@ export function MountedEditor(props: {
     onWheel={() => {
       userInteracted = true;
       pendingRestore = null;
-      dismissHover();
+      lens?.dismissPopover();
     }}>
     <Editor testID={props.testID}
       class="min-h-0 flex-1" defaultValue={initialText} language={splitHostKey(props.id).raw}
@@ -241,29 +193,23 @@ export function MountedEditor(props: {
       search={props.find.search()}
       onFocus={() => { if (!props.isActive()) props.onSelect(); }}
       onBlur={() => {
-        dismissHover();
         if (props.prefs?.autoSave?.() === "onFocusChange" && target.dirty() && !target.diskConflict() && !target.saving()) {
           void target.save();
         }
       }}
       onLineNumberPress={({ line }) => {
-        dismissHover();
+        lens?.dismissPopover();
         if (!props.isActive()) props.onSelect();
         const hunk = findHunkAtLine(untracked(target.hunks), line);
-        const commit = lens?.commitAtLine(line) ?? null;
-        if (hunk && (!lens || !commit || commit.uncommitted)) {
+        if (hunk) {
           target.activeHunkIndex.update((cur) => (cur === hunk.index ? null : hunk.index));
-          return;
         }
-        lens?.toggleInlineCommit(line);
       }}
-      onHover={lens ? handleHover : undefined}
-      onHoverEnd={lens ? handleHoverEnd : undefined}
       onDefinitionRequest={props.navigation ? (req) => {
         if (mounted) props.navigation!.onDefinitionRequest(mounted, req);
       } : undefined}
       onScroll={({ offset, contentSize, size }) => {
-        dismissHover();
+        lens?.dismissPopover();
         if (!alive || !props.onScrollChange) return;
         const x = Number.isFinite(offset.x) ? Math.max(0, offset.x) : 0;
         const y = Number.isFinite(offset.y) ? Math.max(0, offset.y) : 0;
@@ -291,7 +237,7 @@ export function MountedEditor(props: {
         props.onScrollChange({ x, y });
       }}
       onContextMenu={({ position, x, y }) => {
-        dismissHover();
+        lens?.dismissPopover();
         if (!props.isActive()) props.onSelect();
         const ref = mounted;
         if (!ref) return;
@@ -312,15 +258,10 @@ export function MountedEditor(props: {
         const gitItems = lens
           ? [
             { type: "separator" as const },
-            ...(commit
+            ...(commit && !commit.uncommitted
               ? [
-                { label: "Inspect Line Commit", onSelect: () => lens.toggleInlineCommit(position.line) },
-                ...(!commit.uncommitted
-                  ? [
-                    { label: `Open Commit Diff (${commit.short})`, onSelect: () => lens.openCommitDiff(commit) },
-                    { label: "Copy Commit SHA", onSelect: () => lens.copyCommitSha(commit) },
-                  ]
-                  : []),
+                { label: `Open Commit Diff (${commit.short})`, onSelect: () => lens.openCommitDiff(commit) },
+                { label: "Copy Commit SHA", onSelect: () => lens.copyCommitSha(commit) },
               ]
               : []),
             {
@@ -362,7 +303,7 @@ export function MountedEditor(props: {
         ], { x, y });
       }}
       onChange={({ value }) => {
-        dismissHover();
+        lens?.dismissPopover();
         target.syncFromEditor(value);
       }}
       onSelectionChange={({ selections }) => {
@@ -396,21 +337,5 @@ export function MountedEditor(props: {
         props.onSelect();
         props.find.openWith(query);
       }} />
-    <If when={!!lens}>
-      <BlameHoverOverlay
-        hover={hoverState}
-        onCardEnter={() => {
-          pointerInHoverCard = true;
-          if (hoverCloseTimer !== null) { clearTimeout(hoverCloseTimer); hoverCloseTimer = null; }
-        }}
-        onCardLeave={() => {
-          pointerInHoverCard = false;
-          handleHoverEnd();
-        }}
-        onInspectInline={(line0) => lens?.toggleInlineCommit(line0)}
-        onOpenCommitDiff={(commit) => lens?.openCommitDiff(commit)}
-        onCopySha={(commit) => lens?.copyCommitSha(commit)}
-        onDismiss={dismissHover} />
-    </If>
   </View>;
 }

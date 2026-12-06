@@ -1,42 +1,39 @@
-import { Overlay, Text, token, View, type Bounds } from "nsh";
+import { Overlay, Text, token, View, type ViewRef } from "nsh";
 import type { GitBlameCommit } from "../../git/git-types";
-import { Action } from "../../shared/controls";
+import { Action, DialogKeys } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import { formatCommitDate, formatRelativeAge } from "./blame-model";
 
-export interface BlameHoverState {
-  line0: number;
+export interface CommitPopoverState {
+  id: string;
   commit: GitBlameCommit;
-  pageBounds: Bounds;
+  anchor: ViewRef;
+  placement: "top" | "bottom";
+  onOpenCommitDiff: () => void;
+  onCopySha: () => void;
 }
 
-/** Native `<Overlay>` hover card anchored to `Editor`'s `onHover` `pageBounds`. */
-export function BlameHoverOverlay(props: {
-  hover: () => BlameHoverState | null;
-  onCardEnter: () => void;
-  onCardLeave: () => void;
-  onInspectInline: (line0: number) => void;
-  onOpenCommitDiff: (commit: GitBlameCommit) => void;
-  onCopySha: (commit: GitBlameCommit) => void;
+/** Lightweight click-triggered commit popover anchored to a CodeLens pill or status-bar blame chip. */
+export function CommitPopover(props: {
+  popover: () => CommitPopoverState | null;
   onDismiss: () => void;
 }) {
-  return <If when={!!props.hover()}>
+  return <If when={!!props.popover()}>
     {() => {
-      const current = props.hover();
+      const current = props.popover();
       if (!current) return null;
-      const { commit, line0, pageBounds } = current;
+      const { commit, anchor, placement } = current;
       const age = commit.uncommitted ? "" : formatRelativeAge(commit.authorTime);
       const exactDate = commit.uncommitted ? "" : formatCommitDate(commit.authorTime);
 
-      return <Overlay anchor={pageBounds} placement="top" align="start" offset={6} margin={8}
+      return <Overlay anchor={anchor} placement={placement} align="start" offset={6} margin={8}
         onCancel={props.onDismiss} onPressOutside={props.onDismiss}>
-        <View testID="gitlens-hover-card"
-          class="w-[340px] flex-col gap-2 rounded-(--radius-panel) border border-border bg-popover p-2.5"
-          style={{ boxShadow: [{ x: 0, y: 4, blur: 14, color: token("panel-shadow") }] }}
-          onMouseEnter={props.onCardEnter}
-          onMouseLeave={props.onCardLeave}>
+        <DialogKeys dismiss={props.onDismiss} />
+        <View testID="gitlens-commit-popover"
+          class="w-[320px] flex-col gap-2 rounded-(--radius-dialog) border border-border bg-popover p-2.5"
+          style={{ boxShadow: [{ x: 0, y: 6, blur: 18, color: token("panel-shadow") }] }}>
           <View class="flex-row items-center gap-1.5">
             <Icon name="gitCommit" size={13} color={token("primary")} />
             <Type role="label" tone="foreground" class="min-w-0 shrink" lines={1}>
@@ -67,22 +64,18 @@ export function BlameHoverOverlay(props: {
             </Type>
           </If>
 
-          <View class="flex-row items-center gap-1.5 border-t border-border pt-2">
-            <Action testID="gitlens-hover-inspect" onPress={() => {
-              props.onDismiss();
-              props.onInspectInline(line0);
-            }}>Inspect inline</Action>
-            <If when={!commit.uncommitted}>
-              <Action testID="gitlens-hover-open-commit" onPress={() => {
+          <If when={!commit.uncommitted}>
+            <View class="flex-row items-center gap-1.5 border-t border-border pt-2">
+              <Action testID="gitlens-popover-open-commit" onPress={() => {
                 props.onDismiss();
-                props.onOpenCommitDiff(commit);
-              }}>Open commit</Action>
-              <Action testID="gitlens-hover-copy-sha" onPress={() => {
-                props.onCopySha(commit);
+                current.onOpenCommitDiff();
+              }}>Open commit diff</Action>
+              <Action testID="gitlens-popover-copy-sha" onPress={() => {
+                current.onCopySha();
                 props.onDismiss();
               }}>Copy SHA</Action>
-            </If>
-          </View>
+            </View>
+          </If>
         </View>
       </Overlay>;
     }}

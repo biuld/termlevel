@@ -86,7 +86,6 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   );
   const editorTrimTrailingWhitespace = signal(initial?.editorTrimTrailingWhitespace === true);
   const editorGitBlameStatusBar = signal(initial?.editorGitBlameStatusBar !== false);
-  const editorGitBlameHover = signal(initial?.editorGitBlameHover !== false);
   const editorGitHeatmap = signal(initial?.editorGitHeatmap === true);
   const editorGitCodeLens = signal(initial?.editorGitCodeLens !== false);
 
@@ -174,7 +173,6 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       editorAutoSave: editorAutoSave(),
       editorTrimTrailingWhitespace: editorTrimTrailingWhitespace(),
       editorGitBlameStatusBar: editorGitBlameStatusBar(),
-      editorGitBlameHover: editorGitBlameHover(),
       editorGitHeatmap: editorGitHeatmap(),
       editorGitCodeLens: editorGitCodeLens(),
       openLinkEditor: openLinkEditor(),
@@ -220,7 +218,6 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     editorAutoSave,
     editorTrimTrailingWhitespace,
     editorGitBlameStatusBar,
-    editorGitBlameHover,
     editorGitHeatmap,
     editorGitCodeLens,
     openLinkEditor,

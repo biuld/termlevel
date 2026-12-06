@@ -1,4 +1,4 @@
-import { computed, Text, token, View } from "nsh";
+import { computed, Text, token, View, type ViewRef } from "nsh";
 import { Menu } from "nsh/desktop";
 import { isRemoteHost, splitHostKey } from "../../hosts";
 import { Hint } from "../../shared/controls";
@@ -45,7 +45,7 @@ export function EditorStatusBar(props: {
   settings?: SettingsStore;
   git?: () => PathGit | undefined;
   blame?: () => StatusBarBlameInfo | null;
-  onBlamePress?: () => void;
+  onBlamePress?: (anchor: ViewRef) => void;
   custom?: () => CustomStatusInfo | null;
   hostLabel?: (hostId: string) => string | undefined;
   onGoToLine?: () => void;
@@ -63,6 +63,7 @@ export function EditorStatusBar(props: {
   const entry = () => props.entry();
   const git = () => props.git?.();
   const blame = () => props.blame?.() ?? null;
+  let blameRef: ViewRef | null = null;
   const language = computed(() => languageLabel(path()));
   const modeLabel = computed(() => {
     const current = entry();
@@ -147,12 +148,13 @@ export function EditorStatusBar(props: {
         <View class="shrink-0 flex-row items-center gap-3">
           <If when={!!blame()}>
             <View testID="editor-status-blame"
+              ref={(ref) => { blameRef = ref; }}
               role={props.onBlamePress ? "button" : undefined}
               accessibilityLabel={blame()!.text}
               tooltip={<Hint>{blame()!.tooltip}</Hint>}
               class="max-w-[260px] flex-row items-center gap-1 rounded-(--radius-control) px-1.5 py-0.5 hover:bg-control-hover"
               style={props.onBlamePress ? { cursor: "pointer" } : undefined}
-              onPress={props.onBlamePress}>
+              onPress={props.onBlamePress ? () => { if (blameRef) props.onBlamePress!(blameRef); } : undefined}>
               <Icon name="gitCommit" size={11} color={token("muted-foreground")} />
               <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 shrink" lines={1}>
                 {blame()!.text}

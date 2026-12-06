@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { signal, type ViewRef } from "nsh";
 import { expect, test } from "nsh/test";
 import type { GitBlame, GitTransport } from "../../ui/git/git-types";
 import type { FileSymbolSpan } from "../../ui/search/types";
@@ -13,7 +13,6 @@ import {
   formatCodeLensText,
   formatRelativeAge,
   formatStatusBarBlame,
-  INLINE_COMMIT_SUMMARY_HEIGHT,
   lineIndentColumns,
 } from "../../ui/files/git-lens";
 
@@ -133,7 +132,7 @@ test("computeBlameDecorations preserves working-tree diff marks over heatmap and
   expect(merged.slice(-diffMarks.length)).toEqual(diffMarks);
 });
 
-test("createEditorGitLens caches blame and symbols, tracks cursor status, and toggles inline commit block", async () => {
+test("createEditorGitLens caches blame and symbols, tracks cursor status, and opens commit popover cleanly", async () => {
   const blameCalls: string[] = [];
   const symbolCalls: string[] = [];
   const openedCommits: Array<{ root: string; oid: string; path: string }> = [];
@@ -199,7 +198,6 @@ test("createEditorGitLens caches blame and symbols, tracks cursor status, and to
     gitMarkFor: () => undefined,
     prefs: {
       statusBar: () => true,
-      hover: () => true,
       heatmap,
       codeLens,
       ignoreWhitespace: () => false,
@@ -229,22 +227,32 @@ test("createEditorGitLens caches blame and symbols, tracks cursor status, and to
     { id: "gitlens:sym:3:helper", line: 3, placement: "above", height: CODE_LENS_BLOCK_HEIGHT },
   ]);
 
-  // Clicking line number 3 toggles the inline commit block below line 3 and highlights Bob's span.
-  adapter.toggleInlineCommit(3);
-  expect(adapter.blocks().some((b) => b.placement === "below" && b.line === 3 && b.height === INLINE_COMMIT_SUMMARY_HEIGHT)).toBe(true);
-  expect(adapter.decorations().some((d) => !!d.lineStyle)).toBe(true);
+  // Pressing status bar blame toggles an anchored CommitPopover without injecting inline editor blocks.
+  const fakeAnchor = {} as ViewRef;
+  expect(lens.popover()).toBeNull();
+  lens.onStatusBlamePress(fakeAnchor);
+  expect(lens.popover()?.commit.short).toBe("bbbbbbb");
+  expect(lens.popover()?.placement).toBe("top");
+  expect(adapter.blocks().every((b) => b.placement === "above")).toBe(true);
 
-  // Opening commit diff delegates cleanly with repoRoot, oid, and gitPath.
-  adapter.openCommitDiff(sampleBlame.commits[1]!);
+  // Triggering Open commit diff from the popover delegates cleanly with repoRoot, oid, and gitPath.
+  lens.popover()!.onOpenCommitDiff();
   expect(openedCommits).toEqual([{
     root: "/repo",
     oid: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     path: "src/main.rs",
   }]);
 
-  // Editing the buffer hides stale blocks/status blame cleanly.
+  // Clicking the same trigger again toggles the popover closed.
+  lens.onStatusBlamePress(fakeAnchor);
+  expect(lens.popover()).toBeNull();
+
+  // Editing the buffer dismisses any open popover and hides stale blocks/status blame cleanly.
+  lens.onStatusBlamePress(fakeAnchor);
+  expect(lens.popover()).not.toBeNull();
   entry.text.set("modified unsaved");
   await new Promise((r) => setTimeout(r, 15));
+  expect(lens.popover()).toBeNull();
   expect(adapter.blocks()).toEqual([]);
   expect(lens.statusBlame()).toBeNull();
 });

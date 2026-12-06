@@ -1,4 +1,4 @@
-import { Text, token, View } from "nsh";
+import { Text, token, View, type ViewRef } from "nsh";
 import { monoFont } from "../../shared/fonts";
 import { Icon } from "../../shared/icons";
 import { formatCodeLensText } from "./blame-model";
@@ -35,8 +35,9 @@ export function CodeLensBlock(props: {
   indentColumns?: () => number;
   editorFontSize?: () => number | null;
   active: boolean;
-  onPress: () => void;
+  onPress: (anchor: ViewRef) => void;
 }) {
+  let pillRef: ViewRef | null = null;
   const label = formatCodeLensText(props.item.summary);
   const title = props.item.symbolName
     ? `${props.item.symbolName} · ${label}`
@@ -48,11 +49,7 @@ export function CodeLensBlock(props: {
   const codeFontSize = () => props.editorFontSize?.() ?? token("text-body");
 
   return <View testID={`gitlens-codelens-${props.item.line}`}
-    role="button"
-    accessibilityLabel={`Git CodeLens: ${title}`}
-    class="h-full w-full flex-row items-center"
-    style={{ cursor: "pointer" }}
-    onPress={props.onPress}>
+    class="h-full w-full flex-row items-center">
     <If when={indentText().length > 0}>
       <Text class="shrink-0" style={{
         fontFamily: monoFont(),
@@ -60,7 +57,13 @@ export function CodeLensBlock(props: {
         numberOfLines: 1,
       }}>{indentText()}</Text>
     </If>
-    <View class={`flex-row items-center gap-1 rounded-(--radius-control) pl-0 pr-1.5 py-0.5 hover:bg-control-hover ${props.active ? "bg-control-selected" : ""}`}>
+    <View
+      ref={(ref) => { pillRef = ref; }}
+      role="button"
+      accessibilityLabel={`Git CodeLens: ${title}`}
+      class={`flex-row items-center gap-1 rounded-(--radius-control) pl-0 pr-1.5 py-0.5 hover:bg-control-hover ${props.active ? "bg-control-selected" : ""}`}
+      style={{ cursor: "pointer" }}
+      onPress={() => { if (pillRef) props.onPress(pillRef); }}>
       <Icon name="gitCommit" size={11} color={token(props.active ? "primary" : "subtle-foreground")} />
       <Text style={{
         fontFamily: monoFont(),

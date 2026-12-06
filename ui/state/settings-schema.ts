@@ -99,8 +99,6 @@ export interface SettingsSnapshot {
   editorTrimTrailingWhitespace: boolean;
   /** Show the current line's Git blame summary in the editor status bar. */
   editorGitBlameStatusBar: boolean;
-  /** Show a Git commit card when hovering source lines in tracked files. */
-  editorGitBlameHover: boolean;
   /** Render a recency heatmap in the gutter and highlight lines from the active commit. */
   editorGitHeatmap: boolean;
   /** Render file and symbol Git CodeLens blocks above declarations. */
@@ -257,7 +255,6 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
       : "off",
     editorTrimTrailingWhitespace: document.editorTrimTrailingWhitespace === true,
     editorGitBlameStatusBar: document.editorGitBlameStatusBar !== false,
-    editorGitBlameHover: document.editorGitBlameHover !== false,
     editorGitHeatmap: document.editorGitHeatmap === true,
     editorGitCodeLens: document.editorGitCodeLens !== false,
     openLinkEditor: typeof document.openLinkEditor === "string" && (linkEditors as readonly string[]).includes(document.openLinkEditor)

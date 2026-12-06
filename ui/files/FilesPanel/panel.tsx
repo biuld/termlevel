@@ -465,6 +465,8 @@ export function FilesPanel(props: FilesPanelProps) {
       onConfirmTrash={confirmMoveToTrash}
       fileOps={fileOps}
       goToLineOpen={goToLineOpen}
-      nav={nav} />
+      nav={nav}
+      commitPopover={gitLens.popover}
+      onDismissCommitPopover={gitLens.dismissPopover} />
   </View>;
 }

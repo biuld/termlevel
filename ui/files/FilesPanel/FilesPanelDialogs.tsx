@@ -2,6 +2,7 @@ import type { Signal } from "nsh";
 import { pathBasename } from "../../shared/format";
 import type { BufferEntry, BufferStore, PendingEditorLeave } from "../editor";
 import { GoToLineDialog, jumpEditorToLine, LeaveDialog } from "../editor";
+import { CommitPopover, type CommitPopoverState } from "../git-lens";
 import { DefinitionPickerDialog, SymbolOutlineDialog, type createEditorNavigation } from "../navigation";
 import { FileOpDialogs, TrashConfirmDialog, type createFileOpController } from "./FileOpDialogs";
 
@@ -23,6 +24,8 @@ export function FilesPanelDialogs(props: {
   fileOps: ReturnType<typeof createFileOpController>;
   goToLineOpen: Signal<boolean>;
   nav: ReturnType<typeof createEditorNavigation>;
+  commitPopover?: () => CommitPopoverState | null;
+  onDismissCommitPopover?: () => void;
 }) {
   return <>
     <LeaveDialog open={props.guard.confirmDiscard} pending={props.guard.pending}
@@ -56,5 +59,8 @@ export function FilesPanelDialogs(props: {
         props.nav.jumpWithHistory({ path: cand.path, line: cand.line, column: cand.column });
       }}
       onClose={props.nav.closePicker} />
+    <If when={!!props.commitPopover && !!props.onDismissCommitPopover}>
+      <CommitPopover popover={props.commitPopover!} onDismiss={props.onDismissCommitPopover!} />
+    </If>
   </>;
 }

@@ -13,7 +13,6 @@ function buildPrefs(settings?: SettingsStore): GitLensPrefs {
   if (settings) {
     return {
       statusBar: () => settings.editorGitBlameStatusBar(),
-      hover: () => settings.editorGitBlameHover(),
       heatmap: () => settings.editorGitHeatmap(),
       codeLens: () => settings.editorGitCodeLens(),
       ignoreWhitespace: () => settings.diffIgnoreWhitespace(),
@@ -29,7 +28,6 @@ function buildPrefs(settings?: SettingsStore): GitLensPrefs {
   const layout = signal<DiffLayout>("unified");
   return {
     statusBar: () => true,
-    hover: () => true,
     heatmap,
     codeLens,
     ignoreWhitespace: () => false,
