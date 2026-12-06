@@ -1,17 +1,42 @@
-import { effect, signal, Text, token, untracked, View, type InputRef, type Signal } from "nsh";
+import { cleanup, effect, signal, Text, token, untracked, View, type InputRef, type Signal } from "nsh";
 import { Input, Toggle, type EditorRef, type EditorSearch, type EditorSearchResult } from "nsh/base";
 import { Action, IconButton } from "../../shared/controls";
 import { FloatingFindBar } from "../../shared/FindBar";
 import { interfaceFont, monoFont } from "../../shared/fonts";
 
+export const MAX_FIND_SEED_LENGTH = 512;
+
+/**
+ * Normalizes editor/preview selection text before seeding the single-line Find
+ * input. Ignores empty, multi-line, or overly long selections, and escapes
+ * regex metacharacters when regex search mode is active.
+ */
+export function normalizeFindSeed(
+  raw: string | null | undefined,
+  options?: { escapeRegex?: boolean },
+): string | undefined {
+  if (!raw || raw.length > MAX_FIND_SEED_LENGTH) return undefined;
+  if (raw.includes("\n") || raw.includes("\r")) return undefined;
+  return options?.escapeRegex
+    ? raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    : raw;
+}
+
 export interface PreviewFindTarget {
   step(delta: 1 | -1): void;
+  selectedText?: () => Promise<string>;
+}
+
+export interface FindSelectionReader {
+  readSync?: () => string;
+  readAsync?: () => Promise<string> | null;
 }
 
 export interface EditorFindState {
   open: Signal<boolean>;
   focusNonce: Signal<number>;
   replaceFocusNonce: Signal<number>;
+  inputFocused: Signal<boolean>;
   query: Signal<string>;
   replacement: Signal<string>;
   showReplace: Signal<boolean>;
@@ -22,6 +47,7 @@ export interface EditorFindState {
   resultFor(panelId: string): EditorSearchResult;
   setResultFor(panelId: string, next: EditorSearchResult, isActive: boolean): void;
   activatePanel(panelId: string | null): void;
+  registerSelectionReader(reader: FindSelectionReader): () => void;
   search: () => EditorSearch | null;
   openWith(initial?: string): void;
   openReplace(initial?: string): void;
@@ -34,6 +60,7 @@ export function createEditorFind(): EditorFindState {
   const open = signal(false);
   const focusNonce = signal(0);
   const replaceFocusNonce = signal(0);
+  const inputFocused = signal(false);
   const query = signal("");
   const replacement = signal("");
   const showReplace = signal(false);
@@ -42,6 +69,7 @@ export function createEditorFind(): EditorFindState {
   const regex = signal(false);
   const result = signal<EditorSearchResult>({ count: 0, current: null });
   const resultsByPanel = new Map<string, EditorSearchResult>();
+  let selectionReader: FindSelectionReader | null = null;
   let focusedNonce = 0;
   let focusedReplaceNonce = 0;
 
@@ -55,8 +83,53 @@ export function createEditorFind(): EditorFindState {
     };
   };
 
+  function seedAndOpen(mode: "find" | "replace", initial?: string) {
+    const escapeRegex = untracked(regex);
+    let seededSync = false;
+    if (initial !== undefined) {
+      const seed = normalizeFindSeed(initial, { escapeRegex });
+      if (seed !== undefined) {
+        query.set(seed);
+        seededSync = true;
+      }
+    } else if (!untracked(inputFocused) && selectionReader?.readSync) {
+      const seed = normalizeFindSeed(selectionReader.readSync(), { escapeRegex });
+      if (seed !== undefined) {
+        query.set(seed);
+        seededSync = true;
+      }
+    }
+
+    if (mode === "replace") showReplace.set(true);
+    open.set(true);
+    if (mode === "replace" && untracked(query)) {
+      replaceFocusNonce.update((n) => n + 1);
+    } else {
+      focusNonce.update((n) => n + 1);
+    }
+
+    if (initial === undefined && !seededSync && !untracked(inputFocused) && selectionReader?.readAsync) {
+      const pendingFocus = untracked(focusNonce);
+      const pendingReplace = untracked(replaceFocusNonce);
+      const prevQuery = untracked(query);
+      const asyncRead = selectionReader.readAsync();
+      if (asyncRead) {
+        void asyncRead.then((raw) => {
+          if (!untracked(open)) return;
+          if (untracked(focusNonce) !== pendingFocus || untracked(replaceFocusNonce) !== pendingReplace) return;
+          if (untracked(query) !== prevQuery) return;
+          const asyncSeed = normalizeFindSeed(raw, { escapeRegex: untracked(regex) });
+          if (asyncSeed === undefined) return;
+          query.set(asyncSeed);
+          if (mode === "replace") replaceFocusNonce.update((n) => n + 1);
+          else focusNonce.update((n) => n + 1);
+        }).catch(() => {});
+      }
+    }
+  }
+
   return {
-    open, focusNonce, replaceFocusNonce, query, replacement, showReplace, caseSensitive, wholeWord, regex, result, search,
+    open, focusNonce, replaceFocusNonce, inputFocused, query, replacement, showReplace, caseSensitive, wholeWord, regex, result, search,
     resultFor(panelId: string) {
       return resultsByPanel.get(panelId) ?? { count: 0, current: null };
     },
@@ -67,17 +140,17 @@ export function createEditorFind(): EditorFindState {
     activatePanel(panelId: string | null) {
       result.set(panelId ? (resultsByPanel.get(panelId) ?? { count: 0, current: null }) : { count: 0, current: null });
     },
+    registerSelectionReader(reader: FindSelectionReader) {
+      selectionReader = reader;
+      return () => {
+        if (selectionReader === reader) selectionReader = null;
+      };
+    },
     openWith(initial?: string) {
-      if (initial !== undefined && initial !== "") query.set(initial);
-      open.set(true);
-      focusNonce.update((n) => n + 1);
+      seedAndOpen("find", initial);
     },
     openReplace(initial?: string) {
-      if (initial !== undefined && initial !== "") query.set(initial);
-      showReplace.set(true);
-      open.set(true);
-      if (untracked(query)) replaceFocusNonce.update((n) => n + 1);
-      else focusNonce.update((n) => n + 1);
+      seedAndOpen("replace", initial);
     },
     consumeFocus() {
       const nonce = untracked(focusNonce);
@@ -93,6 +166,7 @@ export function createEditorFind(): EditorFindState {
     },
     close() {
       open.set(false);
+      inputFocused.set(false);
       focusedNonce = untracked(focusNonce);
       focusedReplaceNonce = untracked(replaceFocusNonce);
       resultsByPanel.clear();
@@ -133,6 +207,7 @@ export function EditorFindBar(props: {
   panelId?: string;
   editor: () => EditorRef | null;
   previewTarget?: () => PreviewFindTarget | null;
+  selectedText?: () => string;
   readOnly: () => boolean;
   paneWidth: () => number;
 }) {
@@ -143,6 +218,23 @@ export function EditorFindBar(props: {
 
   const activeSource = () => props.editor() ?? props.previewTarget?.() ?? null;
   const isPreviewMode = () => !props.editor() && !!props.previewTarget?.();
+
+  effect(() => {
+    const unregister = find.registerSelectionReader({
+      readSync: () => (!props.previewTarget?.() ? (props.selectedText?.() ?? "") : ""),
+      readAsync: () => {
+        const ed = props.editor();
+        if (ed) return ed.selectedText();
+        const preview = props.previewTarget?.();
+        if (preview?.selectedText) return preview.selectedText();
+        return null;
+      },
+    });
+    cleanup(() => {
+      unregister();
+      find.inputFocused.set(false);
+    });
+  });
 
   effect(() => {
     const current = activeSource();
@@ -164,6 +256,12 @@ export function EditorFindBar(props: {
     if (!isOpen) return;
     if (input && untracked(activeSource) && find.consumeFocus()) {
       input.focus();
+      queueMicrotask(() => {
+        if (untracked(inputRef) === input && untracked(find.open)) {
+          const len = untracked(find.query).length;
+          if (len > 0) input.setSelection(0, len);
+        }
+      });
     }
   });
 
@@ -175,6 +273,12 @@ export function EditorFindBar(props: {
     if (!isOpen || !showingReplace) return;
     if (input && untracked(props.editor) && find.consumeReplaceFocus()) {
       input.focus();
+      queueMicrotask(() => {
+        if (untracked(replaceInputRef) === input && untracked(find.open) && untracked(find.showReplace)) {
+          const len = untracked(find.replacement).length;
+          if (len > 0) input.setSelection(0, len);
+        }
+      });
     }
   });
 
@@ -242,6 +346,8 @@ export function EditorFindBar(props: {
         </View>
         : null}
       onQuery={(value) => find.query.set(value)}
+      onInputFocus={() => find.inputFocused.set(true)}
+      onInputBlur={() => find.inputFocused.set(false)}
       onPrevious={() => step("findPrevious")}
       onNext={() => step("findNext")}
       onClose={closeAndReturnFocus} />

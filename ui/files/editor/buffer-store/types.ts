@@ -46,6 +46,7 @@ export interface BufferEntry {
   activeHunkIndex: Signal<number | null>;
   cursor: Signal<{ line: number; column: number }>;
   selectionStats: Signal<EditorSelectionStats>;
+  selectedText: Signal<string>;
   editor: Signal<EditorRef | null>;
   setLineEnding(next: LineEnding): void;
   syncFromEditor(value: string): void;

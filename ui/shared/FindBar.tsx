@@ -42,6 +42,8 @@ export function FloatingFindBar(props: {
   options?: JSX.Element | null;
   extraRow?: JSX.Element | null;
   onQuery: (value: string) => void;
+  onInputFocus?: () => void;
+  onInputBlur?: () => void;
   onPrevious: () => void;
   onNext: () => void;
   onClose: () => void;
@@ -69,6 +71,8 @@ export function FloatingFindBar(props: {
         <Input ref={(node) => { props.inputRef?.(node); }} testID={props.testIDs.input}
           accessibilityLabel={props.accessibilityLabel} value={props.query}
           autoFocus={props.autoFocus} placeholder={props.placeholder} submitBehavior="submit"
+          onFocus={() => props.onInputFocus?.()}
+          onBlur={() => props.onInputBlur?.()}
           onCompositionChange={({ composing: active }) => composing.set(active)}
           onChange={({ value }) => props.onQuery(value)}
           onSubmit={() => { if (!composing()) props.onNext(); }}

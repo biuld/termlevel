@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { createEditorFind, normalizeFindSeed } from "../../ui/files/editor";
 
 const options = { platform: "macos" as const, width: 1100, height: 720 };
 
@@ -225,5 +226,62 @@ test("Files tree inline filter, single-file split view, and Copy relative path w
     await app.chooseMenuItem("Split right");
     await app.waitFor("id:editor-tab-clone-readme-md");
     await app.waitFor("id:split-clone-pane");
+  } finally { app.dispose(); }
+});
+
+test("Find and Replace seed query from the active editor selection without clobbering focused find input", async () => {
+  expect(normalizeFindSeed("word")).toBe("word");
+  expect(normalizeFindSeed("a\nb")).toBeUndefined();
+  expect(normalizeFindSeed("x".repeat(600))).toBeUndefined();
+  expect(normalizeFindSeed("foo.bar(1)", { escapeRegex: true })).toBe("foo\\.bar\\(1\\)");
+
+  const find = createEditorFind();
+  let syncSel = "alpha";
+  let asyncSel = "";
+  const unregister = find.registerSelectionReader({
+    readSync: () => syncSel,
+    readAsync: () => Promise.resolve(asyncSel),
+  });
+  find.openWith();
+  expect(find.query()).toBe("alpha");
+
+  // Pressing Find again while the Find input itself is focused preserves user edits.
+  find.inputFocused.set(true);
+  find.query.set("custom");
+  syncSel = "beta";
+  find.openWith();
+  expect(find.query()).toBe("custom");
+
+  // Leaving the Find input allows a new editor selection to seed Replace as well.
+  find.inputFocused.set(false);
+  find.openReplace();
+  expect(find.query()).toBe("beta");
+  expect(find.showReplace()).toBe(true);
+  expect(find.consumeReplaceFocus()).toBe(true);
+
+  // Async fallback seeds when sync selection is empty (e.g. LargeFileViewer / preview).
+  find.close();
+  find.query.set("");
+  syncSel = "";
+  asyncSel = "gamma";
+  find.openWith();
+  await Promise.resolve();
+  expect(find.query()).toBe("gamma");
+  unregister();
+
+  // End-to-end: selecting a word in the native Editor and opening Find auto-populates the Find bar.
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    await app.press("id:file-notes-txt");
+    await app.waitFor("id:files-editor");
+    await app.type("id:files-editor", "hello ");
+    await app.keyboard.press("mod+a");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("(11 selected)")));
+
+    await app.press("id:files-find");
+    await app.waitFor("id:editor-find-bar");
+    await app.waitFor("id:editor-find-count");
+    expect(app.value("id:editor-find-input")).toBe("hello notes");
+    expect(app.texts()).toContain("1 / 1");
   } finally { app.dispose(); }
 });

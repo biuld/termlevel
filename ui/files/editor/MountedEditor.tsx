@@ -9,7 +9,7 @@ import { BlameHoverOverlay, type BlameHoverState, type EditorGitLensPaneAdapter 
 import { InlineHunkBlock, inlineHunkBlockHeight } from "../git-lens/InlineHunkBlock";
 import type { EditorNavigationPaneAdapter } from "../navigation";
 import type { BufferEntry } from "./buffer-store";
-import type { EditorFindState } from "./EditorFindBar";
+import { MAX_FIND_SEED_LENGTH, type EditorFindState } from "./EditorFindBar";
 
 export interface EditorDisplayPrefs {
   softWrap: () => boolean;
@@ -26,10 +26,11 @@ export interface EditorDisplayPrefs {
 function computeSelectionStats(
   text: string,
   selections: ReadonlyArray<{ anchor: { line: number; column: number }; head: { line: number; column: number } }>,
-): { selectionCount: number; selectedChars: number; selectedLines: number } {
-  if (selections.length === 0) return { selectionCount: 1, selectedChars: 0, selectedLines: 0 };
+): { selectionCount: number; selectedChars: number; selectedLines: number; primaryText: string } {
+  if (selections.length === 0) return { selectionCount: 1, selectedChars: 0, selectedLines: 0, primaryText: "" };
   let selectedChars = 0;
   let selectedLines = 0;
+  let primaryText = "";
   let lineOffsets: number[] | null = null;
   const offsetOf = (line: number, column: number) => {
     if (!lineOffsets) {
@@ -38,17 +39,25 @@ function computeSelectionStats(
         if (text.charCodeAt(i) === 10) lineOffsets.push(i + 1);
       }
     }
-    const base = lineOffsets[Math.max(0, Math.min(line, lineOffsets.length - 1))] ?? text.length;
-    return Math.min(text.length, base + Math.max(0, column));
+    const clampedLine = Math.max(0, Math.min(line, lineOffsets.length - 1));
+    const lineStart = lineOffsets[clampedLine] ?? text.length;
+    const lineEnd = clampedLine + 1 < lineOffsets.length ? lineOffsets[clampedLine + 1] - 1 : text.length;
+    return Math.min(lineEnd, lineStart + Math.max(0, column));
   };
-  for (const sel of selections) {
+  for (let i = 0; i < selections.length; i++) {
+    const sel = selections[i];
     if (sel.anchor.line === sel.head.line && sel.anchor.column === sel.head.column) continue;
     const a = offsetOf(sel.anchor.line, sel.anchor.column);
     const b = offsetOf(sel.head.line, sel.head.column);
-    selectedChars += Math.abs(b - a);
+    const start = Math.min(a, b);
+    const end = Math.max(a, b);
+    selectedChars += end - start;
     selectedLines += Math.abs(sel.head.line - sel.anchor.line) + 1;
+    if (i === selections.length - 1 && sel.anchor.line === sel.head.line && end - start <= MAX_FIND_SEED_LENGTH) {
+      primaryText = text.slice(start, end);
+    }
   }
-  return { selectionCount: selections.length, selectedChars, selectedLines };
+  return { selectionCount: selections.length, selectedChars, selectedLines, primaryText };
 }
 
 const HOVER_OPEN_DELAY_MS = 450;
@@ -372,7 +381,14 @@ export function MountedEditor(props: {
           || prevStats.selectedChars !== stats.selectedChars
           || prevStats.selectedLines !== stats.selectedLines
         ) {
-          target.selectionStats.set(stats);
+          target.selectionStats.set({
+            selectionCount: stats.selectionCount,
+            selectedChars: stats.selectedChars,
+            selectedLines: stats.selectedLines,
+          });
+        }
+        if (untracked(target.selectedText) !== stats.primaryText) {
+          target.selectedText.set(stats.primaryText);
         }
       }}
       onSearchChange={({ result }) => props.find.setResultFor(props.id, result, props.isActive())}

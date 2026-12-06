@@ -219,6 +219,7 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
       <EditorFindBar state={props.find} panelId={id}
         editor={() => entry()?.isOversized() ? largeFileEditorRef() : (entry()?.previewMode() ? null : (entry()?.editor() ?? null))}
         previewTarget={() => (entry()?.previewMode() && searchablePreview()) ? previewFindTarget() : null}
+        selectedText={() => entry()?.isOversized() ? "" : (entry()?.selectedText() ?? "")}
         readOnly={() => !!entry()?.readOnly()} paneWidth={paneWidth} />
     </If>
     </View>

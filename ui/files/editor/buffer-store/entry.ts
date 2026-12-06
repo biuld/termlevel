@@ -54,6 +54,7 @@ export function makeBufferEntry(
   const activeHunkIndex = signal<number | null>(null);
   const cursor = signal<{ line: number; column: number }>({ line: 1, column: 1 });
   const selectionStats = signal<EditorSelectionStats>({ selectionCount: 1, selectedChars: 0, selectedLines: 0 });
+  const selectedText = signal("");
   const editor = signal<EditorRef | null>(null);
   const loaded = signal(false);
   let generation = 0;
@@ -169,6 +170,7 @@ export function makeBufferEntry(
     }
     eol.set(nextEol);
     savedEol.set(nextEol);
+    selectedText.set("");
     setSavedAndText(content, content);
     modifiedMs.set(file.modifiedMs);
     savedBytes.set(file.bytes);
@@ -376,7 +378,7 @@ export function makeBufferEntry(
     get path() { return currentPath; },
     set path(next: string) { currentPath = next; },
     text, saved, eol, dirty, diskConflict, diskVersion, modifiedMs, savedBytes, loading, saving,
-    readOnly, isOversized, fileNote, previewUrl, previewMode, lineMarks, hunks, activeHunkIndex, cursor, selectionStats, editor,
+    readOnly, isOversized, fileNote, previewUrl, previewMode, lineMarks, hunks, activeHunkIndex, cursor, selectionStats, selectedText, editor,
     setLineEnding,
     syncFromEditor,
     isLoaded: loaded,
@@ -393,6 +395,7 @@ export function makeBufferEntry(
       cancelAutoSave();
       eol.set(untracked(savedEol));
       rawText.set(untracked(saved));
+      selectedText.set("");
       dirtySignal.set(false);
       diskConflict.set(false);
     },

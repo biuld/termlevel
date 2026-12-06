@@ -1,5 +1,5 @@
 import { cleanup, colorScheme, computed, effect, Scroll, signal, token, untracked, Video, View } from "nsh";
-import { TextView, type TextViewCustomNode, type TextViewDocument, type TextViewImage } from "nsh/base";
+import { TextView, type TextViewCustomNode, type TextViewDocument, type TextViewImage, type TextViewRef } from "nsh/base";
 import { Mermaid } from "termlevel/native";
 import { Action, createScrollTooltipHandler, dismissTooltipsOnScroll } from "../shared/controls";
 import { Type } from "../shared/type";
@@ -62,7 +62,8 @@ export function FilePreview(props: {
   let mermaidScope = "";
   let mermaidGen = 0;
   let alive = true;
-  cleanup(() => { alive = false; mermaidGen++; });
+  let textViewRef: TextViewRef | null = null;
+  cleanup(() => { alive = false; mermaidGen++; textViewRef = null; });
 
   const textScroll = createPreviewScrollState({
     getScrollY: () => props.getScrollY?.() ?? 0,
@@ -236,7 +237,12 @@ export function FilePreview(props: {
       colorScheme();
       return { match: token("search-match-solid"), active: token("search-match-active") };
     },
-    onRegisterTarget: (target) => props.onRegisterFindTarget?.(target),
+    onRegisterTarget: (target) => props.onRegisterFindTarget?.(target
+      ? {
+        ...target,
+        selectedText: () => textViewRef ? textViewRef.selectedText() : Promise.resolve(""),
+      }
+      : null),
     scrollToMatch: (ref) => textScroll.scrollToAnchor(ref, false, 56),
   });
   const document = previewFind.document;
@@ -361,7 +367,7 @@ export function FilePreview(props: {
         onScroll={textScroll.onScroll}
         onScrollEnd={({ offset }) => textScroll.onScrollEnd(offset)}>
         <TextView testID="file-text-preview" class="w-full max-w-(--width-markdown-preview) px-6 py-6" selectable={true}
-          ref={(ref) => textScroll.attachContentRef(ref.node)}
+          ref={(ref) => { textViewRef = ref; textScroll.attachContentRef(ref.node); }}
           document={document()}
           contextMenu={previewTextContextMenu(!!props.find)}
           renderCustom={renderCustomBlock}
