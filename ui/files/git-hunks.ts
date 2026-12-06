@@ -17,6 +17,122 @@ export interface DiffDeletion {
   column: number;
 }
 
+/** One interactive working-tree diff hunk with its own mini unified patch for inline preview. */
+export interface ParsedHunk {
+  index: number;
+  kind: "add" | "edit" | "delete";
+  /** 0-based inclusive start line on the working-tree side. */
+  startLine: number;
+  /** 0-based inclusive end line on the working-tree side. */
+  endLine: number;
+  header: string;
+  patch: string;
+  removedLines: string[];
+  addedLines: string[];
+}
+
+/** Extracts navigable working-tree change blocks with standalone unified patches for inline DiffView. */
+export function parsePatchHunks(path: string, patch: string): ParsedHunk[] {
+  const hunks: ParsedHunk[] = [];
+  let oldLine = 1;
+  let newLine = 1;
+  let inHunk = false;
+  let blockOldStart = 1;
+  let blockNewStart = 1;
+  const removed: string[] = [];
+  const added: string[] = [];
+  const label = path || "file";
+
+  const flush = () => {
+    if (removed.length === 0 && added.length === 0) return;
+    const kind: ParsedHunk["kind"] = added.length === 0 ? "delete" : removed.length === 0 ? "add" : "edit";
+    const startLine = added.length > 0
+      ? Math.max(0, blockNewStart - 1)
+      : Math.max(0, blockNewStart > 1 ? blockNewStart - 2 : 0);
+    const endLine = added.length > 0 ? startLine + added.length - 1 : startLine;
+    const oldCount = removed.length;
+    const newCount = added.length;
+    const header = `@@ -${oldCount === 0 ? Math.max(0, blockOldStart - 1) : blockOldStart},${oldCount} +${newCount === 0 ? Math.max(0, blockNewStart - 1) : blockNewStart},${newCount} @@`;
+    const body = [
+      `diff --git a/${label} b/${label}`,
+      `--- a/${label}`,
+      `+++ b/${label}`,
+      header,
+      ...removed.map((line) => `-${line}`),
+      ...added.map((line) => `+${line}`),
+    ].join("\n");
+    hunks.push({
+      index: hunks.length,
+      kind,
+      startLine,
+      endLine,
+      header,
+      patch: `${body}\n`,
+      removedLines: [...removed],
+      addedLines: [...added],
+    });
+    removed.length = 0;
+    added.length = 0;
+  };
+
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("@@")) {
+      flush();
+      const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      inHunk = match !== null;
+      if (match) {
+        oldLine = Number(match[1]);
+        newLine = Number(match[2]);
+      }
+      continue;
+    }
+    if (!inHunk || line.startsWith("\\")) continue;
+    const prefix = line[0];
+    if (prefix === " " || line === "") {
+      if (line === "") continue;
+      flush();
+      oldLine++;
+      newLine++;
+      continue;
+    }
+    if (prefix === "-" || prefix === "+") {
+      if (removed.length === 0 && added.length === 0) {
+        blockOldStart = oldLine;
+        blockNewStart = newLine;
+      }
+      if (prefix === "-") {
+        removed.push(line.slice(1));
+        oldLine++;
+      } else {
+        added.push(line.slice(1));
+        newLine++;
+      }
+    }
+  }
+  flush();
+  return hunks;
+}
+
+/** Finds the working-tree hunk covering 0-based `line0`, if any. */
+export function findHunkAtLine(hunks: readonly ParsedHunk[], line0: number): ParsedHunk | null {
+  for (const hunk of hunks) {
+    if (line0 >= hunk.startLine && line0 <= hunk.endLine) return hunk;
+  }
+  return null;
+}
+
+/** Finds the next (`+1`) or previous (`-1`) working-tree hunk relative to 0-based `currentLine0`, wrapping around. */
+export function nextHunk(hunks: readonly ParsedHunk[], currentLine0: number, delta: 1 | -1): ParsedHunk | null {
+  if (hunks.length === 0) return null;
+  if (delta === 1) {
+    return hunks.find((h) => h.startLine > currentLine0) ?? hunks[0];
+  }
+  for (let i = hunks.length - 1; i >= 0; i--) {
+    if (hunks[i].startLine < currentLine0) return hunks[i];
+  }
+  return hunks[hunks.length - 1];
+}
+
 /** Line marks from a unified diff. Line numbers follow the added side, from 0. */
 export function diffHunks(patch: string): { spans: DiffSpan[]; deletions: DiffDeletion[] } {
   const spans: DiffSpan[] = [];
@@ -109,6 +225,8 @@ export function watchGitHunks(input: {
     if (!target) return;
     cachedKey.delete(target);
     if (untracked(target.lineMarks).length > 0) target.lineMarks.set([]);
+    if (untracked(target.hunks).length > 0) target.hunks.set([]);
+    if (untracked(target.activeHunkIndex) !== null) target.activeHunkIndex.set(null);
   };
   effect(() => {
     const target = input.entry();
@@ -142,6 +260,8 @@ export function watchGitHunks(input: {
       if (disposed || tokenId !== generation || target.dirty() || untracked(target.diskVersion) !== version) return;
       cachedKey.set(target, key);
       target.lineMarks.set(diffDecorations(patch));
+      target.hunks.set(parsePatchHunks(target.path, patch));
+      target.activeHunkIndex.set(null);
     }).catch(() => {
       if (disposed || tokenId !== generation || target.dirty()) return;
       clearEntry(target);

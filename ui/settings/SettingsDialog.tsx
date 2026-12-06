@@ -78,6 +78,7 @@ const shortcuts: { label: string; keys?: string; literal?: string }[] = [
   { label: "Go to symbol in file (editor)", keys: "mod+shift+o" },
   { label: "Go to definition (editor)", literal: "⌘Click / F12" },
   { label: "Navigate back / forward (editor)", literal: "⌃− / ⌃⇧−" },
+  { label: "Next / previous Git change (editor)", literal: "⌥F5 / ⇧⌥F5" },
   { label: "Previous editor tab", keys: "mod+shift+[" },
   { label: "Next editor tab", keys: "mod+shift+]" },
   { label: "Reopen closed editor tab", keys: "mod+shift+t" },

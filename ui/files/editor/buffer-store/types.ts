@@ -1,5 +1,6 @@
 import type { Signal } from "nsh";
 import type { EditorDecoration, EditorRef } from "nsh/base";
+import type { ParsedHunk } from "../../git-hunks";
 import type { FileRangeText, FileText } from "../../types";
 import type { LineEnding } from "./eol";
 
@@ -35,6 +36,8 @@ export interface BufferEntry {
   previewUrl: Signal<string>;
   previewMode: Signal<boolean>;
   lineMarks: Signal<EditorDecoration[]>;
+  hunks: Signal<ParsedHunk[]>;
+  activeHunkIndex: Signal<number | null>;
   cursor: Signal<{ line: number; column: number }>;
   editor: Signal<EditorRef | null>;
   syncFromEditor(value: string): void;

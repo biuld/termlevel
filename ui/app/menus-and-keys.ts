@@ -92,6 +92,8 @@ export function installMenusAndKeys(options: {
       keymap.bind("mod+shift+o", () => { store.editorActions.openSymbolOutline?.(); }, { when: "always" }),
       keymap.bind("ctrl+-", () => { store.editorActions.navigateBack?.(); }, { when: "always" }),
       keymap.bind("ctrl+shift+-", () => { store.editorActions.navigateForward?.(); }, { when: "always" }),
+      keymap.bind("alt+f5", () => { store.editorActions.stepGitChange?.(1); }, { when: "always" }),
+      keymap.bind("shift+alt+f5", () => { store.editorActions.stepGitChange?.(-1); }, { when: "always" }),
     ];
     cleanup(() => {
       for (const remove of editorOnly) remove();

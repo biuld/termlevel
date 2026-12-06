@@ -30,6 +30,7 @@ export interface EditorCommandTarget {
   openSymbolOutline?(): void;
   navigateBack?(): void;
   navigateForward?(): void;
+  stepGitChange?(delta: 1 | -1): void;
   stepTab?(delta: 1 | -1): void;
   reopenClosedTab?(): void;
   togglePreview?(): void;
@@ -75,6 +76,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     openSymbolOutline: () => activeEditorTarget?.openSymbolOutline?.(),
     navigateBack: () => activeEditorTarget?.navigateBack?.(),
     navigateForward: () => activeEditorTarget?.navigateForward?.(),
+    stepGitChange: (delta) => activeEditorTarget?.stepGitChange?.(delta),
     stepTab: (delta) => activeEditorTarget?.stepTab?.(delta),
     reopenClosedTab: () => activeEditorTarget?.reopenClosedTab?.(),
     togglePreview: () => activeEditorTarget?.togglePreview?.(),

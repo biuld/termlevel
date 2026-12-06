@@ -2,6 +2,7 @@ import { signal, untracked, type Signal } from "nsh";
 import type { EditorDecoration, EditorRef } from "nsh/base";
 import { errorMessage } from "../../../shared/format";
 import { previewKind } from "../../FilePreview";
+import type { ParsedHunk } from "../../git-hunks";
 import type { FileText } from "../../types";
 import { applyLineEnding, detectLineEnding, normalizeToLf, trimTrailingWhitespace, type LineEnding } from "./eol";
 import type { BufferEntry, BufferIO } from "./types";
@@ -48,6 +49,8 @@ export function makeBufferEntry(
   const previewUrl = signal("");
   const rawPreviewMode = signal(false);
   const lineMarks = signal<EditorDecoration[]>([]);
+  const hunks = signal<ParsedHunk[]>([]);
+  const activeHunkIndex = signal<number | null>(null);
   const cursor = signal<{ line: number; column: number }>({ line: 1, column: 1 });
   const editor = signal<EditorRef | null>(null);
   const loaded = signal(false);
@@ -360,7 +363,7 @@ export function makeBufferEntry(
     get path() { return currentPath; },
     set path(next: string) { currentPath = next; },
     text, saved, eol, dirty, diskConflict, diskVersion, modifiedMs, savedBytes, loading, saving,
-    readOnly, isOversized, fileNote, previewUrl, previewMode, lineMarks, cursor, editor,
+    readOnly, isOversized, fileNote, previewUrl, previewMode, lineMarks, hunks, activeHunkIndex, cursor, editor,
     syncFromEditor,
     isLoaded: loaded,
     ensureLoaded,

@@ -2,8 +2,9 @@ import { splitHostKey } from "../../hosts";
 import type { SessionStore } from "../../state/session";
 import type { EditorCommandTarget } from "../../workspace/state";
 import { previewKind } from "../FilePreview";
+import { nextHunk } from "../git-hunks";
 import { isSearchablePreviewKind } from "../preview-find";
-import { HISTORY_TAB, isVirtualTab, type BufferEntry, type BufferStore, type EditorFindState } from "../editor";
+import { HISTORY_TAB, isVirtualTab, jumpEditorToLine, type BufferEntry, type BufferStore, type EditorFindState } from "../editor";
 
 /** Whether a file path supports toggling between source editing and document/diagram preview. */
 export function isPreviewToggleablePath(path: string, entry: BufferEntry | undefined): boolean {
@@ -80,6 +81,17 @@ export function buildFilesEditorTarget(deps: {
     },
     navigateBack: () => deps.navigateBack?.(),
     navigateForward: () => deps.navigateForward?.(),
+    stepGitChange: (delta) => {
+      const current = deps.activeEntry();
+      if (!current || current.loading() || current.readOnly() || current.previewMode()) return;
+      const hunks = current.hunks();
+      if (hunks.length === 0) return;
+      const curLine0 = Math.max(0, current.cursor().line - 1);
+      const picked = nextHunk(hunks, curLine0, delta);
+      if (!picked) return;
+      jumpEditorToLine(current, picked.startLine + 1, 1);
+      if (current.activeHunkIndex() !== null) current.activeHunkIndex.set(picked.index);
+    },
     stepTab: (delta) => {
       const next = nextTabInOrder(deps.allTabs(), deps.activeTabId(), delta);
       if (next) deps.selectTab(next);

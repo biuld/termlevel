@@ -1,7 +1,7 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
 import { createBufferStore } from "../../ui/files/editor/buffer-store";
-import { diffHunks, watchGitHunks } from "../../ui/files/git-hunks";
+import { diffHunks, findHunkAtLine, nextHunk, parsePatchHunks, watchGitHunks } from "../../ui/files/git-hunks";
 import { repoPath, type PathGit } from "../../ui/files/git-status";
 
 test("a replacement, an insertion, and a trailing deletion keep working-tree lines", () => {
@@ -102,4 +102,42 @@ test("watchGitHunks caches marks per buffer across tab switches and clears marks
   await new Promise((resolve) => setTimeout(resolve, 15));
   expect(diffCalls).toEqual(["a.ts", "b.ts", "a.ts"]);
   expect(buffers.entry("a.ts")!.lineMarks().length).toBeGreaterThan(0);
+  expect(buffers.entry("a.ts")!.hunks().length).toBe(1);
+});
+
+test("parsePatchHunks extracts navigable working-tree change blocks with standalone patches", () => {
+  const patch = [
+    "diff --git a/src/app.ts b/src/app.ts",
+    "--- a/src/app.ts",
+    "+++ b/src/app.ts",
+    "@@ -1,6 +1,7 @@",
+    " keep1",
+    "-oldA",
+    "+newA",
+    "+newB",
+    " keep2",
+    " keep3",
+    "-removedTail",
+    " keep4",
+    "",
+  ].join("\n");
+  const hunks = parsePatchHunks("src/app.ts", patch);
+  expect(hunks.length).toBe(2);
+  expect(hunks[0].kind).toBe("edit");
+  expect(hunks[0].startLine).toBe(1);
+  expect(hunks[0].endLine).toBe(2);
+  expect(hunks[0].removedLines).toEqual(["oldA"]);
+  expect(hunks[0].addedLines).toEqual(["newA", "newB"]);
+  expect(hunks[0].patch).toContain("-oldA\n+newA\n+newB");
+
+  expect(hunks[1].kind).toBe("delete");
+  expect(hunks[1].removedLines).toEqual(["removedTail"]);
+
+  expect(findHunkAtLine(hunks, 2)?.index).toBe(0);
+  expect(findHunkAtLine(hunks, 0)).toBe(null);
+
+  expect(nextHunk(hunks, 0, 1)?.index).toBe(0);
+  expect(nextHunk(hunks, 1, 1)?.index).toBe(1);
+  expect(nextHunk(hunks, 10, 1)?.index).toBe(0);
+  expect(nextHunk(hunks, 1, -1)?.index).toBe(1);
 });

@@ -1,10 +1,12 @@
-import { cleanup, signal, token, untracked, View } from "nsh";
-import { Editor, type EditorHoverEvent, type EditorRef } from "nsh/base";
+import { cleanup, computed, signal, token, untracked, View, type JSX } from "nsh";
+import { Editor, type EditorBlock, type EditorHoverEvent, type EditorRef } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { splitHostKey } from "../../hosts";
 import { monoFont } from "../../shared/fonts";
 import type { EditorScrollOffset } from "../../state/session";
+import { findHunkAtLine, nextHunk, type ParsedHunk } from "../git-hunks";
 import { BlameHoverOverlay, type BlameHoverState, type EditorGitLensPaneAdapter } from "../git-lens";
+import { InlineHunkBlock, inlineHunkBlockHeight } from "../git-lens/InlineHunkBlock";
 import type { EditorNavigationPaneAdapter } from "../navigation";
 import type { BufferEntry } from "./buffer-store";
 import type { EditorFindState } from "./EditorFindBar";
@@ -102,6 +104,58 @@ export function MountedEditor(props: {
     return { top: props.find.showReplace() ? base + token("height-control") + 4 : base };
   };
 
+  const jumpToHunk = (hunk: ParsedHunk, openPreview: boolean) => {
+    const pos = { line: hunk.startLine, column: 0 };
+    mounted?.setSelections([{ anchor: pos, head: pos }]);
+    mounted?.revealPosition(pos, true);
+    mounted?.focus();
+    target.cursor.set({ line: hunk.startLine + 1, column: 1 });
+    if (openPreview) target.activeHunkIndex.set(hunk.index);
+  };
+
+  const stepHunk = (delta: 1 | -1, keepPreview: boolean) => {
+    const hunks = untracked(target.hunks);
+    if (hunks.length === 0) return;
+    const curLine0 = Math.max(0, untracked(target.cursor).line - 1);
+    const picked = nextHunk(hunks, curLine0, delta);
+    if (picked) jumpToHunk(picked, keepPreview);
+  };
+
+  const mergedBlocks = computed<EditorBlock[]>(() => {
+    const base = lens ? lens.blocks() : [];
+    const activeIdx = target.activeHunkIndex();
+    const hunks = target.hunks();
+    if (activeIdx === null || target.dirty() || activeIdx < 0 || activeIdx >= hunks.length) {
+      return base;
+    }
+    const hunk = hunks[activeIdx];
+    return [
+      ...base,
+      {
+        id: `githunk:${hunk.index}:${hunk.endLine}`,
+        line: hunk.endLine,
+        placement: "below",
+        height: inlineHunkBlockHeight(hunk),
+      },
+    ];
+  });
+
+  const renderMergedBlock = (block: EditorBlock): JSX.Element => {
+    if (block.id.startsWith("githunk:")) {
+      const activeIdx = untracked(target.activeHunkIndex);
+      const hunks = untracked(target.hunks);
+      const hunk = activeIdx !== null ? hunks[activeIdx] : undefined;
+      if (!hunk) return <View />;
+      return <InlineHunkBlock
+        hunk={hunk}
+        total={hunks.length}
+        onPrev={() => stepHunk(-1, true)}
+        onNext={() => stepHunk(1, true)}
+        onClose={() => target.activeHunkIndex.set(null)} />;
+    }
+    return lens ? lens.renderBlock(block) : <View />;
+  };
+
   cleanup(() => {
     alive = false;
     clearHoverTimers();
@@ -130,8 +184,8 @@ export function MountedEditor(props: {
       readOnly={false} autoFocus={false} fontFamily={monoFont()} fontSize={token("text-body")}
       lineHeight={token("leading-body") + 4}
       decorations={lens ? lens.decorations() : target.lineMarks()}
-      blocks={lens ? lens.blocks() : undefined}
-      renderBlock={lens ? lens.renderBlock : undefined}
+      blocks={mergedBlocks()}
+      renderBlock={renderMergedBlock}
       gutterDecorationsWidth={4}
       scrollbarInset={findBarScrollbarInset()}
       softWrap={props.prefs?.softWrap() ?? false}
@@ -145,11 +199,17 @@ export function MountedEditor(props: {
           void target.save();
         }
       }}
-      onLineNumberPress={lens ? ({ line }) => {
+      onLineNumberPress={({ line }) => {
         dismissHover();
         if (!props.isActive()) props.onSelect();
-        lens.toggleInlineCommit(line);
-      } : undefined}
+        const hunk = findHunkAtLine(untracked(target.hunks), line);
+        const commit = lens?.commitAtLine(line) ?? null;
+        if (hunk && (!lens || !commit || commit.uncommitted)) {
+          target.activeHunkIndex.update((cur) => (cur === hunk.index ? null : hunk.index));
+          return;
+        }
+        lens?.toggleInlineCommit(line);
+      }}
       onHover={lens ? handleHover : undefined}
       onHoverEnd={lens ? handleHoverEnd : undefined}
       onDefinitionRequest={props.navigation ? (req) => {
@@ -189,6 +249,19 @@ export function MountedEditor(props: {
         const ref = mounted;
         if (!ref) return;
         const commit = lens?.commitAtLine(position.line) ?? null;
+        const allHunks = untracked(target.hunks);
+        const lineHunk = findHunkAtLine(allHunks, position.line);
+        const hunkItems = allHunks.length > 0
+          ? [
+            { type: "separator" as const },
+            ...(lineHunk ? [{
+              label: untracked(target.activeHunkIndex) === lineHunk.index ? "Hide Inline Change" : "Preview Inline Change",
+              onSelect: () => target.activeHunkIndex.update((cur) => (cur === lineHunk.index ? null : lineHunk.index)),
+            }] : []),
+            { label: "Next Change", shortcut: "alt+f5", onSelect: () => stepHunk(1, untracked(target.activeHunkIndex) !== null) },
+            { label: "Previous Change", shortcut: "shift+alt+f5", onSelect: () => stepHunk(-1, untracked(target.activeHunkIndex) !== null) },
+          ]
+          : [];
         const gitItems = lens
           ? [
             { type: "separator" as const },
@@ -227,6 +300,7 @@ export function MountedEditor(props: {
             { label: "Go to Symbol…", shortcut: "mod+shift+o", onSelect: () => props.navigation!.onOpenOutline() },
             { label: "Go to Definition", shortcut: "f12", onSelect: () => ref.run("goToDefinition") },
           ] : []),
+          ...hunkItems,
           ...gitItems,
         ], { x, y });
       }}
