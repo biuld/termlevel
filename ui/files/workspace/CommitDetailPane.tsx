@@ -174,11 +174,11 @@ export function CommitDetailPane(props: {
       <If when={(!!props.path && !!props.onOpenFile) || !!props.onExport}>
         <View class="h-3.5 w-px bg-border/80" />
         <If when={!!props.path && !!props.onOpenFile}>
-          <IconButton icon="file" label="Open source file" testID="commit-open-file" tooltipPlacement="bottom"
+          <IconButton compact icon="file" label="Open source file" testID="commit-open-file" tooltipPlacement="bottom"
             onPress={props.onOpenFile!} />
         </If>
         <If when={!!props.onExport}>
-          <IconButton icon="export" label="Export commit patch" testID="commit-tab-export" tooltipPlacement="bottom"
+          <IconButton compact icon="export" label="Export commit patch" testID="commit-tab-export" tooltipPlacement="bottom"
             disabled={props.canExport ? !props.canExport() : false} onPress={props.onExport!} />
         </If>
       </If>

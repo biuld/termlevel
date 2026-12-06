@@ -106,11 +106,11 @@ export function HistorySidebar(props: {
             <If when={(status()?.ahead ?? 0) > 0 || (status()?.behind ?? 0) > 0}>
               <Type role="caption" tone="subtle-foreground">{`↑${status()?.ahead ?? 0} ↓${status()?.behind ?? 0}`}</Type>
             </If>
-            <IconButton icon={networkAction() === "fetch" ? "refresh" : "gitFetch"} label={networkAction() === "fetch" ? "Fetching…" : "Fetch from remote"}
+            <IconButton compact icon={networkAction() === "fetch" ? "refresh" : "gitFetch"} label={networkAction() === "fetch" ? "Fetching…" : "Fetch from remote"}
               testID="history-fetch" disabled={props.preview || busy() || loading() || !repo()} onPress={() => { void updateRemote("fetch"); }} />
-            <IconButton icon={networkAction() === "pull" ? "refresh" : "gitPull"} label={networkAction() === "pull" ? "Pulling…" : "Pull current branch (fast-forward only)"}
+            <IconButton compact icon={networkAction() === "pull" ? "refresh" : "gitPull"} label={networkAction() === "pull" ? "Pulling…" : "Pull current branch (fast-forward only)"}
               testID="history-pull" disabled={props.preview || busy() || loading() || !repo()} onPress={() => { void updateRemote("pull"); }} />
-            <IconButton icon={networkAction() === "push" ? "refresh" : "gitPush"} label={networkAction() === "push" ? "Pushing…" : "Push current branch to upstream"}
+            <IconButton compact icon={networkAction() === "push" ? "refresh" : "gitPush"} label={networkAction() === "push" ? "Pushing…" : "Push current branch to upstream"}
               testID="history-push" disabled={props.preview || busy() || loading() || !repo()} onPress={() => { void updateRemote("push"); }} />
           </If>
           <If when={!repo()}>
@@ -162,11 +162,11 @@ export function HistorySidebar(props: {
             </View>
             <View class="ml-auto flex-row items-center gap-0.5">
               <If when={railTab() === "branches"}>
-                <IconButton icon="plus" label="New branch" testID="history-new-branch"
+                <IconButton compact icon="plus" label="New branch" testID="history-new-branch"
                   disabled={props.preview} onPress={() => openBranchDialog()} />
               </If>
               <If when={railTab() === "worktrees"}>
-                <IconButton icon="plus" label="New worktree" testID="history-new-worktree"
+                <IconButton compact icon="plus" label="New worktree" testID="history-new-worktree"
                   disabled={props.preview} onPress={openWorktreeDialog} />
               </If>
             </View>

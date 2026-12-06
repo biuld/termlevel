@@ -83,7 +83,7 @@ export function HistoryTabPane(props: {
                 }}>
                 <HistoryFilterBar state={state} actions={actions}
                   trailing={() => <>
-                    <IconButton icon="search" label="Search commits" testID="history-search-open" tooltipPlacement="bottom"
+                    <IconButton compact icon="search" label="Search commits" testID="history-search-open" tooltipPlacement="bottom"
                       selected={searchOpen()}
                       onPress={() => {
                         if (searchOpen()) {
@@ -94,7 +94,7 @@ export function HistoryTabPane(props: {
                         }
                       }} />
                     <If when={!!props.onToggleInspector}>
-                      <IconButton icon="sidebarRight" label={props.inspectorOpen() ? "Hide commit inspector" : "Show commit inspector"}
+                      <IconButton compact icon="sidebarRight" label={props.inspectorOpen() ? "Hide commit inspector" : "Show commit inspector"}
                         testID="history-toggle-inspector" tooltipPlacement="bottom" selected={props.inspectorOpen()}
                         onPress={props.onToggleInspector!} />
                     </If>
@@ -142,9 +142,9 @@ export function HistoryTabPane(props: {
                   <View class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border px-2.5">
                     <If when={!!detail()}>
                       <Type role="mono" family="mono" tone="muted-foreground">{detail()!.commit.short}</Type>
-                      <IconButton icon="copy" label="Copy commit hash"
+                      <IconButton compact icon="copy" label="Copy commit hash"
                         onPress={() => { void Clipboard.writeText(detail()!.commit.oid); }} />
-                      <IconButton icon="export" label="Export commit patch" testID="history-detail-export-patch"
+                      <IconButton compact icon="export" label="Export commit patch" testID="history-detail-export-patch"
                         disabled={props.preview || exporting() || detailFailed() || !state.props.git.exportPatch}
                         onPress={() => { void exportSelectedPatch([detail()!.commit.oid]); }} />
                       <If when={!!commitStats() && !detailFailed()}>
@@ -156,7 +156,7 @@ export function HistoryTabPane(props: {
                       <Type role="label" tone="muted-foreground">Commit</Type>
                     </If>
                     <View class="flex-1" />
-                    <IconButton icon="close" label="Close commit inspector" testID="history-close-inspector"
+                    <IconButton compact icon="close" label="Close commit inspector" testID="history-close-inspector"
                       onPress={props.onCloseInspector} />
                   </View>
 

@@ -107,7 +107,7 @@ export function ChangeDiffPane(props: {
       </View>
       <If when={!!props.onOpenSource}>
         <View class="h-3.5 w-px bg-border/80" />
-        <IconButton icon="file" label="Open source file" testID="changes-open-file" tooltipPlacement="bottom"
+        <IconButton compact icon="file" label="Open source file" testID="changes-open-file" tooltipPlacement="bottom"
           onPress={props.onOpenSource!} />
       </If>
     </View>

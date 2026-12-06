@@ -240,7 +240,7 @@ export function createWorkspaceGitBridge(input: {
     renderFileToolbarExtra(relativePath) {
       if (!input.git || !input.fileHasGitChange(relativePath)) return null;
       const isActive = () => input.activeTabId() === relativePath;
-      return <IconButton icon="diffUnified" label="View Git diff"
+      return <IconButton compact icon="diffUnified" label="View Git diff"
         testID={isActive() ? "files-open-diff" : `files-open-diff-${slugifyId(relativePath)}`}
         tooltipPlacement="bottom"
         onPress={() => openDiffForRelativeFile(relativePath)} />;

@@ -112,44 +112,7 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
     (!entry()!.fileNote() && !entry()!.readOnly())
     || (entry()!.isOversized() && props.buffers.hasReadRange())
   );
-  const extraToolbar = computed(() => props.renderFileToolbarExtra?.(id) ?? null);
-  const hasPaneActions = () => !!extraToolbar() || showPreview() || showSave() || (canFind() && isActive());
-
-  const renderPaneActions = () => <>
-    {extraToolbar()}
-    <If when={showPreview()}>
-      <IconButton icon="eye" label={entry()?.previewMode() ? "Edit source" : "Preview"}
-        testID={isActive() ? `${props.testPrefix}-preview-toggle` : `${props.testPrefix}-preview-toggle-${slug}`}
-        tooltipPlacement="bottom" selected={!!entry()?.previewMode()}
-        onPress={() => entry()?.previewMode.update((value) => !value)} />
-      <If when={!!props.onOpenSidePreview}>
-        <IconButton icon="splitRight" label="Open preview to the side"
-          testID={isActive() ? `${props.testPrefix}-split-preview` : `${props.testPrefix}-split-preview-${slug}`}
-          tooltipPlacement="bottom"
-          onPress={() => props.onOpenSidePreview?.(id)} />
-      </If>
-    </If>
-    <If when={showSave()}>
-      <IconButton icon="save" label="Save file"
-        testID={isActive() ? `${props.testPrefix}-save` : `${props.testPrefix}-save-${slug}`}
-        tooltipPlacement="bottom" disabled={!!entry()?.saving()}
-        onPress={() => { void props.buffers.save(id); }} />
-    </If>
-    <If when={canFind() && isActive()}>
-      <IconButton icon="search" label={props.find.open() ? "Close find" : "Find in file"}
-        testID={`${props.testPrefix}-find`} tooltipPlacement="bottom" selected={props.find.open()}
-        onPress={() => {
-          if (props.find.open()) {
-            props.find.close();
-          } else {
-            if (entry()?.previewMode() && !isSearchablePreviewKind(previewKind(rawPath))) {
-              entry()?.previewMode.set(false);
-            }
-            props.find.openWith();
-          }
-        }} />
-    </If>
-  </>;
+  const hasPaneActions = () => !!props.renderFileToolbarExtra || showPreview() || showSave() || (canFind() && isActive());
 
   const showSourceLine = () => !!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode();
 
@@ -170,7 +133,41 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         onOpenOutline={nav() ? () => nav()!.onOpenOutline() : undefined}
         onBack={nav() ? () => nav()!.onBack() : undefined}
         onForward={nav() ? () => nav()!.onForward() : undefined}
-        actions={hasPaneActions() ? renderPaneActions : undefined} />
+        hasActions={hasPaneActions}>
+        {props.renderFileToolbarExtra?.(id)}
+        <If when={showPreview()}>
+          <IconButton compact icon="eye" label={entry()?.previewMode() ? "Edit source" : "Preview"}
+            testID={isActive() ? `${props.testPrefix}-preview-toggle` : `${props.testPrefix}-preview-toggle-${slug}`}
+            tooltipPlacement="bottom" selected={!!entry()?.previewMode()}
+            onPress={() => entry()?.previewMode.update((value) => !value)} />
+          <If when={!!props.onOpenSidePreview}>
+            <IconButton compact icon="splitRight" label="Open preview to the side"
+              testID={isActive() ? `${props.testPrefix}-split-preview` : `${props.testPrefix}-split-preview-${slug}`}
+              tooltipPlacement="bottom"
+              onPress={() => props.onOpenSidePreview?.(id)} />
+          </If>
+        </If>
+        <If when={showSave()}>
+          <IconButton compact icon="save" label="Save file"
+            testID={isActive() ? `${props.testPrefix}-save` : `${props.testPrefix}-save-${slug}`}
+            tooltipPlacement="bottom" disabled={!!entry()?.saving()}
+            onPress={() => { void props.buffers.save(id); }} />
+        </If>
+        <If when={canFind() && isActive()}>
+          <IconButton compact icon="search" label={props.find.open() ? "Close find" : "Find in file"}
+            testID={`${props.testPrefix}-find`} tooltipPlacement="bottom" selected={props.find.open()}
+            onPress={() => {
+              if (props.find.open()) {
+                props.find.close();
+              } else {
+                if (entry()?.previewMode() && !isSearchablePreviewKind(previewKind(rawPath))) {
+                  entry()?.previewMode.set(false);
+                }
+                props.find.openWith();
+              }
+            }} />
+        </If>
+      </EditorBreadcrumbs>
     </If>
     <View class="relative min-h-0 flex-1 flex-col">
     <If when={isVisible() && (!entry() || !entry()!.isLoaded() || entry()!.loading())}>

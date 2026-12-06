@@ -173,6 +173,11 @@ export function MountedEditor(props: {
         mounted = ref;
         const latest = untracked(target.text);
         if (latest !== initialText) ref.setValue(latest);
+        const cur = untracked(target.cursor);
+        if (cur.line > 1 || cur.column > 1) {
+          const pos = { line: Math.max(0, cur.line - 1), column: Math.max(0, cur.column - 1) };
+          ref.setSelections([{ anchor: pos, head: pos }]);
+        }
         if (pendingRestore) ref.setScrollOffset(pendingRestore);
         target.editor.set(ref);
       }}

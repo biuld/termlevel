@@ -457,5 +457,32 @@ test("Markdown preview offers a collapsible Table of Contents and live side-by-s
     expect(pvBox!.x).toBeGreaterThan(edBox!.x + edBox!.width - 2);
     // Both source editor and live side-by-side preview render the unsaved edit simultaneously.
     await app.waitUntil(() => app.texts().filter((line) => line.includes("LIVE hello")).length >= 2);
+
+    // Source editor remains interactive after splitting and live-syncs new edits into the side preview.
+    await app.type("id:files-editor", "MORE ");
+    await app.waitUntil(() => app.texts().filter((line) => line.includes("LIVE MORE hello")).length >= 2);
+
+    // All second-layer pane buttons (Find, Preview toggle, Open preview to the side, Save) remain clickable after split.
+    await app.press("id:files-find");
+    await app.waitFor("id:editor-find-bar");
+    await app.press("id:editor-find-close");
+    await app.waitUntil(() => !app.shows("id:editor-find-bar"));
+
+    // Clicking Open preview to the side while already open focuses the side preview tab;
+    // then clicking Preview toggle on the inactive source pane still works in a single click.
+    await app.press("id:files-split-preview");
+    await app.waitFor("id:files-preview-toggle-readme-md");
+    await app.press("id:files-preview-toggle-readme-md");
+    await app.waitUntil(() => !app.shows("id:files-editor"));
+
+    // Toggle back to source editor, save from the second-layer Save button, then close and reopen side preview.
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:files-editor");
+    await app.press("id:files-save");
+    await app.waitUntil(() => !app.shows("id:files-save"));
+    await app.press("id:editor-tab-preview-readme-md >> role:button");
+    await app.waitUntil(() => !app.shows("id:side-preview-pane"));
+    await app.press("id:files-split-preview");
+    await app.waitFor("id:side-preview-pane");
   } finally { app.dispose(); }
 });

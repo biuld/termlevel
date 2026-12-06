@@ -23,7 +23,7 @@ export function canTogglePreview(path: string, entry: BufferEntry | undefined): 
   return ["markdown", "html", "mermaid"].includes(previewKind(raw)) || raw.toLowerCase().endsWith(".svg");
 }
 
-/** Resolves display metadata for real, side-preview, and custom virtual tabs. */
+/** Resolves display metadata for real, side-preview, split-clone, and custom virtual tabs. */
 export function describeDockTab(
   id: string,
   fileLabels: ReadonlyMap<string, { title: string; detail?: string }>,

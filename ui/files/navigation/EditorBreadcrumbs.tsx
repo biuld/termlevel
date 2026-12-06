@@ -23,7 +23,8 @@ export function EditorBreadcrumbs(props: {
   onOpenOutline?: () => void;
   onBack?: () => void;
   onForward?: () => void;
-  actions?: () => JSX.Element | null;
+  hasActions?: () => boolean;
+  children?: JSX.Element;
 }) {
   const raw = () => splitHostKey(props.path).raw;
   const segments = computed(() => {
@@ -92,15 +93,15 @@ export function EditorBreadcrumbs(props: {
     </View>
     <View class="shrink-0 flex-row items-center gap-0.5">
       <If when={showNav()}>
-        <IconButton icon="chevronLeft" label="Navigate back (⌃-)" testID="editor-nav-back"
+        <IconButton compact icon="chevronLeft" label="Navigate back (⌃-)" testID="editor-nav-back"
           disabled={!props.canBack?.()} onPress={() => props.onBack?.()} />
-        <IconButton icon="chevron" label="Navigate forward (⌃⇧-)" testID="editor-nav-forward"
+        <IconButton compact icon="chevron" label="Navigate forward (⌃⇧-)" testID="editor-nav-forward"
           disabled={!props.canForward?.()} onPress={() => props.onForward?.()} />
-        <If when={!!props.actions}>
+        <If when={!!props.hasActions?.()}>
           <View class="mx-0.5 h-3.5 w-px bg-border/80" />
         </If>
       </If>
-      {props.actions?.()}
+      {props.children}
     </View>
   </View>;
 }

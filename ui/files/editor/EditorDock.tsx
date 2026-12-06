@@ -1,4 +1,4 @@
-import { computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type ViewRef } from "nsh";
+import { computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type Signal, type ViewRef } from "nsh";
 import { DockArea, type DockAreaLayout, type DockTab } from "nsh/base";
 import { Hint, IconButton, splitHandleClass } from "../../shared/controls";
 import { slugifyId } from "../../shared/format";
@@ -86,9 +86,37 @@ export function EditorDock(props: EditorDockProps) {
   const layout = signal<DockAreaLayout>(props.initialLayout?.() ?? emptyLayout());
   const localPinned = signal<readonly string[]>([]);
   const pendingReloadPath = signal<string | null>(null);
+  // Workaround for longbridge/nsh#4655: NSH `DockArea` rebuilds its internal
+  // `tab_group` nodes on controlled `layout` updates and reparents `renderPanel`
+  // holders into new `panel_slot`s; mounted Rust components (`Button`, `Editor`,
+  // etc.) inside a reparented holder stop delivering events until remounted
+  // under the new group. Tracking each panel's observed `DockTab.group` remounts
+  // its pane content right after `DockArea` finishes moving the holder.
+  const panelEpochs = new Map<string, { lastGroup: number; epoch: Signal<number> }>();
   let seenScope = props.scopeKey?.() ?? "";
   let near: string | null = null;
   let pendingSplit: { panel: string; axis: "horizontal" | "vertical" } | null = null;
+
+  function panelEpoch(id: string) {
+    let state = panelEpochs.get(id);
+    if (!state) {
+      state = { lastGroup: 0, epoch: signal(0) };
+      panelEpochs.set(id, state);
+    }
+    return state;
+  }
+
+  function notePanelGroup(id: string, group: number) {
+    const state = panelEpoch(id);
+    if (state.lastGroup === 0) {
+      state.lastGroup = group;
+      return;
+    }
+    if (state.lastGroup !== group) {
+      state.lastGroup = group;
+      state.epoch.update((n) => n + 1);
+    }
+  }
 
   function requestReload(id: string) {
     const entry = props.buffers.entry(id);
@@ -120,13 +148,17 @@ export function EditorDock(props: EditorDockProps) {
     const pinned = pinnedSet();
     untracked(() => {
       let base = layout();
+      const keySet = new Set(keys);
+      for (const panelId of panelEpochs.keys()) {
+        if (!keySet.has(panelId)) panelEpochs.delete(panelId);
+      }
       if (scope !== seenScope) {
         seenScope = scope;
         near = null;
+        panelEpochs.clear();
         if (!props.pinnedTabs) localPinned.set([]);
         base = props.initialLayout?.() ?? emptyLayout();
       } else if (!props.pinnedTabs) {
-        const keySet = new Set(keys);
         const kept = localPinned().filter((id) => keySet.has(id));
         if (kept.length !== localPinned().length) localPinned.set(kept);
       }
@@ -181,11 +213,12 @@ export function EditorDock(props: EditorDockProps) {
     const previewId = previewTabId(path);
     if (!props.openTabs().includes(previewId)) {
       pendingSplit = { panel: previewId, axis: "horizontal" };
+      props.onOpenSidePreview(path);
     } else {
       const split = splitPane(layout(), previewId, "horizontal");
       if (split) commitLayout(split);
+      props.onSelectTab(previewId);
     }
-    props.onOpenSidePreview(path);
   }
 
   function openSplitClone(path: string, axis: "horizontal" | "vertical") {
@@ -221,6 +254,7 @@ export function EditorDock(props: EditorDockProps) {
 
   function renderTab(tab: DockTab) {
     const id = tab.panel;
+    notePanelGroup(id, tab.group);
     const virtual = isVirtualTab(id);
     const slug = slugifyId(id);
     let node: ViewRef | undefined;
@@ -293,65 +327,68 @@ export function EditorDock(props: EditorDockProps) {
 
   function renderPanel(panel: { id: string }) {
     const id = panel.id;
+    const epoch = panelEpoch(id).epoch;
     const panelVisible = () => dockVisible() && displayedPanels().has(id);
-    if (isPreviewTab(id)) {
-      const sourcePath = parsePreviewTab(id) ?? "";
-      return <View class="h-full min-h-0 flex-col bg-terminal-background"
-        onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
-        <If when={panelVisible() && !!sourcePath}>
-          <SidePreviewPane sourcePath={sourcePath} tabId={id}
-            active={() => props.activePath() === id} visible={panelVisible}
-            buffers={props.buffers} linkSchemes={props.linkSchemes}
-            pendingAnchors={props.pendingAnchors} onOpenTab={props.onOpenTab}
-            onOpenMarkdownFileLink={props.onOpenMarkdownFileLink}
-            onOpenExternalUrl={props.onOpenExternalUrl} onLinkNotice={props.onLinkNotice}
-            onOpenWithDefaultApp={props.onOpenWithDefaultApp}
-            canOpenWithDefaultApp={props.canOpenWithDefaultApp}
-            getPreviewScroll={props.getPreviewScroll}
-            onPreviewScrollChange={props.onPreviewScrollChange} />
-        </If>
-      </View>;
-    }
-    if (isCloneTab(id)) {
-      const sourcePath = parseCloneTab(id) ?? "";
-      return <View class="h-full min-h-0 flex-col bg-terminal-background"
-        onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
-        <If when={panelVisible() && !!sourcePath}>
-          <SplitClonePane sourcePath={sourcePath} visible={panelVisible}
-            buffers={props.buffers} editorPrefs={props.editorPrefs} />
-        </If>
-      </View>;
-    }
-    if (isVirtualTab(id)) {
-      return <View class="h-full min-h-0 flex-col bg-terminal-background"
-        onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
-        <If when={panelVisible()}>
-          {() => props.customTab?.renderPanel(id) ?? null}
-        </If>
-      </View>;
-    }
-    return <EditorPaneContent id={id}
-      buffers={props.buffers} find={props.find} activePath={props.activePath} visible={panelVisible}
-      testPrefix={props.testPrefix} editorTestID={props.editorTestID}
-      editorPrefs={props.editorPrefs} gitLensFor={props.gitLensFor}
-      navigationFor={props.navigationFor}
-      renderFileToolbarExtra={props.customTab?.renderFileToolbarExtra}
-      onOpenSidePreview={props.onOpenSidePreview ? openSidePreview : undefined}
-      onRevealInFiles={props.onRevealInFiles}
-      onRevealDirectory={props.onRevealDirectory}
-      onGoToLine={props.onGoToLine}
-      onSelectTab={props.onSelectTab} onOpenTab={props.onOpenTab}
-      onOpenMarkdownFileLink={props.onOpenMarkdownFileLink}
-      onOpenExternalUrl={props.onOpenExternalUrl}
-      onLinkNotice={props.onLinkNotice}
-      linkSchemes={props.linkSchemes}
-      pendingAnchors={props.pendingAnchors}
-      onOpenWithDefaultApp={props.onOpenWithDefaultApp}
-      canOpenWithDefaultApp={props.canOpenWithDefaultApp}
-      getPreviewScroll={props.getPreviewScroll}
-      onPreviewScrollChange={props.onPreviewScrollChange}
-      getEditorScroll={props.getEditorScroll}
-      onEditorScrollChange={props.onEditorScrollChange} />;
+    return <Each of={[epoch()]} key={(v) => v}>{() => {
+      if (isPreviewTab(id)) {
+        const sourcePath = parsePreviewTab(id) ?? "";
+        return <View class="h-full min-h-0 flex-col bg-terminal-background"
+          onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
+          <If when={panelVisible() && !!sourcePath}>
+            <SidePreviewPane sourcePath={sourcePath} tabId={id}
+              active={() => props.activePath() === id} visible={panelVisible}
+              buffers={props.buffers} linkSchemes={props.linkSchemes}
+              pendingAnchors={props.pendingAnchors} onOpenTab={props.onOpenTab}
+              onOpenMarkdownFileLink={props.onOpenMarkdownFileLink}
+              onOpenExternalUrl={props.onOpenExternalUrl} onLinkNotice={props.onLinkNotice}
+              onOpenWithDefaultApp={props.onOpenWithDefaultApp}
+              canOpenWithDefaultApp={props.canOpenWithDefaultApp}
+              getPreviewScroll={props.getPreviewScroll}
+              onPreviewScrollChange={props.onPreviewScrollChange} />
+          </If>
+        </View>;
+      }
+      if (isCloneTab(id)) {
+        const sourcePath = parseCloneTab(id) ?? "";
+        return <View class="h-full min-h-0 flex-col bg-terminal-background"
+          onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
+          <If when={panelVisible() && !!sourcePath}>
+            <SplitClonePane sourcePath={sourcePath} visible={panelVisible}
+              buffers={props.buffers} editorPrefs={props.editorPrefs} />
+          </If>
+        </View>;
+      }
+      if (isVirtualTab(id)) {
+        return <View class="h-full min-h-0 flex-col bg-terminal-background"
+          onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
+          <If when={panelVisible()}>
+            {() => props.customTab?.renderPanel(id) ?? null}
+          </If>
+        </View>;
+      }
+      return <EditorPaneContent id={id}
+        buffers={props.buffers} find={props.find} activePath={props.activePath} visible={panelVisible}
+        testPrefix={props.testPrefix} editorTestID={props.editorTestID}
+        editorPrefs={props.editorPrefs} gitLensFor={props.gitLensFor}
+        navigationFor={props.navigationFor}
+        renderFileToolbarExtra={props.customTab?.renderFileToolbarExtra}
+        onOpenSidePreview={props.onOpenSidePreview ? openSidePreview : undefined}
+        onRevealInFiles={props.onRevealInFiles}
+        onRevealDirectory={props.onRevealDirectory}
+        onGoToLine={props.onGoToLine}
+        onSelectTab={props.onSelectTab} onOpenTab={props.onOpenTab}
+        onOpenMarkdownFileLink={props.onOpenMarkdownFileLink}
+        onOpenExternalUrl={props.onOpenExternalUrl}
+        onLinkNotice={props.onLinkNotice}
+        linkSchemes={props.linkSchemes}
+        pendingAnchors={props.pendingAnchors}
+        onOpenWithDefaultApp={props.onOpenWithDefaultApp}
+        canOpenWithDefaultApp={props.canOpenWithDefaultApp}
+        getPreviewScroll={props.getPreviewScroll}
+        onPreviewScrollChange={props.onPreviewScrollChange}
+        getEditorScroll={props.getEditorScroll}
+        onEditorScrollChange={props.onEditorScrollChange} />;
+    }}</Each>;
   }
 
   const leading = () => props.leadingButton?.() ?? null;

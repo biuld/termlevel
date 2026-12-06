@@ -92,11 +92,11 @@ export function OutlineSidebar(props: {
           class="min-w-0 flex-1 pl-0.5" lines={1} overflow="ellipsis-middle">
           {fileTitle()}
         </Type>
-        <View class="shrink-0 flex-row items-center">
-          <IconButton icon="search" label="Filter symbols" testID="outline-filter-toggle" tooltipPlacement="bottom"
+        <View class="shrink-0 flex-row items-center gap-0.5">
+          <IconButton compact icon="search" label="Filter symbols" testID="outline-filter-toggle" tooltipPlacement="bottom"
             disabled={props.symbols().length === 0}
             onPress={() => filterOpen.set(true)} />
-          <IconButton icon="collapseAll"
+          <IconButton compact icon="collapseAll"
             label={allCollapsed() ? "Expand all symbols" : "Collapse all symbols"}
             testID="outline-collapse-all"
             tooltipPlacement="bottom"
@@ -123,7 +123,7 @@ export function OutlineSidebar(props: {
             </Button>
           </If>
         </View>
-        <IconButton icon="close" label="Hide filter" testID="outline-filter-toggle" onPress={closeFilter} />
+        <IconButton compact icon="close" label="Hide filter" testID="outline-filter-toggle" onPress={closeFilter} />
       </If>
     </View>
 

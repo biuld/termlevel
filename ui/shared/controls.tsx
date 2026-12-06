@@ -249,11 +249,14 @@ export function IconButton(props: {
   disabled?: boolean;
   expanded?: boolean;
   hasPopup?: boolean;
+  /** Compact 22×22 pt sizing for 28 pt (`h-7`) second-layer sub-headers. */
+  compact?: boolean;
   /** Circle, so a hover fill matches a round control. */
   circle?: boolean;
   /** Override tooltip side (for example `"bottom"` on top window/header bars). */
   tooltipPlacement?: Placement;
 }) {
+  const box = props.compact ? "h-[22px] w-[22px]" : "h-(--height-control) w-(--height-control)";
   return <Button
     testID={props.testID}
     accessibilityLabel={props.label}
@@ -263,10 +266,10 @@ export function IconButton(props: {
     onPress={props.onPress}
     disabled={props.disabled}
     tooltip={<Hint placement={props.tooltipPlacement}>{props.label}</Hint>}
-    class={`h-(--height-control) w-(--height-control) shrink-0 items-center justify-center hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-ring ${props.circle ? "rounded-full" : "rounded-(--radius-control)"}`}
+    class={`${box} shrink-0 items-center justify-center hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-ring ${props.circle ? "rounded-full" : "rounded-(--radius-control)"}`}
     classList={{ "bg-control-selected": props.selected, "opacity-40": props.disabled }}
   >
-    <Icon name={props.icon} color={props.color ?? token(props.selected ? "control-selected-foreground" : "icon")} size={token("icon-size")} />
+    <Icon name={props.icon} color={props.color ?? token(props.selected ? "control-selected-foreground" : "icon")} size={props.compact ? 14 : token("icon-size")} />
   </Button>;
 }
 

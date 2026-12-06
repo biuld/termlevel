@@ -226,6 +226,21 @@ test("Files tree inline filter, single-file split view, and Copy relative path w
     await app.chooseMenuItem("Split right");
     await app.waitFor("id:editor-tab-clone-readme-md");
     await app.waitFor("id:split-clone-pane");
+
+    // Regression guard (longbridge/nsh#4655): after DockArea splits, the left source editor and
+    // second-layer buttons (Find, Preview toggle, Save) remain interactive.
+    await app.type("id:files-editor", "SYNC ");
+    await app.waitUntil(() => app.texts().filter((line) => line.includes("SYNC hello")).length >= 2);
+    await app.press("id:files-find");
+    await app.waitFor("id:editor-find-bar");
+    await app.press("id:editor-find-close");
+    await app.waitUntil(() => !app.shows("id:editor-find-bar"));
+    await app.press("id:files-preview-toggle");
+    await app.waitUntil(() => !app.shows("id:files-editor"));
+    await app.press("id:files-preview-toggle");
+    await app.waitFor("id:files-editor");
+    await app.press("id:files-save");
+    await app.waitUntil(() => !app.shows("id:files-save"));
   } finally { app.dispose(); }
 });
 

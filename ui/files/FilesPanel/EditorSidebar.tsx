@@ -189,22 +189,22 @@ export function EditorSidebar(props: {
               tooltip={props.rootPath ? <Hint placement="bottom">{props.rootPath}</Hint> : undefined}>
               {rootTitle()}
             </Type>
-            <View class="shrink-0 flex-row items-center">
-              <IconButton icon="search" label="Filter files" testID="files-filter-toggle" tooltipPlacement="bottom"
+            <View class="shrink-0 flex-row items-center gap-0.5">
+              <IconButton compact icon="search" label="Filter files" testID="files-filter-toggle" tooltipPlacement="bottom"
                 onPress={() => filterOpen.set(true)} />
               <If when={!!props.onNewFile}>
-                <IconButton icon="filePlus" label="New file" testID="files-new-file" tooltipPlacement="bottom"
+                <IconButton compact icon="filePlus" label="New file" testID="files-new-file" tooltipPlacement="bottom"
                   onPress={props.onNewFile!} />
               </If>
               <If when={!!props.onNewFolder}>
-                <IconButton icon="folderPlus" label="New folder" testID="files-new-folder" tooltipPlacement="bottom"
+                <IconButton compact icon="folderPlus" label="New folder" testID="files-new-folder" tooltipPlacement="bottom"
                   onPress={props.onNewFolder!} />
               </If>
               <If when={!!props.onCollapseAll}>
-                <IconButton icon="collapseAll" label="Collapse all folders" testID="files-collapse-all" tooltipPlacement="bottom"
+                <IconButton compact icon="collapseAll" label="Collapse all folders" testID="files-collapse-all" tooltipPlacement="bottom"
                   disabled={props.expanded.length === 0} onPress={props.onCollapseAll!} />
               </If>
-              <IconButton icon="locate" label="Locate active file" testID="files-locate" tooltipPlacement="bottom"
+              <IconButton compact icon="locate" label="Locate active file" testID="files-locate" tooltipPlacement="bottom"
                 disabled={!props.activeFilePath} onPress={props.onLocateActiveFile} />
             </View>
           </If>
@@ -227,7 +227,7 @@ export function EditorSidebar(props: {
                 </Button>
               </If>
             </View>
-            <IconButton icon="close" label="Hide filter" testID="files-filter-toggle" onPress={closeFilter} />
+            <IconButton compact icon="close" label="Hide filter" testID="files-filter-toggle" onPress={closeFilter} />
           </If>
         </View>
         <VirtualTree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Files"
