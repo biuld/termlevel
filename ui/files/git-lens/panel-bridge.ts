@@ -18,6 +18,8 @@ function buildPrefs(settings?: SettingsStore): GitLensPrefs {
       codeLens: () => settings.editorGitCodeLens(),
       ignoreWhitespace: () => settings.diffIgnoreWhitespace(),
       diffLayout: () => settings.diffLayout(),
+      editorFontSize: () => settings.editorFontSize(),
+      editorTabSize: () => settings.editorTabSize(),
       toggleHeatmap: () => settings.editorGitHeatmap.update((v) => !v),
       toggleCodeLens: () => settings.editorGitCodeLens.update((v) => !v),
     };

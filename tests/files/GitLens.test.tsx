@@ -14,6 +14,7 @@ import {
   formatRelativeAge,
   formatStatusBarBlame,
   INLINE_COMMIT_SUMMARY_HEIGHT,
+  lineIndentColumns,
 } from "../../ui/files/git-lens";
 
 const sampleBlame: GitBlame = {
@@ -246,4 +247,21 @@ test("createEditorGitLens caches blame and symbols, tracks cursor status, and to
   await new Promise((r) => setTimeout(r, 15));
   expect(adapter.blocks()).toEqual([]);
   expect(lens.statusBlame()).toBeNull();
+});
+
+test("lineIndentColumns measures spaces, tabs, and mixed indentation for CodeLens alignment", () => {
+  const src = [
+    "impl GitDiscovery {",
+    "    pub fn start() {",
+    "\t\tfn tabbed() {}",
+    "  \tfn mixed() {}",
+    "        fn deep() {}",
+  ].join("\n");
+  expect(lineIndentColumns(src, 0, 4)).toBe(0);
+  expect(lineIndentColumns(src, 1, 4)).toBe(4);
+  expect(lineIndentColumns(src, 2, 4)).toBe(8);
+  expect(lineIndentColumns(src, 2, 2)).toBe(4);
+  expect(lineIndentColumns(src, 3, 4)).toBe(4);
+  expect(lineIndentColumns(src, 4, 4)).toBe(8);
+  expect(lineIndentColumns(src, 99, 4)).toBe(0);
 });

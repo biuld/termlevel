@@ -9,6 +9,8 @@ export interface GitLensPrefs {
   codeLens: () => boolean;
   ignoreWhitespace: () => boolean;
   diffLayout: () => DiffLayout;
+  editorFontSize?: () => number | null;
+  editorTabSize?: () => number | null;
   toggleHeatmap: () => void;
   toggleCodeLens: () => void;
 }

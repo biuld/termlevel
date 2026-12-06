@@ -13,7 +13,7 @@ import {
   formatRelativeAge,
   formatStatusBarBlame,
 } from "./blame-model";
-import { CODE_LENS_BLOCK_HEIGHT, CodeLensBlock } from "./CodeLensBlock";
+import { CODE_LENS_BLOCK_HEIGHT, CodeLensBlock, lineIndentColumns } from "./CodeLensBlock";
 import {
   INLINE_COMMIT_DIFF_HEIGHT,
   INLINE_COMMIT_SUMMARY_HEIGHT,
@@ -379,6 +379,10 @@ export function createEditorGitLens(input: {
       if (!item) return <View />;
       return <CodeLensBlock
         item={item}
+        indentColumns={() => item.kind === "file"
+          ? 0
+          : lineIndentColumns(entry.text(), item.line, input.prefs.editorTabSize?.() ?? 4)}
+        editorFontSize={input.prefs.editorFontSize}
         active={eSig()?.line0 === item.line}
         onPress={() => toggleInlineCommitForEntry(entry, item.line)} />;
     }
