@@ -120,6 +120,7 @@ Run these with a foreground AppKit window, serially, to avoid window-focus and s
 ./scripts/test-native repositories
 ./scripts/test-native history
 ./scripts/test-native settings
+./scripts/test-native tray
 ```
 
 The compatibility wrappers `scripts/test-native-input`, `-scroll`, `-protocols`, `-tiling` and `-ghostty` remain valid. `./scripts/test-native <category> [NSH test options]` passes options through, for example a `--filter` for one case. `gitscale` prepares its local repository first; `repositories` prepares its fixture repositories.

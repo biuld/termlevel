@@ -12,6 +12,8 @@ thread_local! {
     static VIEWS: RefCell<Vec<(String, ElementRef, ElementRef)>> = const { RefCell::new(Vec::new()) };
     static PASTEBOARD: RefCell<Vec<objc2::rc::Retained<objc2_app_kit::NSPasteboardItem>>> =
         const { RefCell::new(Vec::new()) };
+    static CAPTURED_TRAY_MENU: RefCell<Option<objc2::rc::Retained<objc2::runtime::AnyObject>>> =
+        const { RefCell::new(None) };
 }
 
 pub(super) fn track(id: String, input: ElementRef, cursor: ElementRef) {
@@ -301,6 +303,120 @@ impl NativeInputProbe {
                 width: rect.size.width,
                 height: rect.size.height,
             })
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    /// Inspects and triggers items on the app's macOS NSStatusItem menu. Native tests only.
+    pub async fn tray_menu(action: String, label: String) -> Result<String, String> {
+        run_on_main_thread(move || {
+            use objc2::{msg_send, rc::Retained, runtime::AnyObject, sel};
+            use objc2_app_kit::{
+                NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification,
+            };
+            use objc2_foundation::NSNotificationCenter;
+
+            let mtm = MainThreadMarker::new().ok_or("not a native AppKit host")?;
+            let current_menu = || -> Result<Retained<AnyObject>, String> {
+                let app = NSApplication::sharedApplication(mtm);
+                let windows = app.windows();
+                for i in 0..windows.count() {
+                    let window = windows.objectAtIndex(i);
+                    let responds: bool =
+                        unsafe { msg_send![&*window, respondsToSelector: sel!(statusItem)] };
+                    if responds {
+                        let status_item: Option<Retained<AnyObject>> =
+                            unsafe { msg_send![&*window, statusItem] };
+                        if let Some(status_item) = status_item {
+                            let menu: Option<Retained<AnyObject>> =
+                                unsafe { msg_send![&*status_item, menu] };
+                            if let Some(menu) = menu {
+                                return Ok(menu);
+                            }
+                        }
+                    }
+                }
+                Err("no status item menu found".to_owned())
+            };
+
+            let inspect_and_find =
+                |menu: &AnyObject, wanted: &str| -> (Vec<String>, Option<isize>) {
+                    let count: isize = unsafe { msg_send![menu, numberOfItems] };
+                    let mut entries = Vec::new();
+                    let mut found = None;
+                    for idx in 0..count {
+                        let item: Option<Retained<AnyObject>> =
+                            unsafe { msg_send![menu, itemAtIndex: idx] };
+                        let Some(item) = item else { continue };
+                        let title: Retained<NSString> = unsafe { msg_send![&*item, title] };
+                        let title_str = title.to_string();
+                        let tag: isize = unsafe { msg_send![&*item, tag] };
+                        entries.push(format!("{idx}:{title_str}|tag={tag}"));
+                        if title_str == wanted && found.is_none() {
+                            found = Some(idx);
+                        }
+                    }
+                    (entries, found)
+                };
+
+            match action.as_str() {
+                "list" => {
+                    let menu = current_menu()?;
+                    let (entries, _) = inspect_and_find(&menu, "");
+                    Ok(entries.join("\n"))
+                }
+                "capture" => {
+                    let menu = current_menu()?;
+                    let (entries, _) = inspect_and_find(&menu, "");
+                    CAPTURED_TRAY_MENU.with(|slot| *slot.borrow_mut() = Some(menu));
+                    Ok(entries.join("\n"))
+                }
+                "begin-tracking" => {
+                    let menu = CAPTURED_TRAY_MENU
+                        .with(|slot| slot.borrow().clone())
+                        .ok_or("no captured tray menu")?;
+                    unsafe {
+                        NSNotificationCenter::defaultCenter().postNotificationName_object(
+                            NSMenuDidBeginTrackingNotification,
+                            Some(&menu),
+                        );
+                    }
+                    Ok("tracking-began".to_owned())
+                }
+                "end-tracking" => {
+                    let menu = CAPTURED_TRAY_MENU
+                        .with(|slot| slot.borrow().clone())
+                        .ok_or("no captured tray menu")?;
+                    unsafe {
+                        NSNotificationCenter::defaultCenter().postNotificationName_object(
+                            NSMenuDidEndTrackingNotification,
+                            Some(&menu),
+                        );
+                    }
+                    Ok("tracking-ended".to_owned())
+                }
+                "trigger" | "trigger-captured" => {
+                    let menu = if action == "trigger-captured" {
+                        CAPTURED_TRAY_MENU
+                            .with(|slot| slot.borrow().clone())
+                            .ok_or("no captured tray menu")?
+                    } else {
+                        current_menu()?
+                    };
+                    let (entries, idx) = inspect_and_find(&menu, &label);
+                    let idx = idx.ok_or_else(|| {
+                        format!("item {label:?} not found in:\n{}", entries.join("\n"))
+                    })?;
+                    let _: () = unsafe { msg_send![&*menu, performActionForItemAtIndex: idx] };
+                    Ok(format!("triggered idx={idx}"))
+                }
+                "clear-captured" => {
+                    CAPTURED_TRAY_MENU.with(|slot| *slot.borrow_mut() = None);
+                    Ok("cleared".to_owned())
+                }
+                _ => Err(format!("unknown action {action:?}")),
+            }
         })
         .await
         .map_err(|e| e.to_string())?
