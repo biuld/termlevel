@@ -426,6 +426,17 @@ test("Markdown preview offers a collapsible Table of Contents and live side-by-s
     await app.waitFor("id:preview-toc-toggle");
     await app.press("id:preview-toc-toggle");
     await app.waitFor("id:preview-toc-panel");
+    await app.waitFor("id:preview-toc-scroll");
+    await app.waitFor("id:preview-toc-item-0");
+    await app.waitFor("id:preview-toc-item-1");
+    const tocPanelBox = app.layout("id:preview-toc-panel")!;
+    const tocScrollBox = app.layout("id:preview-toc-scroll")!;
+    const tocItem0 = app.layout("id:preview-toc-item-0")!;
+    const tocItem1 = app.layout("id:preview-toc-item-1")!;
+    expect(tocScrollBox.height).toBeGreaterThanOrEqual(56);
+    expect(tocPanelBox.height).toBeGreaterThanOrEqual(tocScrollBox.height + 28);
+    expect(tocItem0.height).toBe(24);
+    expect(tocItem1.y).toBeGreaterThan(tocItem0.y);
     expect(app.texts()).toContain("Section 1");
     expect(app.texts()).toContain("Section 2");
 
