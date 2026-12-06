@@ -7,6 +7,7 @@ import { Type } from "../../shared/type";
 /** Inline banner displayed when saving a dirty buffer fails because the file changed on disk. */
 export function EditorConflictBanner(props: {
   saving: boolean;
+  onCompare?: () => void;
   onReload: () => void;
   onOverwrite: () => void;
   onDismiss: () => void;
@@ -17,6 +18,11 @@ export function EditorConflictBanner(props: {
     <Type role="caption" tone="foreground" class="min-w-0 flex-1" lines={1} overflow="ellipsis">
       This file changed on disk since it was opened.
     </Type>
+    <If when={!!props.onCompare}>
+      <Action testID="editor-conflict-compare" disabled={props.saving} onPress={props.onCompare!}>
+        Compare with disk
+      </Action>
+    </If>
     <Action testID="editor-conflict-reload" disabled={props.saving} onPress={props.onReload}>
       Reload from disk
     </Action>

@@ -1,4 +1,6 @@
 export { createBufferStore, type BufferEntry, type BufferIO, type BufferStore, type EditorRevealRequest } from "./buffer-store";
+export { buildUnifiedDiff } from "./disk-diff";
+export { DiskCompareDialog } from "./DiskCompareDialog";
 export { closeGroup, groupOf, groupsOf, languageLabel, orderPinnedPanels, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topRightGroup } from "./dock-layout";
 export { EditorDock, type CustomTabAdapter, type CustomTabInfo, type EditorDockProps } from "./EditorDock";
 export { createEditorFind, EditorFindBar, type EditorFindState } from "./EditorFindBar";

@@ -268,7 +268,9 @@ export function createBufferStore(input: {
     const map = untracked(entries);
     for (const path of paths) {
       const item = map.get(path);
-      if (item && item.isLoaded() && (!item.dirty() || item.saving())) void item.load({ silent: true });
+      if (!item || !item.isLoaded()) continue;
+      if (!item.dirty() || item.saving()) void item.load({ silent: true });
+      else if (!item.readOnly()) void item.checkDiskConflict();
     }
   }
 
@@ -276,16 +278,18 @@ export function createBufferStore(input: {
     if (directories.length > 0) bumpPreviewRevision();
     const changed = new Set(directories);
     for (const [path, item] of untracked(entries)) {
-      if (item.isLoaded() && changed.has(pathDirname(path)) && (!item.dirty() || item.saving())) {
-        void item.load({ silent: true });
-      }
+      if (!item.isLoaded() || !changed.has(pathDirname(path))) continue;
+      if (!item.dirty() || item.saving()) void item.load({ silent: true });
+      else if (!item.readOnly()) void item.checkDiskConflict();
     }
   }
 
   function invalidateAll() {
     bumpPreviewRevision();
     for (const item of untracked(entries).values()) {
-      if (item.isLoaded() && (!item.dirty() || item.saving())) void item.load({ silent: true });
+      if (!item.isLoaded()) continue;
+      if (!item.dirty() || item.saving()) void item.load({ silent: true });
+      else if (!item.readOnly()) void item.checkDiskConflict();
     }
   }
 

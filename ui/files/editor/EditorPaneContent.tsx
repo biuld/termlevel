@@ -10,6 +10,7 @@ import type { PendingAnchorTracker } from "../preview-link-nav";
 import type { MarkdownFileOpenRequest } from "../preview-links";
 import type { EditorGitLensPaneAdapter } from "../git-lens";
 import type { BufferEntry, BufferStore } from "./buffer-store";
+import { DiskCompareDialog } from "./DiskCompareDialog";
 import { EditorConflictBanner } from "./EditorConflictBanner";
 import { EditorFindBar, type EditorFindState, type PreviewFindTarget } from "./EditorFindBar";
 import { LargeFileViewer } from "./LargeFileViewer";
@@ -53,6 +54,30 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
   const openExternal = () => props.onOpenWithDefaultApp?.(id);
   const paneWidth = signal(0);
   const previewFindTarget = signal<PreviewFindTarget | null>(null);
+  const compareOpen = signal(false);
+  const compareLoading = signal(false);
+  const compareError = signal("");
+  const compareDiskText = signal<string | null>(null);
+  let compareGen = 0;
+  const openCompareWithDisk = () => {
+    const current = entry();
+    if (!current) return;
+    const tokenId = ++compareGen;
+    compareOpen.set(true);
+    compareLoading.set(true);
+    compareError.set("");
+    compareDiskText.set(null);
+    void current.readDiskSnapshot().then((snapshot) => {
+      if (tokenId !== compareGen) return;
+      compareDiskText.set(snapshot.text);
+      compareError.set(snapshot.error ?? "");
+      compareLoading.set(false);
+    });
+  };
+  const closeCompare = () => {
+    compareGen++;
+    compareOpen.set(false);
+  };
   const searchablePreview = () => isSearchablePreviewKind(previewKind(rawPath));
   const isSvg = rawPath.toLowerCase().endsWith(".svg");
   const resolvedPreviewUrl = computed(() => {
@@ -131,10 +156,22 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
       <If when={entry()!.diskConflict()}>
         <EditorConflictBanner
           saving={entry()!.saving()}
-          onReload={() => props.buffers.reload(id, { force: true })}
-          onOverwrite={() => { void props.buffers.overwriteDisk(id); }}
+          onCompare={openCompareWithDisk}
+          onReload={() => { closeCompare(); props.buffers.reload(id, { force: true }); }}
+          onOverwrite={() => { closeCompare(); void props.buffers.overwriteDisk(id); }}
           onDismiss={() => entry()!.diskConflict.set(false)} />
       </If>
+      <DiskCompareDialog
+        open={compareOpen()}
+        path={rawPath}
+        loading={compareLoading()}
+        error={compareError()}
+        diskText={compareDiskText()}
+        localText={entry()!.text()}
+        saving={entry()!.saving()}
+        onReload={() => { closeCompare(); props.buffers.reload(id, { force: true }); }}
+        onOverwrite={() => { closeCompare(); void props.buffers.overwriteDisk(id); }}
+        onClose={closeCompare} />
       <MountedEditor id={id} entry={entry()!}
         testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
         isActive={() => isVisible() && isActive()} find={props.find}

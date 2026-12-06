@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
-import { parseLineColumnInput } from "../../ui/files/editor";
+import { buildUnifiedDiff, parseLineColumnInput } from "../../ui/files/editor";
 import {
   applyLineEnding,
   createBufferStore,
@@ -368,4 +368,38 @@ test("autoSave saves dirty non-conflicted buffers after delay and on tab/visibil
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(b.dirty()).toBe(false);
   expect(disk.files.get("b.ts")?.text).toBe("b2\n");
+});
+
+test("invalidatePaths proactively flags diskConflict on dirty buffers and buildUnifiedDiff produces a patch", async () => {
+  const disk = makeDisk({ "doc.md": { text: "line 1\nline 2\nline 3\n", modifiedMs: 100 } });
+  const tabs = signal<string[]>(["doc.md"]);
+  const store = createBufferStore({
+    scopeKey: () => "g\0/proj",
+    openTabs: () => tabs(),
+    activePath: () => "doc.md",
+    reveal: () => null,
+    io: () => disk.io,
+    notify: () => {},
+  });
+
+  const entry = store.entry("doc.md")!;
+  await entry.load();
+  entry.syncFromEditor("line 1\nlocal edit\nline 3\n");
+  expect(entry.diskConflict()).toBe(false);
+
+  // External disk change arrives via watch before the user tries to save.
+  disk.files.set("doc.md", { text: "line 1\nexternal edit\nline 3\n", modifiedMs: 250 });
+  store.invalidatePaths(["doc.md"]);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(entry.diskConflict()).toBe(true);
+  expect(entry.text()).toBe("line 1\nlocal edit\nline 3\n");
+
+  const snap = await entry.readDiskSnapshot();
+  expect(snap.text).toBe("line 1\nexternal edit\nline 3\n");
+  const patch = buildUnifiedDiff("doc.md", snap.text!, entry.text());
+  expect(patch).toContain("@@ -1,3 +1,3 @@");
+  expect(patch).toContain("-external edit");
+  expect(patch).toContain("+local edit");
+  expect(buildUnifiedDiff("doc.md", "same\n", "same\n")).toBe("");
 });

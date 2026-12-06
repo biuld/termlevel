@@ -41,6 +41,8 @@ export interface BufferEntry {
   isLoaded(): boolean;
   ensureLoaded(): void;
   load(options?: { silent?: boolean; force?: boolean }): Promise<void>;
+  checkDiskConflict(): Promise<boolean>;
+  readDiskSnapshot(): Promise<{ text: string | null; error?: string }>;
   save(): Promise<boolean>;
   overwriteDisk(): Promise<boolean>;
   renamePath(nextPath: string): void;

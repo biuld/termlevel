@@ -179,3 +179,26 @@ test("pinning editor tabs keeps them grouped on the left and protects them from 
     await app.waitFor("id:editor-tab-close-page-html");
   } finally { app.dispose(); }
 });
+
+test("external disk change on a dirty tab proactively shows conflict banner and Compare with disk diff dialog", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    await app.press("id:file-readme-md");
+    await app.waitFor("id:files-editor");
+    await app.type("id:files-editor", "local ");
+    await app.waitFor("id:editor-tab-dirty-readme-md");
+    expect(app.shows("id:editor-disk-conflict-banner")).toBe(false);
+
+    // Trigger external disk change while buffer is dirty (without pressing Save).
+    await app.press("id:external-update-readme");
+    await app.waitFor("id:editor-disk-conflict-banner");
+    await app.press("id:editor-conflict-compare");
+    await app.waitFor("id:disk-compare-diff");
+
+    // Reloading from the compare dialog resolves the conflict and loads the external text.
+    await app.press("id:disk-compare-reload");
+    await app.waitUntil(() => !app.shows("id:disk-compare-body"));
+    await app.waitUntil(() => !app.shows("id:editor-disk-conflict-banner"));
+    await app.waitFor("text:# Live disk update");
+  } finally { app.dispose(); }
+});

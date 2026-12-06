@@ -255,6 +255,41 @@ export function makeBufferEntry(
     if (!untracked(loaded) && !disposed) void load();
   }
 
+  let conflictCheckGen = 0;
+  async function checkDiskConflict(): Promise<boolean> {
+    if (disposed || !untracked(loaded) || untracked(readOnly) || untracked(saving) || !untracked(dirtySignal)) {
+      return false;
+    }
+    const checkId = ++conflictCheckGen;
+    try {
+      const fresh = await io().read(currentPath);
+      if (disposed || checkId !== conflictCheckGen || untracked(saving) || !untracked(dirtySignal)) return false;
+      const changed = fresh.binary
+        || fresh.truncated
+        || fresh.lossy
+        || fresh.modifiedMs !== untracked(modifiedMs)
+        || fresh.bytes !== untracked(savedBytes);
+      diskConflict.set(changed);
+      return changed;
+    } catch {
+      if (disposed || checkId !== conflictCheckGen || untracked(saving) || !untracked(dirtySignal)) return false;
+      diskConflict.set(true);
+      return true;
+    }
+  }
+
+  async function readDiskSnapshot(): Promise<{ text: string | null; error?: string }> {
+    try {
+      const fresh = await io().read(currentPath);
+      if (fresh.binary) return { text: null, error: "The file on disk is binary and cannot be compared as text." };
+      if (fresh.truncated) return { text: null, error: "The file on disk exceeds the 2 MiB text limit." };
+      if (fresh.lossy) return { text: null, error: "The file on disk is not valid UTF-8." };
+      return { text: normalizeToLf(fresh.text) };
+    } catch (error) {
+      return { text: null, error: errorMessage(error, "Could not read the current file from disk.") };
+    }
+  }
+
   async function writeWithMeta(rawSent: string, seenModified: number, seenBytes: number): Promise<boolean> {
     cancelAutoSave();
     const sent = options?.trimTrailingWhitespace?.() ? trimTrailingWhitespace(rawSent) : rawSent;
@@ -330,6 +365,8 @@ export function makeBufferEntry(
     isLoaded: loaded,
     ensureLoaded,
     load,
+    checkDiskConflict,
+    readDiskSnapshot,
     save,
     overwriteDisk,
     renamePath(nextPath: string) {
