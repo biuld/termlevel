@@ -147,3 +147,31 @@ test("StandaloneEditor searches Markdown preview in place without jumping back t
     await app.waitFor("text:1 / 1");
   } finally { app.dispose(); }
 });
+
+test("inline code and kbd find matches keep the active highlight background instead of code pill background", async () => {
+  const app = await open("./fixtures/PreviewFindCodeFixture.tsx", {
+    ...options,
+    colorScheme: "dark",
+  });
+  try {
+    await app.waitFor("id:file-text-preview");
+    await app.waitFor("id:editor-find-input");
+    await app.type("id:editor-find-input", "mod.rs");
+    await app.waitFor("text:1 / 3");
+    const codeActive = app.spanStyle("id:file-text-preview >> text:mod.rs >> nth=0");
+    const kbdInactive = app.spanStyle("id:file-text-preview >> text:mod.rs >> nth=1");
+    const plainInactive = app.spanStyle("id:file-text-preview >> text:mod.rs >> nth=2");
+    expect(codeActive.backgroundColor?.toLowerCase()).toBe("#eb933bff");
+    expect(codeActive.color.toLowerCase()).toBe("#1f1e1cff");
+    expect(codeActive.fontSize).toBe(13);
+    expect(kbdInactive.backgroundColor?.toLowerCase()).toBe("#27446aff");
+    expect(kbdInactive.color.toLowerCase()).toBe("#f4f3f0ff");
+    expect(kbdInactive.fontSize).toBe(13);
+    expect(plainInactive.backgroundColor?.toLowerCase()).toBe("#27446aff");
+
+    await app.press("id:editor-find-next");
+    await app.waitFor("text:2 / 3");
+    expect(app.spanStyle("id:file-text-preview >> text:mod.rs >> nth=0").backgroundColor?.toLowerCase()).toBe("#27446aff");
+    expect(app.spanStyle("id:file-text-preview >> text:mod.rs >> nth=1").backgroundColor?.toLowerCase()).toBe("#eb933bff");
+  } finally { app.dispose(); }
+});

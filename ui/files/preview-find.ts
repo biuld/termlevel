@@ -94,6 +94,12 @@ function makeLeafNode(node: Extract<TextViewInline, { type: "text" | "code" | "k
   return { type: "keyboard", text: slice };
 }
 
+function makeHighlightedLeaf(node: Extract<TextViewInline, { type: "text" | "code" | "keyboard" }>, slice: string, color: string): TextViewInline {
+  // Inline `code`/`keyboard` paint their own pill bg that replaces an outer highlight bg while keeping its ink color.
+  const highlight: TextViewInline = { type: "highlight", color, content: [{ type: "text", text: slice }] };
+  return node.type === "text" ? highlight : { type: "small", content: [highlight] };
+}
+
 function markerInline(key: string): TextViewInline {
   return { type: "custom", name: "find-match", attributes: { key } };
 }
@@ -143,11 +149,11 @@ function applySpansToInlines(
           activeInserted.done = true;
           pieces.push(markerInline(ctx.markerKey));
         }
-        pieces.push({
-          type: "highlight",
-          color: isCurrent ? ctx.colors.active : ctx.colors.match,
-          content: [makeLeafNode(node, value.slice(hitStart - leafStart, hitEnd - leafStart))],
-        });
+        pieces.push(makeHighlightedLeaf(
+          node,
+          value.slice(hitStart - leafStart, hitEnd - leafStart),
+          isCurrent ? ctx.colors.active : ctx.colors.match,
+        ));
         pos = hitEnd;
         leafChanged = true;
       }
