@@ -11,6 +11,7 @@ export interface PreviewFindTarget {
 export interface EditorFindState {
   open: Signal<boolean>;
   focusNonce: Signal<number>;
+  replaceFocusNonce: Signal<number>;
   query: Signal<string>;
   replacement: Signal<string>;
   showReplace: Signal<boolean>;
@@ -23,13 +24,16 @@ export interface EditorFindState {
   activatePanel(panelId: string | null): void;
   search: () => EditorSearch | null;
   openWith(initial?: string): void;
+  openReplace(initial?: string): void;
   consumeFocus(): boolean;
+  consumeReplaceFocus(): boolean;
   close(): void;
 }
 
 export function createEditorFind(): EditorFindState {
   const open = signal(false);
   const focusNonce = signal(0);
+  const replaceFocusNonce = signal(0);
   const query = signal("");
   const replacement = signal("");
   const showReplace = signal(false);
@@ -38,7 +42,8 @@ export function createEditorFind(): EditorFindState {
   const regex = signal(false);
   const result = signal<EditorSearchResult>({ count: 0, current: null });
   const resultsByPanel = new Map<string, EditorSearchResult>();
-  let focusedNonce = -1;
+  let focusedNonce = 0;
+  let focusedReplaceNonce = 0;
 
   const search = (): EditorSearch | null => {
     if (!open() || !query()) return null;
@@ -51,7 +56,7 @@ export function createEditorFind(): EditorFindState {
   };
 
   return {
-    open, focusNonce, query, replacement, showReplace, caseSensitive, wholeWord, regex, result, search,
+    open, focusNonce, replaceFocusNonce, query, replacement, showReplace, caseSensitive, wholeWord, regex, result, search,
     resultFor(panelId: string) {
       return resultsByPanel.get(panelId) ?? { count: 0, current: null };
     },
@@ -67,15 +72,29 @@ export function createEditorFind(): EditorFindState {
       open.set(true);
       focusNonce.update((n) => n + 1);
     },
+    openReplace(initial?: string) {
+      if (initial !== undefined && initial !== "") query.set(initial);
+      showReplace.set(true);
+      open.set(true);
+      if (untracked(query)) replaceFocusNonce.update((n) => n + 1);
+      else focusNonce.update((n) => n + 1);
+    },
     consumeFocus() {
       const nonce = untracked(focusNonce);
-      if (nonce === focusedNonce) return false;
+      if (nonce === 0 || nonce === focusedNonce) return false;
       focusedNonce = nonce;
+      return true;
+    },
+    consumeReplaceFocus() {
+      const nonce = untracked(replaceFocusNonce);
+      if (nonce === 0 || nonce === focusedReplaceNonce) return false;
+      focusedReplaceNonce = nonce;
       return true;
     },
     close() {
       open.set(false);
-      focusedNonce = -1;
+      focusedNonce = untracked(focusNonce);
+      focusedReplaceNonce = untracked(replaceFocusNonce);
       resultsByPanel.clear();
     },
   };
@@ -119,6 +138,7 @@ export function EditorFindBar(props: {
 }) {
   const find = props.state;
   const inputRef = signal<InputRef | null>(null);
+  const replaceInputRef = signal<InputRef | null>(null);
   let lastSource: EditorRef | PreviewFindTarget | null = null;
 
   const activeSource = () => props.editor() ?? props.previewTarget?.() ?? null;
@@ -146,6 +166,22 @@ export function EditorFindBar(props: {
       input.focus();
     }
   });
+
+  effect(() => {
+    const isOpen = find.open();
+    const showingReplace = find.showReplace();
+    find.replaceFocusNonce();
+    const input = replaceInputRef();
+    if (!isOpen || !showingReplace) return;
+    if (input && untracked(props.editor) && find.consumeReplaceFocus()) {
+      input.focus();
+    }
+  });
+
+  const closeAndReturnFocus = () => {
+    find.close();
+    props.editor()?.focus();
+  };
 
   const countText = () => {
     if (!find.query()) return "";
@@ -193,7 +229,7 @@ export function EditorFindBar(props: {
       extraRow={!isPreviewMode() && find.showReplace()
         ? <View class="flex-row items-center gap-1">
           <View class="w-(--height-control) shrink-0" />
-          <Input testID="editor-replace-input"
+          <Input ref={(ref) => replaceInputRef.set(ref)} testID="editor-replace-input"
             accessibilityLabel="Replace with" placeholder="Replace"
             value={find.replacement()} onChange={({ value }) => find.replacement.set(value)}
             onSubmit={() => { if (!props.readOnly()) props.editor()?.replace(find.replacement()); }}
@@ -208,6 +244,6 @@ export function EditorFindBar(props: {
       onQuery={(value) => find.query.set(value)}
       onPrevious={() => step("findPrevious")}
       onNext={() => step("findNext")}
-      onClose={find.close} />
+      onClose={closeAndReturnFocus} />
   </If>;
 }

@@ -49,6 +49,8 @@ export function createSessionStore() {
   const previewScrollOffsets = new Map<string, Map<string, number>>();
   const editorScrollOffsets = new Map<string, Map<string, EditorScrollOffset>>();
   const diffScrollOffsets = new Map<string, Map<string, number>>();
+  const closedTabs = new Map<string, string[]>();
+  const MAX_CLOSED_TABS = 20;
 
   function prefsFor(scope: string): DockPreferences {
     return dockPreferences()[scope] ?? DEFAULT_DOCK_PREFERENCES;
@@ -287,6 +289,21 @@ export function createSessionStore() {
     });
   }
 
+  function pushClosedTab(scope: string, path: string) {
+    if (!path || path.startsWith("\0")) return;
+    const prev = closedTabs.get(scope) ?? [];
+    const next = [...prev.filter((item) => item !== path), path].slice(-MAX_CLOSED_TABS);
+    closedTabs.set(scope, next);
+  }
+
+  function popClosedTab(scope: string): string | null {
+    const stack = closedTabs.get(scope);
+    if (!stack || stack.length === 0) return null;
+    const popped = stack.pop() ?? null;
+    if (stack.length === 0) closedTabs.delete(scope);
+    return popped;
+  }
+
   function remapKey(path: string, from: string, to: string): string {
     if (path === from) return to;
     if (path.startsWith(`${from}/`)) return `${to}${path.slice(from.length)}`;
@@ -322,6 +339,10 @@ export function createSessionStore() {
     };
     remapMap(previewScrollOffsets);
     remapMap(editorScrollOffsets);
+    const closed = closedTabs.get(scope);
+    if (closed && closed.length > 0) {
+      closedTabs.set(scope, closed.map((id) => remapKey(id, from, to)));
+    }
     previewModes.update((all) => {
       const existing = all[scope];
       if (!existing) return all;
@@ -343,6 +364,7 @@ export function createSessionStore() {
     previewScrollOffsets.delete(scope);
     editorScrollOffsets.delete(scope);
     diffScrollOffsets.delete(scope);
+    closedTabs.delete(scope);
     previewModes.update((all) => {
       if (!(scope in all)) return all;
       const copy = { ...all };
@@ -392,6 +414,8 @@ export function createSessionStore() {
     setHistoryInspectorWidth,
     pinnedDiffMode,
     setPinnedDiffMode,
+    pushClosedTab,
+    popClosedTab,
     renameScopePrefix,
     forgetScope,
   };

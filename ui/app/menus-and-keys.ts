@@ -9,29 +9,49 @@ export function installMenusAndKeys(options: {
   actions: SidebarActions;
   system: SystemIntegration;
   openCurrentFiles: () => void;
+  toggleCurrentEditor?: () => void;
   openSearch: () => void;
   openFindInTerminal: () => void;
   refreshWorkspace: () => void;
 }) {
-  const { store, actions, system, openCurrentFiles, openSearch, openFindInTerminal, refreshWorkspace } = options;
+  const { store, actions, system, openCurrentFiles, toggleCurrentEditor, openSearch, openFindInTerminal, refreshWorkspace } = options;
   const terminalAction = (action: () => void) => () => { if (!store.inputBlocked()) action(); };
+  const editorShowing = () => store.editorShowing() || store.filesShowing();
 
   // Application shortcuts use Command on macOS, preserving shell Control keys.
   const shortcuts: Record<string, () => void> = {
     "mod+t": actions.newTerminal,
     "mod+r": () => {
-      if (!store.inputBlocked() || store.filesShowing() || store.editorShowing()) refreshWorkspace();
+      if (!store.inputBlocked() || editorShowing()) refreshWorkspace();
     },
     "mod+s": () => {
-      if (store.editorShowing() || store.filesShowing()) store.editorActions.save();
+      if (editorShowing()) store.editorActions.save();
     },
     "mod+\\": () => {
       if (store.filesShowing()) store.editorActions.toggleTree?.();
     },
     "mod+w": () => {
-      if (store.editorShowing() || store.filesShowing()) { store.editorActions.closeActiveTab(); return; }
+      if (editorShowing()) { store.editorActions.closeActiveTab(); return; }
       const id = store.activeId();
       if (id) store.closeTab(id);
+    },
+    "mod+alt+f": () => {
+      if (editorShowing()) store.editorActions.replace?.();
+    },
+    "mod+shift+[": () => {
+      if (editorShowing()) store.editorActions.stepTab?.(-1);
+    },
+    "mod+shift+]": () => {
+      if (editorShowing()) store.editorActions.stepTab?.(1);
+    },
+    "mod+shift+t": () => {
+      if (editorShowing()) store.editorActions.reopenClosedTab?.();
+    },
+    "mod+shift+v": () => {
+      if (editorShowing()) store.editorActions.togglePreview?.();
+    },
+    "mod+shift+e": () => {
+      (toggleCurrentEditor ?? openCurrentFiles)();
     },
     "mod+b": actions.toggleSidebar,
     "mod+d": terminalAction(() => { store.splitTerminal("right"); }),
@@ -63,9 +83,22 @@ export function installMenusAndKeys(options: {
     for (const remove of unbind) remove();
   });
 
+  // Bind Control-based editor shortcuts only while an Editor view is showing so
+  // terminal sessions retain full access to shell Control sequences.
+  effect(() => {
+    if (!editorShowing()) return;
+    const editorOnly = [
+      keymap.bind("ctrl+g", () => { store.editorActions.goToLine?.(); }, { when: "always" }),
+    ];
+    cleanup(() => {
+      for (const remove of editorOnly) remove();
+    });
+  });
+
   effect(() => {
     const inMenuBar = system.showInMenuBar();
     const keepRunning = system.keepSessionsOnQuit();
+    const inEditor = editorShowing();
     Menu.setApplicationMenu([
       platform.os === "macos" && { label: "Termlevel", submenu: [
         { label: "About Termlevel", onSelect: actions.settings },
@@ -82,15 +115,29 @@ export function installMenusAndKeys(options: {
       { label: "File", submenu: [
         { label: "New terminal", shortcut: "mod+t", onSelect: actions.newTerminal },
         { label: "New group…", shortcut: "mod+shift+g", onSelect: actions.newGroup },
-        { label: "Editor", onSelect: openCurrentFiles },
+        { label: "Toggle Editor", shortcut: "mod+shift+e", onSelect: shortcuts["mod+shift+e"] },
         { label: "Save", shortcut: "mod+s", onSelect: shortcuts["mod+s"] },
+        { label: "Reopen closed tab", shortcut: "mod+shift+t", onSelect: shortcuts["mod+shift+t"] },
         { type: "separator" },
         { label: "Close terminal or tab", shortcut: "mod+w", onSelect: shortcuts["mod+w"] },
       ] },
-      { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
+      { label: "Edit", submenu: [
+        { role: "undo" }, { role: "redo" },
+        { type: "separator" },
+        { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" },
+        { type: "separator" },
+        { label: "Find…", shortcut: "mod+f", onSelect: openFindInTerminal },
+        { label: "Find and replace…", shortcut: "mod+alt+f", onSelect: shortcuts["mod+alt+f"] },
+        { label: "Go to line…", ...(inEditor ? { shortcut: "ctrl+g" } : {}), disabled: !inEditor, onSelect: () => { if (editorShowing()) store.editorActions.goToLine?.(); } },
+      ] },
       { label: "View", submenu: [
         { label: "Refresh workspace", shortcut: "mod+r", onSelect: refreshWorkspace },
         { label: "Toggle sidebar", shortcut: "mod+b", onSelect: shortcuts["mod+b"] },
+        { label: "Toggle file tree", shortcut: "mod+\\", onSelect: shortcuts["mod+\\"] },
+        { label: "Toggle document preview", shortcut: "mod+shift+v", onSelect: shortcuts["mod+shift+v"] },
+        { label: "Previous editor tab", shortcut: "mod+shift+[", onSelect: shortcuts["mod+shift+["] },
+        { label: "Next editor tab", shortcut: "mod+shift+]", onSelect: shortcuts["mod+shift+]"] },
+        { type: "separator" },
         { label: "Find a terminal…", shortcut: "mod+k", onSelect: actions.search },
         { label: "Find in terminal…", shortcut: "mod+f", onSelect: openFindInTerminal },
         { label: "Search everywhere…", onSelect: openSearch },

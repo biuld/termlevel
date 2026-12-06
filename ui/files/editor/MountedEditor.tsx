@@ -216,7 +216,8 @@ export function MountedEditor(props: {
           { type: "separator" as const },
           { label: "Toggle Comment", shortcut: "mod+/", onSelect: () => ref.run("toggleComment") },
           { label: "Find…", shortcut: "mod+f", onSelect: () => props.find.openWith() },
-          ...(props.onGoToLine ? [{ label: "Go to Line…", onSelect: () => props.onGoToLine!() }] : []),
+          { label: "Replace…", shortcut: "mod+alt+f", onSelect: () => props.find.openReplace() },
+          ...(props.onGoToLine ? [{ label: "Go to Line…", shortcut: "ctrl+g", onSelect: () => props.onGoToLine!() }] : []),
           ...gitItems,
         ], { x, y });
       }}

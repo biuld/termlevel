@@ -1,7 +1,7 @@
 import { cleanup, effect, setColorScheme, signal, token, View, type ViewRef } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { currentWindow, Menu, titleBar } from "nsh/desktop";
-import { Hosts, ModifierGestures, Runtime, Sessions, type HostStatusInfo, type SshAuthPrompt } from "termlevel/native";
+import { Hosts, ModifierGestures, Runtime, Sessions, type HostStatusInfo } from "termlevel/native";
 import { nativeFileTransport } from "../files/native-files";
 import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
@@ -26,6 +26,7 @@ import { createWorkspaceNoticeFilter, installDaemonSyncCoordinator, supportsNati
 import { createGlobalRefresh } from "./global-refresh";
 import { installMenusAndKeys } from "./menus-and-keys";
 import { installPersistenceSync } from "./persistence-sync";
+import { createSshAuthController } from "./ssh-auth-poll";
 import { createSystemIntegration } from "./system-integration";
 import { rootViewBackdrop, windowBackdropAttributes, windowFloorColor } from "./window-backdrop";
 import { WorkspaceDialogs, type NameEditor } from "./WorkspaceDialogs";
@@ -172,58 +173,9 @@ export function WorkspaceApp(props: {
   const closingGroup = signal<string | null>(null);
   const choosingPath = signal(false);
   const pathError = signal("");
-  const sshAuthPrompt = signal<SshAuthPrompt | null>(null);
+  const sshAuth = createSshAuthController(preview, pushDrivenSync);
+  const sshAuthPrompt = sshAuth.prompt;
   const version = Runtime.version();
-
-  function applySshAuthPrompt(next: SshAuthPrompt | null | undefined) {
-    const prev = sshAuthPrompt();
-    if ((next?.id ?? null) !== (prev?.id ?? null)) {
-      sshAuthPrompt.set(next ?? null);
-    }
-  }
-  function pollSshAuthPrompt() {
-    if (preview) return;
-    try {
-      const fn = (Hosts as unknown as {
-        pendingAuthPrompt?: () => SshAuthPrompt | null | Promise<SshAuthPrompt | null>;
-      }).pendingAuthPrompt;
-      if (typeof fn !== "function") return;
-      const result = fn();
-      if (result && typeof (result as Promise<SshAuthPrompt | null>).then === "function") {
-        void (result as Promise<SshAuthPrompt | null>).then(
-          (resolved) => applySshAuthPrompt(resolved),
-          () => { /* ignore in mocked headless runs */ },
-        );
-      } else {
-        applySshAuthPrompt(result as SshAuthPrompt | null);
-      }
-    } catch {
-      // Ignore in mocked headless runs without askpass bindings.
-    }
-  }
-  let authFallbackActive = false;
-  function startAuthPromptFallback() {
-    if (preview || authFallbackActive) return;
-    authFallbackActive = true;
-    const authTimer = setInterval(pollSshAuthPrompt, 120);
-    cleanup(() => clearInterval(authTimer));
-  }
-  if (!preview) {
-    pollSshAuthPrompt();
-    if (!pushDrivenSync) startAuthPromptFallback();
-  }
-  function respondSshAuthPrompt(id: string, accepted: boolean, response: string | null) {
-    try {
-      const fn = (Hosts as unknown as {
-        respondAuthPrompt?: (promptId: string, ok: boolean, value: string | null) => boolean;
-      }).respondAuthPrompt;
-      fn?.(id, accepted, response);
-    } catch {
-      // Ignore in mocked headless runs.
-    }
-    sshAuthPrompt.set(null);
-    pollSshAuthPrompt();
-  }
 
   const hasModalOpen = () =>
     editingGroup() !== null || editor() !== null || searching() || settingsOpen()
@@ -341,10 +293,10 @@ export function WorkspaceApp(props: {
     store,
     hostMonitor,
     notifications,
-    onAuthPromptChanged: pollSshAuthPrompt,
+    onAuthPromptChanged: sshAuth.poll,
     preview,
   });
-  if (!daemonSync.active) startAuthPromptFallback();
+  if (!daemonSync.active) sshAuth.startFallback();
   stopDaemonSync = daemonSync.stop;
   const globalRefresh = createGlobalRefresh({
     store,
@@ -357,11 +309,36 @@ export function WorkspaceApp(props: {
     if (!hasModalOpen()) void globalRefresh.refresh();
   };
 
+  function toggleCurrentEditor() {
+    if (hasModalOpen()) return;
+    if (store.editorShowing()) {
+      const target = store.activeId() ?? store.tabs().find((t) => !t.groupId)?.id;
+      if (target) store.select(target);
+      else store.selectUngrouped();
+      return;
+    }
+    if (store.filesShowing()) {
+      const gid = store.workspaceKey();
+      const target = store.activeId() ?? store.tabs().find((t) => t.groupId === gid)?.id;
+      if (target) store.select(target);
+      else if (gid) store.patchFiles(gid, { showing: false });
+      return;
+    }
+    if (store.workspaceKey()) {
+      store.openFiles();
+    } else if (store.standaloneEditor().open) {
+      store.showEditor();
+    } else {
+      openCurrentFiles();
+    }
+  }
+
   installMenusAndKeys({
     store,
     actions,
     system,
     openCurrentFiles,
+    toggleCurrentEditor,
     openSearch,
     openFindInTerminal,
     refreshWorkspace: triggerGlobalRefresh,
@@ -486,7 +463,7 @@ export function WorkspaceApp(props: {
       searching={searching} query={query} closingGroup={closingGroup}
       choosingPath={choosingPath} pathError={pathError} notifying={notifying}
       searchOpen={searchOpen} settingsOpen={settingsOpen} settingsPage={settingsPage}
-      sshAuthPrompt={sshAuthPrompt} respondSshAuthPrompt={respondSshAuthPrompt}
+      sshAuthPrompt={sshAuthPrompt} respondSshAuthPrompt={sshAuth.respond}
       systemNotificationStatus={systemNotificationStatus}
       toggleSystemNotifications={toggleSystemNotifications} system={system}
       onHostChanged={() => hostMonitor.refreshStatuses()} />

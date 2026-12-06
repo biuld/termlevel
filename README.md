@@ -96,9 +96,15 @@ Builds a self-contained, ad-hoc signed `Termlevel.app` (including the bundled `t
 | New group | `⌘⇧G` |
 | Find terminal | `⌘K` |
 | Find in terminal, editor, preview, or History | `⌘F` |
+| Find and replace in editor | `⌘⌥F` |
+| Go to line in editor | `⌃G` |
 | Search everywhere | `Double Shift` |
 | Open link under pointer / cursor | `⌘⇧O` |
+| Toggle Editor / terminal | `⌘⇧E` |
 | Save active file | `⌘S` |
+| Previous / next editor tab | `⌘⇧[` / `⌘⇧]` |
+| Reopen closed editor tab | `⌘⇧T` |
+| Toggle document preview | `⌘⇧V` |
 | Toggle sidebar / editor sidebar | `⌘B` / `⌘\` |
 | Refresh workspace | `⌘R` |
 | Next / previous terminal | `Ctrl+Tab` / `Ctrl+Shift+Tab` |

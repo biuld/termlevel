@@ -1,6 +1,8 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
-import { buildUnifiedDiff, parseLineColumnInput } from "../../ui/files/editor";
+import { buildUnifiedDiff, createEditorFind, parseLineColumnInput } from "../../ui/files/editor";
+import { nextTabInOrder } from "../../ui/files/FilesPanel/editor-commands";
+import { createSessionStore } from "../../ui/state";
 import {
   applyLineEnding,
   createBufferStore,
@@ -402,4 +404,31 @@ test("invalidatePaths proactively flags diskConflict on dirty buffers and buildU
   expect(patch).toContain("-external edit");
   expect(patch).toContain("+local edit");
   expect(buildUnifiedDiff("doc.md", "same\n", "same\n")).toBe("");
+});
+
+test("SessionStore closed-tab history, nextTabInOrder, and EditorFindState.openReplace work cleanly", () => {
+  const session = createSessionStore();
+  session.pushClosedTab("g1", "a.ts");
+  session.pushClosedTab("g1", "b.ts");
+  session.pushClosedTab("g1", "\0diff\0repo\0a.ts"); // virtual tabs are ignored
+  session.pushClosedTab("g1", "a.ts"); // re-closing moves to top
+  session.renameScopePrefix("g1", "b.ts", "renamed-b.ts");
+  expect(session.popClosedTab("g1")).toBe("a.ts");
+  expect(session.popClosedTab("g1")).toBe("renamed-b.ts");
+  expect(session.popClosedTab("g1")).toBe(null);
+
+  expect(nextTabInOrder(["a.ts", "b.ts", "c.ts"], "a.ts", 1)).toBe("b.ts");
+  expect(nextTabInOrder(["a.ts", "b.ts", "c.ts"], "a.ts", -1)).toBe("c.ts");
+  expect(nextTabInOrder(["only.ts"], "only.ts", 1)).toBe(null);
+
+  const find = createEditorFind();
+  find.openReplace();
+  expect(find.open()).toBe(true);
+  expect(find.showReplace()).toBe(true);
+  expect(find.consumeFocus()).toBe(true);
+  expect(find.consumeReplaceFocus()).toBe(false);
+
+  find.query.set("hello");
+  find.openReplace();
+  expect(find.consumeReplaceFocus()).toBe(true);
 });

@@ -25,6 +25,11 @@ export type { TabRuntime } from "./runtime";
 export interface EditorCommandTarget {
   save(): void;
   find(): void;
+  replace?(): void;
+  goToLine?(): void;
+  stepTab?(delta: 1 | -1): void;
+  reopenClosedTab?(): void;
+  togglePreview?(): void;
   closeActiveTab(): void;
   toggleTree?(): void;
   refresh?(): void | Promise<void>;
@@ -62,6 +67,11 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   const editorActions: EditorCommandTarget = {
     save: () => activeEditorTarget?.save(),
     find: () => activeEditorTarget?.find(),
+    replace: () => activeEditorTarget?.replace?.(),
+    goToLine: () => activeEditorTarget?.goToLine?.(),
+    stepTab: (delta) => activeEditorTarget?.stepTab?.(delta),
+    reopenClosedTab: () => activeEditorTarget?.reopenClosedTab?.(),
+    togglePreview: () => activeEditorTarget?.togglePreview?.(),
     closeActiveTab: () => activeEditorTarget?.closeActiveTab(),
     toggleTree: () => activeEditorTarget?.toggleTree?.(),
     refresh: () => activeEditorTarget?.refresh?.(),

@@ -8,18 +8,18 @@ import type { AsyncWatchHandle } from "../../shared/watch";
 import { watchGitHunks } from "../git-hunks";
 import { createPanelGitLens } from "../git-lens";
 import { previewKind } from "../FilePreview";
-import { isSearchablePreviewKind } from "../preview-find";
 import { createPendingAnchorTracker, openGroupMarkdownFileLink } from "../preview-link-nav";
 import { isMarker } from "../tree";
 import { startOpenFileWatch } from "../watch";
 import {
   createBufferStore, createEditorFind, createEditorLeaveGuard,
-  EditorDock, EditorStatusBar, GoToLineDialog, HISTORY_TAB, isVirtualTab, jumpEditorToLine, LeaveDialog,
+  EditorDock, EditorStatusBar, GoToLineDialog, isVirtualTab, jumpEditorToLine, LeaveDialog,
 } from "../editor";
 import { matchesPathOrPrefix } from "../editor/buffer-store";
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
 import { openFilesTreeContextMenu } from "./context-menu";
 import { createDirectoryTreeController } from "./directory-tree";
+import { buildFilesEditorTarget } from "./editor-commands";
 import { EditorSidebar } from "./EditorSidebar";
 import { createFileOpController, FileOpDialogs, TrashConfirmDialog } from "./FileOpDialogs";
 import type { FilesPanelProps } from "./index";
@@ -46,7 +46,10 @@ export function FilesPanel(props: FilesPanelProps) {
     selectedReal: () => props.selected,
     revealNonce: () => props.reveal?.kind === "dir" ? undefined : props.reveal?.nonce,
     onSelectReal: (path) => props.onSelectTab(path),
-    onCloseReal: props.onCloseTab,
+    onCloseReal: (path) => {
+      session?.pushClosedTab(sessionScope(), path);
+      props.onCloseTab(path);
+    },
     onReorderReal: props.onReorderTabs,
   });
 
@@ -234,29 +237,21 @@ export function FilesPanel(props: FilesPanelProps) {
 
   effect(() => {
     if (!isVisible() || !props.registerEditorTarget) return;
-    const unregister = props.registerEditorTarget({
-      save: () => {
-        const path = tabOrder.activeFilePath();
-        if (path) void buffers.save(path);
-      },
-      find: () => {
-        if (tabOrder.activeTabId() === HISTORY_TAB && gitBridge) {
-          gitBridge.openHistorySearch();
-          return;
-        }
-        const current = activeEntry();
-        if (current && !current.loading() && !current.fileNote() && !current.readOnly()) {
-          if (current.previewMode() && !isSearchablePreviewKind(previewKind(current.path))) {
-            current.previewMode.set(false);
-          }
-          find.openWith();
-        }
-      },
-      closeActiveTab: () => {
-        const id = tabOrder.activeTabId();
-        if (id) guard.requestCloseTab(id);
-        else props.onCloseFiles();
-      },
+    const unregister = props.registerEditorTarget(buildFilesEditorTarget({
+      scope: sessionScope,
+      session,
+      buffers,
+      find,
+      allTabs: tabOrder.allOpenTabs,
+      activeTabId: tabOrder.activeTabId,
+      activeFilePath: tabOrder.activeFilePath,
+      activeEntry,
+      selectTab: tabOrder.selectTab,
+      openRealTab: (path) => { tabOrder.clearActiveVirtual(); props.onOpenTab(path); },
+      closeTabGuarded: guard.requestCloseTab,
+      closeFiles: props.onCloseFiles,
+      openGoToLine: () => goToLineOpen.set(true),
+      openHistorySearch: gitBridge?.openHistorySearch,
       toggleTree: () => props.onTreeOpen(!props.treeOpen),
       refresh: () => {
         debouncedWatchGit.cancel();
@@ -265,7 +260,7 @@ export function FilesPanel(props: FilesPanelProps) {
         treeCtrl.refresh({ refreshGit: !hasActiveGitBridge });
         if (hasActiveGitBridge) gitBridge!.refreshAll();
       },
-    });
+    }));
     cleanup(unregister);
   });
 
