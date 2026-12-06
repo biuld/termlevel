@@ -11,24 +11,6 @@ import { fileLineStats, patchForFile, patchLineStats, statusColor } from "../../
 import { LineDelta } from "../../git/HistoryPanel/CommitChangedFiles";
 import { createDiffScrollTracker } from "./diff-scroll";
 
-/** Right-aligned toolbar buttons rendered in DockArea's tab bar for a Commit Diff tab. */
-export function CommitDetailToolbar(props: {
-  canOpenFile: () => boolean;
-  onOpenFile: () => void;
-  canExport?: () => boolean;
-  onExport?: () => void;
-}) {
-  return <>
-    <If when={props.canOpenFile()}>
-      <IconButton icon="file" label="Open source file" testID="commit-open-file" tooltipPlacement="bottom" onPress={props.onOpenFile} />
-    </If>
-    <If when={!!props.onExport}>
-      <IconButton icon="export" label="Export commit patch" testID="commit-tab-export" tooltipPlacement="bottom"
-        disabled={props.canExport ? !props.canExport() : false} onPress={props.onExport!} />
-    </If>
-  </>;
-}
-
 const COMMIT_DETAIL_CACHE_CAP = 16;
 const COMMIT_FILE_DIFF_CACHE_CAP = 32;
 const commitDetailCache = new Map<string, Promise<GitCommitDetail>>();
@@ -85,6 +67,9 @@ export function CommitDetailPane(props: {
   layout: () => DiffLayout;
   ignoreWhitespace?: () => boolean;
   onToggleIgnoreWhitespace?: () => void;
+  onOpenFile?: () => void;
+  canExport?: () => boolean;
+  onExport?: () => void;
   getScrollY?: () => number;
   onScrollChange?: (y: number) => void;
   diffRef?: (ref: DiffViewRef) => void;
@@ -161,6 +146,43 @@ export function CommitDetailPane(props: {
   });
 
   return <View class="h-full min-h-0 flex-col bg-terminal-background">
+    <View class="h-7 shrink-0 flex-row items-center gap-2 border-b border-border px-2.5">
+      <Icon name="gitCommit" size={12} color={token("icon")} />
+      <Type role="mono" family="mono" tone="subtle-foreground" class="shrink-0">{shortOid()}</Type>
+      <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
+        overflow="ellipsis-middle">{targetPath() ?? detail()?.commit.subject ?? ""}</Type>
+      <If when={!!props.onToggleIgnoreWhitespace}>
+        <Toggle testID="commit-diff-ignore-whitespace" accessibilityLabel="Ignore whitespace"
+          pressed={props.ignoreWhitespace?.() ?? false}
+          tooltip={<Hint placement="bottom">Ignore whitespace changes</Hint>}
+          onChange={() => props.onToggleIgnoreWhitespace?.()}
+          class="h-5 shrink-0 items-center justify-center rounded-(--radius-control) px-2 hover:bg-control-hover aria-pressed:bg-control-selected focus-visible:ring-2 ring-ring">
+          <Type role="caption" tone={props.ignoreWhitespace?.() ? "foreground" : "muted-foreground"}>
+            Ignore WS
+          </Type>
+        </Toggle>
+      </If>
+      <If when={!!stats()}>
+        <LineDelta additions={stats()!.additions} deletions={stats()!.deletions} binary={stats()!.binary} />
+      </If>
+      <If when={!!targetFile()}>
+        <Text style={{
+          fontFamily: monoFont(), fontSize: token("text-caption"),
+          color: statusColor(targetFile()!.status),
+        }}>{targetFile()!.status}</Text>
+      </If>
+      <If when={(!!props.path && !!props.onOpenFile) || !!props.onExport}>
+        <View class="h-3.5 w-px bg-border/80" />
+        <If when={!!props.path && !!props.onOpenFile}>
+          <IconButton icon="file" label="Open source file" testID="commit-open-file" tooltipPlacement="bottom"
+            onPress={props.onOpenFile!} />
+        </If>
+        <If when={!!props.onExport}>
+          <IconButton icon="export" label="Export commit patch" testID="commit-tab-export" tooltipPlacement="bottom"
+            disabled={props.canExport ? !props.canExport() : false} onPress={props.onExport!} />
+        </If>
+      </If>
+    </View>
     <If when={loading() && !ready()}>
       <View class="flex-1 items-center justify-center"><Type role="body" tone="muted-foreground">Loading commit diff…</Type></View>
     </If>
@@ -168,33 +190,7 @@ export function CommitDetailPane(props: {
       <View class="flex-1 items-center justify-center px-6"><Type role="body" tone="muted-foreground">{error()}</Type></View>
     </If>
     <If when={ready() && !error()}>
-      <View class="h-full min-h-0 flex-col">
-        <View class="h-7 shrink-0 flex-row items-center gap-2 border-b border-border px-3">
-          <Icon name="gitCommit" size={12} color={token("icon")} />
-          <Type role="mono" family="mono" tone="subtle-foreground" class="shrink-0">{shortOid()}</Type>
-          <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
-            overflow="ellipsis-middle">{targetPath() ?? detail()?.commit.subject ?? ""}</Type>
-          <If when={!!props.onToggleIgnoreWhitespace}>
-            <Toggle testID="commit-diff-ignore-whitespace" accessibilityLabel="Ignore whitespace"
-              pressed={props.ignoreWhitespace?.() ?? false}
-              tooltip={<Hint placement="bottom">Ignore whitespace changes</Hint>}
-              onChange={() => props.onToggleIgnoreWhitespace?.()}
-              class="h-5 shrink-0 items-center justify-center rounded-(--radius-control) px-2 hover:bg-control-hover aria-pressed:bg-control-selected focus-visible:ring-2 ring-ring">
-              <Type role="caption" tone={props.ignoreWhitespace?.() ? "foreground" : "muted-foreground"}>
-                Ignore WS
-              </Type>
-            </Toggle>
-          </If>
-          <If when={!!stats()}>
-            <LineDelta additions={stats()!.additions} deletions={stats()!.deletions} binary={stats()!.binary} />
-          </If>
-          <If when={!!targetFile()}>
-            <Text style={{
-              fontFamily: monoFont(), fontSize: token("text-caption"),
-              color: statusColor(targetFile()!.status),
-            }}>{targetFile()!.status}</Text>
-          </If>
-        </View>
+      <View class="min-h-0 flex-1 flex-col">
         <If when={!!patch()}>
           <View class="min-h-0 flex-1 flex-col" onWheel={scroll.onWheel}>
             <Each of={[`${props.oid}:${targetPath() ?? ""}:${props.layout()}`]} key={(v) => v}>{() =>

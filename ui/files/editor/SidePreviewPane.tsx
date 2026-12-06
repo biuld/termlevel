@@ -1,5 +1,6 @@
 import { computed, effect, View } from "nsh";
 import { qualifyHostKey, splitHostKey } from "../../hosts";
+import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import { FilePreview, previewKind } from "../FilePreview";
 import type { PendingAnchorTracker } from "../preview-link-nav";
@@ -46,6 +47,13 @@ export function SidePreviewPane(props: {
   const allowOpenWith = () => !!props.onOpenWithDefaultApp && (props.canOpenWithDefaultApp?.(props.sourcePath) ?? true);
 
   return <View testID="side-preview-pane" class="relative h-full min-h-0 flex-col bg-terminal-background">
+    <View class="h-7 shrink-0 flex-row items-center gap-2 border-b border-border px-2.5">
+      <MaterialFileIcon path={rawPath} size={14} />
+      <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1} overflow="ellipsis-middle">
+        {rawPath}
+      </Type>
+      <Type role="caption" tone="subtle-foreground" class="shrink-0">Live preview</Type>
+    </View>
     <If when={!entry() || !entry()!.isLoaded() || entry()!.loading()}>
       <View class="flex-1 items-center justify-center">
         <Type role="body" tone="muted-foreground">Loading live preview…</Type>

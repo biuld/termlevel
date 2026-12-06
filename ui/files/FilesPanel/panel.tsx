@@ -7,7 +7,7 @@ import type { VirtualTreeRef } from "../../shared/VirtualTree";
 import type { AsyncWatchHandle } from "../../shared/watch";
 import { watchGitHunks } from "../git-hunks";
 import { createPanelGitLens } from "../git-lens";
-import { createEditorNavigation } from "../navigation";
+import { createEditorNavigation, OutlineSidebar } from "../navigation";
 import { createPendingAnchorTracker, openGroupMarkdownFileLink } from "../preview-link-nav";
 import { isMarker } from "../tree";
 import { startOpenFileWatch } from "../watch";
@@ -375,6 +375,22 @@ export function FilesPanel(props: FilesPanelProps) {
           onContextMenu={menu}
           renderChanges={() => gitBridge?.renderChangesSidebar()}
           renderHistory={() => gitBridge?.renderHistorySidebar()}
+          renderOutline={() => <OutlineSidebar
+            activeFilePath={tabOrder.activeFilePath}
+            isVirtualTab={() => !!tabOrder.activeTabId() && isVirtualTab(tabOrder.activeTabId()!)}
+            currentLine={() => activeEntry()?.cursor().line ?? 0}
+            symbols={nav.activeSymbols}
+            loading={nav.activeSymbolsLoading}
+            onSelect={(sym, anchor) => {
+              const path = tabOrder.activeFilePath();
+              const entry = activeEntry();
+              if (!path) return;
+              if (anchor && entry?.previewMode()) {
+                pendingAnchors.set(path, anchor);
+                return;
+              }
+              nav.jumpWithHistory({ path, line: sym.line, column: 1 });
+            }} />}
           onBeginResize={layoutHelpers.beginResize}
           onMoveResize={layoutHelpers.moveResize}
           onEndResize={layoutHelpers.endResize} />
@@ -459,6 +475,7 @@ export function FilesPanel(props: FilesPanelProps) {
       buffers={buffers}
       activeEntry={activeEntry}
       activeFilePath={tabOrder.activeFilePath}
+      pendingAnchors={pendingAnchors}
       guard={guard}
       confirmTrash={confirmTrash}
       trashPath={trashPath}

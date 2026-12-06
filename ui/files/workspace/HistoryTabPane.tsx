@@ -9,32 +9,6 @@ import { CommitChangedFiles, LineDelta } from "../../git/HistoryPanel/CommitChan
 import { HistoryFilterBar } from "./HistoryFilterBar";
 import type { HistoryController } from "./HistorySidebar";
 
-/** Right-aligned toolbar buttons rendered in DockArea's tab bar for the wide History tab. */
-export function HistoryTabToolbar(props: {
-  history: () => HistoryController | null;
-  preview?: boolean;
-  inspectorOpen: () => boolean;
-  onToggleInspector: () => void;
-}) {
-  return <>
-    <IconButton icon="search" label="Search commits" testID="history-search-open" tooltipPlacement="bottom"
-      selected={!!props.history()?.state.searchOpen()}
-      onPress={() => {
-        const h = props.history();
-        if (!h) return;
-        if (h.state.searchOpen()) {
-          h.state.searchOpen.set(false);
-          h.state.query.set("");
-        } else {
-          h.state.searchOpen.set(true);
-        }
-      }} />
-    <IconButton icon="sidebarRight" label={props.inspectorOpen() ? "Hide commit inspector" : "Show commit inspector"}
-      testID="history-toggle-inspector" tooltipPlacement="bottom" selected={props.inspectorOpen()}
-      onPress={props.onToggleInspector} />
-  </>;
-}
-
 /**
  * Wide Zed-style Git History tab hosted inside the right-hand `DockArea`:
  * spacious Commit Graph table on the left/center + collapsible Commit Detail
@@ -44,6 +18,7 @@ export function HistoryTabPane(props: {
   history: () => HistoryController | null;
   preview: boolean;
   inspectorOpen: () => boolean;
+  onToggleInspector?: () => void;
   inspectorWidth: () => number;
   onInspectorWidth: (width: number) => void;
   onCloseInspector: () => void;
@@ -106,7 +81,24 @@ export function HistoryTabPane(props: {
                 onLayout={({ bounds }) => {
                   if (graphWidth() !== bounds.size.width) graphWidth.set(bounds.size.width);
                 }}>
-                <HistoryFilterBar state={state} actions={actions} />
+                <HistoryFilterBar state={state} actions={actions}
+                  trailing={() => <>
+                    <IconButton icon="search" label="Search commits" testID="history-search-open" tooltipPlacement="bottom"
+                      selected={searchOpen()}
+                      onPress={() => {
+                        if (searchOpen()) {
+                          searchOpen.set(false);
+                          query.set("");
+                        } else {
+                          searchOpen.set(true);
+                        }
+                      }} />
+                    <If when={!!props.onToggleInspector}>
+                      <IconButton icon="sidebarRight" label={props.inspectorOpen() ? "Hide commit inspector" : "Show commit inspector"}
+                        testID="history-toggle-inspector" tooltipPlacement="bottom" selected={props.inspectorOpen()}
+                        onPress={props.onToggleInspector!} />
+                    </If>
+                  </>} />
                 <If when={logLoading() && commits().length > 0}>
                   <View testID="history-refreshing" class="h-0.5 shrink-0 bg-primary/60" />
                 </If>

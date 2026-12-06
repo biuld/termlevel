@@ -1,14 +1,11 @@
 import { computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type ViewRef } from "nsh";
 import { DockArea, type DockAreaLayout, type DockTab } from "nsh/base";
-import { splitHostKey } from "../../hosts";
 import { Hint, IconButton, splitHandleClass } from "../../shared/controls";
 import { slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import type { EditorScrollOffset } from "../../state/session";
-import { previewKind } from "../FilePreview";
-import { isSearchablePreviewKind } from "../preview-find";
 import type { PendingAnchorTracker } from "../preview-link-nav";
 import type { MarkdownFileOpenRequest } from "../preview-links";
 import type { EditorGitLensPaneAdapter } from "../git-lens";
@@ -281,60 +278,9 @@ export function EditorDock(props: EditorDockProps) {
     const isActive = () => props.activePath() === id;
     const isTopRight = () => !!topRight()?.panels.includes(id);
 
-    if (virtual) {
-      return <View class="ml-auto shrink-0 flex-row items-center gap-1 px-2">
-        {props.customTab?.renderToolbar?.(id)}
-        <IconButton icon="more" label="Tab actions" hasPopup
-          testID={isActive() ? "editor-tab-actions" : `editor-tab-actions-${slug}`}
-          onPress={() => openTabMenu(id)} />
-        <If when={isTopRight() && !!props.trailingActions}>
-          {props.trailingActions?.()}
-        </If>
-      </View>;
-    }
-
-    const entry = computed(() => props.buffers.entry(id));
-    const showPreview = () => canTogglePreview(id, entry());
-    const showSave = () => !!entry() && !entry()!.readOnly() && entry()!.dirty();
-    const canFind = () => !!entry() && !entry()!.loading() && (
-      (!entry()!.fileNote() && !entry()!.readOnly())
-      || (entry()!.isOversized() && props.buffers.hasReadRange())
-    );
-
     return <View class="ml-auto shrink-0 flex-row items-center gap-1 px-2">
-      {props.customTab?.renderFileToolbarExtra?.(id)}
-      <If when={showPreview()}>
-        <IconButton icon="eye" label={entry()?.previewMode() ? "Edit source" : "Preview"}
-          testID={isActive() ? `${props.testPrefix}-preview-toggle` : `${props.testPrefix}-preview-toggle-${slug}`}
-          tooltipPlacement="bottom" selected={!!entry()?.previewMode()}
-          onPress={() => entry()?.previewMode.update((value) => !value)} />
-        <If when={!!props.onOpenSidePreview}>
-          <IconButton icon="splitRight" label="Open preview to the side"
-            testID={isActive() ? `${props.testPrefix}-split-preview` : `${props.testPrefix}-split-preview-${slug}`}
-            tooltipPlacement="bottom"
-            onPress={() => openSidePreview(id)} />
-        </If>
-      </If>
-      <If when={showSave()}>
-        <IconButton icon="save" label="Save file"
-          testID={isActive() ? `${props.testPrefix}-save` : `${props.testPrefix}-save-${slug}`}
-          tooltipPlacement="bottom" disabled={!!entry()?.saving()}
-          onPress={() => { void props.buffers.save(id); }} />
-      </If>
-      <If when={canFind() && isActive()}>
-        <IconButton icon="search" label={props.find.open() ? "Close find" : "Find in file"}
-          testID={`${props.testPrefix}-find`} tooltipPlacement="bottom" selected={props.find.open()}
-          onPress={() => {
-            if (props.find.open()) {
-              props.find.close();
-            } else {
-              const raw = splitHostKey(id).raw;
-              if (entry()?.previewMode() && !isSearchablePreviewKind(previewKind(raw))) {
-                entry()?.previewMode.set(false);
-              }
-              props.find.openWith();
-            }
-          }} />
+      <If when={virtual}>
+        {props.customTab?.renderToolbar?.(id)}
       </If>
       <IconButton icon="more" label="Tab actions" hasPopup
         testID={isActive() ? "editor-tab-actions" : `editor-tab-actions-${slug}`}
@@ -389,6 +335,8 @@ export function EditorDock(props: EditorDockProps) {
       testPrefix={props.testPrefix} editorTestID={props.editorTestID}
       editorPrefs={props.editorPrefs} gitLensFor={props.gitLensFor}
       navigationFor={props.navigationFor}
+      renderFileToolbarExtra={props.customTab?.renderFileToolbarExtra}
+      onOpenSidePreview={props.onOpenSidePreview ? openSidePreview : undefined}
       onRevealInFiles={props.onRevealInFiles}
       onRevealDirectory={props.onRevealDirectory}
       onGoToLine={props.onGoToLine}

@@ -128,13 +128,15 @@ export function EditorStatusBar(props: {
     </If>
     <If when={!custom()}>
       <View class="min-w-0 flex-1 flex-row items-center gap-2">
+        <If when={!path()}>
+          <Type testID="editor-status-empty" role="caption" family="mono" tone="muted-foreground"
+            class="min-w-0 shrink" lines={1}>
+            No file open
+          </Type>
+        </If>
         <If when={!!parsed()?.host}>
           <Type testID="editor-status-host" role="caption" tone="foreground" lines={1}>{parsed()!.host!}</Type>
         </If>
-        <Type testID="editor-status-path" role="caption" family="mono" tone="muted-foreground"
-          class="min-w-0 shrink" lines={1} overflow="ellipsis-middle">
-          {parsed()?.raw ?? "No file open"}
-        </Type>
         <If when={!!git()}>
           <Text testID="files-git-status" style={{
             fontFamily: monoFont(),
@@ -143,24 +145,24 @@ export function EditorStatusBar(props: {
           }}>{git()!.status}</Text>
           <Type role="caption" tone="muted-foreground" lines={1}>{gitScopeLabel(git()!)}</Type>
         </If>
+        <If when={!!blame()}>
+          <View testID="editor-status-blame"
+            ref={(ref) => { blameRef = ref; }}
+            role={props.onBlamePress ? "button" : undefined}
+            accessibilityLabel={blame()!.text}
+            tooltip={<Hint>{blame()!.tooltip}</Hint>}
+            class="min-w-0 max-w-[340px] shrink flex-row items-center gap-1 rounded-(--radius-control) px-1.5 py-0.5 hover:bg-control-hover"
+            style={props.onBlamePress ? { cursor: "pointer" } : undefined}
+            onPress={props.onBlamePress ? () => { if (blameRef) props.onBlamePress!(blameRef); } : undefined}>
+            <Icon name="gitCommit" size={11} color={token("muted-foreground")} />
+            <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 shrink" lines={1}>
+              {blame()!.text}
+            </Type>
+          </View>
+        </If>
       </View>
       <If when={!!path()}>
         <View class="shrink-0 flex-row items-center gap-3">
-          <If when={!!blame()}>
-            <View testID="editor-status-blame"
-              ref={(ref) => { blameRef = ref; }}
-              role={props.onBlamePress ? "button" : undefined}
-              accessibilityLabel={blame()!.text}
-              tooltip={<Hint>{blame()!.tooltip}</Hint>}
-              class="max-w-[260px] flex-row items-center gap-1 rounded-(--radius-control) px-1.5 py-0.5 hover:bg-control-hover"
-              style={props.onBlamePress ? { cursor: "pointer" } : undefined}
-              onPress={props.onBlamePress ? () => { if (blameRef) props.onBlamePress!(blameRef); } : undefined}>
-              <Icon name="gitCommit" size={11} color={token("muted-foreground")} />
-              <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 shrink" lines={1}>
-                {blame()!.text}
-              </Type>
-            </View>
-          </If>
           <If when={!!entry()?.saving()}>
             <Type testID="editor-status-saving" role="caption" tone="muted-foreground">Saving…</Type>
           </If>

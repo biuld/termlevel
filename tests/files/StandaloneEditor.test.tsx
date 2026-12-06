@@ -15,7 +15,9 @@ test("the ungrouped standalone editor opens, saves, guards unsaved edits, and cl
     await app.waitFor("id:standalone-editor");
     await app.waitFor("id:standalone-editor-tab");
     expect(app.texts()).toContain("Editor · notes.md");
-    expect(app.texts()).toContain("/tmp/notes.md");
+    expect(app.shows("id:editor-breadcrumbs")).toBe(true);
+    expect(app.shows("id:breadcrumb-dir-0 >> text:tmp")).toBe(true);
+    expect(app.shows("id:breadcrumb-file >> text:notes.md")).toBe(true);
 
     await app.press("id:standalone-preview-toggle");
     await app.waitFor("id:file-text-preview");
@@ -43,7 +45,8 @@ test("the standalone editor supports multiple tabs with independent dirty state"
     await app.waitFor("id:editor-tab--etc-hosts");
     await app.waitFor("id:standalone-editor-count");
     expect(app.texts()).toContain("2");
-    expect(app.texts()).toContain("/etc/hosts");
+    expect(app.shows("id:breadcrumb-dir-0 >> text:etc")).toBe(true);
+    expect(app.shows("id:breadcrumb-file >> text:hosts")).toBe(true);
 
     // Closing the clean tab keeps the dirty first tab open with its line-2 reveal edit.
     await app.press("id:editor-tab-close--etc-hosts");
@@ -84,7 +87,8 @@ test("the standalone editor opens relative Markdown links with anchors in Previe
     await app.press("text:Guide");
     await app.waitFor("id:editor-tab--tmp-guide-md");
     await app.waitFor("id:file-text-preview");
-    expect(app.texts()).toContain("/tmp/guide.md");
+    expect(app.shows("id:breadcrumb-dir-0 >> text:tmp")).toBe(true);
+    expect(app.shows("id:breadcrumb-file >> text:guide.md")).toBe(true);
     expect(app.texts()).toContain("Reached details.");
   } finally { app.dispose(); }
 });

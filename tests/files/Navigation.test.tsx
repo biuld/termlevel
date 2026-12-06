@@ -1,9 +1,14 @@
 import { expect, test } from "nsh/test";
 import {
+  buildSymbolTree,
   createJumpHistory,
   enclosingSymbolAtLine,
+  extractMarkdownSymbols,
   extractWordAtRange,
   filterFileSymbols,
+  filterSymbolTree,
+  findActiveSymbolNodeId,
+  flattenSymbolTree,
   resolveDefinitions,
   symbolKindBadge,
 } from "../../ui/files/navigation";
@@ -82,4 +87,68 @@ test("JumpHistory tracks back/forward jumps, coalesces nearby moves, and remaps 
   expect(history.forward()).toEqual({ path: "lib/b.ts", line: 44, column: 2 });
   expect(history.forward()).toEqual({ path: "lib/c.ts", line: 8, column: 1 });
   expect(history.canForward()).toBe(false);
+});
+
+test("buildSymbolTree nests span children and Rust impl container methods, and supports filtering and active-line lookup", () => {
+  const rustSymbols: FileSymbolSpan[] = [
+    { name: "Connection", kind: "struct", line: 10, defStartLine: 10, defEndLine: 15, container: "" },
+    { name: "drop", kind: "method", line: 20, defStartLine: 20, defEndLine: 25, container: "Connection" },
+    { name: "is_closed", kind: "method", line: 27, defStartLine: 27, defEndLine: 30, container: "Connection" },
+    { name: "RECONNECT_BACKOFF", kind: "constant", line: 35, defStartLine: 35, defEndLine: 35, container: "" },
+    { name: "external_fn", kind: "method", line: 40, defStartLine: 40, defEndLine: 45, container: "ExternalType" },
+  ];
+  const tree = buildSymbolTree(rustSymbols);
+  expect(tree.map((n) => n.symbol.name)).toEqual(["Connection", "RECONNECT_BACKOFF", "ExternalType"]);
+  expect(tree[0].children.map((n) => n.symbol.name)).toEqual(["drop", "is_closed"]);
+  expect(tree[2].synthetic).toBe(true);
+  expect(tree[2].children.map((n) => n.symbol.name)).toEqual(["external_fn"]);
+
+  // Collapsing Connection hides its methods in flattened output.
+  const collapsedRows = flattenSymbolTree(tree, new Set([tree[0].id]));
+  expect(collapsedRows.map((r) => `${r.depth}:${r.node.symbol.name}`)).toEqual([
+    "0:Connection",
+    "0:RECONNECT_BACKOFF",
+    "0:ExternalType",
+    "1:external_fn",
+  ]);
+
+  // Filtering preserves ancestor context for nested matches.
+  const filtered = filterSymbolTree(tree, "closed");
+  const filteredRows = flattenSymbolTree(filtered.roots, new Set(), {
+    forceExpandAll: true,
+    matchedIds: filtered.matchedIds,
+  });
+  expect(filteredRows.map((r) => `${r.depth}:${r.node.symbol.name}:${r.matched}`)).toEqual([
+    "0:Connection:false",
+    "1:is_closed:true",
+  ]);
+
+  // Active symbol lookup resolves innermost matching node.
+  expect(findActiveSymbolNodeId(tree, 28)).toBe(tree[0].children[1].id);
+  expect(symbolKindBadge("constant").short).toBe("const");
+});
+
+test("extractMarkdownSymbols parses heading hierarchy while ignoring fenced code blocks", () => {
+  const md = [
+    "# Intro",
+    "Some text",
+    "```md",
+    "# Not a heading",
+    "```",
+    "## Architecture",
+    "### Data Path",
+    "## Summary",
+  ].join("\n");
+  const spans = extractMarkdownSymbols(md);
+  expect(spans.map((s) => `${s.kind}:${s.name}@${s.line}`)).toEqual([
+    "h1:Intro@1",
+    "h2:Architecture@6",
+    "h3:Data Path@7",
+    "h2:Summary@8",
+  ]);
+  const tree = buildSymbolTree(spans);
+  expect(tree.length).toBe(1);
+  expect(tree[0].children.map((c) => c.symbol.name)).toEqual(["Architecture", "Summary"]);
+  expect(tree[0].children[0].children.map((c) => c.symbol.name)).toEqual(["Data Path"]);
+  expect(tree[0].children[0].children[0].anchor).toBe("data-path");
 });

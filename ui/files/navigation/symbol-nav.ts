@@ -42,6 +42,13 @@ export function symbolKindBadge(kind: string): { short: string; tone: SymbolBadg
     case "module": return { short: "mod", tone: "group-green" };
     case "constant": return { short: "const", tone: "muted-foreground" };
     case "macro": return { short: "mac", tone: "group-pink" };
+    case "container": return { short: "impl", tone: "group-orange" };
+    case "h1": return { short: "H1", tone: "primary" };
+    case "h2": return { short: "H2", tone: "group-cyan" };
+    case "h3": return { short: "H3", tone: "group-green" };
+    case "h4": return { short: "H4", tone: "group-purple" };
+    case "h5": return { short: "H5", tone: "muted-foreground" };
+    case "h6": return { short: "H6", tone: "muted-foreground" };
     default: return { short: "sym", tone: "muted-foreground" };
   }
 }
@@ -66,7 +73,7 @@ export function enclosingSymbolAtLine(
   return best;
 }
 
-function fuzzyScore(haystack: string, needle: string): number {
+export function fuzzyScore(haystack: string, needle: string): number {
   const h = haystack.toLowerCase();
   const n = needle.toLowerCase();
   if (h === n) return 400;

@@ -9,18 +9,6 @@ import type { GitTransport } from "../../git/git-types";
 import { scopedGit } from "../../git/scoped-git";
 import { createDiffScrollTracker } from "./diff-scroll";
 
-/** Right-aligned toolbar buttons rendered in DockArea's tab bar for a Diff tab. */
-export function ChangeDiffToolbar(props: {
-  canOpenSource: () => boolean;
-  onOpenSource: () => void;
-}) {
-  return <>
-    <If when={props.canOpenSource()}>
-      <IconButton icon="file" label="Open source file" testID="changes-open-file" tooltipPlacement="bottom" onPress={props.onOpenSource} />
-    </If>
-  </>;
-}
-
 /** Self-contained working-tree diff tab for inspecting a changed file alongside source or other diffs. */
 export function ChangeDiffPane(props: {
   git?: GitTransport;
@@ -29,6 +17,7 @@ export function ChangeDiffPane(props: {
   layout: () => DiffLayout;
   ignoreWhitespace?: () => boolean;
   onToggleIgnoreWhitespace?: () => void;
+  onOpenSource?: () => void;
   getScrollY?: () => number;
   onScrollChange?: (y: number) => void;
   diffRef?: (ref: DiffViewRef) => void;
@@ -116,6 +105,11 @@ export function ChangeDiffPane(props: {
             </Type>
           </Button>}</Each>
       </View>
+      <If when={!!props.onOpenSource}>
+        <View class="h-3.5 w-px bg-border/80" />
+        <IconButton icon="file" label="Open source file" testID="changes-open-file" tooltipPlacement="bottom"
+          onPress={props.onOpenSource!} />
+      </If>
     </View>
     <If when={!!error()}>
       <View class="flex-1 items-center justify-center px-6">

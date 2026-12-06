@@ -49,8 +49,8 @@ export function DefinitionPickerDialog(props: {
             classList={{ "bg-tab-selected": selectedIndex() === idx() }}
             onPress={() => commit(item())}>
             <MaterialFileIcon path={item().path} size={14} />
-            <View class="w-9 shrink-0 items-center justify-center rounded-(--radius-control) bg-chrome px-1 py-0.5">
-              <Text style={{ fontFamily: monoFont(), fontSize: token("text-caption"), color: token(badge().tone) }}>
+            <View class="w-11 shrink-0 items-center justify-center rounded-(--radius-control) bg-chrome px-1.5 py-0.5">
+              <Text style={{ fontFamily: monoFont(), fontSize: token("text-caption"), color: token(badge().tone), numberOfLines: 1 }}>
                 {badge().short}
               </Text>
             </View>

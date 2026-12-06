@@ -26,7 +26,9 @@ test("Search Everywhere exposes Symbols tab, streams matches, and opens Files at
     await app.keyboard.press("enter");
     await app.waitFor("id:files-view");
     await app.waitFor("id:files-editor");
-    expect(app.texts()).toContain("src/auth/token.ts");
+    expect(app.shows("id:breadcrumb-dir-0 >> text:src")).toBe(true);
+    expect(app.shows("id:breadcrumb-dir-1 >> text:auth")).toBe(true);
+    expect(app.shows("id:breadcrumb-file >> text:token.ts")).toBe(true);
     expect(app.shows("id:search-panel")).toBe(false);
   } finally {
     app.dispose();

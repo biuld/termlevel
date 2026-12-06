@@ -12,8 +12,8 @@ import { fileGitTone, isPathIgnored, type GitOverlay } from "../git-status";
 import { isMarker, rememberExpanded, rowTitle, type FileTree } from "../tree";
 
 /**
- * Collapsible 3-mode left sidebar for the unified group Editor:
- * Files tree, Git Changes, and Git History.
+ * Collapsible 4-mode left sidebar for the unified group Editor:
+ * Files tree, Git Changes, Git History, and Symbol Outline.
  */
 export function EditorSidebar(props: {
   width: number;
@@ -44,6 +44,7 @@ export function EditorSidebar(props: {
   onContextMenu: (path: string, at?: { x: number; y: number }) => void;
   renderChanges: () => JSX.Element | null | undefined;
   renderHistory: () => JSX.Element | null | undefined;
+  renderOutline?: () => JSX.Element | null | undefined;
   onBeginResize: (event: GestureResponderEvent) => void;
   onMoveResize: (event: GestureResponderEvent) => void;
   onEndResize: () => void;
@@ -157,6 +158,8 @@ export function EditorSidebar(props: {
           </View>
           <IconButton icon="gitCommit" label="History" testID="editor-mode-history" tooltipPlacement="bottom" selected={props.mode === "history"}
             onPress={() => props.onSelectMode("history")} />
+          <IconButton icon="outline" label="Outline" testID="editor-mode-outline" tooltipPlacement="bottom" selected={props.mode === "outline"}
+            onPress={() => props.onSelectMode("outline")} />
         </View>
       </If>
       <View class="flex-1" />
@@ -261,6 +264,10 @@ export function EditorSidebar(props: {
       <If when={props.hasGit && props.hasGitBridge}>
         {() => props.renderHistory() ?? null}
       </If>
+    </If>
+
+    <If when={props.mode === "outline"}>
+      {() => props.renderOutline?.() ?? null}
     </If>
 
     <View role="adjustable" accessibilityLabel="Resize files and editor"

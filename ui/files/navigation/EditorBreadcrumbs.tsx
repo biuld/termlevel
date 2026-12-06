@@ -1,4 +1,4 @@
-import { computed, Text, token, View } from "nsh";
+import { computed, Text, token, View, type JSX } from "nsh";
 import { splitHostKey } from "../../hosts";
 import type { FileSymbolSpan } from "../../search/types";
 import { Hint, IconButton } from "../../shared/controls";
@@ -8,12 +8,13 @@ import { Type } from "../../shared/type";
 import { enclosingSymbolAtLine, symbolKindBadge } from "./symbol-nav";
 
 /**
- * Compact 24 pt breadcrumbs strip above a source editor showing clickable path
- * segments, the enclosing tree-sitter symbol at the cursor, and Back/Forward buttons.
+ * 28 pt (`h-7`) pane sub-header aligned with the left sidebar sub-headers:
+ * clickable path segments and enclosing symbol on the left, jump-history
+ * Back/Forward navigation and per-document actions on the right.
  */
 export function EditorBreadcrumbs(props: {
   path: string;
-  line: () => number;
+  line?: () => number;
   symbols?: () => readonly FileSymbolSpan[];
   canBack?: () => boolean;
   canForward?: () => boolean;
@@ -22,6 +23,7 @@ export function EditorBreadcrumbs(props: {
   onOpenOutline?: () => void;
   onBack?: () => void;
   onForward?: () => void;
+  actions?: () => JSX.Element | null;
 }) {
   const raw = () => splitHostKey(props.path).raw;
   const segments = computed(() => {
@@ -35,14 +37,16 @@ export function EditorBreadcrumbs(props: {
   });
 
   const activeSymbol = computed(() => {
+    const line = props.line?.() ?? 0;
     const syms = props.symbols?.() ?? [];
-    if (syms.length === 0) return null;
-    return enclosingSymbolAtLine(syms, props.line());
+    if (line <= 0 || syms.length === 0) return null;
+    return enclosingSymbolAtLine(syms, line);
   });
   const hasSymbols = () => (props.symbols?.().length ?? 0) > 0;
+  const showNav = () => !!props.onBack && !!props.onForward && (props.canBack?.() || props.canForward?.());
 
   return <View testID="editor-breadcrumbs"
-    class="h-6 shrink-0 flex-row items-center gap-1 border-b border-border/70 bg-terminal-background px-2.5">
+    class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border bg-terminal-background px-2">
     <View class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden">
       <Each of={segments()}>{(seg, idx) => <>
         <If when={idx() > 0}>
@@ -74,6 +78,7 @@ export function EditorBreadcrumbs(props: {
               fontFamily: monoFont(),
               fontSize: token("text-caption"),
               color: token(symbolKindBadge(activeSymbol()!.kind).tone),
+              numberOfLines: 1,
             }}>{symbolKindBadge(activeSymbol()!.kind).short}</Text>
             <Type role="caption" tone="foreground" class="min-w-0 shrink" lines={1}>
               {activeSymbol()!.container ? `${activeSymbol()!.container}.${activeSymbol()!.name}` : activeSymbol()!.name}
@@ -85,13 +90,17 @@ export function EditorBreadcrumbs(props: {
         </View>
       </If>
     </View>
-    <If when={!!props.onBack && !!props.onForward && (props.canBack?.() || props.canForward?.())}>
-      <View class="shrink-0 flex-row items-center gap-0.5">
+    <View class="shrink-0 flex-row items-center gap-0.5">
+      <If when={showNav()}>
         <IconButton icon="chevronLeft" label="Navigate back (⌃-)" testID="editor-nav-back"
           disabled={!props.canBack?.()} onPress={() => props.onBack?.()} />
         <IconButton icon="chevron" label="Navigate forward (⌃⇧-)" testID="editor-nav-forward"
           disabled={!props.canForward?.()} onPress={() => props.onForward?.()} />
-      </View>
-    </If>
+        <If when={!!props.actions}>
+          <View class="mx-0.5 h-3.5 w-px bg-border/80" />
+        </If>
+      </If>
+      {props.actions?.()}
+    </View>
   </View>;
 }

@@ -1,7 +1,7 @@
-import { computed, effect, signal, View } from "nsh";
+import { computed, effect, signal, View, type JSX } from "nsh";
 import type { EditorRef } from "nsh/base";
 import { qualifyHostKey, splitHostKey } from "../../hosts";
-import { Action } from "../../shared/controls";
+import { Action, IconButton } from "../../shared/controls";
 import { slugifyId } from "../../shared/format";
 import { Type } from "../../shared/type";
 import type { EditorScrollOffset } from "../../state/session";
@@ -12,6 +12,7 @@ import type { MarkdownFileOpenRequest } from "../preview-links";
 import type { EditorGitLensPaneAdapter } from "../git-lens";
 import { EditorBreadcrumbs, type EditorNavigationPaneAdapter } from "../navigation";
 import type { BufferEntry, BufferStore } from "./buffer-store";
+import { canTogglePreview } from "./dock-tab-helpers";
 import { DiskCompareDialog } from "./DiskCompareDialog";
 import { EditorConflictBanner } from "./EditorConflictBanner";
 import { EditorFindBar, type EditorFindState, type PreviewFindTarget } from "./EditorFindBar";
@@ -29,6 +30,8 @@ export interface EditorPaneContentProps {
   editorPrefs?: EditorDisplayPrefs;
   gitLensFor?: (path: string, entry: BufferEntry) => EditorGitLensPaneAdapter | undefined;
   navigationFor?: (path: string, entry: BufferEntry) => EditorNavigationPaneAdapter | undefined;
+  renderFileToolbarExtra?: (path: string) => JSX.Element | null;
+  onOpenSidePreview?: (path: string) => void;
   onRevealInFiles?: (path: string) => void;
   onRevealDirectory?: (dirPath: string) => void;
   onGoToLine?: () => void;
@@ -103,15 +106,62 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
     return current ? props.navigationFor?.(id, current) : undefined;
   });
 
+  const showPreview = () => canTogglePreview(id, entry());
+  const showSave = () => !!entry() && !entry()!.readOnly() && entry()!.dirty();
+  const canFind = () => !!entry() && !entry()!.loading() && (
+    (!entry()!.fileNote() && !entry()!.readOnly())
+    || (entry()!.isOversized() && props.buffers.hasReadRange())
+  );
+  const extraToolbar = computed(() => props.renderFileToolbarExtra?.(id) ?? null);
+  const hasPaneActions = () => !!extraToolbar() || showPreview() || showSave() || (canFind() && isActive());
+
+  const renderPaneActions = () => <>
+    {extraToolbar()}
+    <If when={showPreview()}>
+      <IconButton icon="eye" label={entry()?.previewMode() ? "Edit source" : "Preview"}
+        testID={isActive() ? `${props.testPrefix}-preview-toggle` : `${props.testPrefix}-preview-toggle-${slug}`}
+        tooltipPlacement="bottom" selected={!!entry()?.previewMode()}
+        onPress={() => entry()?.previewMode.update((value) => !value)} />
+      <If when={!!props.onOpenSidePreview}>
+        <IconButton icon="splitRight" label="Open preview to the side"
+          testID={isActive() ? `${props.testPrefix}-split-preview` : `${props.testPrefix}-split-preview-${slug}`}
+          tooltipPlacement="bottom"
+          onPress={() => props.onOpenSidePreview?.(id)} />
+      </If>
+    </If>
+    <If when={showSave()}>
+      <IconButton icon="save" label="Save file"
+        testID={isActive() ? `${props.testPrefix}-save` : `${props.testPrefix}-save-${slug}`}
+        tooltipPlacement="bottom" disabled={!!entry()?.saving()}
+        onPress={() => { void props.buffers.save(id); }} />
+    </If>
+    <If when={canFind() && isActive()}>
+      <IconButton icon="search" label={props.find.open() ? "Close find" : "Find in file"}
+        testID={`${props.testPrefix}-find`} tooltipPlacement="bottom" selected={props.find.open()}
+        onPress={() => {
+          if (props.find.open()) {
+            props.find.close();
+          } else {
+            if (entry()?.previewMode() && !isSearchablePreviewKind(previewKind(rawPath))) {
+              entry()?.previewMode.set(false);
+            }
+            props.find.openWith();
+          }
+        }} />
+    </If>
+  </>;
+
+  const showSourceLine = () => !!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode();
+
   return <View class="relative h-full min-h-0 flex-col bg-terminal-background"
     onLayout={({ bounds }) => {
       if (paneWidth() !== bounds.size.width) paneWidth.set(bounds.size.width);
     }}
     onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
-    <If when={isVisible() && !!entry() && entry()!.isLoaded() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly() && !entry()!.previewMode()}>
+    <If when={isVisible()}>
       <EditorBreadcrumbs
         path={id}
-        line={() => entry()!.cursor().line}
+        line={() => showSourceLine() ? entry()!.cursor().line : 0}
         symbols={nav() ? () => nav()!.symbols() : undefined}
         canBack={nav() ? () => nav()!.canBack() : undefined}
         canForward={nav() ? () => nav()!.canForward() : undefined}
@@ -119,7 +169,8 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         onRevealFile={props.onRevealInFiles}
         onOpenOutline={nav() ? () => nav()!.onOpenOutline() : undefined}
         onBack={nav() ? () => nav()!.onBack() : undefined}
-        onForward={nav() ? () => nav()!.onForward() : undefined} />
+        onForward={nav() ? () => nav()!.onForward() : undefined}
+        actions={hasPaneActions() ? renderPaneActions : undefined} />
     </If>
     <View class="relative min-h-0 flex-1 flex-col">
     <If when={isVisible() && (!entry() || !entry()!.isLoaded() || entry()!.loading())}>

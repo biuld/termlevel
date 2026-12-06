@@ -19,12 +19,12 @@ import {
   type CustomStatusInfo,
   type CustomTabAdapter,
 } from "../editor";
-import { ChangeDiffPane, ChangeDiffToolbar } from "./ChangeDiffPane";
+import { ChangeDiffPane } from "./ChangeDiffPane";
 import { ChangesSidebar, type ChangesState } from "./ChangesSidebar";
-import { CommitDetailPane, CommitDetailToolbar } from "./CommitDetailPane";
+import { CommitDetailPane } from "./CommitDetailPane";
 import { createGroupGitContext, type GroupGitContext } from "./git-context";
 import { createHistoryController, HistorySidebar, type HistoryController } from "./HistorySidebar";
-import { HistoryTabPane, HistoryTabToolbar } from "./HistoryTabPane";
+import { HistoryTabPane } from "./HistoryTabPane";
 
 /**
  * Coordinates the shared Git repository context, lazily-mounted Changes &
@@ -245,39 +245,13 @@ export function createWorkspaceGitBridge(input: {
         tooltipPlacement="bottom"
         onPress={() => openDiffForRelativeFile(relativePath)} />;
     },
-    renderToolbar(id) {
-      if (id === HISTORY_TAB) {
-        return <HistoryTabToolbar
-          history={historyCtrl}
-          preview={input.preview}
-          inspectorOpen={inspectorOpen}
-          onToggleInspector={() => setInspectorOpen(!inspectorOpen())} />;
-      }
-      const diff = parseDiffTab(id);
-      if (diff) {
-        return <ChangeDiffToolbar
-          canOpenSource={() => true}
-          onOpenSource={() => { openRepoFileInFiles(input.workspace, diff.path, diff.repoRoot); }} />;
-      }
-      const commit = parseCommitTab(id);
-      if (commit) {
-        const h = () => historyCtrl();
-        return <CommitDetailToolbar
-          canOpenFile={() => !!commit.path}
-          onOpenFile={() => {
-            if (commit.path) openRepoFileInFiles(input.workspace, commit.path, commit.repoRoot);
-          }}
-          canExport={() => !input.preview && !h()?.state.exporting() && !!input.git?.exportPatch}
-          onExport={() => { void h()?.actions.exportSelectedPatch([commit.oid]); }} />;
-      }
-      return null;
-    },
     renderPanel(id) {
       if (id === HISTORY_TAB) {
         return <HistoryTabPane
           history={historyCtrl}
           preview={input.preview}
           inspectorOpen={inspectorOpen}
+          onToggleInspector={() => setInspectorOpen(!inspectorOpen())}
           inspectorWidth={inspectorWidth}
           onInspectorWidth={setInspectorWidth}
           onCloseInspector={() => setInspectorOpen(false)}
@@ -290,6 +264,7 @@ export function createWorkspaceGitBridge(input: {
           layout={diffLayout}
           ignoreWhitespace={diffIgnoreWhitespace}
           onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
+          onOpenSource={() => { openRepoFileInFiles(input.workspace, diff.path, diff.repoRoot); }}
           getScrollY={() => session.diffScrollFor(input.scope(), id)}
           onScrollChange={(y) => session.setDiffScroll(input.scope(), id, y)}
           mode={() => session.pinnedDiffMode(input.scope(), id)}
@@ -300,11 +275,15 @@ export function createWorkspaceGitBridge(input: {
       }
       const commit = parseCommitTab(id);
       if (commit) {
+        const h = () => historyCtrl();
         return <CommitDetailPane git={input.git}
           repoRoot={commit.repoRoot} oid={commit.oid} path={commit.path}
           layout={diffLayout}
           ignoreWhitespace={diffIgnoreWhitespace}
           onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
+          onOpenFile={commit.path ? () => { openRepoFileInFiles(input.workspace, commit.path!, commit.repoRoot); } : undefined}
+          canExport={() => !input.preview && !h()?.state.exporting() && !!input.git?.exportPatch}
+          onExport={() => { void h()?.actions.exportSelectedPatch([commit.oid]); }}
           getScrollY={() => session.diffScrollFor(input.scope(), id)}
           onScrollChange={(y) => session.setDiffScroll(input.scope(), id, y)} />;
       }

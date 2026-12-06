@@ -3,14 +3,16 @@ import { pathBasename } from "../../shared/format";
 import type { BufferEntry, BufferStore, PendingEditorLeave } from "../editor";
 import { GoToLineDialog, jumpEditorToLine, LeaveDialog } from "../editor";
 import { CommitPopover, type CommitPopoverState } from "../git-lens";
-import { DefinitionPickerDialog, SymbolOutlineDialog, type createEditorNavigation } from "../navigation";
+import { DefinitionPickerDialog, SymbolOutlinePanel, type createEditorNavigation } from "../navigation";
+import type { PendingAnchorTracker } from "../preview-link-nav";
 import { FileOpDialogs, TrashConfirmDialog, type createFileOpController } from "./FileOpDialogs";
 
-/** Modal dialogs owned by `FilesPanel` (leave guard, file ops, Go to Line, Symbol Outline, Definition Picker). */
+/** Modal dialogs and floating navigation panels owned by `FilesPanel`. */
 export function FilesPanelDialogs(props: {
   buffers: BufferStore;
   activeEntry: () => BufferEntry | undefined;
   activeFilePath: () => string | null;
+  pendingAnchors?: PendingAnchorTracker;
   guard: {
     confirmDiscard: Signal<boolean>;
     pending: Signal<PendingEditorLeave | null>;
@@ -42,14 +44,21 @@ export function FilesPanelDialogs(props: {
         if (entry) props.nav.jumpWithHistory({ path: entry.path, line, column: column ?? 1 });
         else jumpEditorToLine(entry, line, column);
       }} />
-    <SymbolOutlineDialog
+    <SymbolOutlinePanel
       open={props.nav.outlineOpen}
       fileName={() => props.activeFilePath() ? pathBasename(props.activeFilePath()!, props.activeFilePath()!) : ""}
+      currentLine={() => props.activeEntry()?.cursor().line ?? 0}
       symbols={props.nav.activeSymbols}
       loading={props.nav.activeSymbolsLoading}
-      onSelect={(sym) => {
+      onSelect={(sym, anchor) => {
         const path = props.activeFilePath();
-        if (path) props.nav.jumpWithHistory({ path, line: sym.line, column: 1 });
+        const entry = props.activeEntry();
+        if (!path) return;
+        if (anchor && entry?.previewMode() && props.pendingAnchors) {
+          props.pendingAnchors.set(path, anchor);
+          return;
+        }
+        props.nav.jumpWithHistory({ path, line: sym.line, column: 1 });
       }}
       onClose={props.nav.closeOutline} />
     <DefinitionPickerDialog

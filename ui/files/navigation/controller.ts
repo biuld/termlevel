@@ -1,10 +1,11 @@
-import { cleanup, effect, signal, untracked, type Signal } from "nsh";
+import { cleanup, computed, effect, signal, untracked, type Signal } from "nsh";
 import type { EditorDefinitionRequest, EditorRef } from "nsh/base";
 import type { FileSymbolSpan, SearchTransport, SymbolMatch } from "../../search/types";
 import type { NotifyFn } from "../../shared/notify";
 import type { BufferEntry } from "../editor/buffer-store";
 import { createJumpHistory, type JumpLocation } from "./jump-history";
 import { extractWordAtRange, resolveDefinitions, type DefinitionCandidate } from "./symbol-nav";
+import { extractMarkdownSymbols, isMarkdownOutlinePath } from "./symbol-tree";
 
 export interface EditorNavigationPaneAdapter {
   symbols(): readonly FileSymbolSpan[];
@@ -68,12 +69,31 @@ export function createEditorNavigation(input: {
     return sig;
   }
 
+  const markdownSymbolsByEntry = new WeakMap<BufferEntry, () => readonly FileSymbolSpan[]>();
+
+  function markdownSymbolsFor(entry: BufferEntry): () => readonly FileSymbolSpan[] {
+    let memo = markdownSymbolsByEntry.get(entry);
+    if (!memo) {
+      memo = computed(() => {
+        if (!entry.isLoaded() || entry.loading() || !!entry.fileNote()) return [];
+        return extractMarkdownSymbols(entry.text());
+      });
+      markdownSymbolsByEntry.set(entry, memo);
+    }
+    return memo;
+  }
+
+  function symbolsForEntry(entry: BufferEntry): readonly FileSymbolSpan[] {
+    if (isMarkdownOutlinePath(entry.path)) return markdownSymbolsFor(entry)();
+    return symbolsSig(entry)();
+  }
+
   // Load and cache tree-sitter symbols for the active editable buffer.
   effect(() => {
     const fetchFn = input.fileSymbols?.();
     const entry = input.activeEntry();
     const root = input.root();
-    if (!fetchFn || !entry || !root || !entry.isLoaded() || entry.loading() || entry.readOnly() || !!entry.fileNote()) {
+    if (!fetchFn || !entry || !root || isMarkdownOutlinePath(entry.path) || !entry.isLoaded() || entry.loading() || entry.readOnly() || !!entry.fileNote()) {
       return;
     }
     const version = entry.diskVersion();
@@ -195,9 +215,8 @@ export function createEditorNavigation(input: {
   }
 
   function paneAdapter(_path: string, entry: BufferEntry): EditorNavigationPaneAdapter {
-    const sSig = symbolsSig(entry);
     return {
-      symbols: () => sSig(),
+      symbols: () => symbolsForEntry(entry),
       onDefinitionRequest: (ref, req) => { void handleDefinitionRequest(entry, ref, req); },
       onOpenOutline: () => outlineOpen.set(true),
       canBack: history.canBack,
@@ -209,12 +228,13 @@ export function createEditorNavigation(input: {
 
   const activeSymbols = () => {
     const entry = input.activeEntry();
-    return entry ? symbolsSig(entry)() : [];
+    return entry ? symbolsForEntry(entry) : [];
   };
 
   const activeSymbolsLoading = () => {
     const entry = input.activeEntry();
-    return entry ? loadingSig(entry)() : false;
+    if (!entry || isMarkdownOutlinePath(entry.path)) return false;
+    return loadingSig(entry)();
   };
 
   return {

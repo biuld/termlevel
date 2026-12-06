@@ -25,7 +25,8 @@ test("search opens from the title bar and a result opens Files at its line", asy
     await app.keyboard.press("enter");
     await app.waitFor("id:files-view");
     await app.waitFor("id:files-editor");
-    expect(app.texts()).toContain("src/main.ts");
+    expect(app.shows("id:breadcrumb-dir-0 >> text:src")).toBe(true);
+    expect(app.shows("id:breadcrumb-file >> text:main.ts")).toBe(true);
     expect(app.shows("id:search-panel")).toBe(false);
   } finally {
     app.dispose();
@@ -175,7 +176,8 @@ test("Files tab finds files and folders, promotes Best match, and reveals folder
     await app.keyboard.press("enter");
     await app.waitFor("id:files-view");
     await app.waitFor("id:files-editor");
-    expect(app.texts()).toContain("src/main.ts");
+    expect(app.shows("id:breadcrumb-dir-0 >> text:src")).toBe(true);
+    expect(app.shows("id:breadcrumb-file >> text:main.ts")).toBe(true);
     expect(app.shows("id:search-panel")).toBe(false);
 
     // Reopen with empty query: recently opened file appears under Recent files.

@@ -134,6 +134,7 @@ function PopoverRow(props: {
 export function HistoryFilterBar(props: {
   state: HistoryState;
   actions: HistoryActions;
+  trailing?: () => JSX.Element | null;
 }) {
   const {
     branches, commits, scope, scopeLabel,
@@ -411,6 +412,12 @@ export function HistoryFilterBar(props: {
         <Icon name="close" size={10} color={token("subtle-foreground")} />
         <Type role="caption" tone="muted-foreground">Clear</Type>
       </Button>
+    </If>
+    <If when={!!props.trailing}>
+      <View class="mx-0.5 h-3.5 w-px bg-border/80" />
+      <View class="shrink-0 flex-row items-center gap-0.5">
+        {props.trailing?.()}
+      </View>
     </If>
   </View>;
 }

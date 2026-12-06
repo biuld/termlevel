@@ -93,7 +93,7 @@ export interface WorkspaceSnapshot {
 
 export type GitView = "changes" | "history";
 
-export type EditorPanelMode = "files" | "changes" | "history";
+export type EditorPanelMode = "files" | "changes" | "history" | "outline";
 
 export interface FilesView {
   open: boolean;
@@ -277,7 +277,7 @@ export function parseSnapshot(raw: string): WorkspaceSnapshot | null {
       else openTabs[openTabs.length - 1] = selected;
     }
     if (!selected && openTabs.length > 0) selected = openTabs[0];
-    const panelMode: EditorPanelMode = state.panelMode === "changes" || state.panelMode === "history" ? state.panelMode : "files";
+    const panelMode: EditorPanelMode = state.panelMode === "changes" || state.panelMode === "history" || state.panelMode === "outline" ? state.panelMode : "files";
     files[id] = {
       open: state.open === true,
       showing: state.showing === true && state.open === true,

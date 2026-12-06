@@ -47,10 +47,22 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.press("id:file-src");
     expect(app.shows("id:editor-tab-src")).toBe(false);
 
-    // Open a file and make an unsaved edit.
+    // Open a file and make an unsaved edit; verify left and right second-layer sub-headers align at 28 pt,
+    // and the 4th Outline sidebar tab displays the file's symbol/heading hierarchy.
     await app.waitFor("id:file-README-md");
     await app.press("id:file-README-md");
     await app.waitFor("id:files-editor");
+    await app.waitFor("id:editor-breadcrumbs");
+    const leftSubheader = app.layout("id:files-subheader")!;
+    const rightBreadcrumbs = app.layout("id:editor-breadcrumbs")!;
+    expect(Math.abs(leftSubheader.height - rightBreadcrumbs.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(leftSubheader.y - rightBreadcrumbs.y)).toBeLessThanOrEqual(1);
+    await app.press("id:editor-mode-outline");
+    await app.waitFor("id:outline-sidebar");
+    const outlineSubheader = app.layout("id:outline-subheader")!;
+    expect(Math.abs(outlineSubheader.height - rightBreadcrumbs.height)).toBeLessThanOrEqual(1);
+    await app.press("id:editor-mode-files");
+    await app.waitFor("id:files-subheader");
     await app.type("id:files-editor", "draft ");
     expect(app.value("id:files-editor")).toContain("draft ");
 

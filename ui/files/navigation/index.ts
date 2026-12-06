@@ -10,4 +10,16 @@ export {
   symbolKindBadge,
   type DefinitionCandidate,
 } from "./symbol-nav";
-export { SymbolOutlineDialog } from "./SymbolOutlineDialog";
+export {
+  allParentSymbolIds,
+  buildSymbolTree,
+  extractMarkdownSymbols,
+  filterSymbolTree,
+  findActiveSymbolNodeId,
+  flattenSymbolTree,
+  isMarkdownOutlinePath,
+  type FlatSymbolTreeRow,
+  type SymbolTreeNode,
+} from "./symbol-tree";
+export { OutlineSidebar } from "./OutlineSidebar";
+export { SymbolOutlinePanel } from "./SymbolOutlinePanel";
