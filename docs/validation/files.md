@@ -29,6 +29,7 @@
 | 2026-12-01 | High-contrast opaque highlight tokens for Markdown and HTML preview find |
 | 2026-12-02 | HTML id/name anchors and custom heading IDs in Markdown and HTML previews |
 | 2026-12-05 | Upgrade merman to 0.12.0 and migrate Mermaid rendering to Theme v2 |
+| 2026-12-06 | Editor UX overhaul (8 commits: non-blocking switching, disk compare, shortcuts, navigation, inline hunks, status bar, side preview, tree/split polish) |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -678,3 +679,29 @@ Based on uncommitted changes on `793f91d`. Upgraded `merman` from `=0.11.0` to `
 ### Unverified
 
 - Native macOS AppKit automation and manual GUI acceptance in a live window (including Light/Dark theme switching and the minor upstream `orient="auto"` arrowhead rotation on zero-length duplicate terminal points for `[*] --> composite` transitions) remain unverified.
+
+## 2026-12-06 · Editor UX overhaul (8 commits: non-blocking switching, disk compare, shortcuts, navigation, inline hunks, status bar, side preview, tree/split polish)
+
+Based on commits `100a0bd`..`2b1dcd9` on top of `80a8bc3` (macOS arm64, NSH 0.8.1):
+
+1. `100a0bd`: Non-blocking workspace switching across Editor, Terminals, Search, and Groups with per-group sidebar dirty dots, sequential unsaved reveal on close/ungroup/quit, Auto Save (`off` / `afterDelay` / `onFocusChange`), and Trim trailing whitespace on save.
+2. `55e408a`: Proactive external disk conflict detection on dirty buffers and `Compare with disk` unified `DiffView` modal.
+3. `86ff46e`: Editor keyboard shortcuts (`⌘⌥F`, `⌃G`, `⌘⇧[`/`⌘⇧]`, `⌘⇧T` closed-tab reopen stack, `⌘⇧V`, `⌘⇧E`) and Replace focus + return-focus to Editor.
+4. `237473c`: Tree-sitter Symbol Outline (`⌘⇧O`), Breadcrumbs bar, Go to Definition (`⌘+Click` / `F12` with cross-file picker), and Back/Forward jump history (`⌃-` / `⌃⇧-`).
+5. `c36aa4b`: Interactive inline Git hunk preview (`EditorBlock` + unified `DiffView`), gutter click preview, and Next/Previous Change navigation (`⌥F5` / `⇧⌥F5`).
+6. `4e66eb9`: Editor font zoom (`⌘+`/`⌘-`/`⌘0`), native editor options (Spaces/Tabs, rulers, indent guides, auto-close), Folding context menu, and interactive status bar (`Saving…`, Wrap toggle, Indent menu, clickable `LF`/`CRLF` converter, selection/multi-cursor telemetry).
+7. `63e1af9`: Side-by-side live document preview split tab (`\0preview\0<path>`), hover-to-`×` on dirty tab dots, and collapsible Markdown/HTML Table of Contents overlay.
+8. `2b1dcd9`: Inline Files tree filter, Collapse all folders, smart default parent directory for New file/folder, `Duplicate…`, `Copy relative path`, single-file synchronized `Split right` / `Split down` clone tab (`\0clone\0<path>`), and `LargeFileViewer` `50%`/`Tail` jumps + in-chunk `⌘F` find.
+
+### Commands
+
+- `./scripts/nsh check`: passed (Rust check + TypeScript check + native crate build).
+- `./scripts/nsh build`: passed (`1.5 MB js, 4.9 MB bytecode, 1293 assets`).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **627 passed, 0 failed** (exit 0, 1m 12s; includes `LeaveGuard.test.tsx`, `BufferStore.test.ts`, `MultiTab.test.tsx`, `Navigation.test.tsx`, `GitHunks.test.tsx`, `GitLens.test.tsx`, `Preview.test.tsx`, `FileOps.test.tsx`, `EditorSettings.test.tsx`, `Snapshot.test.tsx`, `App.test.tsx`, and all Rust workspace crate tests).
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `git diff --check`: passed; 500-line audit across all modified `.ts`/`.tsx`/`.rs` files passed (max 481 lines in `ui/files/editor/EditorDock.tsx`); documentation relative links and English-only prose checks passed.
+
+### Unverified
+
+- Native macOS AppKit automation (`--target macos`) and manual GUI acceptance in a live window (including `⌘+Click` definition link hover feedback, keyboard shortcut routing across terminal/editor focus transitions, live inline hunk block rendering, drag-to-split with side preview / clone tabs, and Light/Dark visual contrast) remain unverified.
