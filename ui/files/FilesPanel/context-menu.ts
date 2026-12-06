@@ -15,6 +15,7 @@ export function openFilesTreeContextMenu(input: {
   onOpenWithDefaultApp: (path: string) => void;
   onOpenTerminal: (cwd: string) => void;
   onCopyPath: (path: string) => void;
+  onCopyRelativePath?: (path: string) => void;
   onRequestTrash: (path: string) => void;
   run: (title: string, action: () => Promise<void>) => Promise<void>;
 }) {
@@ -27,6 +28,7 @@ export function openFilesTreeContextMenu(input: {
     ...(transport.createFile ? [{ label: "New file…", onSelect: () => fileOps.open({ kind: "new-file", target: targetDir, isDir: false }) }] : []),
     ...(transport.createDir ? [{ label: "New folder…", onSelect: () => fileOps.open({ kind: "new-folder", target: targetDir, isDir: true }) }] : []),
     ...(transport.rename ? [{ label: "Rename…", onSelect: () => fileOps.open({ kind: "rename", target: path, isDir }) }] : []),
+    ...(!isDir && transport.createFile ? [{ label: "Duplicate…", onSelect: () => fileOps.open({ kind: "duplicate", target: path, isDir: false }) }] : []),
     ...(hasMutate ? [{ type: "separator" as const }] : []),
     ...(!remote ? [
       { label: "Reveal in Finder", onSelect: () => input.onRevealInFinder(path) },
@@ -39,6 +41,7 @@ export function openFilesTreeContextMenu(input: {
       },
     },
     { label: "Copy path", onSelect: () => input.onCopyPath(path) },
+    ...(input.onCopyRelativePath ? [{ label: "Copy relative path", onSelect: () => input.onCopyRelativePath!(path) }] : []),
     ...(!remote ? [
       { type: "separator" as const },
       { label: "Move to Trash", destructive: true, onSelect: () => input.onRequestTrash(path) },

@@ -34,6 +34,18 @@ export function parsePreviewTab(id: string): string | null {
   return id.startsWith("\0preview\0") ? id.slice("\0preview\0".length) || null : null;
 }
 
+export function isCloneTab(id: string): boolean {
+  return id.startsWith("\0clone\0");
+}
+
+export function cloneTabId(path: string): string {
+  return `\0clone\0${path}`;
+}
+
+export function parseCloneTab(id: string): string | null {
+  return id.startsWith("\0clone\0") ? id.slice("\0clone\0".length) || null : null;
+}
+
 export function diffTabId(repoRoot: string, path: string): string {
   return `\0diff\0${repoRoot}\0${path}`;
 }

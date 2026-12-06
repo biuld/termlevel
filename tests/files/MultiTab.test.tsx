@@ -202,3 +202,28 @@ test("external disk change on a dirty tab proactively shows conflict banner and 
     await app.waitFor("text:# Live disk update");
   } finally { app.dispose(); }
 });
+
+test("Files tree inline filter, single-file split view, and Copy relative path work cleanly", async () => {
+  const app = await open("./fixtures/FilesFixture.tsx", options);
+  try {
+    // Inline tree filter narrows the visible rows and clearing restores them.
+    await app.press("id:files-filter-toggle");
+    await app.waitFor("id:files-tree-filter");
+    await app.type("id:files-tree-filter", "diagram");
+    await app.waitUntil(() => app.shows("id:file-diagram-mmd") && !app.shows("id:file-notes-txt"));
+    await app.press("id:files-filter-clear");
+    await app.waitFor("id:file-notes-txt");
+    await app.press("id:files-filter-toggle");
+
+    // With only a single file open, Split right clones it into a side-by-side synchronized view,
+    // and the tab context menu offers Copy relative path.
+    await app.press("id:file-readme-md");
+    await app.waitFor("id:files-editor");
+    await app.rightClick("id:editor-tab-readme-md");
+    expect(app.menu()?.find((item) => item.label === "Copy relative path")).toBeDefined();
+    expect(app.menu()?.find((item) => item.label === "Split right")?.disabled).toBe(false);
+    await app.chooseMenuItem("Split right");
+    await app.waitFor("id:editor-tab-clone-readme-md");
+    await app.waitFor("id:split-clone-pane");
+  } finally { app.dispose(); }
+});

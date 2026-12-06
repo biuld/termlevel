@@ -22,7 +22,8 @@ import type { EditorFindState } from "./EditorFindBar";
 import { EditorPaneContent } from "./EditorPaneContent";
 import type { EditorDisplayPrefs } from "./MountedEditor";
 import { SidePreviewPane } from "./SidePreviewPane";
-import { isPreviewTab, isVirtualTab, parsePreviewTab, previewTabId } from "./tabs";
+import { SplitClonePane } from "./SplitClonePane";
+import { cloneTabId, isCloneTab, isPreviewTab, isVirtualTab, parseCloneTab, parsePreviewTab, previewTabId } from "./tabs";
 
 export type { CustomTabInfo };
 
@@ -58,6 +59,7 @@ export interface EditorDockProps {
   onSelectTab: (id: string) => void;
   onOpenTab?: (path: string) => void;
   onOpenSidePreview?: (path: string) => void;
+  onOpenSplitClone?: (path: string) => void;
   onOpenMarkdownFileLink?: (request: MarkdownFileOpenRequest, hostId: string) => void | Promise<void>;
   onOpenExternalUrl?: (url: string) => void | Promise<void>;
   onLinkNotice?: (level: "info" | "error", title: string, body: string) => void;
@@ -74,6 +76,7 @@ export interface EditorDockProps {
   canRevealInFinder?: (path: string) => boolean;
   hostLabel?: (hostId: string) => string | undefined;
   onCopyPath?: (path: string) => void;
+  onCopyRelativePath?: (path: string) => void;
   getPreviewScroll?: (path: string) => number;
   onPreviewScrollChange?: (path: string, y: number) => void;
   getEditorScroll?: (path: string) => EditorScrollOffset | undefined;
@@ -88,7 +91,7 @@ export function EditorDock(props: EditorDockProps) {
   const pendingReloadPath = signal<string | null>(null);
   let seenScope = props.scopeKey?.() ?? "";
   let near: string | null = null;
-  let pendingSplitPanel: string | null = null;
+  let pendingSplit: { panel: string; axis: "horizontal" | "vertical" } | null = null;
 
   function requestReload(id: string) {
     const entry = props.buffers.entry(id);
@@ -131,10 +134,10 @@ export function EditorDock(props: EditorDockProps) {
         if (kept.length !== localPinned().length) localPinned.set(kept);
       }
       let next = syncLayout(base, keys, active, near, pinned);
-      if (pendingSplitPanel && keys.includes(pendingSplitPanel)) {
-        const splitTarget = pendingSplitPanel;
-        pendingSplitPanel = null;
-        const split = splitPane(next, splitTarget, "horizontal");
+      if (pendingSplit && keys.includes(pendingSplit.panel)) {
+        const splitReq = pendingSplit;
+        pendingSplit = null;
+        const split = splitPane(next, splitReq.panel, splitReq.axis);
         if (split) next = split;
       }
       if (active == null || panelsOf(next).includes(active)) near = active;
@@ -180,12 +183,24 @@ export function EditorDock(props: EditorDockProps) {
     if (entry?.previewMode()) entry.previewMode.set(false);
     const previewId = previewTabId(path);
     if (!props.openTabs().includes(previewId)) {
-      pendingSplitPanel = previewId;
+      pendingSplit = { panel: previewId, axis: "horizontal" };
     } else {
       const split = splitPane(layout(), previewId, "horizontal");
       if (split) commitLayout(split);
     }
     props.onOpenSidePreview(path);
+  }
+
+  function openSplitClone(path: string, axis: "horizontal" | "vertical") {
+    if (!props.onOpenSplitClone) return;
+    const cloneId = cloneTabId(path);
+    if (!props.openTabs().includes(cloneId)) {
+      pendingSplit = { panel: cloneId, axis };
+    } else {
+      const split = splitPane(layout(), cloneId, axis);
+      if (split) commitLayout(split);
+    }
+    props.onOpenSplitClone(path);
   }
 
   function openTabMenu(id: string, at?: { x: number; y: number }) {
@@ -194,12 +209,15 @@ export function EditorDock(props: EditorDockProps) {
       multiGroup: multiGroup(), buffers: props.buffers,
       onTogglePin: togglePin, onRequestCloseTab: props.onRequestCloseTab,
       onRequestCloseTabs: props.onRequestCloseTabs, onRequestCloseOthers: props.onRequestCloseOthers,
-      onSplit: applySplit, onOpenSidePreview: props.onOpenSidePreview ? openSidePreview : undefined,
+      onSplit: applySplit,
+      onSplitClone: props.onOpenSplitClone ? openSplitClone : undefined,
+      onOpenSidePreview: props.onOpenSidePreview ? openSidePreview : undefined,
       canSidePreview: !isVirtualTab(id) && canTogglePreview(id, props.buffers.entry(id)),
       onMergeGroup: applyCloseGroup,
       onRevealInFiles: props.onRevealInFiles, onRevealInFinder: props.onRevealInFinder,
       canRevealInFinder: props.canRevealInFinder, onOpenWithDefaultApp: props.onOpenWithDefaultApp,
       canOpenWithDefaultApp: props.canOpenWithDefaultApp, onCopyPath: props.onCopyPath,
+      onCopyRelativePath: props.onCopyRelativePath,
       onRequestReload: requestReload,
     });
   }
@@ -278,7 +296,10 @@ export function EditorDock(props: EditorDockProps) {
     const entry = computed(() => props.buffers.entry(id));
     const showPreview = () => canTogglePreview(id, entry());
     const showSave = () => !!entry() && !entry()!.readOnly() && entry()!.dirty();
-    const canFind = () => !!entry() && !entry()!.loading() && !entry()!.fileNote() && !entry()!.readOnly();
+    const canFind = () => !!entry() && !entry()!.loading() && (
+      (!entry()!.fileNote() && !entry()!.readOnly())
+      || (entry()!.isOversized() && props.buffers.hasReadRange())
+    );
 
     return <View class="ml-auto shrink-0 flex-row items-center gap-1 px-2">
       {props.customTab?.renderFileToolbarExtra?.(id)}
@@ -342,6 +363,16 @@ export function EditorDock(props: EditorDockProps) {
             canOpenWithDefaultApp={props.canOpenWithDefaultApp}
             getPreviewScroll={props.getPreviewScroll}
             onPreviewScrollChange={props.onPreviewScrollChange} />
+        </If>
+      </View>;
+    }
+    if (isCloneTab(id)) {
+      const sourcePath = parseCloneTab(id) ?? "";
+      return <View class="h-full min-h-0 flex-col bg-terminal-background"
+        onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
+        <If when={panelVisible() && !!sourcePath}>
+          <SplitClonePane sourcePath={sourcePath} visible={panelVisible}
+            buffers={props.buffers} editorPrefs={props.editorPrefs} />
         </If>
       </View>;
     }

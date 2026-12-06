@@ -17,6 +17,7 @@ export interface EditorTabMenuInput {
   onRequestCloseTabs?: (ids: string[]) => void;
   onRequestCloseOthers?: (keepId: string) => void;
   onSplit: (id: string, axis: "horizontal" | "vertical") => void;
+  onSplitClone?: (id: string, axis: "horizontal" | "vertical") => void;
   onOpenSidePreview?: (id: string) => void;
   canSidePreview?: boolean;
   onMergeGroup: (id: string) => void;
@@ -26,6 +27,7 @@ export interface EditorTabMenuInput {
   onOpenWithDefaultApp?: (id: string) => void;
   canOpenWithDefaultApp?: (id: string) => boolean;
   onCopyPath?: (id: string) => void;
+  onCopyRelativePath?: (id: string) => void;
   onRequestReload: (id: string) => void;
 }
 
@@ -43,6 +45,7 @@ export function openEditorTabMenu(input: EditorTabMenuInput) {
   const canSplit = panels.length >= 2;
   const virtual = isVirtualTab(id);
   const entry = virtual ? undefined : buffers.entry(id);
+  const canSplitClone = !canSplit && !virtual && !!input.onSplitClone && !!entry && !entry.readOnly();
   void Menu.popup([
     { label: isPinned ? "Unpin tab" : "Pin tab", onSelect: () => input.onTogglePin(id) },
     { type: "separator" as const },
@@ -56,8 +59,16 @@ export function openEditorTabMenu(input: EditorTabMenuInput) {
       ? [{ label: "Close other tabs", onSelect: () => input.onRequestCloseOthers!(id) }]
       : []),
     { type: "separator" as const },
-    { label: "Split right", disabled: !canSplit, onSelect: () => input.onSplit(id, "horizontal") },
-    { label: "Split down", disabled: !canSplit, onSelect: () => input.onSplit(id, "vertical") },
+    {
+      label: "Split right",
+      disabled: !canSplit && !canSplitClone,
+      onSelect: () => { if (canSplit) input.onSplit(id, "horizontal"); else input.onSplitClone?.(id, "horizontal"); },
+    },
+    {
+      label: "Split down",
+      disabled: !canSplit && !canSplitClone,
+      onSelect: () => { if (canSplit) input.onSplit(id, "vertical"); else input.onSplitClone?.(id, "vertical"); },
+    },
     ...(input.canSidePreview && input.onOpenSidePreview
       ? [{ label: "Open preview to the side", onSelect: () => input.onOpenSidePreview!(id) }]
       : []),
@@ -72,6 +83,7 @@ export function openEditorTabMenu(input: EditorTabMenuInput) {
         ? [{ label: "Open with default app", onSelect: () => input.onOpenWithDefaultApp!(id) }]
         : []),
       ...(input.onCopyPath ? [{ label: "Copy path", onSelect: () => input.onCopyPath!(id) }] : []),
+      ...(input.onCopyRelativePath ? [{ label: "Copy relative path", onSelect: () => input.onCopyRelativePath!(id) }] : []),
       { label: "Reload from disk", disabled: !entry, onSelect: () => input.onRequestReload(id) },
     ] : []),
   ], at);

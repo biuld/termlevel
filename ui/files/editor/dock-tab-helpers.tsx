@@ -6,7 +6,7 @@ import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import type { BufferEntry } from "./buffer-store";
 import { previewKind } from "../FilePreview";
-import { isPreviewTab, isVirtualTab, parsePreviewTab } from "./tabs";
+import { isCloneTab, isPreviewTab, isVirtualTab, parseCloneTab, parsePreviewTab } from "./tabs";
 
 export interface CustomTabInfo {
   title: string;
@@ -39,6 +39,16 @@ export function describeDockTab(
       filePath: raw,
       icon: "eye",
       testID: `editor-tab-preview-${slugifyId(src)}`,
+    };
+  }
+  if (isCloneTab(id)) {
+    const src = parseCloneTab(id) ?? "";
+    const { raw } = splitHostKey(src);
+    return {
+      title: `${pathBasename(raw, raw)} (Split)`,
+      tooltip: `Split view · ${raw}`,
+      filePath: raw,
+      testID: `editor-tab-clone-${slugifyId(src)}`,
     };
   }
   if (isVirtualTab(id)) return describeCustom?.(id) ?? { title: "Tab" };

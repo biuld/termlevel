@@ -54,7 +54,10 @@ export function buildFilesEditorTarget(deps: {
         return;
       }
       const current = deps.activeEntry();
-      if (current && !current.loading() && !current.fileNote() && !current.readOnly()) {
+      if (current && !current.loading() && (
+        (!current.fileNote() && !current.readOnly())
+        || (current.isOversized() && deps.buffers.hasReadRange())
+      )) {
         if (current.previewMode() && !isSearchablePreviewKind(previewKind(current.path))) {
           current.previewMode.set(false);
         }

@@ -53,6 +53,10 @@ export function createFilesPanelActions(input: {
     if (t) void run("Could not copy path", async () => { await Clipboard.writeText(await t.absolute(input.root(), path)); });
   };
 
+  const copyRelativePath = (path: string) => {
+    void run("Could not copy relative path", async () => { await Clipboard.writeText(path); });
+  };
+
   const closeAffectedTabs = (target: string) => {
     const affected = input.openTabs().filter((id) => matchesPathOrPrefix(id, target));
     for (const id of affected) input.buffers.discard(id);
@@ -94,7 +98,7 @@ export function createFilesPanelActions(input: {
     openFilesTreeContextMenu({
       path, at, root: input.root(), transport: t, item: input.tree().entries.get(path),
       fileOps, onRevealInFinder: revealInFinder, onOpenWithDefaultApp: openWithDefaultApp,
-      onOpenTerminal: input.onOpenTerminal, onCopyPath: copyPath,
+      onOpenTerminal: input.onOpenTerminal, onCopyPath: copyPath, onCopyRelativePath: copyRelativePath,
       onRequestTrash: (target) => { input.trashPath.set(target); input.confirmTrash.set(true); }, run,
     });
   }
@@ -111,5 +115,5 @@ export function createFilesPanelActions(input: {
     });
   };
 
-  return { isRemote, openWithDefaultApp, revealInFinder, copyPath, fileOps, menu, confirmMoveToTrash };
+  return { isRemote, openWithDefaultApp, revealInFinder, copyPath, copyRelativePath, fileOps, menu, confirmMoveToTrash };
 }

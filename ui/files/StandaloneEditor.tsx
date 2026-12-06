@@ -141,7 +141,10 @@ export function StandaloneEditor(props: {
       },
       find: () => {
         const current = activeEntry();
-        if (current && !current.loading() && !current.fileNote() && !current.readOnly()) {
+        if (current && !current.loading() && (
+          (!current.fileNote() && !current.readOnly())
+          || (current.isOversized() && buffers.hasReadRange())
+        )) {
           const raw = splitHostKey(current.path).raw;
           if (current.previewMode() && !isSearchablePreviewKind(previewKind(raw))) {
             current.previewMode.set(false);

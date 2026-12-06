@@ -5,7 +5,15 @@ import { errorMessage, pathDirname } from "../../shared/format";
 import { Type } from "../../shared/type";
 import type { FilesTransport } from "../types";
 
-export type FileOpKind = "new-file" | "new-folder" | "rename" | "delete";
+export type FileOpKind = "new-file" | "new-folder" | "rename" | "duplicate" | "delete";
+
+export function suggestDuplicateName(fileName: string): string {
+  const dot = fileName.lastIndexOf(".");
+  if (dot > 0 && dot < fileName.length - 1) {
+    return `${fileName.slice(0, dot)} copy${fileName.slice(dot)}`;
+  }
+  return `${fileName} copy`;
+}
 
 export interface FileOpRequest {
   kind: FileOpKind;
@@ -35,9 +43,10 @@ export function createFileOpController(input: {
     active.set(req);
     error.set("");
     busy.set(false);
-    if (req.kind === "rename") {
+    if (req.kind === "rename" || req.kind === "duplicate") {
       const cut = req.target.lastIndexOf("/");
-      value.set(cut >= 0 ? req.target.slice(cut + 1) : req.target);
+      const base = cut >= 0 ? req.target.slice(cut + 1) : req.target;
+      value.set(req.kind === "duplicate" ? suggestDuplicateName(base) : base);
     } else {
       value.set("");
     }
@@ -82,6 +91,19 @@ export function createFileOpController(input: {
         const next = await transport.rename(root, req.target, dest);
         active.set(null);
         input.onRenamed(req.target, next);
+      } else if (req.kind === "duplicate") {
+        const name = value().trim();
+        if (!name) { error.set("Enter a file name."); return; }
+        const parent = pathDirname(req.target);
+        const dest = parent ? `${parent}/${name}` : name;
+        if (!transport.createFile) throw new Error("Duplicating files is unavailable.");
+        const source = await transport.read(root, req.target);
+        if (source.binary || source.truncated || source.lossy) {
+          throw new Error("Only UTF-8 text files up to 2 MiB can be duplicated here.");
+        }
+        await transport.createFile(root, dest, source.text);
+        active.set(null);
+        input.onCreatedFile(dest, parent);
       } else if (req.kind === "delete") {
         if (!transport.deleteEntry) throw new Error("Deleting is unavailable.");
         await transport.deleteEntry(root, req.target, req.isDir);
@@ -137,13 +159,14 @@ export function FileOpDialogs(props: {
   };
   const isPrompt = () => {
     const k = req()?.kind;
-    return k === "new-file" || k === "new-folder" || k === "rename";
+    return k === "new-file" || k === "new-folder" || k === "rename" || k === "duplicate";
   };
   const title = () => {
     switch (req()?.kind) {
       case "new-file": return "New file";
       case "new-folder": return "New folder";
       case "rename": return "Rename";
+      case "duplicate": return "Duplicate file";
       default: return "";
     }
   };
@@ -151,6 +174,7 @@ export function FileOpDialogs(props: {
     switch (req()?.kind) {
       case "new-file": return "File name";
       case "new-folder": return "Folder name";
+      case "duplicate": return "Copy name";
       default: return "New name";
     }
   };
@@ -159,13 +183,14 @@ export function FileOpDialogs(props: {
     switch (req()?.kind) {
       case "new-file": return "Create file";
       case "new-folder": return "Create folder";
+      case "duplicate": return "Duplicate";
       default: return "Rename";
     }
   };
 
   return <>
     <AppDialog open={isPrompt()} label={title()} title={title()} frame="w-[380px]" dismiss={close}>
-      <If when={!!req()?.target && req()?.kind !== "rename"}>
+      <If when={!!req()?.target && req()?.kind !== "rename" && req()?.kind !== "duplicate"}>
         <Type role="caption">{`Inside ${req()!.target}`}</Type>
       </If>
       <Input testID="files-op-input" value={value()}

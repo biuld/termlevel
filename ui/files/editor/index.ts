@@ -10,14 +10,17 @@ export { LeaveDialog, type PendingEditorLeave } from "./LeaveDialog";
 export { createEditorLeaveGuard, type ExternalLeaveSignal } from "./leave-guard";
 export type { EditorDisplayPrefs } from "./MountedEditor";
 export {
+  cloneTabId,
   commitTabId,
   diffTabId,
   HISTORY_TAB,
+  isCloneTab,
   isCommitTab,
   isDiffTab,
   isHistoryTab,
   isPreviewTab,
   isVirtualTab,
+  parseCloneTab,
   parseCommitTab,
   parseDiffTab,
   parsePreviewTab,

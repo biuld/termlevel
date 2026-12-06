@@ -2,6 +2,7 @@ import { batch, cleanup, computed, effect, signal, untracked, View, type Signal 
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import { IconButton } from "../../shared/controls";
 import { createTrailingDebounce } from "../../shared/async";
+import { pathDirname } from "../../shared/format";
 import type { VirtualTreeRef } from "../../shared/VirtualTree";
 import type { AsyncWatchHandle } from "../../shared/watch";
 import { watchGitHunks } from "../git-hunks";
@@ -11,7 +12,7 @@ import { createPendingAnchorTracker, openGroupMarkdownFileLink } from "../previe
 import { isMarker } from "../tree";
 import { startOpenFileWatch } from "../watch";
 import {
-  createBufferStore, createEditorFind, createEditorLeaveGuard,
+  cloneTabId, createBufferStore, createEditorFind, createEditorLeaveGuard,
   EditorDock, EditorStatusBar, isVirtualTab, jumpEditorToLine, previewTabId,
 } from "../editor";
 import { createWorkspaceGitBridge } from "../workspace/workspace-git";
@@ -47,6 +48,7 @@ export function FilesPanel(props: FilesPanelProps) {
     onCloseReal: (path) => {
       session?.pushClosedTab(sessionScope(), path);
       tabOrder.closeTab(previewTabId(path));
+      tabOrder.closeTab(cloneTabId(path));
       props.onCloseTab(path);
     },
     onReorderReal: props.onReorderTabs,
@@ -311,7 +313,7 @@ export function FilesPanel(props: FilesPanelProps) {
     });
   };
 
-  const { isRemote, openWithDefaultApp, revealInFinder, copyPath, fileOps, menu, confirmMoveToTrash } = createFilesPanelActions({
+  const { isRemote, openWithDefaultApp, revealInFinder, copyPath, copyRelativePath, fileOps, menu, confirmMoveToTrash } = createFilesPanelActions({
     root: () => props.root,
     transport: () => props.transport,
     openTabs: () => props.openTabs,
@@ -329,6 +331,11 @@ export function FilesPanel(props: FilesPanelProps) {
     clearActiveVirtual: tabOrder.clearActiveVirtual,
     reloadDirectory: treeCtrl.reloadDirectory,
   });
+
+  const defaultNewTargetDir = () => {
+    const active = tabOrder.activeFilePath();
+    return active ? pathDirname(active) : "";
+  };
 
   return <View testID="files-panel" class="h-full min-h-0 flex-col">
     <View class="min-h-0 flex-1 flex-row">
@@ -350,8 +357,12 @@ export function FilesPanel(props: FilesPanelProps) {
           onHide={() => props.onTreeOpen(false)}
           onSelectMode={(next) => { props.onPanelMode?.(next); if (next === "history" && props.git && gitBridge) gitBridge.openHistoryTab(); }}
           onLocateActiveFile={locateActiveFile}
-          onNewFile={props.transport?.createFile ? () => fileOps.open({ kind: "new-file", target: "", isDir: false }) : undefined}
-          onNewFolder={props.transport?.createDir ? () => fileOps.open({ kind: "new-folder", target: "", isDir: true }) : undefined}
+          onCollapseAll={() => {
+            treeReveal.cancelPending();
+            props.onExpanded([]);
+          }}
+          onNewFile={props.transport?.createFile ? () => fileOps.open({ kind: "new-file", target: defaultNewTargetDir(), isDir: false }) : undefined}
+          onNewFolder={props.transport?.createDir ? () => fileOps.open({ kind: "new-folder", target: defaultNewTargetDir(), isDir: true }) : undefined}
           onOpenHistoryTab={gitBridge?.openHistoryTab}
           onTreeRef={(ref) => treeRef.set(ref)}
           onExpanded={(paths) => {
@@ -402,6 +413,7 @@ export function FilesPanel(props: FilesPanelProps) {
           onSelectTab={tabOrder.selectTab}
           onOpenTab={(path) => { tabOrder.clearActiveVirtual(); props.onOpenTab(path); }}
           onOpenSidePreview={(path) => { tabOrder.openVirtualTab(previewTabId(path), false); }}
+          onOpenSplitClone={(path) => { tabOrder.openVirtualTab(cloneTabId(path), false); }}
           linkSchemes={props.workspace ? () => props.workspace!.linkSchemes() : undefined}
           pendingAnchors={pendingAnchors}
           onLinkNotice={props.notify}
@@ -431,6 +443,7 @@ export function FilesPanel(props: FilesPanelProps) {
           onRevealInFiles={props.transport ? revealInFiles : undefined}
           onRevealInFinder={props.transport && !isRemote() ? revealInFinder : undefined}
           onCopyPath={props.transport ? copyPath : undefined}
+          onCopyRelativePath={props.transport ? copyRelativePath : undefined}
           getPreviewScroll={layoutHelpers.getPreviewScroll}
           onPreviewScrollChange={layoutHelpers.setPreviewScroll}
           getEditorScroll={layoutHelpers.getEditorScroll}

@@ -1,4 +1,5 @@
 import { computed, effect, signal, View } from "nsh";
+import type { EditorRef } from "nsh/base";
 import { qualifyHostKey, splitHostKey } from "../../hosts";
 import { Action } from "../../shared/controls";
 import { slugifyId } from "../../shared/format";
@@ -58,6 +59,7 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
   const openExternal = () => props.onOpenWithDefaultApp?.(id);
   const paneWidth = signal(0);
   const previewFindTarget = signal<PreviewFindTarget | null>(null);
+  const largeFileEditorRef = signal<EditorRef | null>(null);
   const compareOpen = signal(false);
   const compareLoading = signal(false);
   const compareError = signal("");
@@ -130,6 +132,10 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         id={id}
         totalBytes={entry()!.savedBytes()}
         readRange={(offset, maxBytes) => props.buffers.readRange(id, offset, maxBytes)}
+        isActive={() => isVisible() && isActive()}
+        find={props.find}
+        onEditorRef={(ref) => largeFileEditorRef.set(ref)}
+        fontSize={props.editorPrefs?.fontSize?.()}
         softWrap={props.editorPrefs?.softWrap()}
         tabSize={props.editorPrefs?.tabSize()}
         showWhitespaces={props.editorPrefs?.showWhitespaces()}
@@ -206,9 +212,12 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         onScrollChange={props.onEditorScrollChange ? (offset) => props.onEditorScrollChange!(id, offset) : undefined}
         onSelect={() => props.onSelectTab(id)} />
     </If>
-    <If when={isVisible() && isActive() && !!entry() && !entry()!.readOnly() && (!entry()!.previewMode() || searchablePreview())}>
+    <If when={isVisible() && isActive() && !!entry() && (
+      (!entry()!.readOnly() && (!entry()!.previewMode() || searchablePreview()))
+      || (entry()!.isOversized() && props.buffers.hasReadRange())
+    )}>
       <EditorFindBar state={props.find} panelId={id}
-        editor={() => entry()?.previewMode() ? null : (entry()?.editor() ?? null)}
+        editor={() => entry()?.isOversized() ? largeFileEditorRef() : (entry()?.previewMode() ? null : (entry()?.editor() ?? null))}
         previewTarget={() => (entry()?.previewMode() && searchablePreview()) ? previewFindTarget() : null}
         readOnly={() => !!entry()?.readOnly()} paneWidth={paneWidth} />
     </If>

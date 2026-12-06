@@ -1,7 +1,8 @@
-import { computed, token, View, type GestureResponderEvent, type JSX } from "nsh";
-import type { TreeEntry } from "nsh/base";
+import { computed, signal, token, View, type GestureResponderEvent, type JSX } from "nsh";
+import { Input, type TreeEntry, type TreeItem } from "nsh/base";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import { IconButton } from "../../shared/controls";
+import { interfaceFont } from "../../shared/fonts";
 import { gitToneToken, slugifyId, type GitTreeTone } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
@@ -31,6 +32,7 @@ export function EditorSidebar(props: {
   onHide: () => void;
   onSelectMode: (mode: EditorPanelMode) => void;
   onLocateActiveFile: () => void;
+  onCollapseAll?: () => void;
   onNewFile?: () => void;
   onNewFolder?: () => void;
   onOpenHistoryTab?: () => void;
@@ -46,6 +48,34 @@ export function EditorSidebar(props: {
   onEndResize: () => void;
 }) {
   const expandedSet = computed(() => new Set(props.expanded));
+  const filterOpen = signal(false);
+  const filterQuery = signal("");
+
+  const filterTreeItems = (items: readonly TreeItem[], needle: string): { items: TreeItem[]; autoExpanded: string[] } => {
+    const autoExpanded: string[] = [];
+    const walk = (list: readonly TreeItem[]): TreeItem[] => {
+      const out: TreeItem[] = [];
+      for (const item of list) {
+        if (isMarker(item.id)) continue;
+        const name = (props.tree().entries.get(item.id)?.name ?? rowTitle(item.label)).toLowerCase();
+        const selfMatches = name.includes(needle);
+        const kids = item.children ? walk(item.children) : [];
+        if (selfMatches || kids.length > 0) {
+          if (kids.length > 0) autoExpanded.push(item.id);
+          out.push(item.children ? { ...item, children: kids } : item);
+        }
+      }
+      return out;
+    };
+    return { items: walk(items), autoExpanded };
+  };
+
+  const filteredTree = computed(() => {
+    const raw = filterQuery().trim().toLowerCase();
+    if (!filterOpen() || !raw) return { items: props.tree().items, expanded: props.expanded };
+    const result = filterTreeItems(props.tree().items, raw);
+    return { items: result.items, expanded: [...new Set([...props.expanded, ...result.autoExpanded])] };
+  });
 
   const renderItem = (entry: TreeEntry) => {
     const item = props.tree().entries.get(entry.id);
@@ -125,6 +155,14 @@ export function EditorSidebar(props: {
       </If>
       <View class="flex-1" />
       <If when={props.mode === "files"}>
+        <If when={props.hasTransport && !props.rootError}>
+          <IconButton icon="search" label={filterOpen() ? "Hide filter" : "Filter files"}
+            testID="files-filter-toggle" tooltipPlacement="bottom" selected={filterOpen()}
+            onPress={() => {
+              if (filterOpen()) { filterOpen.set(false); filterQuery.set(""); }
+              else filterOpen.set(true);
+            }} />
+        </If>
         <If when={props.hasTransport && !props.rootError && !!props.onNewFile}>
           <IconButton icon="filePlus" label="New file" testID="files-new-file" tooltipPlacement="bottom"
             onPress={props.onNewFile!} />
@@ -132,6 +170,10 @@ export function EditorSidebar(props: {
         <If when={props.hasTransport && !props.rootError && !!props.onNewFolder}>
           <IconButton icon="folderPlus" label="New folder" testID="files-new-folder" tooltipPlacement="bottom"
             onPress={props.onNewFolder!} />
+        </If>
+        <If when={!!props.onCollapseAll}>
+          <IconButton icon="collapseAll" label="Collapse all folders" testID="files-collapse-all" tooltipPlacement="bottom"
+            disabled={props.expanded.length === 0} onPress={props.onCollapseAll!} />
         </If>
         <IconButton icon="locate" label="Locate active file" testID="files-locate" tooltipPlacement="bottom"
           disabled={!props.activeFilePath} onPress={props.onLocateActiveFile} />
@@ -155,9 +197,23 @@ export function EditorSidebar(props: {
         </View>
       </If>
       <If when={props.hasTransport && !props.rootError}>
+        <If when={filterOpen()}>
+          <View class="shrink-0 flex-row items-center gap-1 border-b border-border/70 px-2 py-1">
+            <Input testID="files-tree-filter" value={filterQuery()}
+              onChange={({ value }) => filterQuery.set(value)}
+              placeholder="Filter loaded files…"
+              accessibilityLabel="Filter files"
+              autoFocus
+              class="h-6 min-w-0 flex-1 rounded-(--radius-control) border border-border bg-search-field px-2 text-(length:--text-caption) text-foreground"
+              style={{ fontFamily: interfaceFont() }} />
+            <If when={!!filterQuery()}>
+              <IconButton icon="close" label="Clear filter" testID="files-filter-clear" onPress={() => filterQuery.set("")} />
+            </If>
+          </View>
+        </If>
         <VirtualTree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Files"
           ref={props.onTreeRef}
-          items={props.tree().items} expanded={props.expanded} selected={props.activeFilePath}
+          items={filteredTree().items} expanded={filteredTree().expanded} selected={props.activeFilePath}
           itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
           renderItem={renderItem}
           onExpandedChange={({ expanded: next }) => {
