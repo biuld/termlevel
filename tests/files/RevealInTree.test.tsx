@@ -137,10 +137,10 @@ test("auto-focus expands nested folders on tab switch, centers deep rows in the 
     await app.waitFor("id:file-a-b-deep-ts");
 
     // Verify top row is never pushed down by a blank gap after revealing near-top rows from a deep scroll.
-    const topPane = app.layout("id:files-tree-pane")!;
+    const subheader = app.layout("id:files-subheader")!;
     const firstRow = app.layout("id:file-a")!;
     expect(firstRow).not.toBeNull();
-    const treeBodyTop = topPane.y + 36;
+    const treeBodyTop = subheader.y + subheader.height;
     expect(firstRow.y).toBeGreaterThanOrEqual(treeBodyTop);
     expect(firstRow.y).toBeLessThanOrEqual(treeBodyTop + 32);
   } finally { app.dispose(); }

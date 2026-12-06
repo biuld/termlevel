@@ -28,8 +28,10 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     const modeHistory = app.layout("id:editor-mode-history")!;
     const locateBtn = app.layout("id:files-locate")!;
     const toggleBtn = app.layout("id:files-toggle-tree")!;
+    const rootTitle = app.layout("id:files-root-title")!;
     expect(toggleBtn.x).toBeGreaterThan(modeHistory.x);
-    expect(toggleBtn.x).toBeGreaterThan(locateBtn.x);
+    expect(locateBtn.y).toBeGreaterThan(toggleBtn.y);
+    expect(locateBtn.x).toBeGreaterThan(rootTitle.x);
     expect(app.shows("id:file--env")).toBe(false);
 
     // Enabling Show hidden files in Settings -> Editor immediately reveals dotfiles in the tree.

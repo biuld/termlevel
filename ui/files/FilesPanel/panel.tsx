@@ -347,6 +347,7 @@ export function FilesPanel(props: FilesPanelProps) {
           hasTransport={!!props.transport}
           hasGit={!!props.git}
           hasGitBridge={!!gitBridge}
+          rootPath={props.root}
           rootError={treeCtrl.rootError()}
           expanded={props.expanded}
           activeFilePath={tabOrder.activeFilePath()}

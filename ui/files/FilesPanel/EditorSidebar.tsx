@@ -1,9 +1,9 @@
 import { computed, signal, token, View, type GestureResponderEvent, type JSX } from "nsh";
-import { Input, type TreeEntry, type TreeItem } from "nsh/base";
+import { Button, Input, type TreeEntry, type TreeItem } from "nsh/base";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
-import { IconButton } from "../../shared/controls";
+import { DialogKeys, Hint, IconButton } from "../../shared/controls";
 import { interfaceFont } from "../../shared/fonts";
-import { gitToneToken, slugifyId, type GitTreeTone } from "../../shared/format";
+import { gitToneToken, pathBasename, slugifyId, type GitTreeTone } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
@@ -22,6 +22,7 @@ export function EditorSidebar(props: {
   hasTransport: boolean;
   hasGit: boolean;
   hasGitBridge: boolean;
+  rootPath?: string;
   rootError: string;
   expanded: string[];
   activeFilePath: string | null;
@@ -50,6 +51,11 @@ export function EditorSidebar(props: {
   const expandedSet = computed(() => new Set(props.expanded));
   const filterOpen = signal(false);
   const filterQuery = signal("");
+  const rootTitle = () => pathBasename(props.rootPath ?? "", "Files");
+  const closeFilter = () => {
+    filterOpen.set(false);
+    filterQuery.set("");
+  };
 
   const filterTreeItems = (items: readonly TreeItem[], needle: string): { items: TreeItem[]; autoExpanded: string[] } => {
     const autoExpanded: string[] = [];
@@ -154,30 +160,6 @@ export function EditorSidebar(props: {
         </View>
       </If>
       <View class="flex-1" />
-      <If when={props.mode === "files"}>
-        <If when={props.hasTransport && !props.rootError}>
-          <IconButton icon="search" label={filterOpen() ? "Hide filter" : "Filter files"}
-            testID="files-filter-toggle" tooltipPlacement="bottom" selected={filterOpen()}
-            onPress={() => {
-              if (filterOpen()) { filterOpen.set(false); filterQuery.set(""); }
-              else filterOpen.set(true);
-            }} />
-        </If>
-        <If when={props.hasTransport && !props.rootError && !!props.onNewFile}>
-          <IconButton icon="filePlus" label="New file" testID="files-new-file" tooltipPlacement="bottom"
-            onPress={props.onNewFile!} />
-        </If>
-        <If when={props.hasTransport && !props.rootError && !!props.onNewFolder}>
-          <IconButton icon="folderPlus" label="New folder" testID="files-new-folder" tooltipPlacement="bottom"
-            onPress={props.onNewFolder!} />
-        </If>
-        <If when={!!props.onCollapseAll}>
-          <IconButton icon="collapseAll" label="Collapse all folders" testID="files-collapse-all" tooltipPlacement="bottom"
-            disabled={props.expanded.length === 0} onPress={props.onCollapseAll!} />
-        </If>
-        <IconButton icon="locate" label="Locate active file" testID="files-locate" tooltipPlacement="bottom"
-          disabled={!props.activeFilePath} onPress={props.onLocateActiveFile} />
-      </If>
       <If when={props.mode === "history" && props.hasGit && props.hasGitBridge && !!props.onOpenHistoryTab}>
         <IconButton icon="history" label="Open History" testID="history-open-tab" tooltipPlacement="bottom"
           onPress={props.onOpenHistoryTab!} />
@@ -197,20 +179,54 @@ export function EditorSidebar(props: {
         </View>
       </If>
       <If when={props.hasTransport && !props.rootError}>
-        <If when={filterOpen()}>
-          <View class="shrink-0 flex-row items-center gap-1 border-b border-border/70 px-2 py-1">
-            <Input testID="files-tree-filter" value={filterQuery()}
-              onChange={({ value }) => filterQuery.set(value)}
-              placeholder="Filter loaded files…"
-              accessibilityLabel="Filter files"
-              autoFocus
-              class="h-6 min-w-0 flex-1 rounded-(--radius-control) border border-border bg-search-field px-2 text-(length:--text-caption) text-foreground"
-              style={{ fontFamily: interfaceFont() }} />
-            <If when={!!filterQuery()}>
-              <IconButton icon="close" label="Clear filter" testID="files-filter-clear" onPress={() => filterQuery.set("")} />
-            </If>
-          </View>
-        </If>
+        <View testID="files-subheader" class="h-7 shrink-0 flex-row items-center gap-0.5 border-b border-border px-2">
+          <If when={!filterOpen()}>
+            <Type testID="files-root-title" role="caption" family="mono" tone="foreground"
+              class="min-w-0 flex-1 pl-0.5" lines={1} overflow="ellipsis-middle"
+              tooltip={props.rootPath ? <Hint placement="bottom">{props.rootPath}</Hint> : undefined}>
+              {rootTitle()}
+            </Type>
+            <View class="shrink-0 flex-row items-center">
+              <IconButton icon="search" label="Filter files" testID="files-filter-toggle" tooltipPlacement="bottom"
+                onPress={() => filterOpen.set(true)} />
+              <If when={!!props.onNewFile}>
+                <IconButton icon="filePlus" label="New file" testID="files-new-file" tooltipPlacement="bottom"
+                  onPress={props.onNewFile!} />
+              </If>
+              <If when={!!props.onNewFolder}>
+                <IconButton icon="folderPlus" label="New folder" testID="files-new-folder" tooltipPlacement="bottom"
+                  onPress={props.onNewFolder!} />
+              </If>
+              <If when={!!props.onCollapseAll}>
+                <IconButton icon="collapseAll" label="Collapse all folders" testID="files-collapse-all" tooltipPlacement="bottom"
+                  disabled={props.expanded.length === 0} onPress={props.onCollapseAll!} />
+              </If>
+              <IconButton icon="locate" label="Locate active file" testID="files-locate" tooltipPlacement="bottom"
+                disabled={!props.activeFilePath} onPress={props.onLocateActiveFile} />
+            </View>
+          </If>
+          <If when={filterOpen()}>
+            <DialogKeys dismiss={closeFilter} />
+            <View class="h-[22px] min-w-0 flex-1 flex-row items-center gap-1 rounded-(--radius-control) border border-border bg-search-field px-1.5">
+              <Icon name="search" size={12} color={token("muted-foreground")} />
+              <Input testID="files-tree-filter" value={filterQuery()}
+                onChange={({ value }) => filterQuery.set(value)}
+                placeholder="Filter loaded files…"
+                accessibilityLabel="Filter files"
+                autoFocus
+                class="h-full min-w-0 flex-1 bg-transparent text-(length:--text-caption) text-foreground"
+                style={{ fontFamily: interfaceFont() }} />
+              <If when={!!filterQuery()}>
+                <Button testID="files-filter-clear" accessibilityLabel="Clear filter"
+                  class="h-4 w-4 shrink-0 items-center justify-center rounded-(--radius-control) hover:bg-control-hover"
+                  onPress={() => filterQuery.set("")}>
+                  <Icon name="close" size={10} color={token("muted-foreground")} />
+                </Button>
+              </If>
+            </View>
+            <IconButton icon="close" label="Hide filter" testID="files-filter-toggle" onPress={closeFilter} />
+          </If>
+        </View>
         <VirtualTree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Files"
           ref={props.onTreeRef}
           items={filteredTree().items} expanded={filteredTree().expanded} selected={props.activeFilePath}
