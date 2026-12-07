@@ -45,6 +45,21 @@ test("resolvePetSignal ranks OSC 7501, 9;4, bell and host errors by priority", (
   expect(whileWorking.sourceTabId).toBe("s2");
   expect(whileWorking.progress).toBe(42);
   expect(whileWorking.progressState).toBe("normal");
+  const workingProgressed = resolvePetSignal([
+    idle,
+    sample("s2", "build", {
+      statusRevision: 3,
+      status: {
+        state: "working",
+        label: "Working",
+        app: "codex",
+        detail: "Running tests",
+        pendingCount: 0,
+        progress: { source: "osc9", state: "set", percent: 65, indeterminate: false, animate: false, label: "65%" },
+      },
+    }),
+  ]);
+  expect(workingProgressed.activityKey).not.toBe(whileWorking.activityKey);
 
   const whileBlocked = resolvePetSignal([idle, working, blocked]);
   expect(whileBlocked.mood).toBe("blocked");

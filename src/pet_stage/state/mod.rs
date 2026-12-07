@@ -9,8 +9,11 @@
 //! - Row 5: failed (8 frames)
 //! - Row 6: waiting (6 frames)
 //! - Row 7: running / working (6 frames)
-//! - Row 8: review (6 frames)
+//! - Row 8: review (6 frames, used for completed/paused inspection states)
 //! - Rows 9..=10 (v2 only): 16 clockwise look-direction frames from 12 o'clock
+
+#[cfg(test)]
+mod tests;
 
 use std::f32::consts::PI;
 
@@ -39,6 +42,19 @@ impl PetMood {
             "done" => Self::Done,
             "error" => Self::Error,
             _ => Self::Idle,
+        }
+    }
+
+    /// Maximum time (ms) this non-idle mood holds without fresh OSC activity
+    /// before the pet gracefully settles back into ambient `Idle`.
+    const fn hold_duration_ms(self) -> Option<u32> {
+        match self {
+            Self::Idle => None,
+            Self::Working => Some(45_000),
+            Self::Blocked => Some(20_000),
+            Self::Paused => Some(15_000),
+            Self::Done => Some(10_000),
+            Self::Error => Some(8_000),
         }
     }
 }
@@ -107,6 +123,8 @@ enum IdlePhase {
     Rest,
     PatrolRight,
     PatrolLeft,
+    AmbientWave,
+    AmbientHop,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,12 +143,19 @@ pub(crate) struct SpritePose {
 }
 
 /// Deterministic, platform-independent Codex Pet animation controller.
+///
+/// Mirrors Codex Pet's natural lifecycle: transient reactions (`jumping`,
+/// `waving`, `failed`) play for bounded windows, completed tasks celebrate then
+/// enter `review`, and any non-idle state automatically relaxes back to ambient
+/// `idle` if no fresh OSC activity arrives so the pet never freezes in one loop.
 #[derive(Debug, Clone)]
 pub(crate) struct PetAnimator {
     mood: PetMood,
+    mood_elapsed_ms: u32,
     reaction: Option<Reaction>,
     idle_phase: IdlePhase,
     idle_phase_ms: u32,
+    idle_cycles: u32,
     next_patrol_right: bool,
     poke_flip: bool,
     active_row: ActionRow,
@@ -150,14 +175,18 @@ impl Default for PetAnimator {
 impl PetAnimator {
     const REST_DURATION_MS: u32 = 3_600;
     const PATROL_DURATION_MS: u32 = 2_400;
+    const AMBIENT_WAVE_MS: u32 = 1_120;
+    const AMBIENT_HOP_MS: u32 = 880;
     const PATROL_SPEED_PER_SEC: f32 = 0.24;
 
     pub(crate) fn new() -> Self {
         Self {
             mood: PetMood::Idle,
+            mood_elapsed_ms: 0,
             reaction: None,
             idle_phase: IdlePhase::Rest,
             idle_phase_ms: 0,
+            idle_cycles: 0,
             next_patrol_right: true,
             poke_flip: false,
             active_row: ActionRow::Idle,
@@ -172,15 +201,35 @@ impl PetAnimator {
         if self.mood == mood {
             return;
         }
+        let prev = self.mood;
         self.mood = mood;
+        self.mood_elapsed_ms = 0;
         if mood != PetMood::Idle {
             self.idle_phase = IdlePhase::Rest;
             self.idle_phase_ms = 0;
         }
-        // Clear lower-priority transient reactions when an urgent state arrives.
-        if matches!(mood, PetMood::Error | PetMood::Blocked) {
-            self.reaction = None;
+        match mood {
+            PetMood::Error => {
+                self.reaction = None;
+            }
+            PetMood::Blocked if prev != PetMood::Blocked => {
+                // Brief attention wave before settling into `Waiting`.
+                self.reaction = Some(Reaction {
+                    row: ActionRow::Waving,
+                    remaining_ms: 1_120,
+                });
+                self.active_row = ActionRow::Waving;
+                self.frame_col = 0;
+                self.frame_accum_ms = 0;
+            }
+            _ => {}
         }
+    }
+
+    /// Record fresh OSC activity (e.g. progress tick or new revision) so active
+    /// states stay engaged instead of decaying into ambient `Idle`.
+    pub(crate) fn note_activity(&mut self) {
+        self.mood_elapsed_ms = 0;
     }
 
     pub(crate) fn trigger(&mut self, kind: PetTrigger) {
@@ -209,8 +258,13 @@ impl PetAnimator {
                 }
             }
         };
+        if kind != PetTrigger::Poke {
+            self.mood_elapsed_ms = 0;
+        }
         // Urgent active error/blocked states take visual precedence over idle pokes.
-        if kind == PetTrigger::Poke && matches!(self.mood, PetMood::Error | PetMood::Blocked) {
+        if kind == PetTrigger::Poke
+            && matches!(self.effective_mood(), PetMood::Error | PetMood::Blocked)
+        {
             return;
         }
         self.reaction = Some(reaction);
@@ -227,11 +281,21 @@ impl PetAnimator {
         self.x_norm
     }
 
+    fn effective_mood(&self) -> PetMood {
+        if let Some(limit) = self.mood.hold_duration_ms()
+            && self.mood_elapsed_ms >= limit
+        {
+            return PetMood::Idle;
+        }
+        self.mood
+    }
+
     /// Advance the animation by `dt_ms` milliseconds.
     pub(crate) fn tick(&mut self, dt_ms: u32, expanded: bool) {
         if dt_ms == 0 {
             return;
         }
+        let prev_effective = self.effective_mood();
         if let Some(mut reaction) = self.reaction {
             if dt_ms >= reaction.remaining_ms {
                 self.reaction = None;
@@ -239,9 +303,20 @@ impl PetAnimator {
                 reaction.remaining_ms -= dt_ms;
                 self.reaction = Some(reaction);
             }
+        } else if self.mood != PetMood::Idle {
+            // Only age the sustained mood once any leading celebration/wave reaction ends.
+            self.mood_elapsed_ms = self.mood_elapsed_ms.saturating_add(dt_ms);
         }
 
-        let target_row = self.resolve_action_row(expanded, dt_ms);
+        let entered_idle =
+            prev_effective != PetMood::Idle && self.effective_mood() == PetMood::Idle;
+        if entered_idle {
+            self.idle_phase = IdlePhase::Rest;
+            self.idle_phase_ms = 0;
+        }
+
+        let idle_dt = if entered_idle { 0 } else { dt_ms };
+        let target_row = self.resolve_action_row(expanded, idle_dt);
         if target_row != self.active_row {
             self.active_row = target_row;
             self.frame_col = 0;
@@ -255,7 +330,7 @@ impl PetAnimator {
             }
         }
 
-        if expanded && self.reaction.is_none() && self.mood == PetMood::Idle {
+        if expanded && self.reaction.is_none() && self.effective_mood() == PetMood::Idle {
             let delta = Self::PATROL_SPEED_PER_SEC * (dt_ms as f32 / 1000.0);
             match self.idle_phase {
                 IdlePhase::PatrolRight => {
@@ -274,7 +349,7 @@ impl PetAnimator {
                         self.next_patrol_right = true;
                     }
                 }
-                IdlePhase::Rest => {}
+                IdlePhase::Rest | IdlePhase::AmbientWave | IdlePhase::AmbientHop => {}
             }
         } else if !expanded {
             self.x_norm = 0.5;
@@ -308,7 +383,7 @@ impl PetAnimator {
 
         if supports_v2_gaze
             && self.reaction.is_none()
-            && self.mood == PetMood::Idle
+            && self.effective_mood() == PetMood::Idle
             && self.idle_phase == IdlePhase::Rest
             && let Some((dx, dy)) = self.look_vector
             && let Some((row, col)) = look_direction_cell(dx, dy)
@@ -327,12 +402,11 @@ impl PetAnimator {
         if let Some(reaction) = self.reaction {
             return reaction.row;
         }
-        match self.mood {
+        match self.effective_mood() {
             PetMood::Idle => ActionRow::Idle,
             PetMood::Working => ActionRow::Working,
-            PetMood::Paused => ActionRow::Review,
+            PetMood::Paused | PetMood::Done => ActionRow::Review,
             PetMood::Blocked => ActionRow::Waiting,
-            PetMood::Done => ActionRow::Jumping,
             PetMood::Error => ActionRow::Failed,
         }
     }
@@ -341,11 +415,10 @@ impl PetAnimator {
         if let Some(reaction) = self.reaction {
             return reaction.row;
         }
-        match self.mood {
+        match self.effective_mood() {
             PetMood::Working => ActionRow::Working,
-            PetMood::Paused => ActionRow::Review,
+            PetMood::Paused | PetMood::Done => ActionRow::Review,
             PetMood::Blocked => ActionRow::Waiting,
-            PetMood::Done => ActionRow::Jumping,
             PetMood::Error => ActionRow::Failed,
             PetMood::Idle => {
                 if !expanded || self.look_vector.is_some() {
@@ -358,16 +431,37 @@ impl PetAnimator {
                     IdlePhase::Rest => {
                         if self.idle_phase_ms >= Self::REST_DURATION_MS {
                             self.idle_phase_ms = 0;
-                            self.idle_phase = if self.next_patrol_right {
-                                IdlePhase::PatrolRight
+                            self.idle_cycles = self.idle_cycles.wrapping_add(1);
+                            if self.idle_cycles.is_multiple_of(4) {
+                                self.idle_phase = if self.idle_cycles.is_multiple_of(8) {
+                                    IdlePhase::AmbientHop
+                                } else {
+                                    IdlePhase::AmbientWave
+                                };
                             } else {
-                                IdlePhase::PatrolLeft
-                            };
-                            self.next_patrol_right = !self.next_patrol_right;
+                                self.idle_phase = if self.next_patrol_right {
+                                    IdlePhase::PatrolRight
+                                } else {
+                                    IdlePhase::PatrolLeft
+                                };
+                                self.next_patrol_right = !self.next_patrol_right;
+                            }
                         }
                     }
                     IdlePhase::PatrolRight | IdlePhase::PatrolLeft => {
                         if self.idle_phase_ms >= Self::PATROL_DURATION_MS {
+                            self.idle_phase_ms = 0;
+                            self.idle_phase = IdlePhase::Rest;
+                        }
+                    }
+                    IdlePhase::AmbientWave => {
+                        if self.idle_phase_ms >= Self::AMBIENT_WAVE_MS {
+                            self.idle_phase_ms = 0;
+                            self.idle_phase = IdlePhase::Rest;
+                        }
+                    }
+                    IdlePhase::AmbientHop => {
+                        if self.idle_phase_ms >= Self::AMBIENT_HOP_MS {
                             self.idle_phase_ms = 0;
                             self.idle_phase = IdlePhase::Rest;
                         }
@@ -377,6 +471,8 @@ impl PetAnimator {
                     IdlePhase::Rest => ActionRow::Idle,
                     IdlePhase::PatrolRight => ActionRow::RunningRight,
                     IdlePhase::PatrolLeft => ActionRow::RunningLeft,
+                    IdlePhase::AmbientWave => ActionRow::Waving,
+                    IdlePhase::AmbientHop => ActionRow::Jumping,
                 }
             }
         }
@@ -399,77 +495,4 @@ pub(crate) fn look_direction_cell(dx: f32, dy: f32) -> Option<(u32, u32)> {
     let row = ATLAS_ROWS_V1 + (sector / ATLAS_COLS);
     let col = sector % ATLAS_COLS;
     Some((row, col))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn maps_osc_moods_to_expected_codex_pet_rows() {
-        let mut anim = PetAnimator::new();
-        for (mood, expected_row) in [
-            (PetMood::Idle, ActionRow::Idle as u32),
-            (PetMood::Working, ActionRow::Working as u32),
-            (PetMood::Paused, ActionRow::Review as u32),
-            (PetMood::Blocked, ActionRow::Waiting as u32),
-            (PetMood::Done, ActionRow::Jumping as u32),
-            (PetMood::Error, ActionRow::Failed as u32),
-        ] {
-            anim.set_mood(mood);
-            anim.tick(16, true);
-            assert_eq!(anim.pose(true, false, false).row, expected_row);
-            assert_eq!(anim.pose(true, true, false).row, expected_row);
-        }
-    }
-
-    #[test]
-    fn transient_triggers_play_and_expire_cleanly() {
-        let mut anim = PetAnimator::new();
-        anim.trigger(PetTrigger::Done);
-        anim.tick(100, true);
-        assert_eq!(anim.pose(true, false, false).row, ActionRow::Jumping as u32);
-
-        anim.tick(2_500, true);
-        assert_eq!(anim.pose(true, false, false).row, ActionRow::Idle as u32);
-
-        anim.trigger(PetTrigger::Bell);
-        anim.tick(100, true);
-        assert_eq!(anim.pose(true, false, false).row, ActionRow::Waving as u32);
-
-        // Urgent blocked mood immediately overrides an idle reaction.
-        anim.set_mood(PetMood::Blocked);
-        anim.tick(16, true);
-        assert_eq!(anim.pose(true, false, false).row, ActionRow::Waiting as u32);
-    }
-
-    #[test]
-    fn idle_patrol_moves_when_expanded_and_centers_when_collapsed() {
-        let mut anim = PetAnimator::new();
-        let start = anim.x_norm();
-        // Advance past rest duration into PatrolRight.
-        for _ in 0..45 {
-            anim.tick(100, true);
-        }
-        assert!(anim.x_norm() > start);
-        assert_eq!(
-            anim.pose(true, false, false).row,
-            ActionRow::RunningRight as u32
-        );
-
-        // Collapsing sidebar centers the pet and returns to Idle row.
-        anim.tick(100, false);
-        let collapsed = anim.pose(false, false, false);
-        assert_eq!(collapsed.x_norm, 0.5);
-        assert_eq!(collapsed.row, ActionRow::Idle as u32);
-    }
-
-    #[test]
-    fn v2_look_direction_maps_cardinal_angles_clockwise_from_up() {
-        assert_eq!(look_direction_cell(0.0, -40.0), Some((9, 0))); // Up (12 o'clock)
-        assert_eq!(look_direction_cell(40.0, 0.0), Some((9, 4))); // Right (3 o'clock)
-        assert_eq!(look_direction_cell(0.0, 40.0), Some((10, 0))); // Down (6 o'clock)
-        assert_eq!(look_direction_cell(-40.0, 0.0), Some((10, 4))); // Left (9 o'clock)
-        assert_eq!(look_direction_cell(1.0, 1.0), None); // Deadzone at center
-    }
 }

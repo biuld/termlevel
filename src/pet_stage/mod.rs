@@ -65,6 +65,9 @@ pub struct PetStageProps {
     /// Monotonic counter incremented whenever a new reaction trigger fires.
     #[prop(default = 0)]
     pub trigger_seq: Prop<u32>,
+    /// Monotonic counter incremented on fresh OSC status/progress activity.
+    #[prop(default = 0)]
+    pub activity_seq: Prop<u32>,
     /// Whether the sidebar is expanded (`true` enables patrol, `false` centers).
     #[prop(default = true)]
     pub expanded: Prop<bool>,
@@ -99,12 +102,14 @@ pub fn PetStage(props: PetStageProps, cx: Scope<PetStageEvent>) -> impl IntoElem
     let frame_rev = signal(0u64);
     let stage_bounds = signal(Size::default());
     let last_trigger_seq = Rc::new(Cell::new(0u32));
+    let last_activity_seq = Rc::new(Cell::new(0u32));
 
     let spritesheet_path = props.spritesheet_path;
     let sprite_version = props.sprite_version;
     let mood = props.mood;
     let trigger = props.trigger;
     let trigger_seq = props.trigger_seq;
+    let activity_seq = props.activity_seq;
     let expanded = props.expanded;
     let visible = props.visible;
     let reduce_motion = props.reduce_motion;
@@ -141,6 +146,21 @@ pub fn PetStage(props: PetStageProps, cx: Scope<PetStageEvent>) -> impl IntoElem
                 animator.borrow_mut().trigger(kind);
                 frame_rev.update(|n| *n = n.wrapping_add(1));
             }
+        });
+    }
+
+    // Refresh active-state freshness whenever OSC telemetry changes so live work stays awake.
+    {
+        let animator = Rc::clone(&animator);
+        let last_seq = Rc::clone(&last_activity_seq);
+        effect(move || {
+            let seq = activity_seq.get();
+            if seq == 0 || seq == last_seq.get() {
+                return;
+            }
+            last_seq.set(seq);
+            animator.borrow_mut().note_activity();
+            frame_rev.update(|n| *n = n.wrapping_add(1));
         });
     }
 

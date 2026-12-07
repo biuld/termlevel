@@ -20,6 +20,8 @@ export interface ResolvedPetSignal {
   progress: number | null;
   progressState: PetProgressState | null;
   pendingCount: number;
+  /** Stable fingerprint of the winning session's OSC state; changes reset pet staleness timers. */
+  activityKey: string;
 }
 
 export interface SessionEdgeSnapshot {
@@ -248,6 +250,7 @@ export function resolvePetSignal(samples: readonly PetSessionSample[]): Resolved
       progress: null,
       progressState: null,
       pendingCount: 0,
+      activityKey: "idle",
     };
   }
 
@@ -260,6 +263,15 @@ export function resolvePetSignal(samples: readonly PetSessionSample[]): Resolved
     progress: best.progress,
     progressState: best.progressState,
     pendingCount,
+    activityKey: [
+      best.sourceTabId,
+      best.mood,
+      best.revision,
+      best.progress ?? "",
+      best.progressState ?? "",
+      best.detail ?? "",
+      pendingCount,
+    ].join("|"),
   };
 }
 

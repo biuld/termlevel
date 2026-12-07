@@ -51,9 +51,11 @@ export function SidebarPetStage(props: {
   const catalog = signal<PetCatalogItem[]>([]);
   const trigger = signal<PetTrigger | null>(null);
   const triggerSeq = signal(0);
+  const activitySeq = signal(0);
   const resizing = signal(false);
   const edgeSnapshots = new Map<string, SessionEdgeSnapshot>();
   let seededEdges = false;
+  let lastActivityKey: string | null = null;
   let dragStart: { y: number; height: number } | null = null;
 
   const beginResize = (event: GestureResponderEvent) => {
@@ -112,8 +114,15 @@ export function SidebarPetStage(props: {
 
   effect(() => {
     const currentSamples = samples();
+    const key = resolved().activityKey;
     const fired = detectPetTrigger(edgeSnapshots, currentSamples, seededEdges);
     seededEdges = true;
+    if (lastActivityKey !== null && key !== lastActivityKey) {
+      untracked(() => {
+        activitySeq.update((n) => n + 1);
+      });
+    }
+    lastActivityKey = key;
     if (fired) {
       untracked(() => {
         trigger.set(fired);
@@ -207,6 +216,7 @@ export function SidebarPetStage(props: {
         mood={resolved().mood}
         trigger={trigger()}
         triggerSeq={triggerSeq()}
+        activitySeq={activitySeq()}
         expanded={props.expanded()}
         visible={true}
         reduceMotion={reduceMotion()}
