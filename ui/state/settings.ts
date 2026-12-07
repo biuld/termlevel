@@ -3,7 +3,9 @@ import { Hosts, Runtime, Sessions } from "termlevel/native";
 import { interfaceFont, interfaceFonts, monoFont, resolveMonoFont } from "../shared/fonts";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import {
+  clampSidebarPetHeight,
   SETTINGS_VERSION,
+  SIDEBAR_PET_HEIGHT_DEFAULT,
   type Appearance,
   type ChangedFilesView,
   type DiffLayout,
@@ -39,6 +41,13 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   const sidebarPosition = signal<SidebarPosition>(initial?.sidebarPosition ?? "right");
   const windowTranslucency = signal<WindowTranslucency>(initial?.windowTranslucency ?? "medium");
   const workingIndicator = signal<WorkingIndicatorKind>(initial?.workingIndicator ?? "bars");
+  const sidebarPet = signal(initial?.sidebarPet !== false);
+  const sidebarPetId = signal<string | null>(initial?.sidebarPetId ?? null);
+  const sidebarPetHeight = signal(
+    initial?.sidebarPetHeight != null
+      ? clampSidebarPetHeight(initial.sidebarPetHeight)
+      : SIDEBAR_PET_HEIGHT_DEFAULT,
+  );
   const terminalIdentity = signal<TerminalIdentity>(initial?.terminalIdentity ?? "termlevel");
   const cursorStyle = signal<TerminalCursorStyle>(initial?.cursorStyle ?? "block");
   const doubleShiftSearch = signal(initial?.doubleShiftSearch !== false);
@@ -152,6 +161,9 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       cursorStyle: cursorStyle(),
       doubleShiftSearch: doubleShiftSearch(),
       workingIndicator: workingIndicator(),
+      sidebarPet: sidebarPet(),
+      sidebarPetId: sidebarPetId(),
+      sidebarPetHeight: sidebarPetHeight(),
       tabDropAction: tabDropAction(),
       systemNotifications: systemNotifications(),
       showInMenuBar: showInMenuBar(),
@@ -192,6 +204,9 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     interfaceFont,
     monoFont,
     workingIndicator,
+    sidebarPet,
+    sidebarPetId,
+    sidebarPetHeight,
     fontSize,
     scrollback,
     terminalIdentity,

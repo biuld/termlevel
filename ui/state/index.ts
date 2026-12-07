@@ -1,4 +1,5 @@
 export {
+  clampSidebarPetHeight,
   editorAutoSaveModes,
   isValidHostId,
   isValidSshTarget,
@@ -9,6 +10,9 @@ export {
   resolveHostAutoConnect,
   serializeSettingsSnapshot,
   SETTINGS_VERSION,
+  SIDEBAR_PET_HEIGHT_DEFAULT,
+  SIDEBAR_PET_HEIGHT_MAX,
+  SIDEBAR_PET_HEIGHT_MIN,
   windowTranslucencies,
   type Appearance,
   type ChangedFilesView,

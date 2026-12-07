@@ -52,6 +52,7 @@ export function WorkspaceDialogs(props: {
   toggleSystemNotifications: (on: boolean) => void;
   system: SystemSettingsModel;
   onHostChanged?: () => void;
+  onPetsChanged?: () => void;
 }) {
   const { store, notifications } = props;
   const searchResults = () => {
@@ -211,6 +212,7 @@ export function WorkspaceDialogs(props: {
       system={props.system}
       usedHostIds={usedRemoteHostIds}
       onHostChanged={props.onHostChanged}
+      onPetsChanged={props.onPetsChanged}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
 
     <If when={!!props.sshAuthPrompt && !!props.respondSshAuthPrompt}>

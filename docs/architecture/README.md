@@ -23,7 +23,7 @@ Termlevel is a macOS terminal workspace built as an NSH mixed project: TSX provi
                                 │ termlevel/native exports (in-process NSH bindings)
 ┌───────────────────────────────▼─────────────────────────────────────────────────┐
 │ Rust GUI client (`src/`)                                                        │
-│  HostRegistry / CoreClient    session_view (AppKit)    Desktop actions & cache  │
+│  HostRegistry / CoreClient    session_view / pet_stage (AppKit)    Desktop actions & cache  │
 │  Hosts module · Clipboard · Mermaid SVG renderer                                │
 └───────────────────────────────┬─────────────────────────────────────────────────┘
                                 │ Single gRPC channel per host (HTTP/2 + Protobuf; zstd on SSH)

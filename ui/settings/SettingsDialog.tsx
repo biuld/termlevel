@@ -7,6 +7,7 @@ import { WorkingIndicator, type WorkingIndicatorKind } from "../shared/WorkingIn
 import { EditorSettings } from "./EditorSettings";
 import { HostsSettings } from "./HostsSettings";
 import { LinksSettings } from "./LinksSettings";
+import { PetSettings } from "./PetSettings";
 import { SystemSettings, type SystemSettingsModel } from "./SystemSettings";
 
 import type { Appearance, SettingsStore, SidebarPosition, TabDropAction, TerminalCursorStyle, TerminalIdentity, WindowTranslucency } from "../state";
@@ -119,6 +120,7 @@ export function SettingsDialog(props: {
   scrollbackStep: number;
   usedHostIds?: () => ReadonlySet<string>;
   onHostChanged?: () => void;
+  onPetsChanged?: () => void;
 }) {
   const s = props.settings;
   const page = props.page ?? signal<SettingsPage>("appearance");
@@ -189,6 +191,13 @@ export function SettingsDialog(props: {
                   }</Each>
                 </RadioGroup>
               </View>
+              <PetSettings
+                enabled={s.sidebarPet}
+                petId={s.sidebarPetId}
+                open={props.open && page() === "appearance"}
+                preview={props.preview}
+                onPetsChanged={props.onPetsChanged}
+              />
               <View class="gap-1">
                 <Type role="body">Interface font</Type>
                 <Type role="caption">System is the platform font. The toolbar path uses the terminal family at body size, {token("text-body")} pt.</Type>

@@ -93,6 +93,7 @@ export function WorkspaceApp(props: {
   const draft = signal("");
   const searching = signal(false);
   const query = signal("");
+  const petRefreshTick = signal(0);
   const settingsOpen = signal(false);
   const settingsPage = signal<SettingsPage>("appearance");
   const notifying = signal(false);
@@ -452,7 +453,13 @@ export function WorkspaceApp(props: {
       <Sidebar workspace={store} actions={actions} groupEditor={editingGroup} position={settings.sidebarPosition()}
         expanded={sidebarOpen} indicator={settings.workingIndicator} tabDropAction={settings.tabDropAction}
         preview={preview} hostMonitor={hostMonitor} selectedHostId={selectedHostId}
-        hostRefreshTick={hostRefreshTick} notify={notifications.publish} />
+        hostRefreshTick={hostRefreshTick}
+        showPet={settings.sidebarPet}
+        petId={settings.sidebarPetId}
+        petHeight={settings.sidebarPetHeight}
+        onDisablePet={() => settings.sidebarPet.set(false)}
+        petRefreshTick={petRefreshTick}
+        notify={notifications.publish} />
     </View>
 
     <WorkspaceDialogs store={store} settings={settings} preview={preview} version={version} search={props.search}
@@ -466,7 +473,8 @@ export function WorkspaceApp(props: {
       sshAuthPrompt={sshAuthPrompt} respondSshAuthPrompt={sshAuth.respond}
       systemNotificationStatus={systemNotificationStatus}
       toggleSystemNotifications={toggleSystemNotifications} system={system}
-      onHostChanged={() => hostMonitor.refreshStatuses()} />
+      onHostChanged={() => hostMonitor.refreshStatuses()}
+      onPetsChanged={() => petRefreshTick.update((n) => n + 1)} />
 
     <ModifierGestures modifier="shift" active={!preview && settings.doubleShiftSearch()}
       onDoubleTap={({ modifier }) => { if (modifier === "shift") openSearch(); }} />

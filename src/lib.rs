@@ -14,6 +14,7 @@ mod local_preview;
 mod mermaid;
 mod notifications;
 mod paths;
+mod pet_stage;
 mod runtime;
 mod search;
 mod session_view;
@@ -41,11 +42,13 @@ fn native(registry: &mut Registry) {
         .module::<git_discovery::GitDiscovery>()
         .module::<git_ops::GitOps>()
         .module::<hosts::Hosts>()
+        .module::<pet_stage::Pets>()
         .module::<sessions::Sessions>()
         .register::<dialog_keys::DialogKeys>()
         .register::<dialog_keys::ResizeKeys>()
         .register::<session_view::ModifierGestures>()
         .register::<runtime::TerminalMetrics>()
+        .register::<pet_stage::PetStage>()
         .register::<session_view::SessionTerminal>();
 }
 
@@ -54,4 +57,5 @@ fn native(registry: &mut Registry) {
 #[native_components(macos)]
 fn native_components(components: &nsh_platform_macos::Components) {
     session_view::platform::register_components(components);
+    pet_stage::platform::register_components(components);
 }

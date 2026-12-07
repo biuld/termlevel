@@ -12,6 +12,7 @@ import { GroupRow } from "./GroupRow";
 import { createHostStatusMonitor, type HostRowItem, type HostStatusMonitor } from "./host-status";
 import { HomeGroupRow } from "./HomeGroupRow";
 import { HostsFooter } from "./HostsFooter";
+import { SidebarPetStage } from "./PetStage";
 
 export interface SidebarActions {
   newTerminal(): void;
@@ -36,6 +37,11 @@ export function Sidebar(props: {
   hostMonitor?: HostStatusMonitor;
   selectedHostId?: Signal<string>;
   hostRefreshTick?: () => number;
+  showPet?: () => boolean;
+  petId?: Signal<string | null>;
+  petHeight?: Signal<number>;
+  onDisablePet?: () => void;
+  petRefreshTick?: () => number;
   notify?: (level: "info" | "success" | "error", title: string, body: string) => void;
 }) {
   const store = props.workspace;
@@ -324,6 +330,19 @@ export function Sidebar(props: {
         </If>
       </Button>
     </Scroll>
+
+    <If when={!!props.petId && !!props.petHeight}>
+      <SidebarPetStage
+        workspace={store}
+        expanded={props.expanded}
+        enabled={props.showPet ?? (() => false)}
+        petId={props.petId!}
+        petHeight={props.petHeight!}
+        onDisable={props.onDisablePet}
+        refreshTick={props.petRefreshTick}
+        preview={preview}
+      />
+    </If>
 
     <HostsFooter
       rows={hostRows}

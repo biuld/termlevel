@@ -32,6 +32,8 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `src/git_ops.rs` | NSH `GitOps` module forwarding explicit Git mutations to `termleveld`. |
 | `src/sessions.rs` | NSH `Sessions` module forwarding explicit session operations to `termleveld`. |
 | `src/terminal.rs` | Client viewport snapshot types (`GridRun`, `SearchHit`, `FrameMeta`, `WindowSnap`). |
+| `src/notifications.rs` | NSH `Notifications` module forwarding notification history and read state to `termleveld`. |
+| `src/pet_stage/` | Optional native sidebar Codex Pet (`~/.codex/pets/`) catalog discovery, v1/v2 animation state machine, and macOS CoreGraphics/ImageIO sprite surface driven by OSC status. |
 | `src/session_view/` | Display control, input policy, rendering and the platform backend backed by `SessionHandle`. |
 | `crates/termlevel-protocol/` | `.proto` gRPC service/message definitions (`termlevel.proto` and `workspace.proto`, `prost` + `tonic` + `zstd`), packed style palette and row-level viewport delta encoder/decoder (zero UI/PTY/Ghostty dependencies). |
 | `crates/termlevel-core/` | Headless multiplexing core: `SessionManager`, PTY/process ownership, Ghostty VT emulation, OSC status/notifications, output search and async `tokio` + `tonic` gRPC core router. |

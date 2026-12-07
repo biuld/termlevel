@@ -54,6 +54,14 @@ export function resolveHostAutoConnect(
   return host.autoConnect ?? (usedHostIds?.has(host.id) ?? false);
 }
 
+export const SIDEBAR_PET_HEIGHT_MIN = 48;
+export const SIDEBAR_PET_HEIGHT_DEFAULT = 112;
+export const SIDEBAR_PET_HEIGHT_MAX = 320;
+
+export function clampSidebarPetHeight(value: number): number {
+  return Math.min(SIDEBAR_PET_HEIGHT_MAX, Math.max(SIDEBAR_PET_HEIGHT_MIN, Math.round(value)));
+}
+
 export const linkEditors: readonly LinkEditor[] = ["system", "files", "zed", "custom"];
 
 /** Global application settings, persisted independently of workspace layout under `Storage["settings"]`. */
@@ -73,6 +81,12 @@ export interface SettingsSnapshot {
   /** Open Search Everywhere when tapping Shift twice. */
   doubleShiftSearch: boolean;
   workingIndicator: WorkingIndicatorKind;
+  /** Show a Codex Pet sprite in the sidebar when pets exist in `~/.codex/pets/`. */
+  sidebarPet: boolean;
+  /** Selected Codex Pet ID from `~/.codex/pets/`, or `null` to use the first installed pet. */
+  sidebarPetId: string | null;
+  /** Expanded height in points of the sidebar pet stage (drag-resizable). */
+  sidebarPetHeight: number;
   tabDropAction: TabDropAction;
   /** Show every notification as a macOS banner; the app still asks the system. */
   systemNotifications: boolean;
@@ -250,6 +264,12 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     workingIndicator: typeof document.workingIndicator === "string" && workingIndicators.includes(document.workingIndicator)
       ? document.workingIndicator as WorkingIndicatorKind
       : "bars",
+    sidebarPet: document.sidebarPet !== false,
+    sidebarPetId: boundedText(document.sidebarPetId, 80)?.trim() || null,
+    sidebarPetHeight: (() => {
+      const n = finite(document.sidebarPetHeight);
+      return n !== null ? clampSidebarPetHeight(n) : SIDEBAR_PET_HEIGHT_DEFAULT;
+    })(),
     tabDropAction: document.tabDropAction === "split" ? "split" : "group",
     systemNotifications: document.systemNotifications === true,
     showInMenuBar: document.showInMenuBar !== false,
