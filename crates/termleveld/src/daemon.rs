@@ -260,3 +260,24 @@ pub async fn connect_or_spawn(socket: &Path) -> Result<UnixStream, String> {
         .await
         .map_err(|e| format!("connect {}: {e}", socket.display()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_socket_candidates_are_non_empty_and_unique() {
+        let candidates = default_socket_candidates();
+        assert!(!candidates.is_empty());
+        let mut unique = candidates.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), candidates.len());
+        assert!(
+            candidates
+                .iter()
+                .all(|path| path.file_name().is_some_and(|name| name == "daemon.sock")),
+            "unexpected candidate paths: {candidates:?}"
+        );
+    }
+}

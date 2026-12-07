@@ -62,14 +62,26 @@ fn generated_layout_matches_c_headers() {
     }
     code.push_str("printf(\"%u %u %u\\n\", GHOSTTY_STYLE_FLAG_BOLD, GHOSTTY_MODE_FOCUS_EVENT, ghostty_mode_new(4, true));\nreturn 0; }\n");
     fs::write(&source, code).unwrap();
-    let compiled = Command::new("/usr/bin/xcrun")
-        .args(["clang", "-std=c11", "-Werror", "-I"])
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/include"))
-        .arg(&source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
+    let compiled = if cfg!(target_os = "macos") {
+        Command::new("/usr/bin/xcrun")
+            .args(["clang", "-std=c11", "-Werror", "-I"])
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/include"))
+            .arg(&source)
+            .arg("-o")
+            .arg(&executable)
+            .output()
+            .unwrap()
+    } else {
+        let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_owned());
+        Command::new(cc)
+            .args(["-std=c11", "-Werror", "-I"])
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/include"))
+            .arg(&source)
+            .arg("-o")
+            .arg(&executable)
+            .output()
+            .unwrap()
+    };
     assert!(
         compiled.status.success(),
         "{}",

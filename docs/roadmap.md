@@ -55,7 +55,7 @@ The current non-macOS platform entry is an explicit placeholder, not a working r
 
 ## Session lifecycle, remote hosts and recovery
 
-- [ ] Linux remote daemon build & real cross-host SSH acceptance: add Linux `x86_64`/`aarch64` `libghostty-vt` build artifacts to `crates/ghostty-vt-sys` so `termleveld` builds and runs on Linux servers, and perform live multi-machine macOS ↔ macOS / macOS ↔ Linux SSH manual acceptance.
+- [ ] Live multi-machine SSH GUI acceptance: perform sustained macOS ↔ macOS and macOS ↔ Linux manual GUI acceptance (`termleveld` Linux `x86_64`/`aarch64` static builds, `crates/ghostty-vt-sys` Linux Zig 0.17 build support, Linux daemon tests, and container SSH proxy integration are in place; real `x86_64` host runtime and sustained interactive GUI acceptance remain open).
 - [ ] CLI interactive `termleveld attach <session-id>` TUI client.
 - [ ] Crash recovery and user-visible daemon reconnection states.
 - [ ] Close prompts while foreground or background work is running, including group close and explicit session shutdown.

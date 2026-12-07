@@ -787,3 +787,30 @@ Uncommitted change on top of `9970f4c` (macOS arm64, NSH 0.8.0, libghostty-vt 1.
 
 - Native AppKit foreground automation (`./scripts/test-native glyphs`) and full headless discovery were not run in this batch.
 - Interactive macOS GUI verification remains unverified: visual feel of OpenMono Nerd across Light/Dark themes and font sizes, Nerd Fonts icon rendering in shell prompts/TUIs, and system CJK fallback alignment and bold rendering in daily use.
+
+## 2026-12-07 · Linux `termleveld` static build, test suite, and live SSH proxy verification
+
+Uncommitted changes on top of `dfec433`. Verified on macOS arm64 (Rust 1.100.1, NSH 0.8.1) and inside a local Apple `container` Linux arm64 VM (`mcr.microsoft.com/mirror/docker/library/debian:bookworm-slim`, Linux 6.18.15 aarch64, glibc 2.36, Rust 1.100.1, Zig 0.17.0). Added Linux static build support (`x86_64`/`aarch64` `gnu`/`musl`) in `crates/ghostty-vt-sys/build.rs` using SHA-256-verified official `libghostty-vt-1.0.2.tar.gz` and `libghostty-vt-1.0.2-deps.tar.gz` via Zig 0.17 (with optional `GHOSTTY_VT_LIB_DIR`), updated `crates/ghostty-vt-sys/tests/abi.rs` to use `cc` off macOS, added Linux `/proc` background job-group `SIGHUP` support in `crates/termlevel-core/src/sessions/job_control.rs`, enabled all six directory/file watch unit tests on Linux/Windows in `crates/termlevel-workspace/src/files/tests.rs`, added opt-in live SSH integration test `crates/termleveld/tests/ssh_remote.rs`, and added `scripts/bootstrap-zig`, `scripts/release-linux`, and Linux CI/Release workflow jobs.
+
+### Commands and tests
+
+- Initial Linux container run as `root` (`uid=0`) failed 1/100 in `termlevel-workspace` (`files::tests::reports_an_unreadable_directory`) because `root` bypasses `chmod 000`; rerunning as non-root `devuser` passed 100/100.
+- Linux container (`aarch64-unknown-linux-gnu`, `devuser`, `CARGO_TARGET_DIR=/tmp/target-linux`):
+  - Cold offline-verified Zig 0.17 build (`GHOSTTY_VT_ARCHIVE` + `GHOSTTY_VT_DEPS_ARCHIVE` + `GHOSTTY_VT_OFFLINE=1` `cargo build --locked -p termleveld`): passed (3m 27s); `termleveld --version` printed `termleveld 0.1.0`; `ldd` showed only `libgcc_s.so.1`, `libm.so.6`, `libc.so.6` (no `libstdc++`, `libghostty-vt` statically linked); `objdump -T` showed max glibc symbol `GLIBC_2.34`.
+  - `cargo fmt --all -- --check`: passed.
+  - `cargo clippy --locked -p termlevel-ghostty-vt-sys -p termlevel-ghostty-vt -p termlevel-protocol -p termlevel-core -p termlevel-workspace -p termleveld --all-targets -- -D warnings`: passed (0 warnings).
+  - `unset TERMLEVEL_DAEMON_CHILD && cargo test --locked` across all 6 daemon crates: passed (`termlevel-ghostty-vt-sys` 1/1 ABI, `termlevel-ghostty-vt` 3 unit + 17 native + 13 protocols + 3 doctests, `termlevel-protocol` 5/5, `termlevel-core` 18/18, `termlevel-workspace` 100/100 including all 6 `inotify` watch tests, `termleveld` 1 unit + 4 integration + 1 ignored live-SSH).
+  - `./scripts/release-linux --out /tmp/linux-release-out`: passed; produced stripped `termleveld-0.1.0-linux-aarch64.tar.gz` (6.4 MB, containing `termleveld`, `LICENSE`, `LICENSE-GHOSTTY`) and verified `SHA256SUMS-linux-aarch64.txt`.
+  - Cross-compilation smoke check of `libghostty-vt` 1.0.2 with Zig 0.17 `-Dtarget=x86_64-linux-gnu`: passed (`libghostty-vt.a` 22 MB archive produced).
+- Live macOS → Linux SSH proxy integration (`TERMLEVEL_SSH_TEST_DEST=devuser@192.168.64.2 ... cargo test --locked -p termleveld --test ssh_remote -- --ignored --nocapture`): **1 / 1 passed** (1.01s) against the packaged Linux `termleveld` installed in `/usr/local/bin/termleveld` with `sshd` in `termlevel-linux-dev`, covering SSH auto-discovery, HTTP/2 + zstd `termleveld proxy`, real Linux PTY `WatchViewport` output (`REMOTE_OS=Linux`), `FilesService` list/read/save, live Linux `inotify` `WatchDirs` delivery over SSH, `FileSearchService`, and session persistence across SSH proxy disconnect/reconnect.
+- macOS host (`aarch64-apple-darwin`):
+  - `./scripts/verify-versions`, `cargo fmt --all -- --check`, `git diff --check`: passed.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+  - `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: passed (including `tests/module_structure/`).
+  - `./scripts/nsh check` and `./scripts/nsh build`: passed (existing `resources/agents/grok.svg` `<foreignObject>` warning unchanged).
+
+### Unverified
+
+- Headless `./scripts/nsh test` and native AppKit automation (`./scripts/test-native ...`) were not rerun in this batch.
+- Full Linux `x86_64-unknown-linux-gnu` Rust link and runtime execution (only `libghostty-vt.a` `x86_64-linux-gnu` compilation was verified locally; full `x86_64` runtime will be verified by the new `ubuntu-24.04` CI job).
+- Interactive macOS GUI manual acceptance connected to a remote Linux SSH host (Settings → Hosts, `SshAuthDialog`, remote Editor/Git/Search/Terminal feel under sustained load) remains open in [roadmap.md](../roadmap.md).

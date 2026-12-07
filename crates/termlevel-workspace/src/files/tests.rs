@@ -190,6 +190,7 @@ impl Drop for WatchGuard {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn wait_for(id: u32, directory: &str) -> bool {
     let until = Instant::now() + Duration::from_secs(5);
     while Instant::now() < until {
@@ -201,7 +202,7 @@ fn wait_for(id: u32, directory: &str) -> bool {
     false
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 #[test]
 fn watch_reports_a_new_file_in_an_expanded_directory() {
     let dir = TempDir::new();
@@ -218,7 +219,7 @@ fn watch_reports_a_new_file_in_an_expanded_directory() {
     );
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 #[test]
 fn collapsing_a_directory_stops_its_watch() {
     let dir = TempDir::new();
@@ -251,7 +252,7 @@ fn collapsing_a_directory_stops_its_watch() {
     assert!(seen_root, "root refresh");
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 #[test]
 fn a_symlink_directory_is_watched_without_leaving_the_root() {
     let dir = TempDir::new();
@@ -270,7 +271,7 @@ fn a_symlink_directory_is_watched_without_leaving_the_root() {
     assert!(wait_for(guard.0, "alias"), "symlink directory refresh");
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 #[test]
 fn directories_past_the_watch_cap_are_explained() {
     let dir = TempDir::new();
@@ -295,7 +296,7 @@ fn directories_past_the_watch_cap_are_explained() {
     );
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 #[test]
 fn watching_reports_that_it_is_unavailable() {
     let dir = TempDir::new();
@@ -373,16 +374,16 @@ fn standalone_read_and_save_handle_any_regular_file() {
     assert!(super::content::read_absolute(dir.path()).is_err());
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 struct FileWatchGuard(u32);
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 impl Drop for FileWatchGuard {
     fn drop(&mut self) {
         super::file_watch::close(self.0);
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn wait_for_file(id: u32, path: &str) -> bool {
     let until = Instant::now() + Duration::from_secs(5);
     while Instant::now() < until {
@@ -397,7 +398,7 @@ fn wait_for_file(id: u32, path: &str) -> bool {
     false
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 #[test]
 fn file_watch_reports_in_place_write_and_atomic_rename_then_rearms() {
     use std::io::Write;
@@ -444,7 +445,7 @@ fn file_watch_reports_in_place_write_and_atomic_rename_then_rearms() {
     );
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 #[test]
 fn file_watch_supports_standalone_paths_and_ignores_escaping_symlinks() {
     use std::io::Write;

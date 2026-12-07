@@ -86,3 +86,63 @@ jobs:
           path: artifacts/headless-tests.xml
           if-no-files-found: ignore
           retention-days: 14
+
+  validate-linux:
+    name: Validate Linux termleveld (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-linux-x86_64
+
+      - name: Cache Zig toolchain
+        uses: actions/cache@v4
+        with:
+          path: .tools/zig
+          key: zig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/bootstrap-zig') }}
+
+      - name: Bootstrap Zig 0.17.0
+        run: ./scripts/bootstrap-zig
+
+      - name: Verify version alignment and Rust formatting
+        run: |
+          ./scripts/verify-versions
+          git diff --check
+          cargo fmt --all -- --check
+
+      - name: Run Clippy on Linux daemon crates
+        run: |
+          cargo clippy --locked \
+            -p termlevel-ghostty-vt-sys \
+            -p termlevel-ghostty-vt \
+            -p termlevel-protocol \
+            -p termlevel-core \
+            -p termlevel-workspace \
+            -p termleveld \
+            --all-targets -- -D warnings
+
+      - name: Run Rust tests on Linux daemon crates
+        run: |
+          unset TERMLEVEL_DAEMON_CHILD
+          cargo test --locked \
+            -p termlevel-ghostty-vt-sys \
+            -p termlevel-ghostty-vt \
+            -p termlevel-protocol \
+            -p termlevel-core \
+            -p termlevel-workspace \
+            -p termleveld
+
+      - name: Build release termleveld binary
+        run: |
+          cargo build --release --locked -p termleveld
+          ./target/release/termleveld --version

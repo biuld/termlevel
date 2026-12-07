@@ -245,11 +245,92 @@ jobs:
           path: artifacts/release/*
           retention-days: 30
 
+  build-linux:
+    name: Verify & Package Linux termleveld (${{ matrix.arch }})
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-linux-${{ matrix.arch }}
+          cache-on-failure: true
+
+      - name: Cache Zig toolchain
+        uses: actions/cache@v4
+        with:
+          path: .tools/zig
+          key: zig-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/bootstrap-zig') }}
+
+      - name: Bootstrap Zig 0.17.0
+        run: ./scripts/bootstrap-zig
+
+      - name: Verify formatting, Clippy, and Linux daemon tests
+        run: |
+          set -euo pipefail
+          git diff --check
+          cargo fmt --all -- --check
+          cargo clippy --locked \
+            -p termlevel-ghostty-vt-sys \
+            -p termlevel-ghostty-vt \
+            -p termlevel-protocol \
+            -p termlevel-core \
+            -p termlevel-workspace \
+            -p termleveld \
+            --all-targets -- -D warnings
+          unset TERMLEVEL_DAEMON_CHILD
+          cargo test --locked \
+            -p termlevel-ghostty-vt-sys \
+            -p termlevel-ghostty-vt \
+            -p termlevel-protocol \
+            -p termlevel-core \
+            -p termlevel-workspace \
+            -p termleveld
+
+      - name: Build and verify Linux termleveld release package
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
+          TARGET_TRIPLE: ${{ matrix.target }}
+        run: |
+          ./scripts/release-linux \
+            --version "$RELEASE_VERSION" \
+            --arch "$TARGET_ARCH" \
+            --target "$TARGET_TRIPLE" \
+            --out artifacts/release
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: artifacts/release/*
+          retention-days: 30
+
   publish:
     name: Publish Draft GitHub Release
     needs:
       - prepare
       - build
+      - build-linux
     if: needs.prepare.outputs.create_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -265,6 +346,18 @@ jobs:
           name: release-macos-arm64
           path: dist
 
+      - name: Download Linux x86_64 release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-linux-x86_64
+          path: dist
+
+      - name: Download Linux aarch64 release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-linux-aarch64
+          path: dist
+
       - name: Verify archives and generate SHA256SUMS.txt
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -275,6 +368,8 @@ jobs:
             "Termlevel-${VERSION}-macos-arm64.dmg"
             "Termlevel-${VERSION}-macos-arm64.zip"
             "termleveld-${VERSION}-macos-arm64.tar.gz"
+            "termleveld-${VERSION}-linux-x86_64.tar.gz"
+            "termleveld-${VERSION}-linux-aarch64.tar.gz"
           )
           for file in "${expected[@]}"; do
             if [ ! -f "$file" ]; then
@@ -284,8 +379,11 @@ jobs:
           done
 
           sha256sum -c SHA256SUMS-arm64.txt
-          LC_ALL=C sort -k2 SHA256SUMS-arm64.txt > SHA256SUMS.txt
-          rm -f SHA256SUMS-arm64.txt
+          sha256sum -c SHA256SUMS-linux-x86_64.txt
+          sha256sum -c SHA256SUMS-linux-aarch64.txt
+          cat SHA256SUMS-arm64.txt SHA256SUMS-linux-x86_64.txt SHA256SUMS-linux-aarch64.txt \
+            | LC_ALL=C sort -k2 > SHA256SUMS.txt
+          rm -f SHA256SUMS-arm64.txt SHA256SUMS-linux-x86_64.txt SHA256SUMS-linux-aarch64.txt
           sha256sum -c SHA256SUMS.txt
           ls -lh
 
@@ -316,11 +414,20 @@ jobs:
           fi
 
           cat > release-header.md <<EOF
-          ## Downloads (macOS Apple Silicon)
+          ## Downloads
+
+          ### macOS (Apple Silicon)
 
           | Architecture | Installer (DMG) | App Archive (ZIP) | Standalone Daemon (SSH Hosts) |
           |---|---|---|---|
           | Apple Silicon (\`arm64\`) | \`Termlevel-${VERSION}-macos-arm64.dmg\` | \`Termlevel-${VERSION}-macos-arm64.zip\` | \`termleveld-${VERSION}-macos-arm64.tar.gz\` |
+
+          ### Linux (Standalone \`termleveld\` for Remote SSH Hosts)
+
+          | Architecture | Standalone Daemon Archive |
+          |---|---|
+          | Linux \`x86_64\` | \`termleveld-${VERSION}-linux-x86_64.tar.gz\` |
+          | Linux \`aarch64\` | \`termleveld-${VERSION}-linux-aarch64.tar.gz\` |
 
           ${SIGNING_NOTE}
 
@@ -328,13 +435,16 @@ jobs:
 
           \`\`\`sh
           shasum -a 256 -c SHA256SUMS.txt --ignore-missing
+          # or on Linux:
+          sha256sum -c SHA256SUMS.txt --ignore-missing
           \`\`\`
 
-          ### Install standalone \`termleveld\` on a remote macOS SSH host
+          ### Install standalone \`termleveld\` on a remote macOS or Linux SSH host
 
           \`\`\`sh
-          tar -xzf termleveld-${VERSION}-macos-arm64.tar.gz
-          install -m 755 termleveld-${VERSION}-macos-arm64/termleveld /usr/local/bin/termleveld
+          # Replace <os>-<arch> with macos-arm64, linux-x86_64, or linux-aarch64
+          tar -xzf termleveld-${VERSION}-<os>-<arch>.tar.gz
+          install -m 755 termleveld-${VERSION}-<os>-<arch>/termleveld ~/.local/bin/termleveld
           termleveld --version
           \`\`\`
 

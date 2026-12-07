@@ -1,0 +1,53 @@
+#!/bin/sh
+set -eu
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+version=0.17.0
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64)
+    archive="zig-x86_64-linux-${version}.tar.xz"
+    sha256="1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026"
+    ;;
+  Linux-aarch64|Linux-arm64)
+    archive="zig-aarch64-linux-${version}.tar.xz"
+    sha256="9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8"
+    ;;
+  Darwin-arm64)
+    archive="zig-aarch64-macos-${version}.tar.xz"
+    sha256="b607e9b9234790a008116ae5bdb71c6243b84b9fb42a53a9e70fde41c06c536a"
+    ;;
+  Darwin-x86_64)
+    archive="zig-x86_64-macos-${version}.tar.xz"
+    sha256="4f9a1c5269aa17ebda5e6d3c2b89d6cbf36f7d2b22a0306e9ab98f25f95529c6"
+    ;;
+  *)
+    echo "Install Zig ${version} manually on this platform." >&2
+    exit 1
+    ;;
+esac
+
+install_dir="$project_dir/.tools/zig"
+if [ -x "$install_dir/zig" ] && [ "$("$install_dir/zig" version 2>/dev/null || true)" = "$version" ]; then
+  "$install_dir/zig" version
+  exit 0
+fi
+
+download_dir="$project_dir/.tools/downloads"
+mkdir -p "$download_dir"
+url="https://ziglang.org/download/${version}/${archive}"
+tmp_archive="$download_dir/${archive}.download"
+rm -f "$tmp_archive"
+if [ ! -f "$download_dir/$archive" ]; then
+  curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 -o "$tmp_archive" "$url"
+  mv "$tmp_archive" "$download_dir/$archive"
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+  printf '%s  %s\n' "$sha256" "$download_dir/$archive" | sha256sum -c -
+else
+  printf '%s  %s\n' "$sha256" "$download_dir/$archive" | shasum -a 256 -c -
+fi
+
+rm -rf "$install_dir"
+mkdir -p "$install_dir"
+tar -xJf "$download_dir/$archive" -C "$install_dir" --strip-components=1
+"$install_dir/zig" version

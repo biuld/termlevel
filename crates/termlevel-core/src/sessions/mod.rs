@@ -33,7 +33,7 @@ use tokio::sync::{Notify, broadcast};
 mod events;
 mod input;
 mod input_queue;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod job_control;
 pub mod manager;
 mod osc;

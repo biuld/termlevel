@@ -121,7 +121,7 @@ Builds a self-contained, ad-hoc signed `Termlevel.app` (including the bundled `t
 Termlevel is early software (`0.1.0`):
 
 - **macOS only for now** — Automated acceptance covers macOS arm64; Intel macOS, Windows, and Linux are not yet platform-accepted.
-- **Remote SSH hosts** — Remote workspaces currently work between macOS hosts; prebuilt Linux daemon binaries are on the [roadmap](docs/roadmap.md).
+- **Remote SSH hosts** — Standalone `termleveld` supports remote macOS and Linux (`x86_64` / `aarch64`) SSH hosts; sustained multi-machine manual GUI acceptance is still in progress (see the [roadmap](docs/roadmap.md)).
 - **Reboot recovery** — Sessions survive window close and app quit while the daemon runs, but a full system reboot or daemon shutdown reopens fresh shells in your saved directories.
 - **Git scope** — Git views cover inspection, fetch/pull/push, branches, and worktrees; staging, committing, merge, rebase, stash, and conflict resolution are intentionally out of scope.
 - **Ongoing acceptance** — Full Neovim/tmux compatibility, complex IME/emoji edge cases, and distribution signing/notarization are still in progress.

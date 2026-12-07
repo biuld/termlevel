@@ -259,7 +259,7 @@ impl Session {
                 .as_ref()
                 .and_then(|master| master.process_group_leader());
             let shell = self.info.lock().unwrap().pid.map(|pid| pid as libc::pid_t);
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             if let Some(shell) = shell {
                 job_control::hang_up_background(shell, foreground);
             }
