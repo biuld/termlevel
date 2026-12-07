@@ -50,6 +50,12 @@ pub(crate) enum HostTarget {
         remote_bin: String,
         socket: Option<String>,
     },
+    Iroh {
+        endpoint_id: String,
+        relay_url: Option<String>,
+        direct_addrs: Vec<String>,
+        pair_token: Option<String>,
+    },
     #[cfg(test)]
     Command {
         program: String,
@@ -67,6 +73,10 @@ impl HostTarget {
                 Some(p) => format!("{destination}:{p}"),
                 None => destination.clone(),
             },
+            HostTarget::Iroh { endpoint_id, .. } => {
+                let short = &endpoint_id[..endpoint_id.len().min(12)];
+                format!("iroh:{short}…")
+            }
             #[cfg(test)]
             HostTarget::Command { program, .. } => program.clone(),
         }
@@ -205,6 +215,7 @@ pub(crate) fn build_proxy_argv(
 ) -> Result<(String, Vec<String>), String> {
     match target {
         HostTarget::Local => Err("Local host does not use stdio proxy.".into()),
+        HostTarget::Iroh { .. } => Err("Iroh host does not use SSH stdio proxy.".into()),
         HostTarget::Ssh {
             destination,
             port,

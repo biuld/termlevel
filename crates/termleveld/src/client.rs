@@ -59,7 +59,7 @@ pub async fn try_connect(socket: &Path) -> Result<Option<CliClient>, String> {
 
 pub async fn connect_or_spawn(socket: &Path) -> Result<CliClient, String> {
     if UnixStream::connect(socket).await.is_err() {
-        daemon::spawn_background(socket)?;
+        daemon::spawn_background(socket, false, None)?;
     }
     let channel = connect_channel(socket).await?;
     Ok(from_channel(channel))

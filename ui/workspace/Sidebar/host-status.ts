@@ -18,7 +18,7 @@ export { hostStatusIconColor, type HostVisualState };
 export interface HostRowItem {
   id: string;
   label: string;
-  kind: "local" | "ssh";
+  kind: "local" | "ssh" | "iroh";
   icon: IconName;
   target: string;
   state: HostVisualState;
@@ -42,9 +42,11 @@ export function hostStateLabel(state: HostVisualState, stage?: string | null): s
     case "connecting":
       return stage === "auth"
         ? "Waiting for authentication…"
-        : stage === "daemon"
-          ? "Connecting to remote termleveld…"
-          : "Connecting…";
+        : stage === "iroh"
+          ? "Connecting via Iroh P2P…"
+          : stage === "daemon"
+            ? "Connecting to remote termleveld…"
+            : "Connecting…";
     case "error": return "Error";
     default: return "Disconnected";
   }
@@ -326,11 +328,13 @@ export function createHostStatusMonitor(options: {
             : info?.state === "error"
               ? "error"
               : "disconnected";
-      const targetText = `ssh ${host.target}${host.port ? `:${host.port}` : ""}`;
+      const targetText = host.kind === "iroh"
+        ? `iroh ${host.target.slice(0, 12)}…`
+        : `ssh ${host.target}${host.port ? `:${host.port}` : ""}`;
       result.push({
         id: host.id,
         label: host.label,
-        kind: "ssh",
+        kind: host.kind,
         icon: hostIconName(resolveHostIconId(host, configured)),
         target: targetText,
         state,

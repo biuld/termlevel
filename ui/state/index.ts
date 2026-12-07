@@ -2,6 +2,8 @@ export {
   clampSidebarPetHeight,
   editorAutoSaveModes,
   isValidHostId,
+  isValidIrohEndpointId,
+  isValidIrohRelayUrl,
   isValidSshTarget,
   linkEditors,
   migrateLegacySettings,

@@ -25,9 +25,9 @@ export interface LinkRule {
   template: string;
 }
 
-export type RemoteHostKind = "ssh";
+export type RemoteHostKind = "ssh" | "iroh";
 
-/** A configured remote SSH `termleveld` host persisted in global application settings. */
+/** A configured remote `termleveld` host (`ssh` or `iroh`) persisted in global application settings. */
 export interface RemoteHostConfig {
   id: string;
   label: string;
@@ -36,6 +36,8 @@ export interface RemoteHostConfig {
   port: number | null;
   remoteBin: string | null;
   socket: string | null;
+  /** Optional custom Iroh relay URL (`https://...` or `http://...`) for `kind === "iroh"`. */
+  relayUrl?: string | null;
   icon?: HostIconId | null;
   /** Whether to silently auto-connect to this remote host when Termlevel launches. */
   autoConnect?: boolean;
@@ -194,6 +196,18 @@ export function isValidSshTarget(target: string): boolean {
   return target.length > 0 && target.length <= 256 && !target.startsWith("-") && !/[\s\u0000-\u001f\u007f]/.test(target);
 }
 
+export function isValidIrohEndpointId(target: string): boolean {
+  return /^[0-9a-fA-F]{64}$/.test(target);
+}
+
+export function isValidIrohRelayUrl(url: string): boolean {
+  if (url.length === 0 || url.length > 256) return false;
+  if (/[\s\u0000-\u001f\u007f]/.test(url)) return false;
+  if (!url.startsWith("https://") && !url.startsWith("http://")) return false;
+  const rest = url.slice(url.indexOf("://") + 3);
+  return rest.length > 0 && !rest.startsWith("/");
+}
+
 function parseHosts(value: unknown): RemoteHostConfig[] {
   const hosts: RemoteHostConfig[] = [];
   if (!Array.isArray(value)) return hosts;
@@ -201,23 +215,45 @@ function parseHosts(value: unknown): RemoteHostConfig[] {
   for (const entry of value) {
     if (hosts.length === 32) break;
     const raw = object(entry);
-    if (!raw || raw.kind !== "ssh") continue;
+    if (!raw || (raw.kind !== "ssh" && raw.kind !== "iroh")) continue;
     const id = boundedText(raw.id, 64)?.trim() ?? "";
-    const target = boundedText(raw.target, 256)?.trim() ?? "";
-    if (!isValidHostId(id) || seen.has(id) || !isValidSshTarget(target)) continue;
+    const rawTarget = boundedText(raw.target, 256)?.trim() ?? "";
+    if (!isValidHostId(id) || seen.has(id)) continue;
+    const icon = isHostIconId(raw.icon) ? raw.icon : null;
+    const autoConnect = typeof raw.autoConnect === "boolean" ? raw.autoConnect : undefined;
+    if (raw.kind === "iroh") {
+      if (!isValidIrohEndpointId(rawTarget)) continue;
+      const target = rawTarget.toLowerCase();
+      const rawRelay = boundedText(raw.relayUrl, 256)?.trim() ?? "";
+      const relayUrl = rawRelay && isValidIrohRelayUrl(rawRelay) ? rawRelay : null;
+      const label = boundedText(raw.label, 80)?.trim() || `iroh-${target.slice(0, 8)}`;
+      seen.add(id);
+      hosts.push({
+        id,
+        label,
+        kind: "iroh",
+        target,
+        port: null,
+        remoteBin: null,
+        socket: null,
+        relayUrl,
+        icon,
+        ...(autoConnect !== undefined ? { autoConnect } : {}),
+      });
+      continue;
+    }
+    if (!isValidSshTarget(rawTarget)) continue;
     seen.add(id);
-    const label = boundedText(raw.label, 80)?.trim() || target;
+    const label = boundedText(raw.label, 80)?.trim() || rawTarget;
     const rawPort = finite(raw.port);
     const port = rawPort !== null && Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : null;
     const remoteBin = boundedText(raw.remoteBin, 512)?.trim() || null;
     const socket = boundedText(raw.socket, 512)?.trim() || null;
-    const icon = isHostIconId(raw.icon) ? raw.icon : null;
-    const autoConnect = typeof raw.autoConnect === "boolean" ? raw.autoConnect : undefined;
     hosts.push({
       id,
       label,
       kind: "ssh",
-      target,
+      target: rawTarget,
       port,
       remoteBin,
       socket,

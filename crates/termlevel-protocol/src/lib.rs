@@ -5,6 +5,7 @@
 pub mod cache;
 pub mod delta;
 pub mod input;
+pub mod iroh;
 pub mod window;
 
 pub fn home_directory() -> std::path::PathBuf {

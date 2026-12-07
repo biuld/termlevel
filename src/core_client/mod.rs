@@ -6,6 +6,7 @@ mod connect;
 mod control;
 pub(crate) mod convert;
 pub(crate) mod handle;
+pub(crate) mod iroh;
 pub(crate) mod registry;
 mod rpc;
 pub(crate) mod ssh_config;
@@ -66,6 +67,20 @@ pub(crate) struct DaemonMeta {
     pub(crate) home_dir: Option<String>,
 }
 
+pub(super) enum TransportGuard {
+    Ssh(ProxyGuard),
+    Iroh(#[allow(dead_code)] iroh::IrohGuard),
+}
+
+impl TransportGuard {
+    pub(super) fn stderr_summary(&self) -> String {
+        match self {
+            Self::Ssh(guard) => guard.stderr_summary(),
+            Self::Iroh(_) => String::new(),
+        }
+    }
+}
+
 pub(super) struct Connection {
     channel: RpcChannel,
     workspace_client_id: Option<String>,
@@ -73,7 +88,7 @@ pub(super) struct Connection {
     pub(super) control_tx: mpsc::UnboundedSender<ControlCommand>,
     closed: Arc<AtomicBool>,
     _isolated_stdin: Option<ChildStdin>,
-    _proxy_guard: Option<ProxyGuard>,
+    _transport_guard: Option<TransportGuard>,
     tasks: Vec<JoinHandle<()>>,
 }
 
@@ -97,6 +112,8 @@ pub(crate) struct CoreClient {
     host_id: String,
     host_label: Mutex<String>,
     target: HostTarget,
+    /// Single-use Iroh pairing token consumed on the first successful handshake.
+    pub(super) pending_pair_token: Mutex<Option<String>>,
     /// Short-lived lock protecting only the live connection pointer; never held
     /// across `establish_connection()` so UI polls (`is_connected`, `Hosts.list`)
     /// never block or deadlock against interactive `SSH_ASKPASS` prompts.
@@ -129,10 +146,15 @@ impl Drop for StageGuard {
 
 impl CoreClient {
     pub(super) fn new(host_id: String, host_label: String, target: HostTarget) -> Self {
+        let pending_pair_token = match &target {
+            HostTarget::Iroh { pair_token, .. } => pair_token.clone(),
+            _ => None,
+        };
         Self {
             host_id,
             host_label: Mutex::new(host_label),
             target,
+            pending_pair_token: Mutex::new(pending_pair_token),
             conn: Mutex::new(None),
             connect_lock: Mutex::new(()),
             disconnect_epoch: AtomicU64::new(0),

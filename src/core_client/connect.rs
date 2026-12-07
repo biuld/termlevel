@@ -4,11 +4,12 @@
 
 use super::{
     Connection, CoreClient, DaemonMeta, LiveSessionState, RECONNECT_BACKOFF, StageGuard,
+    TransportGuard,
     askpass::AskpassSession,
     control::{self, ControlCommand},
-    group_client, session_client,
+    group_client, iroh as iroh_transport, session_client,
     ssh_error::{self, SshFailure},
-    stdio::{self, HostTarget, ProxyGuard},
+    stdio::{self, HostTarget},
     streams, transport,
     watch::daemon as sync_watch,
 };
@@ -122,15 +123,23 @@ impl CoreClient {
             host_id: host_id.clone(),
             slot: stage_slot.clone(),
         };
-        if matches!(target, HostTarget::Ssh { .. }) {
-            *stage_slot.lock().unwrap() = Some("ssh".into());
-            sync_watch::emit_host_changed(&host_id);
+        match &target {
+            HostTarget::Ssh { .. } => {
+                *stage_slot.lock().unwrap() = Some("ssh".into());
+                sync_watch::emit_host_changed(&host_id);
+            }
+            HostTarget::Iroh { .. } => {
+                *stage_slot.lock().unwrap() = Some("iroh".into());
+                sync_watch::emit_host_changed(&host_id);
+            }
+            _ => {}
         }
+        let pair_token = self.pending_pair_token.lock().unwrap().clone();
         let handles = self.handles.clone();
         let live_sessions = self.live_sessions.clone();
         let notices = self.notices.clone();
         let groups = self.groups.clone();
-        let (conn, daemon_meta) = self.runtime().block_on(async move {
+        let (conn, daemon_meta, paired_iroh) = self.runtime().block_on(async move {
             let is_local = matches!(target, HostTarget::Local);
             let expected_local_mtime = if is_local && !transport::use_isolated_test_daemon() {
                 transport::local_cli_binary_mtime_ms()
@@ -138,40 +147,68 @@ impl CoreClient {
                 None
             };
 
-            let (mut channel, mut isolated_stdin, proxy_guard, askpass) = match &target {
-                HostTarget::Local => {
-                    let (ch, stdin) = transport::connect()
-                        .await
-                        .map_err(|e| SshFailure::new("connection_failed", e.clone(), Some(e)))?;
-                    (transport::RpcChannel::local(ch), stdin, None, None)
-                }
-                _ => {
-                    let stage_for_prompt = stage_slot.clone();
-                    let host_for_prompt = host_id.clone();
-                    let on_prompt: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-                        *stage_for_prompt.lock().unwrap() = Some("auth".into());
-                        sync_watch::emit_host_changed(&host_for_prompt);
-                    });
-                    let (ch, guard, askpass) = stdio::connect_target(
-                        &target,
-                        &host_id,
-                        &host_label,
-                        interactive,
-                        interactive.then_some(on_prompt),
-                    )
-                    .await?;
-                    (transport::RpcChannel::remote(ch), None, Some(guard), askpass)
-                }
-            };
+            let (mut channel, mut isolated_stdin, transport_guard, askpass, paired_iroh) =
+                match &target {
+                    HostTarget::Local => {
+                        let (ch, stdin) = transport::connect()
+                            .await
+                            .map_err(|e| SshFailure::new("connection_failed", e.clone(), Some(e)))?;
+                        (transport::RpcChannel::local(ch), stdin, None, None, false)
+                    }
+                    HostTarget::Iroh {
+                        endpoint_id,
+                        relay_url,
+                        direct_addrs,
+                        ..
+                    } => {
+                        let (ch, guard, paired) = iroh_transport::connect_target(
+                            endpoint_id,
+                            relay_url.as_deref(),
+                            direct_addrs,
+                            pair_token.as_deref(),
+                        )
+                        .await?;
+                        (
+                            transport::RpcChannel::remote(ch),
+                            None,
+                            Some(TransportGuard::Iroh(guard)),
+                            None,
+                            paired,
+                        )
+                    }
+                    _ => {
+                        let stage_for_prompt = stage_slot.clone();
+                        let host_for_prompt = host_id.clone();
+                        let on_prompt: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+                            *stage_for_prompt.lock().unwrap() = Some("auth".into());
+                            sync_watch::emit_host_changed(&host_for_prompt);
+                        });
+                        let (ch, guard, askpass) = stdio::connect_target(
+                            &target,
+                            &host_id,
+                            &host_label,
+                            interactive,
+                            interactive.then_some(on_prompt),
+                        )
+                        .await?;
+                        (
+                            transport::RpcChannel::remote(ch),
+                            None,
+                            Some(TransportGuard::Ssh(guard)),
+                            askpass,
+                            false,
+                        )
+                    }
+                };
 
             let mut daemon = transport::daemon_client(channel.clone());
             let mut status = match daemon.get_status(Empty {}).await {
                 Ok(resp) => resp.into_inner(),
                 Err(e) => {
                     tokio::time::sleep(Duration::from_millis(80)).await;
-                    let stderr = proxy_guard
+                    let stderr = transport_guard
                         .as_ref()
-                        .map(ProxyGuard::stderr_summary)
+                        .map(TransportGuard::stderr_summary)
                         .unwrap_or_default();
                     let cancelled = askpass.as_ref().is_some_and(AskpassSession::was_cancelled);
                     return Err(ssh_error::classify(
@@ -183,7 +220,7 @@ impl CoreClient {
                 }
             };
             drop(askpass);
-            if matches!(target, HostTarget::Ssh { .. }) {
+            if matches!(target, HostTarget::Ssh { .. } | HostTarget::Iroh { .. }) {
                 *stage_slot.lock().unwrap() = Some("daemon".into());
                 sync_watch::emit_host_changed(&host_id);
             }
@@ -319,12 +356,16 @@ impl CoreClient {
                     control_tx,
                     closed,
                     _isolated_stdin: isolated_stdin,
-                    _proxy_guard: proxy_guard,
+                    _transport_guard: transport_guard,
                     tasks,
                 }),
                 daemon_meta,
+                paired_iroh,
             ))
         })?;
+        if paired_iroh {
+            *self.pending_pair_token.lock().unwrap() = None;
+        }
         *self.meta.lock().unwrap() = Some(daemon_meta);
         Ok(conn)
     }

@@ -14,6 +14,7 @@ export function HostErrorCard(props: {
   code: string | null | undefined;
   summary: string;
   detail: string | null | undefined;
+  localIrohId?: string | null;
   onRetry?: () => void;
   onEditPath?: () => void;
 }) {
@@ -45,6 +46,11 @@ export function HostErrorCard(props: {
       <If when={props.code === "host_key_changed"}>
         <Action onPress={() => copyCommand("known-hosts", formatKnownHostsResetCommand(props.target, props.port))}>
           {copied() === "known-hosts" ? "Copied command" : "Copy ssh-keygen -R"}
+        </Action>
+      </If>
+      <If when={props.code === "peer_unauthorized" && !!props.localIrohId}>
+        <Action onPress={() => copyCommand("iroh-allow", `termleveld iroh allow ${props.localIrohId!}`)}>
+          {copied() === "iroh-allow" ? "Copied allow command" : "Copy allow command"}
         </Action>
       </If>
       <If when={props.code === "daemon_not_found" && !!props.onEditPath}>

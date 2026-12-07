@@ -3,17 +3,23 @@
 mod askpass;
 mod client;
 mod daemon;
+mod iroh;
 
 use std::{env, path::PathBuf, process::ExitCode};
-use termlevel_protocol::pb::{Empty, SessionId, SessionOpenRequest};
+use termlevel_protocol::{
+    iroh::normalize_relay_url,
+    pb::{Empty, SessionId, SessionOpenRequest},
+};
 
 fn usage() -> &'static str {
     "\
 Usage: termleveld <command> [options]
 
 Commands:
-  daemon [--socket <path>] [--foreground]
+  daemon [--socket <path>] [--foreground] [--iroh] [--relay-url <url>]
       Run the persistent gRPC terminal multiplexer daemon.
+  iroh <subcommand> [options]
+      Manage Iroh P2P remote access (id, status, enable, disable, pair, allow, revoke, peers).
   proxy [--socket <path>]
       Ensure the local daemon is running and bridge stdin/stdout to it
       (for SSH remote gRPC transport).
@@ -72,6 +78,7 @@ fn run(raw_args: Vec<String>) -> Result<(), String> {
             false => Err("authentication cancelled".into()),
         },
         "daemon" => cmd_daemon(&rest),
+        "iroh" => iroh::cmd_iroh(&rest),
         "proxy" => cmd_proxy(&rest),
         "ls" | "list" => cmd_ls(&rest),
         "new" | "open" => cmd_new(&rest),
@@ -124,14 +131,43 @@ fn build_rt() -> Result<tokio::runtime::Runtime, String> {
 }
 
 fn cmd_daemon(args: &[String]) -> Result<(), String> {
-    let (socket, _, foreground, exit_on_stdin_eof, positional) = parse_socket_and_flags(args)?;
-    if !positional.is_empty() {
-        return Err(format!("unexpected argument '{}'", positional[0]));
+    let mut socket: Option<PathBuf> = None;
+    let mut foreground = false;
+    let mut exit_on_stdin_eof = false;
+    let mut enable_iroh = false;
+    let mut relay_url: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--socket" => {
+                i += 1;
+                let value = args.get(i).ok_or("--socket requires a path")?;
+                socket = Some(PathBuf::from(value));
+            }
+            "--foreground" => foreground = true,
+            "--exit-on-stdin-eof" => exit_on_stdin_eof = true,
+            "--iroh" => enable_iroh = true,
+            "--relay-url" => {
+                i += 1;
+                let value = args.get(i).ok_or("--relay-url requires a URL")?;
+                relay_url = Some(normalize_relay_url(value)?);
+            }
+            other => return Err(format!("unknown argument '{other}'")),
+        }
+        i += 1;
     }
+    let socket = socket.unwrap_or_else(daemon::resolve_default_socket);
     if foreground {
-        build_rt()?.block_on(daemon::run_foreground(&socket, exit_on_stdin_eof))
+        build_rt()?.block_on(daemon::run_foreground(
+            &socket,
+            daemon::DaemonOptions {
+                exit_on_stdin_eof,
+                enable_iroh,
+                relay_url,
+            },
+        ))
     } else {
-        daemon::spawn_background(&socket)
+        daemon::spawn_background(&socket, enable_iroh, relay_url.as_deref())
     }
 }
 

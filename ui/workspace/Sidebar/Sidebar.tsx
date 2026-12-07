@@ -250,7 +250,7 @@ export function Sidebar(props: {
   }
 
   const isEmptyRemoteHost = () =>
-    selectedHost().kind === "ssh" && !hasUngroupedTabs() && visibleGroups().length === 0;
+    selectedHost().kind !== "local" && !hasUngroupedTabs() && visibleGroups().length === 0;
 
   return <View ref={(ref) => drag.setPanel(ref)} class="h-full overflow-hidden rounded-(--radius-panel)">
     <If when={props.expanded()}>

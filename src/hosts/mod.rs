@@ -19,21 +19,27 @@ use crate::{
 };
 use nsh_core::prelude::*;
 
-/// Configuration for registering or testing a remote SSH `termleveld` host.
+/// Configuration for registering or testing a remote `termleveld` host (`"ssh"` or `"iroh"`).
 #[derive(Clone, Debug, PartialEq, Eq, JsObject)]
 pub struct HostSpec {
     pub id: String,
     pub label: String,
-    /// Host transport kind (`"ssh"`).
+    /// Host transport kind (`"ssh"` or `"iroh"`).
     pub kind: String,
-    /// SSH destination (`user@host` or `~/.ssh/config` host alias).
+    /// SSH destination (`user@host` or alias) or Iroh server Endpoint ID / pairing ticket.
     pub target: String,
     /// Optional SSH port (`1..=65535`).
     pub port: Option<u32>,
-    /// Optional path to `termleveld` (or `Termlevel.app`) on the remote host.
+    /// Optional path to `termleveld` (or `Termlevel.app`) on the remote SSH host.
     pub remote_bin: Option<String>,
-    /// Optional explicit daemon Unix socket path on the remote host.
+    /// Optional explicit daemon Unix socket path on the remote SSH host.
     pub socket: Option<String>,
+    /// Optional custom Iroh relay URL (`https://...`).
+    pub relay_url: Option<String>,
+    /// Optional direct `ip:port` UDP hints from an Iroh ticket for direct LAN/public-IP bootstrap.
+    pub direct_addrs: Option<Vec<String>>,
+    /// Optional single-use Iroh pairing token (never persisted in settings).
+    pub pair_token: Option<String>,
 }
 
 /// Live connection status and daemon metadata for one registered host.
@@ -154,6 +160,19 @@ fn to_record(spec: HostSpec) -> Result<HostSpecRecord, String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
+    let relay_url = spec
+        .relay_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let direct_addrs = spec.direct_addrs.unwrap_or_default();
+    let pair_token = spec
+        .pair_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     Ok(HostSpecRecord {
         id: spec.id.trim().to_owned(),
         label: if spec.label.trim().is_empty() {
@@ -166,6 +185,9 @@ fn to_record(spec: HostSpec) -> Result<HostSpecRecord, String> {
         port,
         remote_bin,
         socket,
+        relay_url,
+        direct_addrs,
+        pair_token,
     })
 }
 
@@ -281,6 +303,11 @@ impl Hosts {
             .into_iter()
             .map(Into::into)
             .collect()
+    }
+
+    /// Returns this client's persistent Ed25519 Iroh Endpoint ID (lazily generating `client.key`).
+    pub fn iroh_client_id() -> Result<String, String> {
+        crate::core_client::iroh::client_endpoint_id()
     }
 
     /// Opens a push-driven daemon state watch covering local and connected remote hosts.

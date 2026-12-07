@@ -29,6 +29,8 @@ resolver = "3"
 termlevel-protocol = { path = "crates/termlevel-protocol", version = "=0.1.0" }
 base64 = "=0.22.1"
 hyper-util = { version = "0.1", features = ["tokio"] }
+iroh = "1.6.0"
+iroh-mdns-address-lookup = "0.6.1"
 libc = "0.2"
 merman = { version = "=0.12.0", default-features = false, features = ["all-diagrams", "svg", "layout-cytoscape", "layout-dagre"] }
 nsh-base = { version = "=0.8.1", default-features = false, features = ["term"] }

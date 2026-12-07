@@ -124,6 +124,9 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
           port: host.port,
           remoteBin: host.remoteBin,
           socket: host.socket,
+          relayUrl: host.relayUrl ?? null,
+          directAddrs: null,
+          pairToken: null,
         });
       } catch {
         // Invalid host entries are surfaced in Settings -> Hosts.

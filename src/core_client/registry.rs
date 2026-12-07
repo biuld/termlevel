@@ -38,6 +38,9 @@ pub(crate) struct HostSpecRecord {
     pub(crate) port: Option<u16>,
     pub(crate) remote_bin: String,
     pub(crate) socket: Option<String>,
+    pub(crate) relay_url: Option<String>,
+    pub(crate) direct_addrs: Vec<String>,
+    pub(crate) pair_token: Option<String>,
 }
 
 impl HostSpecRecord {
@@ -50,7 +53,43 @@ impl HostSpecRecord {
                 remote_bin: self.remote_bin.clone(),
                 socket: self.socket.clone(),
             }),
-            other => Err(format!("Unsupported host kind '{other}'. Use 'ssh'.")),
+            "iroh" => {
+                let parsed = termlevel_protocol::iroh::IrohTicket::parse(&self.target)?;
+                let relay_url = match self
+                    .relay_url
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(raw) => Some(termlevel_protocol::iroh::normalize_relay_url(raw)?),
+                    None => parsed.relay,
+                };
+                let mut combined_addrs = self.direct_addrs.clone();
+                combined_addrs.extend(parsed.addrs);
+                let direct_addrs =
+                    termlevel_protocol::iroh::normalize_direct_addrs(&combined_addrs)?;
+                let pair_token = self
+                    .pair_token
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .or(parsed.token);
+                if let Some(tok) = &pair_token
+                    && !termlevel_protocol::iroh::is_valid_pair_token(tok)
+                {
+                    return Err("Invalid Iroh pairing token.".into());
+                }
+                Ok(HostTarget::Iroh {
+                    endpoint_id: parsed.id,
+                    relay_url,
+                    direct_addrs,
+                    pair_token,
+                })
+            }
+            other => Err(format!(
+                "Unsupported host kind '{other}'. Use 'ssh' or 'iroh'."
+            )),
         }
     }
 }
@@ -88,6 +127,9 @@ fn registry() -> &'static Mutex<RegistryState> {
             port: None,
             remote_bin: "termleveld".into(),
             socket: None,
+            relay_url: None,
+            direct_addrs: Vec::new(),
+            pair_token: None,
         };
         let local_client = Arc::new(CoreClient::new(
             LOCAL_HOST_ID.into(),
@@ -191,11 +233,16 @@ fn validate_spec(spec: &HostSpecRecord) -> Result<HostTarget, String> {
     if id.contains("::") || id.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("Host id must not contain whitespace, control characters, or '::'.".into());
     }
-    if spec.kind != "ssh" {
-        return Err(format!("Unsupported host kind '{}'. Use 'ssh'.", spec.kind));
+    if spec.kind != "ssh" && spec.kind != "iroh" {
+        return Err(format!(
+            "Unsupported host kind '{}'. Use 'ssh' or 'iroh'.",
+            spec.kind
+        ));
     }
     let target = spec.to_target()?;
-    let _ = super::stdio::build_proxy_argv(&target, true)?;
+    if spec.kind == "ssh" {
+        let _ = super::stdio::build_proxy_argv(&target, true)?;
+    }
     Ok(target)
 }
 
@@ -207,7 +254,10 @@ pub(crate) fn upsert_host(spec: HostSpecRecord) -> Result<(), String> {
             && existing.spec.target == spec.target
             && existing.spec.port == spec.port
             && existing.spec.remote_bin == spec.remote_bin
-            && existing.spec.socket == spec.socket;
+            && existing.spec.socket == spec.socket
+            && existing.spec.relay_url == spec.relay_url
+            && existing.spec.direct_addrs == spec.direct_addrs
+            && spec.pair_token.is_none();
         existing.spec = spec.clone();
         existing.client.set_label(spec.label.clone());
         if !same_target {
@@ -400,6 +450,9 @@ pub(crate) fn register_test_command_host(id: &str, program: String, args: Vec<St
         port: None,
         remote_bin: program.clone(),
         socket: None,
+        relay_url: None,
+        direct_addrs: Vec::new(),
+        pair_token: None,
     };
     let client = Arc::new(CoreClient::new(
         id.into(),

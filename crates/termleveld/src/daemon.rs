@@ -116,7 +116,14 @@ fn acquire_exclusive_lock(socket: &Path) -> Result<File, String> {
     Ok(lock_file)
 }
 
-pub async fn run_foreground(socket: &Path, exit_on_stdin_eof: bool) -> Result<(), String> {
+#[derive(Clone, Debug, Default)]
+pub struct DaemonOptions {
+    pub exit_on_stdin_eof: bool,
+    pub enable_iroh: bool,
+    pub relay_url: Option<String>,
+}
+
+pub async fn run_foreground(socket: &Path, options: DaemonOptions) -> Result<(), String> {
     let _lock = acquire_exclusive_lock(socket)?;
     if socket.exists() {
         if UnixStream::connect(socket).await.is_ok() {
@@ -128,13 +135,30 @@ pub async fn run_foreground(socket: &Path, exit_on_stdin_eof: bool) -> Result<()
         UnixListener::bind(socket).map_err(|e| format!("bind socket {}: {e}", socket.display()))?;
     let _ = fs::set_permissions(socket, fs::Permissions::from_mode(0o600));
 
-    let host = Arc::new(CoreHost::with_capabilities(vec![
+    let iroh_cfg = if options.exit_on_stdin_eof {
+        crate::iroh::store::IrohConfig::default()
+    } else {
+        crate::iroh::store::load_config()
+    };
+    let use_iroh = options.enable_iroh || iroh_cfg.enabled;
+    let relay_url = options.relay_url.or(iroh_cfg.relay_url);
+
+    let mut caps = vec![
         "workspace".into(),
         "link-probe".into(),
         "file-search-stream".into(),
-    ]));
+    ];
+    if use_iroh {
+        caps.push("iroh".into());
+    }
+    let host = Arc::new(CoreHost::with_capabilities(caps));
+    if use_iroh {
+        let _endpoint_id =
+            crate::iroh::server::spawn_listener(socket.to_path_buf(), relay_url, host.clone())
+                .await?;
+    }
     let workspace = Arc::new(WorkspaceHost::new());
-    if exit_on_stdin_eof {
+    if options.exit_on_stdin_eof {
         let stdin_host = host.clone();
         std::thread::Builder::new()
             .name("termleveld-stdin-watch".into())
@@ -184,7 +208,7 @@ pub async fn run_foreground(socket: &Path, exit_on_stdin_eof: bool) -> Result<()
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let _ = fs::remove_file(socket);
-    if exit_on_stdin_eof {
+    if options.exit_on_stdin_eof {
         let _ = fs::remove_file(lock_path(socket));
     }
     serve_result.map_err(|e| format!("daemon listener error: {e}"))
@@ -212,7 +236,11 @@ fn wait_for_socket(socket: &Path, mut child: Option<std::process::Child>) -> Res
     ))
 }
 
-pub fn spawn_background(socket: &Path) -> Result<(), String> {
+pub fn spawn_background(
+    socket: &Path,
+    enable_iroh: bool,
+    relay_url: Option<&str>,
+) -> Result<(), String> {
     if std::os::unix::net::UnixStream::connect(socket).is_ok() {
         return Ok(());
     }
@@ -234,8 +262,14 @@ pub fn spawn_background(socket: &Path) -> Result<(), String> {
     cmd.arg("daemon")
         .arg("--foreground")
         .arg("--socket")
-        .arg(socket)
-        .env("TERMLEVEL_DAEMON_CHILD", "1")
+        .arg(socket);
+    if enable_iroh {
+        cmd.arg("--iroh");
+    }
+    if let Some(url) = relay_url {
+        cmd.arg("--relay-url").arg(url);
+    }
+    cmd.env("TERMLEVEL_DAEMON_CHILD", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -255,7 +289,7 @@ pub async fn connect_or_spawn(socket: &Path) -> Result<UnixStream, String> {
     if let Ok(stream) = UnixStream::connect(socket).await {
         return Ok(stream);
     }
-    spawn_background(socket)?;
+    spawn_background(socket, false, None)?;
     UnixStream::connect(socket)
         .await
         .map_err(|e| format!("connect {}: {e}", socket.display()))

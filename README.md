@@ -19,7 +19,7 @@ Termlevel brings Firefox-style vertical tabs, colored project groups, split pane
 ### Persistent sessions — locally and over SSH
 
 - **Always-on background daemon** — Closing the window hides Termlevel to the macOS menu bar. Quitting (`⌘Q`) detaches cleanly while your terminals keep running; reopening reattaches with live output and scrollback intact. Use **Quit and Close All Sessions** (`⌘⌥Q`) whenever you want a clean stop.
-- **Multi-host SSH workspaces** — Connect to remote machines over standard SSH right from the sidebar **HOSTS** switcher, with `~/.ssh/config` discovery and native authentication prompts. Open remote terminals, edit remote files, inspect remote Git repos, and search remote projects from the same window.
+- **Multi-host SSH & Iroh P2P workspaces** — Connect to remote macOS or Linux machines from the sidebar **HOSTS** switcher over standard SSH (with `~/.ssh/config` discovery and native auth prompts) or **Iroh P2P** over the public internet (NAT hole-punching + n0 or custom relay, Ed25519 mutual-TLS peer allowlist, and single-use `termleveld iroh pair` tickets). Open remote terminals, edit remote files, inspect remote Git repos, and search remote projects from the same window.
 
 ### Built for speed and coding agents
 
@@ -121,7 +121,7 @@ Builds a self-contained, ad-hoc signed `Termlevel.app` (including the bundled `t
 Termlevel is early software (`0.1.0`):
 
 - **macOS only for now** — Automated acceptance covers macOS arm64; Intel macOS, Windows, and Linux are not yet platform-accepted.
-- **Remote SSH hosts** — Standalone `termleveld` supports remote macOS and Linux (`x86_64` / `aarch64`) SSH hosts; sustained multi-machine manual GUI acceptance is still in progress (see the [roadmap](docs/roadmap.md)).
+- **Remote hosts** — Standalone `termleveld` supports remote macOS and Linux (`x86_64` / `aarch64`) hosts over SSH and Iroh P2P; sustained multi-machine manual GUI acceptance is still in progress (see the [roadmap](docs/roadmap.md)).
 - **Reboot recovery** — Sessions survive window close and app quit while the daemon runs, but a full system reboot or daemon shutdown reopens fresh shells in your saved directories.
 - **Git scope** — Git views cover inspection, fetch/pull/push, branches, and worktrees; staging, committing, merge, rebase, stash, and conflict resolution are intentionally out of scope.
 - **Ongoing acceptance** — Full Neovim/tmux compatibility, complex IME/emoji edge cases, and distribution signing/notarization are still in progress.

@@ -16,15 +16,22 @@ export function makeHostId(seed: string, existing: readonly RemoteHostConfig[]):
   return `host-${Date.now()}`;
 }
 
-export function toHostSpec(host: RemoteHostConfig): HostSpec {
+export function toHostSpec(
+  host: RemoteHostConfig,
+  pairToken?: string | null,
+  directAddrs?: string[] | null,
+): HostSpec {
   return {
     id: host.id,
     label: host.label,
-    kind: "ssh",
+    kind: host.kind,
     target: host.target,
     port: host.port,
     remoteBin: host.remoteBin,
     socket: host.socket,
+    relayUrl: host.relayUrl ?? null,
+    directAddrs: directAddrs && directAddrs.length > 0 ? directAddrs : null,
+    pairToken: pairToken ?? null,
   };
 }
 
@@ -189,6 +196,8 @@ export function hostStageText(stage: string | null | undefined): string {
   switch (stage) {
     case "ssh":
       return "Connecting via SSH…";
+    case "iroh":
+      return "Connecting via Iroh P2P…";
     case "auth":
       return "Waiting for authentication…";
     case "daemon":

@@ -814,3 +814,44 @@ Uncommitted changes on top of `dfec433`. Verified on macOS arm64 (Rust 1.100.1, 
 - Headless `./scripts/nsh test` and native AppKit automation (`./scripts/test-native ...`) were not rerun in this batch.
 - Full Linux `x86_64-unknown-linux-gnu` Rust link and runtime execution (only `libghostty-vt.a` `x86_64-linux-gnu` compilation was verified locally; full `x86_64` runtime will be verified by the new `ubuntu-24.04` CI job).
 - Interactive macOS GUI manual acceptance connected to a remote Linux SSH host (Settings → Hosts, `SshAuthDialog`, remote Editor/Git/Search/Terminal feel under sustained load) remains open in [roadmap.md](../roadmap.md).
+
+## 2026-12-08 · Iroh P2P public-network transport (`iroh` 1.6.0)
+
+Uncommitted changes on top of `cb4f314`. Verified on macOS arm64 (Rust 1.100.1, NSH 0.8.1) and inside the local Apple `container` Linux arm64 VM (`termlevel-linux-dev`, Linux 6.18.15 aarch64, glibc 2.36, Rust 1.100.1). Integrated `iroh` 1.6.0 end-to-end across `crates/termlevel-protocol/src/iroh.rs`, `crates/termleveld/src/iroh/` (`daemon --iroh [--relay-url]`, `termleveld iroh id|status|enable|disable|pair|allow|revoke|peers`), `src/core_client/iroh.rs` + `src/hosts/mod.rs` (`HostSpec.relay_url`/`pair_token`, `Hosts.iroh_client_id`), and Settings → Hosts + Sidebar UI (`ui/state/settings-schema.ts`, `ui/settings/HostsSettings/`, `ui/workspace/Sidebar/`). Iroh listening is strictly opt-in (off by default on local daemons), authenticates clients via Ed25519 mutual-TLS `EndpointId` allowlist plus single-use time-bounded pairing tickets (`termlevel-iroh:v1:...`), and supports both official n0 public relays and custom `--relay-url`.
+
+### Commands and tests
+
+- macOS host (`aarch64-apple-darwin`):
+  - `cargo fmt --all -- --check`, `git diff --check`, `./scripts/verify-versions`: passed.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+  - `./scripts/nsh build` and `./scripts/nsh check`: passed (existing `resources/agents/grok.svg` `<foreignObject>` warning unchanged).
+  - `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: passed (including `termlevel-protocol` 7/7, `termleveld` `iroh_p2p` CLI state test 1/1, and `tests/module_structure/` 5/5).
+  - `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/RemoteHosts.test.tsx`: passed.
+  - `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/RemoteReconnect.test.tsx`: **3 / 3 passed**.
+- Linux container (`aarch64-unknown-linux-gnu`, `devuser`, `CARGO_TARGET_DIR=/tmp/target-linux`):
+  - `cargo clippy --locked` across all 6 daemon crates (`--all-targets -- -D warnings`): passed (0 warnings).
+  - `cargo test --locked -p termlevel-protocol -p termleveld`: passed (including `iroh_cli_manages_identity_pairing_tickets_and_peer_allowlist`).
+  - `./scripts/release-linux --bin /tmp/target-linux/release/termleveld --out /tmp/linux-release-out`: passed; produced stripped `termleveld-0.1.0-linux-aarch64.tar.gz` (12 MB) and verified `SHA256SUMS-linux-aarch64.txt`; `ldd` remained limited to `libgcc_s.so.1`, `libm.so.6`, `libc.so.6` (no OpenSSL or `libstdc++`).
+- Live macOS → Linux Iroh P2P round-trip (`TERMLEVEL_IROH_TEST_TICKET=... cargo test --locked -p termleveld --test iroh_p2p live_iroh_p2p_pair_authorize_and_stream_grpc_pty -- --ignored --nocapture`): **1 / 1 passed** (25.87s) against `termleveld daemon --iroh` inside `termlevel-linux-dev` over public n0 relay / QUIC, verifying: unauthorized peer rejection (`peer_unauthorized`), single-use pairing ticket enrollment (`paired=true`) + immediate `DaemonService.GetStatus` over HTTP/2 + zstd, replay rejection (`pair_invalid`), and subsequent authorized `mode="grpc"` connection opening a real Linux PTY and streaming `IROH_P2P_OS=Linux` over `WatchViewport`.
+
+### Unverified
+
+- Full headless discovery (`./scripts/nsh test`) and native AppKit foreground automation (`./scripts/test-native ...`) were not rerun in this batch.
+- Cross-NAT public-internet traversal between physically separate networks (e.g. home NAT ↔ cloud VPS), custom self-hosted `iroh-relay` servers, and interactive Settings → Hosts UI manual acceptance remain open in [roadmap.md](../roadmap.md).
+
+### Direct-address ticket hints and mDNS LAN discovery (`iroh-mdns-address-lookup` 0.6.1)
+
+Uncommitted follow-up on top of `cb4f314`. Extended `IrohTicket` (`addrs`, capped at 8 `SocketAddr` hints), daemon `runtime.json` direct-address publishing (`termleveld iroh pair` auto-embeds live daemon addresses with `--addr` override and `--no-addrs` opt-out), client `EndpointAddr::with_ip_addr` bootstrapping, Settings → Hosts ticket summary badge, and best-effort `MdnsAddressLookup` on both `termleveld` and `src/core_client/iroh.rs`.
+
+- macOS host (`aarch64-apple-darwin`):
+  - `cargo fmt --all -- --check`, `git diff --check`, `./scripts/verify-versions`: passed.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+  - `./scripts/nsh build` and `./scripts/nsh check`: passed.
+  - `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: passed (including `tests/module_structure/`).
+  - `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/RemoteHosts.test.tsx`: passed.
+  - `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/RemoteReconnect.test.tsx`: **3 / 3 passed**.
+- Linux container (`aarch64-unknown-linux-gnu`, `devuser`, `CARGO_TARGET_DIR=/tmp/target-linux`):
+  - `cargo clippy -p termlevel-protocol -p termleveld --all-targets -- -D warnings`: passed (0 warnings).
+  - `cargo test -p termlevel-protocol -p termleveld`: passed (including `termlevel-protocol` 7/7 and `termleveld` CLI/daemon/workspace/symbols/iroh tests).
+  - `cargo build --release -p termleveld` installed to `/usr/local/bin/termleveld`: passed.
+- Live zero-relay direct UDP P2P round-trip (`TERMLEVEL_IROH_TEST_DIRECT_ONLY=1 TERMLEVEL_IROH_TEST_TICKET=... cargo test --locked -p termleveld --test iroh_p2p live_iroh_p2p_pair_authorize_and_stream_grpc_pty -- --ignored --nocapture`): **1 / 1 passed** (0.12s, down from 25.87s over public n0 relay) with client `RelayMode::Disabled` against `termleveld daemon --iroh` inside `termlevel-linux-dev` (`192.168.64.2:45381`), confirming pairing enrollment, replay rejection, and gRPC PTY output streaming succeed directly over UDP with zero relay traffic.

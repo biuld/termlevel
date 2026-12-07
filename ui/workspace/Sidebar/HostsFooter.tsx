@@ -39,7 +39,7 @@ export function HostsFooter(props: {
         onSelect: () => props.onNewTerminalInHome(item.id),
       },
     ];
-    if (item.kind === "ssh") {
+    if (item.kind !== "local") {
       items.push({ type: "separator" });
       if (item.state === "connected") {
         items.push({
@@ -84,7 +84,7 @@ export function HostsFooter(props: {
   function HostRow(rowProps: { item: () => HostRowItem }) {
     const item = rowProps.item;
     const isSelected = () => props.selectedHostId() === item().id;
-    const isRemote = () => item().kind === "ssh";
+    const isRemote = () => item().kind !== "local";
     const canToggle = () => isRemote() && !props.preview && item().state !== "connecting";
     const nameTone = () => item().state === "error"
       ? "destructive"
