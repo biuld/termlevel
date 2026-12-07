@@ -4,6 +4,7 @@ mod askpass;
 mod client;
 mod daemon;
 mod iroh;
+mod service;
 
 use std::{env, path::PathBuf, process::ExitCode};
 use termlevel_protocol::{
@@ -20,6 +21,8 @@ Commands:
       Run the persistent gRPC terminal multiplexer daemon.
   iroh <subcommand> [options]
       Manage Iroh P2P remote access (id, status, enable, disable, pair, allow, revoke, peers).
+  service <subcommand> [options]
+      Install, remove, or control the OS background service (systemd / launchd).
   proxy [--socket <path>]
       Ensure the local daemon is running and bridge stdin/stdout to it
       (for SSH remote gRPC transport).
@@ -79,6 +82,7 @@ fn run(raw_args: Vec<String>) -> Result<(), String> {
         },
         "daemon" => cmd_daemon(&rest),
         "iroh" => iroh::cmd_iroh(&rest),
+        "service" => service::cmd_service(&rest),
         "proxy" => cmd_proxy(&rest),
         "ls" | "list" => cmd_ls(&rest),
         "new" | "open" => cmd_new(&rest),

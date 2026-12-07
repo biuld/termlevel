@@ -1,0 +1,213 @@
+//! Integration tests for `termleveld service` (systemd / launchd unit generation,
+//! install, status, reinstall, and idempotent uninstall).
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(prefix: &str) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("termleveld-{prefix}-{}-{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn termleveld_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_termleveld")
+}
+
+fn run_service(service_dir: &Path, args: &[&str]) -> std::process::Output {
+    let mut cmd = Command::new(termleveld_bin());
+    cmd.arg("service")
+        .args(args)
+        .env("TERMLEVEL_SERVICE_DIR", service_dir)
+        .env("TERMLEVEL_SERVICE_NO_CTL", "1");
+    cmd.output().expect("spawn termleveld service")
+}
+
+#[test]
+fn service_print_renders_both_systemd_and_launchd_formats() {
+    let tmp = TempDir::new("service-print");
+
+    let systemd_out = run_service(
+        tmp.path(),
+        &[
+            "print",
+            "--format",
+            "systemd",
+            "--bin",
+            "/usr/local/bin/termleveld",
+            "--iroh",
+            "--relay-url",
+            "https://relay.example.com",
+            "--system",
+            "--user",
+            "deploy",
+        ],
+    );
+    assert!(
+        systemd_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&systemd_out.stderr)
+    );
+    let unit = String::from_utf8_lossy(&systemd_out.stdout);
+    assert!(unit.contains("[Unit]"));
+    assert!(unit.contains("User=deploy"));
+    assert!(unit.contains(
+        "ExecStart=/usr/local/bin/termleveld daemon --foreground --iroh --relay-url https://relay.example.com"
+    ));
+    assert!(unit.contains("WantedBy=multi-user.target"));
+
+    let launchd_out = run_service(
+        tmp.path(),
+        &[
+            "print",
+            "--format",
+            "launchd",
+            "--bin",
+            "/Applications/Termlevel.app/Contents/MacOS/termleveld",
+            "--iroh",
+            "--socket",
+            "/tmp/custom/daemon.sock",
+        ],
+    );
+    assert!(
+        launchd_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&launchd_out.stderr)
+    );
+    let plist = String::from_utf8_lossy(&launchd_out.stdout);
+    assert!(plist.contains("<string>com.termlevel.daemon</string>"));
+    assert!(
+        plist.contains("<string>/Applications/Termlevel.app/Contents/MacOS/termleveld</string>")
+    );
+    assert!(plist.contains("<string>--socket</string>"));
+    assert!(plist.contains("<string>/tmp/custom/daemon.sock</string>"));
+    assert!(plist.contains("<string>--iroh</string>"));
+}
+
+#[test]
+fn service_install_status_reinstall_and_idempotent_uninstall() {
+    let tmp = TempDir::new("service-print");
+    let dir = tmp.path();
+
+    // Status before install.
+    let status0 = run_service(dir, &["status", "--json"]);
+    assert!(status0.status.success());
+    let json0: serde_json::Value =
+        serde_json::from_slice(&status0.stdout).expect("parse status0 json");
+    assert_eq!(json0["installed"], false);
+
+    // Start before install fails cleanly.
+    let start_missing = run_service(dir, &["start"]);
+    assert!(!start_missing.status.success());
+    let start_err = String::from_utf8_lossy(&start_missing.stderr);
+    assert!(start_err.contains("not installed"), "got: {start_err}");
+
+    // Install with --iroh.
+    let install = run_service(
+        dir,
+        &[
+            "install",
+            "--iroh",
+            "--relay-url",
+            "https://relay.example.com",
+            "--json",
+        ],
+    );
+    assert!(
+        install.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
+    let install_json: serde_json::Value =
+        serde_json::from_slice(&install.stdout).expect("parse install json");
+    let unit_path = Path::new(install_json["unit_path"].as_str().expect("unit_path"));
+    assert!(
+        unit_path.exists(),
+        "unit file should exist at {}",
+        unit_path.display()
+    );
+    assert_eq!(install_json["enable_iroh"], true);
+    assert_eq!(install_json["relay_url"], "https://relay.example.com");
+
+    let content = fs::read_to_string(unit_path).expect("read unit file");
+    assert!(content.contains("--foreground"));
+    assert!(content.contains("--iroh"));
+    assert!(content.contains("https://relay.example.com"));
+
+    // Status after install.
+    let status1 = run_service(dir, &["status", "--json"]);
+    assert!(status1.status.success());
+    let json1: serde_json::Value =
+        serde_json::from_slice(&status1.stdout).expect("parse status1 json");
+    assert_eq!(json1["installed"], true);
+
+    // Reinstall without --iroh overwrites the service definition.
+    let reinstall = run_service(dir, &["install", "--no-start", "--json"]);
+    assert!(reinstall.status.success());
+    let updated = fs::read_to_string(unit_path).expect("read updated unit file");
+    assert!(!updated.contains("--iroh"));
+    assert!(!updated.contains("relay.example.com"));
+
+    // Uninstall removes the definition.
+    let uninstall = run_service(dir, &["uninstall", "--json"]);
+    assert!(
+        uninstall.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&uninstall.stderr)
+    );
+    let uninstall_json: serde_json::Value =
+        serde_json::from_slice(&uninstall.stdout).expect("parse uninstall json");
+    assert_eq!(uninstall_json["removed"], true);
+    assert!(!unit_path.exists());
+
+    // Second uninstall (using `remove` alias) is idempotent.
+    let uninstall2 = run_service(dir, &["remove", "--json"]);
+    assert!(uninstall2.status.success());
+    let uninstall2_json: serde_json::Value =
+        serde_json::from_slice(&uninstall2.stdout).expect("parse uninstall2 json");
+    assert_eq!(uninstall2_json["removed"], false);
+
+    // Status after uninstall.
+    let status2 = run_service(dir, &["status", "--json"]);
+    assert!(status2.status.success());
+    let json2: serde_json::Value =
+        serde_json::from_slice(&status2.stdout).expect("parse status2 json");
+    assert_eq!(json2["installed"], false);
+}
+
+#[test]
+fn service_rejects_invalid_arguments() {
+    let tmp = TempDir::new("service-print");
+    let dir = tmp.path();
+
+    let user_without_system = run_service(dir, &["print", "--user", "alice"]);
+    assert!(!user_without_system.status.success());
+
+    let relative_bin = run_service(dir, &["print", "--bin", "relative/termleveld"]);
+    assert!(!relative_bin.status.success());
+
+    let bad_relay = run_service(dir, &["print", "--relay-url", "ftp://bad.example"]);
+    assert!(!bad_relay.status.success());
+}

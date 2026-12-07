@@ -855,3 +855,24 @@ Uncommitted follow-up on top of `cb4f314`. Extended `IrohTicket` (`addrs`, cappe
   - `cargo test -p termlevel-protocol -p termleveld`: passed (including `termlevel-protocol` 7/7 and `termleveld` CLI/daemon/workspace/symbols/iroh tests).
   - `cargo build --release -p termleveld` installed to `/usr/local/bin/termleveld`: passed.
 - Live zero-relay direct UDP P2P round-trip (`TERMLEVEL_IROH_TEST_DIRECT_ONLY=1 TERMLEVEL_IROH_TEST_TICKET=... cargo test --locked -p termleveld --test iroh_p2p live_iroh_p2p_pair_authorize_and_stream_grpc_pty -- --ignored --nocapture`): **1 / 1 passed** (0.12s, down from 25.87s over public n0 relay) with client `RelayMode::Disabled` against `termleveld daemon --iroh` inside `termlevel-linux-dev` (`192.168.64.2:45381`), confirming pairing enrollment, replay rejection, and gRPC PTY output streaming succeed directly over UDP with zero relay traffic.
+
+## 2026-12-08 · `termleveld service` OS daemon registration (`systemd` / `launchd`)
+
+Uncommitted changes on top of `893f189`. Added `termleveld service install|uninstall|status|start|stop|restart|print` in `crates/termleveld/src/service/` (`mod.rs`, `platform.rs`, `systemd.rs`, `launchd.rs`) with CLI integration tests in `crates/termleveld/tests/service.rs`. Supports Linux `systemd --user` (`~/.config/systemd/user/termleveld.service`), optional Linux `--system [--user <name>]` (`/etc/systemd/system/termleveld.service`), macOS `launchd` LaunchAgent (`~/Library/LaunchAgents/com.termlevel.daemon.plist`), idle unmanaged daemon handoff (0 active sessions), `--iroh`/`--relay-url`/`--socket`/`--bin`/`--no-start`/`--json`, and idempotent uninstall (`uninstall` / `remove`).
+
+### Commands and tests
+
+- macOS host (`aarch64-apple-darwin`):
+  - `cargo fmt --all -- --check`, `git diff --check`, `./scripts/verify-versions`: passed.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+  - `unset TERMLEVEL_DAEMON_CHILD && cargo test -p termleveld`: passed (4 unit + 2 daemon + 1 iroh_p2p + 3 service + 1 symbols + 1 workspace; 2 live tests ignored).
+  - `cargo test --test module_structure`: **5 / 5 passed** (all new files under 500 lines).
+  - `cargo run -q -p termleveld -- service print --iroh | plutil -lint -`: `<stdin>: OK`.
+- Linux container (`aarch64-unknown-linux-gnu`, `devuser`, `CARGO_TARGET_DIR=/tmp/target-linux`):
+  - `cargo clippy -p termleveld --all-targets -- -D warnings`: passed (0 warnings).
+  - `cargo test -p termleveld`: passed (4 unit + 3 service + daemon/iroh/symbols/workspace).
+  - `cargo build --release -p termleveld` installed to `/usr/local/bin/termleveld` and `/usr/local/bin/termleveld service print --iroh`: passed.
+
+### Unverified
+
+- Live `systemctl --user enable --now` / `loginctl enable-linger` execution on a PID-1 `systemd` Linux host (the local Debian Apple container does not boot `systemd` as PID 1) and live `launchctl bootstrap`/`bootout` registration against the user's host `~/Library/LaunchAgents` were not run to avoid altering host services; CLI lifecycle tests ran hermetic install/reinstall/status/uninstall with `TERMLEVEL_SERVICE_DIR` + `TERMLEVEL_SERVICE_NO_CTL=1`.
