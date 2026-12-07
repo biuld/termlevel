@@ -28,8 +28,10 @@ use std::{
 
 mod builtin_font;
 mod builtin_image;
+pub(in crate::session_view::platform::macos) mod preedit;
 mod shaping;
 
+use preedit::Preedit;
 use shaping::{FaceFont, LineCache};
 
 /// Only immutable layout is cached: selection, color and search are painted
@@ -160,10 +162,16 @@ const IDENTITY_TEXT_MATRIX: CGAffineTransform = CGAffineTransform {
 impl Renderer {
     #[cfg(test)]
     pub(super) fn draw(&mut self, context: &CGContext, scene: &Scene) {
-        self.draw_in(context, scene, None);
+        self.draw_in(context, scene, None, None);
     }
 
-    pub(super) fn draw_in(&mut self, context: &CGContext, scene: &Scene, dirty: Option<CGRect>) {
+    pub(super) fn draw_in(
+        &mut self,
+        context: &CGContext,
+        scene: &Scene,
+        dirty: Option<CGRect>,
+        preedit: Option<&Preedit>,
+    ) {
         #[cfg(debug_assertions)]
         let start = Instant::now();
         let cfg = &*scene.config;
@@ -338,6 +346,9 @@ impl Renderer {
             }
         }
         self.draw_images(context, scene, 2);
+        if let Some(preedit) = preedit {
+            self.draw_preedit(context, scene, preedit);
+        }
         CGContext::restore_g_state(c);
 
         #[cfg(debug_assertions)]

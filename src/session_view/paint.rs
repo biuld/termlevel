@@ -36,10 +36,13 @@ pub(super) fn run_background(span: &GridRun, cfg: &PaintConfig) -> Option<Hsla> 
     }
 }
 
-/// Foreground and opaque background for the field editor while composing.
-/// Uses the cursor cell's resolved colors (including SGR and inverse styles)
-/// so preedit text remains legible over custom or inverted terminal cells.
-pub(super) fn composition_colors(snap: &WindowSnap, cfg: &PaintConfig) -> (Hsla, Hsla) {
+/// Foreground and opaque background for IME preedit rendering while composing.
+/// Uses the cursor cell's resolved colors (including SGR and inverse styles),
+/// falling back to high-contrast colors if the cell is hidden or nearly same-color.
+pub(in crate::session_view) fn composition_colors(
+    snap: &WindowSnap,
+    cfg: &PaintConfig,
+) -> (Hsla, Hsla) {
     let Some((col, row)) = super::window::cursor_viewport_cell(snap) else {
         return (cfg.foreground, cfg.background);
     };
@@ -64,11 +67,43 @@ pub(super) fn composition_colors(snap: &WindowSnap, cfg: &PaintConfig) -> (Hsla,
     let Some(run) = found else {
         return (cfg.foreground, cfg.background);
     };
-    let (fg, bg) = cfg.colors(run.run.style);
     if run.selected {
-        (cfg.foreground, cfg.selection)
+        return (
+            ensure_contrast(cfg.foreground, cfg.selection, cfg),
+            cfg.selection,
+        );
+    }
+    let (raw_fg, raw_bg) = cfg.colors(run.run.style);
+    let bg = raw_bg.unwrap_or(cfg.background);
+    let fg = if run.run.style.hidden {
+        cfg.foreground
     } else {
-        (fg, bg.unwrap_or(cfg.background))
+        raw_fg
+    };
+    (ensure_contrast(fg, bg, cfg), bg)
+}
+
+fn luma(color: Hsla) -> f32 {
+    let rgba = nsh_core::Rgba::from(color);
+    0.2126 * rgba.r + 0.7152 * rgba.g + 0.0722 * rgba.b
+}
+
+fn ensure_contrast(fg: Hsla, bg: Hsla, cfg: &PaintConfig) -> Hsla {
+    const MIN_LUMA_DELTA: f32 = 0.22;
+    let bg_l = luma(bg);
+    if (luma(fg) - bg_l).abs() >= MIN_LUMA_DELTA {
+        return fg;
+    }
+    let fg_delta = (luma(cfg.foreground) - bg_l).abs();
+    let bg_delta = (luma(cfg.background) - bg_l).abs();
+    if fg_delta >= MIN_LUMA_DELTA && fg_delta >= bg_delta {
+        cfg.foreground
+    } else if bg_delta >= MIN_LUMA_DELTA {
+        cfg.background
+    } else if bg_l < 0.5 {
+        nsh_core::color::rgb(0xffffff).into()
+    } else {
+        nsh_core::color::rgb(0x111111).into()
     }
 }
 
@@ -228,5 +263,18 @@ mod tests {
             nsh_core::Rgba::from(plain_bg),
             nsh_core::Rgba::from(cfg.background)
         );
+
+        // Same foreground and background (or SGR hidden) must fall back to readable contrast.
+        let mut same = GhosttyEmulator::new(TerminalSize::new(12, 1), 10);
+        same.feed(b"\x1b[38;2;53;53;54;48;2;53;53;54m    \x1b[2D");
+        let same_snap = same.capture_snap(&mut Window::default());
+        let (same_fg, same_bg) = composition_colors(&same_snap, &cfg);
+        assert!((luma(same_fg) - luma(same_bg)).abs() >= 0.22);
+
+        let mut hidden = GhosttyEmulator::new(TerminalSize::new(12, 1), 10);
+        hidden.feed(b"\x1b[8;38;2;40;42;46;48;2;40;42;46msecret\x1b[2D");
+        let hidden_snap = hidden.capture_snap(&mut Window::default());
+        let (hidden_fg, hidden_bg) = composition_colors(&hidden_snap, &cfg);
+        assert!((luma(hidden_fg) - luma(hidden_bg)).abs() >= 0.22);
     }
 }

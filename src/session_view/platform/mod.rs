@@ -15,7 +15,8 @@ use unsupported as backend;
 
 pub(crate) use backend::take_ime_escape_suppressed;
 pub(super) use backend::{
-    command_down, install_input, install_modifier_gestures, surface, synthetic_keys,
+    SurfaceBinding, blur_surface, command_down, focus_surface, install_input,
+    install_modifier_gestures, surface, synthetic_keys,
 };
 
 #[cfg(debug_assertions)]

@@ -7,10 +7,46 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU8},
 };
 
+pub(in crate::session_view) struct SurfaceBinding;
+
+impl SurfaceBinding {
+    pub(in crate::session_view) fn new(
+        _session: &Arc<SessionHandle>,
+        _wake: Arc<tokio::sync::Notify>,
+    ) -> Arc<Self> {
+        Arc::new(Self)
+    }
+    pub(in crate::session_view) fn id(&self) -> u64 {
+        0
+    }
+    pub(in crate::session_view) fn set_active(&self, _active: bool) {}
+    pub(in crate::session_view) fn set_visible(&self, _visible: bool) {}
+    pub(in crate::session_view) fn set_input_blocked(&self, _blocked: bool) {}
+    pub(in crate::session_view) fn is_focused(&self) -> bool {
+        false
+    }
+    pub(in crate::session_view) fn is_composing(&self) -> bool {
+        false
+    }
+    pub(in crate::session_view) fn follow_epoch(&self) -> u64 {
+        0
+    }
+    pub(in crate::session_view) fn capture_epoch(&self) -> u64 {
+        0
+    }
+    pub(in crate::session_view) fn focus_request_epoch(&self) -> u64 {
+        0
+    }
+}
+
+pub(in crate::session_view) fn focus_surface(_id: u64) {}
+pub(in crate::session_view) fn blur_surface(_id: u64) {}
+
 pub(in crate::session_view) fn surface(
     _scene: impl Fn() -> Scene + 'static,
     _visible: impl Fn() -> bool + 'static,
     label: impl Fn() -> SharedString + 'static,
+    _binding_id: u64,
 ) -> impl IntoElement {
     view()
         .absolute()

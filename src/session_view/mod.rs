@@ -242,15 +242,15 @@ pub enum SessionTerminalEvent {
 
 /// Native view methods. Closing is an explicit Sessions.close operation.
 pub struct SessionTerminalApi {
-    input: ElementRef,
+    focus: Box<dyn Fn()>,
     search: view::Search,
 }
 
 #[methods]
 impl SessionTerminalApi {
-    /// Gives the terminal's native input focus.
+    /// Gives the terminal's native surface focus.
     pub fn focus(&self) {
-        self.input.focus();
+        (self.focus)();
     }
 
     /// Starts a bounded search. Returns immediately available hits; SearchChange
@@ -285,8 +285,9 @@ pub fn SessionTerminal(
         Ok(display) => display,
         Err(error) => return view().child(text(error)).into_element(),
     };
+    let focus_display = display.clone();
     cx.methods(SessionTerminalApi {
-        input: display.input,
+        focus: Box::new(move || focus_display.focus()),
         search: display.search.clone(),
     });
     let search = display.search.clone();
@@ -313,6 +314,9 @@ pub fn SessionTerminal(
         // The single frame scheduler: pushed viewport frames, pointer work,
         // blink, image animation and search all advance here with zero polling RPCs.
         refresh.frame();
+        if refresh.take_focus_request() {
+            cx.emit(SessionTerminalEvent::FocusRequest(false));
+        }
         // Hover can change without output, so report it before the revision
         // early-return. A hidden or blocked pane drops the hand cursor.
         let hovered = props.visible.get_untracked()

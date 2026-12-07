@@ -1,9 +1,13 @@
-//! Debug-only native test driver. Exercises the actual AppKit field editor,
-//! without adding composition injection to the production terminal API.
-use super::appkit;
+//! Debug-only native test driver. Exercises the actual AppKit terminal
+//! `NSTextInputClient` surface without adding composition injection to the
+//! production terminal API.
+use super::{
+    appkit,
+    view::{Surface, binding},
+};
 use nsh_core::prelude::*;
 use objc2::{MainThreadMarker, Message};
-use objc2_app_kit::{NSApplication, NSTextInputClient, NSTextView};
+use objc2_app_kit::{NSApplication, NSTextInputClient};
 use objc2_foundation::{NSNotFound, NSRange, NSString};
 
 use std::cell::RefCell;
@@ -185,15 +189,14 @@ impl NativeInputProbe {
             use objc2_foundation::NSPoint;
             let mtm = MainThreadMarker::new().ok_or("not AppKit")?;
             let app = NSApplication::sharedApplication(mtm);
-            let (window, editor) = appkit::find_in_windows(mtm, |window, root| {
-                let input = appkit::find_view_with_prefix(root, "terminal-input-")?;
-                let editor = appkit::find_text_control(&input).unwrap_or(input);
-                Some((window.retain(), editor))
+            let (window, surface) = appkit::find_in_windows(mtm, |window, _| {
+                let surface = binding::active_surface_in(window)?;
+                Some((window.retain(), surface))
             })
-            .ok_or("no field editor")?;
+            .ok_or("no active terminal surface")?;
             window.makeKeyAndOrderFront(None);
-            if !window.makeFirstResponder(Some(&*editor)) {
-                return Err("field editor rejected focus".to_owned());
+            if !window.makeFirstResponder(Some(&*surface)) {
+                return Err("terminal surface rejected focus".to_owned());
             }
             let kind = if action == "release" {
                 NSEventType::KeyUp
@@ -225,9 +228,9 @@ impl NativeInputProbe {
         .map_err(|e| e.to_string())?
     }
 
-    /// Compares actual mounted input and output-cursor frames in root space.
+    /// Compares actual mounted IME anchor and output-cursor frames in root space.
     pub async fn geometry(session_id: String) -> Result<InputGeometry, String> {
-        let (_, input, cursor) = VIEWS
+        let (_, _, cursor) = VIEWS
             .with(|views| {
                 views
                     .borrow()
@@ -236,11 +239,20 @@ impl NativeInputProbe {
                     .cloned()
             })
             .ok_or("no registered view")?;
-        let input = input.measure().await.ok_or("input not laid out")?;
         let cursor = cursor.measure().await.ok_or("cursor not laid out")?;
+        let sid = session_id.clone();
+        let (input_x, input_y) = run_on_main_thread(move || {
+            let surface =
+                binding::surface_for_session(&sid).ok_or("no mounted terminal surface")?;
+            surface
+                .probe_anchor_page_origin()
+                .ok_or_else(|| "terminal surface not in window".to_owned())
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         Ok(InputGeometry {
-            input_x: input.page.x.0 as f64,
-            input_y: input.page.y.0 as f64,
+            input_x,
+            input_y,
             cursor_x: cursor.page.x.0 as f64,
             cursor_y: cursor.page.y.0 as f64,
         })
@@ -250,54 +262,62 @@ impl NativeInputProbe {
     pub fn output(session_id: String) -> Result<String, String> {
         crate::core_client::client().debug_output(session_id)
     }
-    /// Operates on the focused AppKit field editor. Native tests only.
+    /// Operates on the focused/active `TermlevelTerminalSurface` `NSTextInputClient`.
     pub async fn edit(action: String, text: String) -> Result<InputSnapshot, String> {
         run_on_main_thread(move || {
             let mtm = MainThreadMarker::new().ok_or("not a native AppKit host")?;
             let app = NSApplication::sharedApplication(mtm);
-            // Background development hosts intentionally have no key/main
-            // window; locate their field editor without activating the app.
             let windows = app.windows();
-            let responder = (0..windows.count())
+            // Prefer a terminal surface that is already first responder; otherwise
+            // activate the window's active terminal surface as first responder.
+            let surface = (0..windows.count())
                 .find_map(|i| {
                     let window = windows.objectAtIndex(i);
                     window
                         .firstResponder()
-                        .filter(|r| r.downcast_ref::<NSTextView>().is_some())
+                        .and_then(|r| r.downcast::<Surface>().ok())
                 })
-                .ok_or("no focused AppKit field editor")?;
-            let editor = responder.downcast_ref::<NSTextView>().unwrap();
+                .or_else(|| {
+                    (0..windows.count()).find_map(|i| {
+                        let window = windows.objectAtIndex(i);
+                        let surface = binding::active_surface_in(&window)?;
+                        window.makeFirstResponder(Some(&*surface));
+                        Some(surface)
+                    })
+                })
+                .ok_or("no active terminal surface")?;
             let no_range = NSRange::new(NSNotFound as usize, 0);
             let string = NSString::from_str(&text);
-            // Both methods accept NSString and NSAttributedString. These are
-            // the same NSTextInputClient entry points a system IME invokes.
+            // These are the exact NSTextInputClient entry points macOS IME invokes.
             unsafe {
                 match action.as_str() {
-                    "mark" => editor.setMarkedText_selectedRange_replacementRange(
+                    "mark" => surface.setMarkedText_selectedRange_replacementRange(
                         &string,
                         NSRange::new(text.encode_utf16().count(), 0),
                         no_range,
                     ),
-                    "commit" => editor.insertText_replacementRange(&string, no_range),
+                    "commit" => surface.insertText_replacementRange(&string, no_range),
                     "cancel" => {
-                        editor.insertText_replacementRange(
+                        surface.setMarkedText_selectedRange_replacementRange(
                             &NSString::from_str(""),
-                            editor.markedRange(),
+                            NSRange::new(0, 0),
+                            no_range,
                         );
                     }
+                    "unmark" => surface.unmarkText(),
                     "read" => {}
                     _ => return Err("unknown action".to_owned()),
                 }
             }
             let rect = unsafe {
-                editor.firstRectForCharacterRange_actualRange(
-                    editor.selectedRange(),
+                surface.firstRectForCharacterRange_actualRange(
+                    surface.selectedRange(),
                     std::ptr::null_mut(),
                 )
             };
             Ok(InputSnapshot {
-                marked: editor.hasMarkedText(),
-                text: editor.string().to_string(),
+                marked: surface.hasMarkedText(),
+                text: surface.probe_preedit_text(),
                 x: rect.origin.x,
                 y: rect.origin.y,
                 width: rect.size.width,

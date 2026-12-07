@@ -31,6 +31,9 @@ struct DisplayState {
     menu_gesture: Cell<bool>,
     observed_revision: Cell<u64>,
     observed_epoch: Cell<u64>,
+    observed_follow: Cell<u64>,
+    observed_capture: Cell<u64>,
+    observed_focus_request: Cell<u64>,
     last_grid: Cell<Option<(TerminalSize, u32, u32)>>,
     last_activity: Cell<Option<Instant>>,
     reset: Cell<Instant>,
@@ -58,6 +61,7 @@ pub(super) struct Display {
     hover: Signal<Option<link::Resolved>>,
     rules: Memo<Arc<link::Rules>>,
     surface: SurfaceController,
+    binding: Arc<platform::SurfaceBinding>,
     pub search: Search,
     local: Rc<DisplayState>,
 }
@@ -108,6 +112,7 @@ impl Display {
             })
         });
         let surface = SurfaceController::new(session.clone())?;
+        let binding = platform::SurfaceBinding::new(&session, surface.notifier());
         let link_settings = props.link_settings;
         let rules = computed(move || link::Rules::from_json(link_settings.get().as_deref()));
         let now = Instant::now();
@@ -129,6 +134,7 @@ impl Display {
             hover: signal(None),
             rules,
             surface: surface.clone(),
+            binding,
             search: Search::new(session.clone(), surface),
             local: Rc::new(DisplayState {
                 input_state: RefCell::default(),
@@ -142,6 +148,9 @@ impl Display {
                 menu_gesture: Cell::default(),
                 observed_revision: Cell::new(0),
                 observed_epoch: Cell::new(0),
+                observed_follow: Cell::new(0),
+                observed_capture: Cell::new(0),
+                observed_focus_request: Cell::new(0),
                 last_grid: Cell::new(None),
                 last_activity: Cell::new(None),
                 reset: Cell::new(now),
@@ -158,6 +167,26 @@ impl Display {
         self.hover.with_untracked(Option::is_some)
     }
 
+    pub(super) fn focus(&self) {
+        if self.synthetic_keys.get_untracked() {
+            self.input.focus();
+        } else {
+            platform::focus_surface(self.binding.id());
+        }
+    }
+
+    pub(super) fn blur(&self) {
+        platform::blur_surface(self.binding.id());
+        if self.synthetic_keys.get_untracked() {
+            self.input.blur();
+        }
+    }
+
+    pub(super) fn take_focus_request(&self) -> bool {
+        let next = self.binding.focus_request_epoch();
+        self.local.observed_focus_request.replace(next) != next
+    }
+
     pub(super) fn notifier(&self) -> Arc<tokio::sync::Notify> {
         self.surface.notifier()
     }
@@ -170,8 +199,16 @@ impl Display {
     pub(super) fn cadence_state(&self, now: Instant) -> super::FrameCadence {
         use std::sync::atomic::Ordering;
         let visible = self.props.visible.get_untracked();
+        let synthetic = self.synthetic_keys.get_untracked();
+        let binding_dirty = (self.binding.is_composing()
+            || self.local.input_state.borrow().composing)
+            != self.composing.get_untracked()
+            || (!synthetic && self.binding.is_focused() != self.focused.get_untracked())
+            || self.binding.follow_epoch() != self.local.observed_follow.get()
+            || self.binding.capture_epoch() != self.local.observed_capture.get();
         let active_work = visible
-            && (self.surface.has_pending_work()
+            && (binding_dirty
+                || self.surface.has_pending_work()
                 || self.session.revision.load(Ordering::Acquire)
                     != self.local.observed_revision.get()
                 || self.session.input_epoch.load(Ordering::Acquire)
@@ -264,6 +301,29 @@ impl Display {
         }
         let now = Instant::now();
         let mut active_frame = false;
+        let composing = self.binding.is_composing() || self.local.input_state.borrow().composing;
+        if self.composing.get_untracked() != composing {
+            self.composing.set(composing);
+            active_frame = true;
+        }
+        if !self.synthetic_keys.get_untracked() {
+            let focused = self.binding.is_focused();
+            if self.focused.get_untracked() != focused {
+                self.focused.set(focused);
+                active_frame = true;
+            }
+        }
+        let follow = self.binding.follow_epoch();
+        if self.local.observed_follow.replace(follow) != follow {
+            self.surface.request_follow();
+            self.local.reset.set(now);
+            active_frame = true;
+        }
+        let capture = self.binding.capture_epoch();
+        if self.local.observed_capture.replace(capture) != capture {
+            self.surface.request_capture();
+            active_frame = true;
+        }
         let revision = self.session.revision.load(Ordering::Acquire);
         if self.local.observed_revision.replace(revision) != revision {
             self.surface.request_capture();
@@ -331,12 +391,18 @@ impl Display {
             self.props.line_height,
         );
         let props = self.props;
-        let input = self.input;
+        let focus_display = self.clone();
         effect(move || {
-            if props.active.get() && props.visible.get() {
-                input.focus();
+            let active = props.active.get();
+            let visible = props.visible.get();
+            let blocked = props.input_blocked.get();
+            focus_display.binding.set_active(active);
+            focus_display.binding.set_visible(visible);
+            focus_display.binding.set_input_blocked(blocked);
+            if active && visible && !blocked {
+                focus_display.focus();
             } else {
-                input.blur();
+                focus_display.blur();
             }
         });
         let resumed = self.clone();
@@ -373,6 +439,8 @@ impl Display {
             }
         });
         let dropped = self.clone();
+        let press_display = self.clone();
+        let layout_display = self.clone();
         let viewport = self.viewport;
         let first_layout = Cell::new(true);
         view()
@@ -383,7 +451,7 @@ impl Display {
             .text_color(move || default_color(props.default_foreground, theme().foreground))
             .on_press(move |_: &PressEvent| {
                 cx.emit(super::SessionTerminalEvent::FocusRequest(true));
-                input.focus();
+                press_display.focus();
             })
             .child(
                 view()
@@ -392,8 +460,12 @@ impl Display {
                     .overflow_hidden()
                     .on_layout(move |b: &Bounds<Points>| {
                         viewport.set(b.size);
-                        if first_layout.replace(false) && props.active.get_untracked() {
-                            input.focus();
+                        if first_layout.replace(false)
+                            && props.active.get_untracked()
+                            && props.visible.get_untracked()
+                            && !props.input_blocked.get_untracked()
+                        {
+                            layout_display.focus();
                         }
                     })
                     .child(self.grid_view(cx)),

@@ -3,12 +3,11 @@
 use crate::gestures::ModifierKey;
 #[cfg(debug_assertions)]
 use objc2::MainThreadMarker;
-use objc2::{Message, rc::Retained, runtime::AnyObject};
+use objc2::{Message, ProtocolType, msg_send, rc::Retained, runtime::AnyObject};
 #[cfg(debug_assertions)]
 use objc2_app_kit::NSApplication;
-use objc2_app_kit::{
-    NSAccessibility, NSEvent, NSTextField, NSTextInputClient, NSTextView, NSView, NSWindow,
-};
+use objc2_app_kit::{NSAccessibility, NSEvent, NSTextInputClient, NSTextView, NSView, NSWindow};
+use objc2_foundation::NSObjectProtocol;
 
 /// Owns a local AppKit event monitor and removes it on drop.
 pub(super) struct EventMonitor(Retained<AnyObject>);
@@ -53,12 +52,6 @@ pub(super) fn find_view_with_prefix(root: &NSView, prefix: &str) -> Option<Retai
     })
 }
 
-pub(super) fn find_text_control(root: &NSView) -> Option<Retained<NSView>> {
-    find_descendant(root, &mut |view| {
-        view.downcast_ref::<NSTextField>().is_some() || view.downcast_ref::<NSTextView>().is_some()
-    })
-}
-
 #[cfg(debug_assertions)]
 pub(super) fn find_in_windows<T>(
     mtm: MainThreadMarker,
@@ -72,17 +65,29 @@ pub(super) fn find_in_windows<T>(
     })
 }
 
-/// Whether the window's active first responder is an AppKit text editor with
-/// uncommitted IME marked text.
-pub(super) fn window_has_marked_text(window: &NSWindow) -> bool {
+/// Whether the window's active first responder is an AppKit text editor
+/// (FindBar, Search, Rename, Settings) rather than a terminal surface.
+pub(super) fn window_has_foreign_text_focus(window: &NSWindow) -> bool {
     window
         .firstResponder()
-        .and_then(|responder| {
-            responder
-                .downcast_ref::<NSTextView>()
-                .map(|editor| editor.hasMarkedText())
-        })
-        .unwrap_or(false)
+        .is_some_and(|responder| responder.downcast_ref::<NSTextView>().is_some())
+}
+
+/// Whether the window's active first responder conforms to `NSTextInputClient`
+/// (including `TermlevelTerminalSurface` and `NSTextView`) and has uncommitted
+/// IME marked text.
+pub(super) fn window_has_marked_text(window: &NSWindow) -> bool {
+    let Some(responder) = window.firstResponder() else {
+        return false;
+    };
+    let Some(protocol) = <dyn NSTextInputClient>::protocol() else {
+        return false;
+    };
+    if !responder.conformsToProtocol(protocol) {
+        return false;
+    }
+    // SAFETY: `responder` conforms to `NSTextInputClient` and runs on the main thread.
+    unsafe { msg_send![&*responder, hasMarkedText] }
 }
 
 /// Maps macOS virtual key codes for modifier keys to [`ModifierKey`].

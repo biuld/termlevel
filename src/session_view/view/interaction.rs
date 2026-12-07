@@ -258,14 +258,19 @@ impl Display {
     pub(super) fn bind_keys(&self, cx: Scope<super::SessionTerminalEvent>) {
         let display = self.clone();
         effect(move || {
-            if !display.focused.get() || !display.props.active.get() || display.composing.get() {
+            if !display.props.active.get() || display.composing.get() {
                 return;
             }
+            let when = if display.focused.get() {
+                nsh_core::keymap::When::Always
+            } else {
+                nsh_core::keymap::When::NotEditing
+            };
             let copy = display.clone();
             on_key_with(
                 "mod+c",
                 KeyOptions {
-                    when: nsh_core::keymap::When::Always,
+                    when,
                     ..Default::default()
                 },
                 move |_| copy.copy(),
@@ -274,7 +279,7 @@ impl Display {
             on_key_with(
                 "mod+a",
                 KeyOptions {
-                    when: nsh_core::keymap::When::Always,
+                    when,
                     ..Default::default()
                 },
                 move |_| {
@@ -289,11 +294,12 @@ impl Display {
             on_key_with(
                 "mod+shift+o",
                 KeyOptions {
-                    when: nsh_core::keymap::When::Always,
+                    when,
                     ..Default::default()
                 },
                 move |_| {
                     if !open.props.active.get_untracked()
+                        || open.binding.is_composing()
                         || open.local.input_state.borrow().composing
                     {
                         return;
@@ -301,7 +307,7 @@ impl Display {
                     open.activate_hovered_or_cursor(cx);
                 },
             );
-            if display.synthetic_keys.get() {
+            if display.focused.get() && display.synthetic_keys.get() {
                 for (key, spec) in keys::bindings(apple_keys()) {
                     let display = display.clone();
                     on_key_with(
@@ -320,6 +326,7 @@ impl Display {
                             // Also gate at dispatch, before the reactive key scope has
                             // caught up with a composition/focus event in this batch.
                             if !display.props.active.get_untracked()
+                                || display.binding.is_composing()
                                 || display.local.input_state.borrow().composing
                             {
                                 return;

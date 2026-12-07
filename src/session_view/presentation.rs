@@ -66,9 +66,11 @@ pub(super) fn element(
     scene: impl Fn() -> Scene + 'static,
     visible: impl Fn() -> bool + 'static,
     label: impl Fn() -> SharedString + 'static,
+    binding_id: u64,
 ) -> impl IntoElement {
     let publisher = Publisher::new();
     nsh_core::element::native(COMPONENT_NAME)
+        .prop("binding", move || JsonValue::from(binding_id))
         .prop("visible", move || JsonValue::Bool(visible()))
         .prop("frame", move || publisher.publish(Arc::new(scene())))
         .absolute()

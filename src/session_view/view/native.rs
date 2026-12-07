@@ -21,7 +21,7 @@ impl Display {
             return;
         }
         cx.emit(super::SessionTerminalEvent::FocusRequest(true));
-        self.input.focus();
+        self.focus();
         self.surface.request_follow();
         if self.session.drag_drop(&uris) {
             return;
@@ -37,7 +37,7 @@ impl Display {
         cx: Scope<super::SessionTerminalEvent>,
     ) -> impl IntoElement + use<> {
         let props = self.props;
-        let input = self.input;
+        let press_focus = self.clone();
         let cw = self.cell_width;
         let snap = self.surface.snap();
         let (down, movement, up, right, wheel) = (
@@ -64,6 +64,8 @@ impl Display {
         let blink = self.blink;
         let hover = self.hover;
         let hover_leave = self.clone();
+        let synthetic = self.synthetic_keys;
+        let sink_display = self.clone();
         view()
             .test_id(&format!("terminal-grid-{}", self.session.info().id))
             .absolute()
@@ -74,7 +76,7 @@ impl Display {
             .h(move || px(snap.get().frame.rows as f32 * props.line_height.get().0))
             .on_press_down(move |e: &PressEvent| {
                 cx.emit(super::SessionTerminalEvent::FocusRequest(true));
-                input.focus();
+                press_focus.focus();
                 down.press(e, cx);
             })
             .claim_touches(TouchClaim::on_move().ask(move |request: &ClaimRequest| {
@@ -128,7 +130,7 @@ impl Display {
                     )
                 })
             }))
-            .child(self.sink(cx))
+            .child(when(move || synthetic.get(), move || sink_display.sink(cx)))
     }
 
     pub(super) fn wheel_rows(e: &WheelEvent, lh: f32) -> f32 {
@@ -192,6 +194,7 @@ impl Display {
         let display = self.clone();
         let snap = self.surface.snap();
         let visible = self.props.visible;
+        let binding_id = self.binding.id();
         platform::surface(
             move || {
                 display.search.rev.get();
@@ -213,17 +216,15 @@ impl Display {
             },
             move || visible.get(),
             move || SharedString::from(snap.get().text.clone()),
+            binding_id,
         )
     }
 
     pub(super) fn sink(&self, cx: Scope<super::SessionTerminalEvent>) -> impl IntoElement + use<> {
         let display = self.clone();
         let props = self.props;
-        let composing = self.composing;
         let composition_text = self.composition_text;
         let value = self.value;
-        let snap = self.surface.snap();
-        let paint_config = self.paint_config;
         let field = computed(move || {
             let snap = display.surface.snap().get();
             let (col, row) = snap.frame.cursor.position.unwrap_or_default();
@@ -265,25 +266,9 @@ impl Display {
             .p_0()
             .border(px(0.0))
             .pointer_events(PointerEvents::None)
-            .bg(move || {
-                if composing.get() {
-                    AdaptiveColor::from(
-                        paint::composition_colors(&snap.get(), &paint_config.get()).1,
-                    )
-                } else {
-                    AdaptiveColor::TRANSPARENT
-                }
-            })
-            .text_color(move || {
-                if composing.get() {
-                    AdaptiveColor::from(
-                        paint::composition_colors(&snap.get(), &paint_config.get()).0,
-                    )
-                } else {
-                    AdaptiveColor::TRANSPARENT
-                }
-            })
-            .caret(move || composing.get())
+            .bg(AdaptiveColor::TRANSPARENT)
+            .text_color(AdaptiveColor::TRANSPARENT)
+            .caret(false)
             .auto_correct(false)
             .auto_capitalize(AutoCapitalize::None)
             .paste_behavior(PasteBehavior::Report)

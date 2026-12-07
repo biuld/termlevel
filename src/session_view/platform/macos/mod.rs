@@ -33,12 +33,15 @@ pub(crate) fn register_components(components: &nsh_platform_macos::Components) {
     view::register(components);
 }
 
+pub(in crate::session_view) use view::binding::{SurfaceBinding, blur_surface, focus_surface};
+
 pub(in crate::session_view) fn surface(
     scene: impl Fn() -> Scene + 'static,
     visible: impl Fn() -> bool + 'static,
     label: impl Fn() -> SharedString + 'static,
+    binding_id: u64,
 ) -> impl IntoElement {
-    presentation::element(scene, visible, label)
+    presentation::element(scene, visible, label, binding_id)
 }
 
 pub(in crate::session_view) fn install_input(

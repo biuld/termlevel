@@ -65,8 +65,8 @@ test("native AppKit composition commits once, cancels, and follows the grid curs
     await app.type("id:ime-terminal", "printf 'AFTER_%s\\n' CANCEL");
     await app.keyboard.press("enter");
     await waitForOutput(app, "AFTER_CANCEL");
-    // Leaving an AppKit field editor commits its marked text to its own
-    // session. It must never migrate to the newly focused session.
+    // Leaving a terminal surface during uncommitted composition discards its
+    // marked text cleanly without leaking into either session's PTY.
     await probe("mark");
     await probe("convert");
     await app.press("id:probe-switch");
@@ -80,8 +80,9 @@ test("native AppKit composition commits once, cancels, and follows the grid curs
     await app.press("id:probe-switch");
     await app.wait(100);
     const original = await readOutput();
-    expect(original.includes("zhongwen")).toBe(false);
-    expect(original.includes("中文")).toBe(true);
+    const afterCancel = original.slice(original.indexOf("AFTER_CANCEL"));
+    expect(afterCancel.includes("zhongwen")).toBe(false);
+    expect(afterCancel.includes("中文")).toBe(false);
     await app.keyboard.press("ctrl+u");
     await app.type("id:ime-terminal", "printf 'RESTORED_%s\\n' FOCUS");
     await app.keyboard.press("enter");

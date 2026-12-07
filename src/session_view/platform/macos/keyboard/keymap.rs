@@ -24,7 +24,10 @@ pub(super) fn mods(flags: NSEventModifierFlags) -> u16 {
 }
 
 /// Shortcuts owned by the workspace or AppKit native edit actions rather than the PTY.
-pub(super) fn reserved(key: GhosttyKey, flags: NSEventModifierFlags) -> bool {
+pub(in crate::session_view::platform::macos) fn reserved(
+    key: GhosttyKey,
+    flags: NSEventModifierFlags,
+) -> bool {
     if key == GHOSTTY_KEY_TAB && flags.contains(NSEventModifierFlags::Control) {
         return true;
     }
@@ -71,7 +74,7 @@ pub(super) fn character_key(code: u16) -> bool {
     )
 }
 
-pub(super) fn physical_key(code: u16) -> GhosttyKey {
+pub(in crate::session_view::platform::macos) fn physical_key(code: u16) -> GhosttyKey {
     match code {
         0 => GHOSTTY_KEY_A,
         1 => GHOSTTY_KEY_S,

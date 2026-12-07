@@ -16,8 +16,7 @@ The resulting ownership is:
 - Rust `Session` owns the PTY, process and Ghostty state.
 - The Rust native surface owns the display window and interaction.
 - NSH owns workspace layout and mounting.
-- Termlevel's custom AppKit NSView owns painting.
-- The existing NSH field editor owns native text input.
+- Termlevel's custom AppKit NSView (`TermlevelTerminalSurface`) owns painting, native `NSTextInputClient` IME composition, and keyboard/Edit-menu responder input on macOS.
 
 `Terminal` and `RenderState` are `Send + !Sync`; access is serialized through `Session.emulator`. A stable session ID survives collapse, reorder, group changes and selection. The workspace publishes a low-frequency `visible` property describing actual display state. A hidden surface does not capture frames, advance search or publish paint scenes, and restoring visibility immediately captures the latest window. An inactive but visible split keeps refreshing.
 
@@ -74,13 +73,13 @@ The native scene reads `WindowSnap`, `cell_width`, `line_height`, font family, f
 
 ### Native embedding and threading
 
-`TermlevelTerminalSurface` in `src/session_view/platform/macos/view.rs` is the actual NSView subclass. `src/lib.rs` registers it at the app crate root through `#[native_components(macos)]`; the NSH development host and packaged host call it. NSH only creates the container, sets geometry and sends invalidation properties; painting never calls NSH `fill_text`.
+`TermlevelTerminalSurface` in `src/session_view/platform/macos/view/` is the actual NSView subclass. `src/lib.rs` registers it at the app crate root through `#[native_components(macos)]`; the NSH development host and packaged host call it. NSH only creates the container, sets geometry and sends invalidation properties; painting never calls NSH `fill_text`.
 
 The engine thread holds a `Publisher` and publishes the complete owned snapshot, `PaintConfig`, search hits and the current index as `Arc<Scene>`. The main thread takes the latest scene from a mutex-protected slot. The read lock only clones the `Arc`; painting holds neither the slot lock nor `Session.emulator`. Backlogged scenes overwrite rather than queue. The cross-NSH frame property contains only the slot ID and revision scalars, with no cells, text arrays or image pixels; this Rust property does not pass through TSX.
 
 The global registry stores only `Weak<Slot>`. The `Publisher` and native component each hold their own `Arc`, and the last user releases the slot and unregisters it. Mounting and unmounting never create, close or hold a PTY. CoreText fonts, `CTLine` and `CGImage` belong only to the main-thread renderer and are never placed back into `Session` or Ghostty.
 
-The NSView is a transparent, flipped paint subview whose `hitTest` returns nil; the NSH container and the original cell parent view continue to handle mouse events. It does not become first responder, create an `NSTextInputClient` or intercept the existing field editor. Window scaling and Retina backing use AppKit native point coordinates.
+The NSView is a transparent, flipped paint subview whose `hitTest` returns nil so the NSH container and grid parent continue to own mouse, selection, drag, wheel and context-menu handling, while `TermlevelTerminalSurface` itself accepts first responder and implements `NSTextInputClient` (`interpretKeyEvents:`, `setMarkedText:`, `insertText:`, `unmarkText`, `firstRectForCharacterRange:`). Window scaling and Retina backing use AppKit native point coordinates.
 
 ### Paint order and caches
 
@@ -90,9 +89,10 @@ One native NSView paints in this order:
 2. cell backgrounds and selection colors;
 3. image layer 1, `BELOW_TEXT`;
 4. search rectangles, text, underlines and strikethroughs;
-5. image layer 2, `ABOVE_TEXT`.
+5. image layer 2, `ABOVE_TEXT`;
+6. active IME preedit overlay (opaque contrast-checked background, CoreText glyphs on the shared baseline, clause highlight, underline, and 2 pt caret).
 
-Above it remain the independent cursor, one hover tooltip and the unique `terminal-input-{id}`. The default terminal background belongs to the root view; no additional opaque fill is placed over image layer 0. Each native paint first clears its transparent backing and clips to the current `Frame` cell range.
+Above it remain the independent cursor and one hover tooltip (plus a debug-only synthetic input shim when `TERMLEVEL_SYNTHETIC_INPUT=1` is set for NSH test drivers). The default terminal background belongs to the root view; no additional opaque fill is placed over image layer 0. Each native paint first clears its transparent backing and clips to the current `Frame` cell range.
 
 Structural nodes do not grow with history, rows or run count. A Canvas Drawing with no drawing operations exists only to carry `CanvasNode` row semantics so the NSH test model can still locate text by cell coordinates; it paints no background, glyphs or images. The native component container carries the accessibility label for the whole visible window; fine-grained AppKit AX row children are not implemented. Hidden styles do not expose text. Per-row views are not remounted for tests.
 
@@ -141,7 +141,7 @@ Cmd+click opens a link. While a program reports mouse motion, holding Cmd keeps 
 
 File targets keep 1-based line and column values and carry the owning `hostId`. On local hosts, the configured editor is System default, Termlevel Editor, Zed or a custom argv command; Zed uses `path:line:column`, and custom commands substitute `{path}`, `{line}`, `{column}` or `{target}` without a shell. Termlevel Editor opens an in-group file through the canonical `Files.relative` check and moves the editor to the clamped line and UTF-16 column, opens an in-group directory by revealing it in the group Files tree, and opens out-of-group or ungrouped files in the host-aware `StandaloneEditor`. Remote SSH file links always open in Termlevel Editor (group Files or `StandaloneEditor`) rather than invoking local external editors. The system handler ignores line and column.
 
-The unique field editor is positioned by `input_cursor`, and the input anchor remains even when the output cursor is hidden. `y` is clamped inside the cells. Width is the current text measured in terminal-font columns plus one cursor cell, clamped to the row width and shifted left when near the right margin so preedit text is never clipped to a single column; empty text occupies one cell at the cursor column. During composition the editor adopts both the foreground and painted background of the cursor cell (including inverse styling). The terminal cursor is hidden during composition; composition commit deltas, `after_answer` clearing and commit attribution to the original `Arc<Session>` are unchanged. Non-ASCII character keys still go to the input method, while Option/Control/Command shortcuts stay on the Ghostty key encoder. Replacing native painting does not mean focus and candidate windows have been accepted.
+IME preedit and candidate positioning come directly from `TermlevelTerminalSurface`'s `NSTextInputClient` implementation and `src/session_view/platform/macos/renderer/preedit.rs`. The anchor follows the visible viewport cursor cell (holding the last visible cursor anchor if a TUI briefly hides `DECTCEM` mid-redraw, and clamping inside the grid if scrolled in history). Preedit wraps across subsequent rows when overflowing the right edge, or shifts left on the bottom row so marked text is never clipped off-screen. Foreground and background colors follow the cursor cell with a minimum luminance-contrast fallback (avoiding invisible preedit over hidden or same-color cells). The output cursor overlay is hidden during composition, and resigning first responder or hiding the surface calls `discardMarkedText()` so uncommitted pinyin never leaks into the PTY. Non-IME shortcuts (`Control`, `Command`, non-dead-key `Option`, and navigation/function keys while not composing) route directly to Ghostty's key encoder, while character keys and active compositions flow synchronously through `interpretKeyEvents:`.
 
 ## Search independent of frame refresh
 
@@ -157,7 +157,7 @@ The export cost of incremental search still depends on hit count. A bounded feed
 
 The `SurfaceController` in `src/session_view/surface/` sits between NSH / AppKit and the Rust `Session`, one per session. It normalizes events, decides interaction strategy, registers invalidation and schedules the single necessary snapshot and publish.
 
-It is not a general event bus. It does not rewrite terminal protocols, replace the Ghostty parser, modify NSH or add an encoder. Protocol bytes are still produced by `encode_*` in `crates/ghostty-vt`; PTY, process and Ghostty state remain owned by `SessionManager` / `Session`; painting remains the application NSView in `platform/macos/view.rs`; TSX only mounts components and receives low-frequency events.
+It is not a general event bus. It does not rewrite terminal protocols, replace the Ghostty parser, modify NSH or add an encoder. Protocol bytes are still produced by `encode_*` in `crates/ghostty-vt`; PTY, process and Ghostty state remain owned by `SessionManager` / `Session`; painting and native IME belong to the application NSView in `platform/macos/view/`; TSX only mounts components and receives low-frequency events.
 
 The goal is not to make every event asynchronous, but to give each event class correct ownership:
 
@@ -179,7 +179,7 @@ AppKit main thread                    Engine thread                          Rea
 ```
 
 - **Engine thread**: NSH component functions, `effect`, `set_interval` callbacks, key bindings and pointer handlers all run here, not on the AppKit main thread. NSH 0.8.1 uses `run_on_main_thread` to hand work to the UI thread. `SurfaceController`, `Window`, `Signal` and `Search` belong only to this thread.
-- **AppKit main thread**: the shared local monitor in `platform/macos/keyboard/` directly encodes physical keys and middle / side buttons, then hands them to the writer; `drawRect` in `platform/macos/view.rs` only clones `Arc<Scene>` from the scene slot. Neither waits for the engine thread.
+- **AppKit main thread**: `TermlevelTerminalSurface` in `platform/macos/view/` directly handles `keyDown:` / `keyUp:` / `flagsChanged:`, `NSTextInputClient` composition/commits, and `paste:` / `copy:` / `selectAll:`; the shared local monitor in `platform/macos/keyboard/` tracks Command hover, auxiliary mouse buttons, dialog Escape coordination, and focus recovery; `drawRect:` clones `Arc<Scene>` from the scene slot and draws the grid plus any active preedit. Neither waits for the engine thread.
 - **Reader thread**: holds `Session.emulator` while parsing bytes, releases it and increments `revision`. It does not touch controller state.
 - **Reaper / writer**: handle process and input lifecycle. The reaper also checks the foreground ownership of reported agent identities.
 
