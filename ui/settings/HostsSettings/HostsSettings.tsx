@@ -310,11 +310,13 @@ export function HostsSettings(props: {
   }
 
   return <View testID="hosts-settings" class="gap-3">
-    <View class="flex-row items-center justify-between gap-2">
-      <Type role="caption" tone="muted-foreground">
+    <View class="flex-row items-start justify-between gap-3">
+      <Type role="caption" tone="muted-foreground" class="min-w-0 flex-1">
         Install `termleveld` on a remote Linux or macOS machine, run `termleveld service install`, and paste the pairing ticket here.
       </Type>
-      <Action testID="add-host" primary onPress={openAdd}>Add host</Action>
+      <View class="shrink-0">
+        <Action testID="add-host" primary onPress={openAdd}>Add host</Action>
+      </View>
     </View>
 
     <LocalHostCard

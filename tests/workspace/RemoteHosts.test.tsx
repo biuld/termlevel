@@ -45,6 +45,10 @@ test("Settings -> Hosts manages remote hosts, persists them, and binds remote gr
     await app.press("id:settings-hosts");
     await app.waitFor("id:hosts-settings");
     expect(app.shows("id:host-row-local")).toBe(true);
+    const hostsBounds = app.layout("id:hosts-settings")!;
+    const addHostBounds = app.layout("id:add-host")!;
+    expect(addHostBounds.width).toBeGreaterThan(40);
+    expect(addHostBounds.x + addHostBounds.width).toBeLessThanOrEqual(hostsBounds.x + hostsBounds.width + 1);
 
     // Reject invalid Host ID before saving.
     await app.press("id:add-host");
