@@ -364,7 +364,6 @@ export function FilesPanel(props: FilesPanelProps) {
           }}
           onNewFile={props.transport?.createFile ? () => fileOps.open({ kind: "new-file", target: defaultNewTargetDir(), isDir: false }) : undefined}
           onNewFolder={props.transport?.createDir ? () => fileOps.open({ kind: "new-folder", target: defaultNewTargetDir(), isDir: true }) : undefined}
-          onOpenHistoryTab={gitBridge?.openHistoryTab}
           onTreeRef={(ref) => treeRef.set(ref)}
           onExpanded={(paths) => {
             treeReveal.cancelPending();

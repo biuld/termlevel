@@ -100,7 +100,7 @@ export function HistorySidebar(props: {
         status()?.detached ? `HEAD@${status()?.branch ?? ""}` : (status()?.branch ?? "HEAD");
 
       return <View testID="history-panel" class="min-h-0 flex-1 flex-col">
-        <View class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border px-2">
+        <View testID="history-subheader" class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border px-2">
           <If when={repo()}>
             <Type role="caption" family="mono" tone="foreground" class="min-w-0 flex-1 pl-0.5" lines={1}
               overflow="ellipsis-middle" tooltip={<RefHint placement="bottom" label={currentBranchLabel()} />}>
@@ -109,12 +109,16 @@ export function HistorySidebar(props: {
             <If when={(status()?.ahead ?? 0) > 0 || (status()?.behind ?? 0) > 0}>
               <Type role="caption" tone="subtle-foreground">{`↑${status()?.ahead ?? 0} ↓${status()?.behind ?? 0}`}</Type>
             </If>
-            <IconButton compact icon={networkAction() === "fetch" ? "refresh" : "gitFetch"} label={networkAction() === "fetch" ? "Fetching…" : "Fetch from remote"}
-              testID="history-fetch" disabled={props.preview || busy() || loading() || !repo()} onPress={() => { void updateRemote("fetch"); }} />
-            <IconButton compact icon={networkAction() === "pull" ? "refresh" : "gitPull"} label={networkAction() === "pull" ? "Pulling…" : "Pull current branch (fast-forward only)"}
-              testID="history-pull" disabled={props.preview || busy() || loading() || !repo()} onPress={() => { void updateRemote("pull"); }} />
-            <IconButton compact icon={networkAction() === "push" ? "refresh" : "gitPush"} label={networkAction() === "push" ? "Pushing…" : "Push current branch to upstream"}
-              testID="history-push" disabled={props.preview || busy() || loading() || !repo()} onPress={() => { void updateRemote("push"); }} />
+            <View class="shrink-0 flex-row items-center gap-0.5">
+              <IconButton compact icon={networkAction() === "fetch" ? "refresh" : "gitFetch"} label={networkAction() === "fetch" ? "Fetching…" : "Fetch from remote"}
+                testID="history-fetch" tooltipPlacement="bottom" disabled={props.preview || busy() || loading() || !repo()} onPress={() => { void updateRemote("fetch"); }} />
+              <IconButton compact icon={networkAction() === "pull" ? "refresh" : "gitPull"} label={networkAction() === "pull" ? "Pulling…" : "Pull current branch (fast-forward only)"}
+                testID="history-pull" tooltipPlacement="bottom" disabled={props.preview || busy() || loading() || !repo()} onPress={() => { void updateRemote("pull"); }} />
+              <IconButton compact icon={networkAction() === "push" ? "refresh" : "gitPush"} label={networkAction() === "push" ? "Pushing…" : "Push current branch to upstream"}
+                testID="history-push" tooltipPlacement="bottom" disabled={props.preview || busy() || loading() || !repo()} onPress={() => { void updateRemote("push"); }} />
+              <IconButton compact icon="history" label="Open History" testID="history-open-tab" tooltipPlacement="bottom"
+                onPress={props.onOpenHistoryTab} />
+            </View>
           </If>
           <If when={!repo()}>
             <Type role="caption" tone="muted-foreground" class="min-w-0 flex-1 pl-0.5">History</Type>

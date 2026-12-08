@@ -124,13 +124,13 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.waitFor("id:history-panel");
     await app.waitFor("id:editor-tab-history");
     await app.waitFor("id:history-tab-pane");
-    await app.waitFor("id:history-open-tab");
+    await app.waitFor("id:history-subheader >> id:history-open-tab");
 
     // Closing the History tab while staying in History mode can reopen it directly
-    // from the sidebar header button, branch context menu "Open history", or "Filter history by <branch>".
+    // from the History sub-header button, branch context menu "Open history", or "Filter history by <branch>".
     await app.press("id:editor-tab-close--history");
     await app.waitUntil(() => !app.shows("id:editor-tab-history"));
-    await app.press("id:history-open-tab");
+    await app.press("id:history-subheader >> id:history-open-tab");
     await app.waitFor("id:editor-tab-history");
     await app.waitFor("id:history-tab-pane");
 

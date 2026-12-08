@@ -36,7 +36,6 @@ export function EditorSidebar(props: {
   onCollapseAll?: () => void;
   onNewFile?: () => void;
   onNewFolder?: () => void;
-  onOpenHistoryTab?: () => void;
   onTreeRef?: (ref: VirtualTreeRef | null) => void;
   onExpanded: (paths: string[]) => void;
   onLoadDirectory: (directory: string) => void;
@@ -163,10 +162,6 @@ export function EditorSidebar(props: {
         </View>
       </If>
       <View class="flex-1" />
-      <If when={props.mode === "history" && props.hasGit && props.hasGitBridge && !!props.onOpenHistoryTab}>
-        <IconButton icon="history" label="Open History" testID="history-open-tab" tooltipPlacement="bottom"
-          onPress={props.onOpenHistoryTab!} />
-      </If>
       <IconButton icon="sidebar" label="Hide sidebar" testID="files-toggle-tree" expanded={true} tooltipPlacement="bottom" onPress={props.onHide} />
     </View>
 
