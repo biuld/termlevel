@@ -1,7 +1,7 @@
 import { computed, effect, reduceMotion, signal, token, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
 import { Menu } from "nsh/desktop";
 import { PetStage as NativePetStage, Pets, type PetCatalogItem } from "termlevel/native";
-import { DetailHint } from "../../../shared/controls";
+import { DetailHint, resizeHandleClass } from "../../../shared/controls";
 import {
   clampSidebarPetHeight,
   SIDEBAR_PET_HEIGHT_DEFAULT,
@@ -214,7 +214,7 @@ export function SidebarPetStage(props: {
       testID="sidebar-pet-stage"
       tooltip={resizing() ? undefined : tooltip()}
       onContextMenu={(event) => openMenu(event.pagePosition)}
-      class="relative shrink-0 border-t border-sidebar-border/45"
+      class="relative shrink-0"
       style={{ height: props.petHeight(), cursor: "pointer" }}
     >
       <NativePetStage
@@ -252,7 +252,7 @@ export function SidebarPetStage(props: {
         onResponderTerminate={endResize}
         onTouchCancel={endResize}
       >
-        <View class="h-0.5 w-full bg-transparent group-hover:bg-sidebar-border group-active:bg-ring" />
+        <View class={resizing() ? "h-0.5 w-full bg-ring" : `h-0.5 w-full ${resizeHandleClass}`} />
       </View>
     </View>
   </If>;
