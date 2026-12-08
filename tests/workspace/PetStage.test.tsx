@@ -172,3 +172,45 @@ test("sidebarPet, sidebarPetId, and sidebarPetHeight settings persist and defaul
     app.dispose();
   }
 });
+
+test("sidebar pet hides when the sidebar is collapsed to the 44 pt rail", async () => {
+  const app = await open("./fixtures/RestoreFixture.tsx", {
+    platform: "macos" as const,
+    width: 1400,
+    height: 900,
+    colorScheme: "dark" as const,
+    modules: {
+      "termlevel/native": {
+        "Runtime.previewMode": false,
+        "Sessions.shutdown": () => {},
+        "Sessions.settled": true,
+        "Pets.list": [{
+          id: "matrix-max",
+          displayName: "Matrix Max",
+          description: "Test pet",
+          spritesheetPath: "/tmp/matrix-max.webp",
+          spriteVersion: 2,
+        }],
+        "Pets.directory": "/Users/test/.codex/pets",
+      },
+    },
+    storage: { workspace: JSON.stringify({ version: 1 }) },
+  });
+  try {
+    await app.waitFor("id:sidebar-pet-stage");
+    expect(app.shows("id:sidebar-pet-stage")).toBe(true);
+    expect(app.shows("id:sidebar-pet-resize")).toBe(true);
+
+    await app.press("id:toggle-sidebar");
+    await app.waitUntil(() => !app.shows("id:sidebar-pet-stage"));
+    expect(app.count("id:sidebar-pet-stage")).toBe(0);
+    expect(app.count("id:sidebar-pet-resize")).toBe(0);
+
+    await app.press("id:toggle-sidebar");
+    await app.waitFor("id:sidebar-pet-stage");
+    expect(app.shows("id:sidebar-pet-stage")).toBe(true);
+    expect(app.shows("id:sidebar-pet-resize")).toBe(true);
+  } finally {
+    app.dispose();
+  }
+});

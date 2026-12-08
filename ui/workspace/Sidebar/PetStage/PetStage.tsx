@@ -75,6 +75,13 @@ export function SidebarPetStage(props: {
     resizing.set(false);
   };
 
+  effect(() => {
+    if (!props.expanded()) {
+      endResize();
+      trigger.set(null);
+    }
+  });
+
   function reloadCatalog() {
     if (props.preview || !props.enabled()) {
       catalog.set([]);
@@ -123,7 +130,7 @@ export function SidebarPetStage(props: {
       });
     }
     lastActivityKey = key;
-    if (fired) {
+    if (fired && untracked(props.expanded)) {
       untracked(() => {
         trigger.set(fired);
         triggerSeq.update((n) => n + 1);
@@ -202,13 +209,13 @@ export function SidebarPetStage(props: {
     return [pet?.displayName ?? "Sidebar pet", sig.label, sig.sourceTitle].filter(Boolean).join(", ");
   };
 
-  return <If when={activePet() !== null}>
+  return <If when={props.expanded() && activePet() !== null}>
     <View
       testID="sidebar-pet-stage"
       tooltip={resizing() ? undefined : tooltip()}
       onContextMenu={(event) => openMenu(event.pagePosition)}
       class="relative shrink-0 border-t border-sidebar-border/45"
-      style={{ height: props.expanded() ? props.petHeight() : 48, cursor: "pointer" }}
+      style={{ height: props.petHeight(), cursor: "pointer" }}
     >
       <NativePetStage
         spritesheetPath={activePet()!.spritesheetPath}
@@ -217,7 +224,7 @@ export function SidebarPetStage(props: {
         trigger={trigger()}
         triggerSeq={triggerSeq()}
         activitySeq={activitySeq()}
-        expanded={props.expanded()}
+        expanded={true}
         visible={true}
         reduceMotion={reduceMotion()}
         preview={props.preview}
@@ -226,29 +233,27 @@ export function SidebarPetStage(props: {
         accessibilityLabel={accessibilityLabel()}
         onActivate={handleActivate}
       />
-      <If when={props.expanded()}>
-        <View
-          testID="sidebar-pet-resize"
-          role="adjustable"
-          accessibilityLabel="Resize sidebar pet"
-          class="group absolute left-0 right-0 top-0 h-2 items-start justify-start"
-          style={{ cursor: "row-resize", zIndex: 5 }}
-          panActivation={{ activeOffsetX: 1, activeOffsetY: 1 }}
-          onPress={(event) => {
-            if (event.clickCount >= 2) props.petHeight.set(SIDEBAR_PET_HEIGHT_DEFAULT);
-          }}
-          onTouchStart={beginResize}
-          onResponderGrant={beginResize}
-          onResponderMove={moveResize}
-          onTouchMove={moveResize}
-          onResponderRelease={endResize}
-          onTouchEnd={endResize}
-          onResponderTerminate={endResize}
-          onTouchCancel={endResize}
-        >
-          <View class="h-0.5 w-full bg-transparent group-hover:bg-sidebar-border group-active:bg-ring" />
-        </View>
-      </If>
+      <View
+        testID="sidebar-pet-resize"
+        role="adjustable"
+        accessibilityLabel="Resize sidebar pet"
+        class="group absolute left-0 right-0 top-0 h-2 items-start justify-start"
+        style={{ cursor: "row-resize", zIndex: 5 }}
+        panActivation={{ activeOffsetX: 1, activeOffsetY: 1 }}
+        onPress={(event) => {
+          if (event.clickCount >= 2) props.petHeight.set(SIDEBAR_PET_HEIGHT_DEFAULT);
+        }}
+        onTouchStart={beginResize}
+        onResponderGrant={beginResize}
+        onResponderMove={moveResize}
+        onTouchMove={moveResize}
+        onResponderRelease={endResize}
+        onTouchEnd={endResize}
+        onResponderTerminate={endResize}
+        onTouchCancel={endResize}
+      >
+        <View class="h-0.5 w-full bg-transparent group-hover:bg-sidebar-border group-active:bg-ring" />
+      </View>
     </View>
   </If>;
 }

@@ -138,7 +138,7 @@ struct Ivars {
     visible: Cell<bool>,
     slot: RefCell<Option<Arc<Slot>>>,
     last_frame: RefCell<Option<Arc<PetFrame>>>,
-    sheet: RefCell<Option<LoadedSheet>>,
+    sheet: RefCell<Option<Rc<LoadedSheet>>>,
     failed_path: RefCell<Option<String>>,
 }
 
@@ -210,7 +210,7 @@ define_class!(
                     }
                 }
             }
-            let Some(sheet) = sheet_ref.as_ref() else {
+            let Some(sheet) = sheet_ref.as_deref() else {
                 CGContext::clear_rect(
                     Some(&context.CGContext()),
                     rect(0.0, 0.0, self.bounds().size.width, self.bounds().size.height),

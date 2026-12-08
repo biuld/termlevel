@@ -11,10 +11,13 @@ use objc2_core_graphics::{
 };
 use objc2_foundation::NSRect;
 use std::{
+    cell::RefCell,
     ffi::c_void,
     fs,
     path::Path,
     ptr::{self, NonNull},
+    rc::Rc,
+    time::SystemTime,
 };
 
 #[link(name = "ImageIO", kind = "framework")]
@@ -50,10 +53,46 @@ pub(super) struct LoadedSheet {
     pub(super) crop: CellCrop,
 }
 
-pub(super) fn load_spritesheet(path: &str, version_hint: u32) -> Option<LoadedSheet> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SheetCacheKey {
+    path: String,
+    version_hint: u32,
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+struct CachedSheet {
+    key: SheetCacheKey,
+    sheet: Rc<LoadedSheet>,
+}
+
+thread_local! {
+    // Keep the most recently decoded sheet on the main thread so collapsing and
+    // hover-expanding the sidebar does not re-decode or re-scan spritesheet pixels.
+    static LAST_SHEET: RefCell<Option<CachedSheet>> = const { RefCell::new(None) };
+}
+
+pub(super) fn load_spritesheet(path: &str, version_hint: u32) -> Option<Rc<LoadedSheet>> {
     if path.is_empty() {
         return None;
     }
+    let meta = fs::metadata(Path::new(path)).ok()?;
+    let key = SheetCacheKey {
+        path: path.to_owned(),
+        version_hint,
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    };
+    if let Some(hit) = LAST_SHEET.with(|cache| {
+        cache
+            .borrow()
+            .as_ref()
+            .filter(|entry| entry.key == key)
+            .map(|entry| Rc::clone(&entry.sheet))
+    }) {
+        return Some(hit);
+    }
+
     let bytes = fs::read(Path::new(path)).ok()?;
     let data = CFData::from_bytes(&bytes);
     let image = unsafe {
@@ -72,7 +111,7 @@ pub(super) fn load_spritesheet(path: &str, version_hint: u32) -> Option<LoadedSh
     }
     let rows = resolve_rows(width, height, version_hint);
     let crop = compute_union_cell_crop(&image, width, height, rows);
-    Some(LoadedSheet {
+    let sheet = Rc::new(LoadedSheet {
         path: path.to_owned(),
         version_hint,
         image,
@@ -80,7 +119,14 @@ pub(super) fn load_spritesheet(path: &str, version_hint: u32) -> Option<LoadedSh
         height,
         rows,
         crop,
-    })
+    });
+    LAST_SHEET.with(|cache| {
+        *cache.borrow_mut() = Some(CachedSheet {
+            key,
+            sheet: Rc::clone(&sheet),
+        });
+    });
+    Some(sheet)
 }
 
 pub(super) fn resolve_rows(width: usize, height: usize, version_hint: u32) -> u32 {
