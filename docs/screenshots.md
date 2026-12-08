@@ -1,6 +1,6 @@
 # Screenshots
 
-All captures come from the real macOS AppKit app running on this Termlevel repository with a neutral shell wrapper and non-persisted settings. No personal workspace storage, shell profile, or SSH configuration is read. See [tests/screenshots](../tests/screenshots/README.md) to regenerate them.
+All captures come from the real macOS AppKit app running on this Termlevel repository with a neutral shell wrapper and non-persisted settings. No personal workspace storage or shell profile is read. See [tests/screenshots](../tests/screenshots/README.md) to regenerate them.
 
 ## Workspace & Split Panes
 
@@ -12,11 +12,13 @@ All captures come from the real macOS AppKit app running on this Termlevel repos
 
 ![Collapsed sidebar showing compact group and host icons](assets/screenshots/09-sidebar-collapsed.png)
 
-## Unified Editor & Previews
+## Unified Editor, GitLens & Previews
 
-![Unified Editor with Material file icons, Git tree tinting and multi-tab editing](assets/screenshots/02-editor-files.png)
+![Unified Editor with Material file icons, Git tree tinting, Git CodeLens and multi-tab editing](assets/screenshots/02-editor-files.png)
 
-![Markdown preview inside the unified Editor](assets/screenshots/03-markdown-preview.png)
+![Unified Editor in Outline mode showing tree-sitter symbols, Git CodeLens, blame heatmap and anchored commit popover](assets/screenshots/14-editor-outline-gitlens.png)
+
+![Side-by-side live Markdown preview with floating Table of Contents inside the unified Editor](assets/screenshots/03-markdown-preview.png)
 
 ## Git Changes & History
 
@@ -32,7 +34,7 @@ All captures come from the real macOS AppKit app running on this Termlevel repos
 
 ![Appearance settings in the dark theme](assets/screenshots/10-settings-dark.png)
 
-![Hosts settings showing the local daemon and SSH remote host configuration](assets/screenshots/11-settings-hosts.png)
+![Hosts settings showing the local daemon and paired P2P remote host configuration](assets/screenshots/11-settings-hosts.png)
 
 ![Workspace in the Light theme](assets/screenshots/12-workspace-light.png)
 

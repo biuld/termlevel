@@ -330,7 +330,7 @@ export function HostsSettings(props: {
   return <View testID="hosts-settings" class="gap-3">
     <View class="flex-row items-start justify-between gap-3">
       <Type role="caption" tone="muted-foreground" class="min-w-0 flex-1">
-        Install `termleveld` on a remote Linux or macOS machine, run `termleveld service install`, and paste the pairing ticket here.
+        This Mac uses the built-in termleveld automatically. To add a remote Linux or macOS host, run termleveld service install there and paste the pairing ticket.
       </Type>
       <View class="shrink-0">
         <Action testID="add-host" primary onPress={openAdd}>Add host</Action>

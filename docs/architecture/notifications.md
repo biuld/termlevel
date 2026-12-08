@@ -1,6 +1,6 @@
 # Notifications architecture
 
-The title-bar bell opens the in-app notification history and remains available when the sidebar is collapsed. `src/notifications.rs` aggregates the in-memory histories from the local `termleveld` and every connected remote SSH `termleveld` (qualifying remote notice IDs and session IDs with `<host_id>::` so actions and jump-to-tab route to the owning host), independently of session-view mounting and session closure. The history is not written to the workspace document and is cleared when the daemon restarts.
+The title-bar bell opens the in-app notification history and remains available when the sidebar is collapsed. `src/notifications.rs` aggregates the in-memory histories from the local `termleveld` and every connected remote `termleveld` (qualifying remote notice IDs and session IDs with `<host_id>::` so actions and jump-to-tab route to the owning host), independently of session-view mounting and session closure. The history is not written to the workspace document and is cleared when the daemon restarts.
 
 ## Limits
 

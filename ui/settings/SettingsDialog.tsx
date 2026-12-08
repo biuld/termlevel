@@ -311,7 +311,7 @@ export function SettingsDialog(props: {
           <If when={page() === "about"}>
             <View class="gap-1">
               <Type role="body">Termlevel {props.version}</Type>
-              <Type role="caption">{props.preview ? "Interactive UI preview. No shell is connected. Workspace and settings are not saved in preview." : "Native terminal sessions powered by Ghostty and termleveld. Closing the window hides it while Termlevel stays in the menu bar; quitting detaches without ending running sessions when enabled; closing a terminal ends its processes, and Quit and Close All Sessions ends local daemon sessions while disconnecting remote hosts."}</Type>
+              <Type role="caption">{props.preview ? "Interactive UI preview. No shell is connected. Workspace and settings are not saved in preview." : "Native terminal sessions powered by Ghostty and the built-in termleveld daemon. Closing the window hides it while Termlevel stays in the menu bar; quitting detaches without ending running sessions when enabled; closing a terminal ends its processes, and Quit and Close All Sessions ends local daemon sessions while disconnecting remote hosts."}</Type>
               <If when={!props.preview}>
                 <Type role="caption">Settings live in ~/Library/Application Support/app.termlevel.desktop/storage.json.</Type>
               </If>

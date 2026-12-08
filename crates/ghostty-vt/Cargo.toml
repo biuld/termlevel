@@ -1,13 +1,13 @@
 [package]
 name = "termlevel-ghostty-vt"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
 description = "Safe, session-independent Rust wrapper for libghostty-vt 1.0.2"
 
 [dependencies]
-termlevel-ghostty-vt-sys = { version = "=0.1.0", path = "../ghostty-vt-sys" }
+termlevel-ghostty-vt-sys = { version = "=0.2.0", path = "../ghostty-vt-sys" }
 png = "0.18.1"
 
 [lints.rust]

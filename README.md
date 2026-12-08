@@ -2,56 +2,95 @@
 
 **One native macOS workspace for your terminals, coding agents, files, and Git.**
 
-Termlevel brings Firefox-style vertical tabs, colored project groups, split panes, a built-in editor, Git inspection, and Search Everywhere into a single fast AppKit window — with no WebView and no browser engine. Sessions run as real PTYs on the Ghostty terminal engine inside a lightweight background daemon, keeping your work alive across window closes, app restarts, and remote hosts.
+Termlevel brings Firefox-style vertical tabs, colored project groups, split panes, an IDE-grade built-in editor, Git inspection, and Search Everywhere into a single fast AppKit window — with no WebView and no browser engine. Sessions run as real PTYs on the Ghostty terminal engine inside a lightweight background daemon (`termleveld`), keeping your work alive across window closes, app restarts, and remote macOS or Linux hosts.
 
 ![Termlevel workspace with split panes, vertical tab groups, agent status icons and host switcher](docs/assets/screenshots/01-workspace-tiling.png)
 
-[Browse all screenshots →](docs/screenshots.md)
+[Download the latest release →](https://github.com/biuld/termlevel/releases) · [Browse all screenshots →](docs/screenshots.md)
 
 ## Features
 
 ### Organize by project, not by window
 
-- **Vertical tabs & colored groups** — Keep long session lists readable in a collapsible sidebar on either edge, with nine group colors, per-group working directories, pinning, and quick jump (`⌘K`).
-- **Flexible split panes** — Split terminals right (`⌘D`) or down (`⌘⇧D`), drag tabs into panes, move or swap focus from the keyboard, and maximize any pane temporarily (`⌘⇧Enter`).
-- **Workspace restore** — Groups, tab order, split layouts, sidebar state, and preferences are preserved automatically.
+- **Vertical tabs & colored groups** — Keep long session lists readable in a collapsible left or right sidebar (with hover-to-peek when collapsed), nine group colors, per-group working directories, pinning, quick jump (`⌘K`), and frosted macOS translucency in Dark and Light themes.
+- **Flexible split panes** — Split terminals right (`⌘D`) or down (`⌘⇧D`), drag tabs into panes, move or swap focus from the keyboard, resize panes freely, and maximize any pane temporarily (`⌘⇧Enter`).
+- **Automatic workspace restore** — Groups, tab order, split layouts, sidebar state, fonts, and preferences are preserved automatically.
 
 ### Persistent sessions — locally and on remote hosts
 
-- **Always-on background daemon** — Closing the window hides Termlevel to the macOS menu bar. Quitting (`⌘Q`) detaches cleanly while your terminals keep running; reopening reattaches with live output and scrollback intact. Use **Quit and Close All Sessions** (`⌘⌥Q`) whenever you want a clean stop.
-- **Multi-host remote workspaces** — Install `termleveld` on any remote macOS or Linux machine, run `termleveld service install`, and paste the single-use pairing ticket (`termlevel:v1:…`) into **Settings → Hosts**. Connects directly over your local network or across the public internet with Ed25519 mutual authentication — no SSH config, port forwarding, or passwords required. Open remote terminals, edit remote files, inspect remote Git repos, and search remote projects from the same window.
+- **Built-in background daemon (`termleveld`)** — `Termlevel.app` bundles `termleveld` and manages it automatically for local sessions with **no separate install or setup**. Closing the window hides Termlevel to the macOS menu bar. Quitting (`⌘Q`) detaches cleanly while your terminals keep running; reopening reattaches with live output and scrollback intact. Use **Quit and Close All Sessions** (`⌘⌥Q`) whenever you want a clean stop.
+- **Zero-SSH remote workspaces (optional, macOS & Linux)** — To connect to another machine, install standalone `termleveld` on a remote Linux (`x86_64` / `aarch64`) or macOS (`arm64`) host (or run the `termleveld` bundled inside `Termlevel.app` on another Mac), execute `termleveld service install` (`launchd` / `systemd`), and paste the single-use pairing ticket (`termlevel:v1:…`) into **Settings → Hosts**. Connects directly over LAN (mDNS) or across the public internet over encrypted P2P QUIC with Ed25519 mutual authentication — no SSH config, port forwarding, or passwords required.
+- **Full remote workspace experience** — Switch between `This Mac` and remote hosts in the sidebar with per-host auto-connect and explicit **Detach** vs. **Close** controls. Run remote terminals, edit remote files with live filesystem watching, inspect remote Git repos, and search remote projects from the same native window.
 
-### Built for speed and coding agents
+![Settings Hosts showing local daemon status and paired remote hosts](docs/assets/screenshots/11-settings-hosts.png)
 
-- **Ghostty-powered native terminal** — Smooth up to 120 FPS rendering, programming ligatures, inline images, full Unicode/CJK & IME input, clickable file and URL links, and bundled OpenMono Nerd fonts.
-- **Live agent & task status** — See icons for idle **Claude Code**, **Codex**, **Pi**, **Antigravity**, **OpenCode**, and **Grok** sessions, animated working indicators, live tab progress bars, and an in-app + macOS notification history when a build finishes or an agent needs input.
+### Built for speed, native input, and coding agents
 
-### Unified Editor & rich previews
+- **Ghostty-powered native terminal** — Smooth up to 120 FPS ProMotion rendering, programming ligatures, bundled OpenMono Nerd fonts, Kitty inline images, clickable URL and file links (with custom regex rules), and floating Find in Terminal (`⌘F`).
+- **Native macOS IME preedit** — Built directly on AppKit `NSTextInputClient` and CoreText so Chinese, Japanese, Korean, and dead-key input compose inline at the terminal cursor with proper wrapping and contrast.
+- **Live agent & task status** — See icons for idle **Claude Code**, **Codex**, **Pi**, **Antigravity**, **OpenCode**, and **Grok** sessions (OSC 7501), animated working indicators, live tab progress bars (OSC 9;4), and an in-app + macOS notification history (OSC 9 / 777 / 99 / 7501 / BEL) when a build finishes or an agent needs input.
+- **Optional Sidebar Pet** — Enable **Settings → Appearance → Sidebar pet** to display locally installed Codex Pets from `~/.codex/pets` above the Hosts switcher, reacting live to agent status, progress, shell exit codes, and terminal bells.
 
-![Unified Editor with Material file icons, Git tree tinting and multi-tab editing](docs/assets/screenshots/02-editor-files.png)
+### Unified Editor — code navigation, native GitLens, and live previews
 
-- **Multi-tab project editor** — Browse your project's file tree with Material icons and Git status tinting while terminals stay running underneath, or open out-of-group files in a standalone editor.
-- **Fast everyday editing** — Syntax highlighting, tab pinning, drag-to-split tabs, live reload on external edits, floating Find & Replace (`⌘F`), Go to Line, Git gutter markers, and a chunked viewer for very large files.
-- **Built-in previews** — Preview **Markdown and HTML** with native **Mermaid diagrams**, an inline image lightbox, link navigation, and in-preview find — plus zoomable images/SVGs and native audio/video playback.
+![Unified Editor with tree-sitter Outline, Git CodeLens, commit popover, and status bar blame](docs/assets/screenshots/14-editor-outline-gitlens.png)
+
+- **Multi-tab project & standalone editing** — Browse your project tree with Material file icons, Git status tinting, in-place tree filter, collapse-all, file duplication, and drag-to-split panes while terminals stay running underneath — or open out-of-group files in a folder-less standalone editor.
+- **Tree-sitter code navigation** — Explore file structure in the **Outline** sidebar or floating symbol picker (`⌘⇧O`), follow clickable breadcrumbs, jump with **Go to Definition** (`⌘Click` / `F12`), and step through cursor **Back / Forward** history (`⌃-` / `⌃⇧-`) across Rust, TypeScript/TSX, JavaScript/JSX, Python, Go, C/C++, Java, and Markdown.
+- **Native GitLens & inline diffs** — Inspect AST-aligned **Git CodeLens** above files and symbol declarations, active-line blame in the status bar, an anchored commit popover (with one-click commit diff and SHA copy), an optional gutter **blame heatmap**, inline uncommitted hunk previews, and Next/Previous Change navigation (`⌥F5` / `⇧⌥F5`).
+- **Fast everyday editing & disk safety** — Non-blocking tab switching with sidebar dirty dots, optional **Auto Save** and trim trailing whitespace, proactive external disk-conflict detection with **Compare with disk**, closed-tab reopen (`⌘⇧T`), Find & Replace (`⌘F` / `⌘⌥F`, seeded from active selection), Go to Line (`⌃G`), font zoom (`⌘+`/`⌘-`/`⌘0`), code folding, an interactive status bar (wrap, indent, EOL, cursor), and a paginated **Large File Viewer** with in-chunk find.
+
+![Side-by-side live Markdown preview with floating Table of Contents](docs/assets/screenshots/03-markdown-preview.png)
+
+- **Side-by-side live previews** — Preview **Markdown, HTML, and Mermaid** in-place (`⌘⇧V`) or **side by side** while editing, complete with a collapsible **Table of Contents**, native Rust Mermaid diagrams, an inline image lightbox, anchor and relative file navigation, and in-preview find — plus zoomable images/SVGs and native audio/video playback.
 
 ### Git Changes & History
 
 ![Git History with commit lanes, filters, branches, worktrees and commit details](docs/assets/screenshots/05-git-history.png)
 
-- **Changes & diffs** — Inspect working-tree diffs (`HEAD`, Unstaged, Staged) side by side or unified, right alongside your open editor tabs.
+- **Changes & diffs** — Inspect working-tree diffs (`HEAD`, Unstaged, Staged) side by side or unified with optional whitespace ignoring, right alongside your open editor tabs.
 - **Visual History** — Explore commit lanes, filter by branch, tag, author, or date, search commits (`⌘F`), inspect per-file commit diffs, and export `.patch` files.
-- **Everyday Git actions** — Fetch, fast-forward pull, push, switch or create branches, and manage Git worktrees across multiple repositories discovered automatically in your workspace.
+- **Everyday Git actions** — Fetch, fast-forward pull, push (with automatic branch publish), switch or create branches, and manage Git worktrees across multiple repositories discovered automatically in your workspace.
 
 ### Search Everywhere
 
 ![Search Everywhere in dual-pane mode with live code preview](docs/assets/screenshots/06-search-everywhere.png)
 
-- Tap **Double Shift** to search open terminals, terminal scrollback, files, folders, symbols, and code from one floating overlay — or pin a search into its own workspace tab.
-- Fuzzy file, folder, and tree-sitter symbol matching, parallel text search with regex/glob filters, host scoping, and a resizable dual-pane live preview.
+- Tap **Double Shift** to search open terminals, terminal scrollback, files, folders, **workspace symbols**, and code text from one floating overlay — or pop any search into its own docked workspace tab.
+- Incremental fuzzy file, folder, and tree-sitter symbol matching, parallel text search with regex, whole-word, and glob filters, per-host tabs, directory scope switching, and a resizable dual-pane live preview.
 
 ## Getting Started
 
-### Requirements
+### Download a prebuilt release
+
+Download the latest release from [GitHub Releases](https://github.com/biuld/termlevel/releases):
+
+#### macOS Desktop App (all-in-one)
+
+Download `Termlevel-<version>-macos-arm64.dmg` (or `.zip`) for Apple Silicon (`arm64`).
+
+**`Termlevel.app` already bundles `termleveld` and starts it automatically** — you do **not** need to download or install `termleveld` separately to use Termlevel locally on your Mac.
+
+> Builds are currently ad-hoc signed and not yet Apple notarized. After moving `Termlevel.app` to `/Applications`, clear the quarantine flag once:
+> ```sh
+> xattr -dr com.apple.quarantine /Applications/Termlevel.app
+> ```
+
+#### Standalone `termleveld` (optional — remote hosts only)
+
+You only need the standalone `termleveld-<version>-<os>-<arch>.tar.gz` archive on **other machines** (Linux `x86_64` / `aarch64` or headless macOS `arm64`) that you want to connect to remotely from Termlevel:
+
+```sh
+tar -xzf termleveld-<version>-<os>-<arch>.tar.gz
+install -m 755 termleveld-<version>-<os>-<arch>/termleveld ~/.local/bin/termleveld
+termleveld service install
+```
+
+> If a remote Mac already has `Termlevel.app` installed, you can register its bundled daemon directly without downloading the standalone archive: `/Applications/Termlevel.app/Contents/MacOS/termleveld service install`.
+
+Paste the printed `termlevel:v1:…` pairing ticket into **Termlevel → Settings → Hosts → Add host**. Run `termleveld service pair` anytime to mint a new single-use ticket.
+
+### Requirements (building from source)
 
 - **macOS 14+** (arm64 or x86_64)
 - **Xcode Command Line Tools**
@@ -118,13 +157,13 @@ Builds a self-contained, ad-hoc signed `Termlevel.app` (including the bundled `t
 
 ## Current Limits
 
-Termlevel is early software (`0.1.0`):
+Termlevel is early software (`0.2.0`):
 
-- **macOS only for now** — Automated acceptance covers macOS arm64; Intel macOS, Windows, and Linux are not yet platform-accepted.
-- **Remote hosts** — Standalone `termleveld` supports remote macOS and Linux (`x86_64` / `aarch64`) hosts via `termleveld service install` and single-use pairing tickets; sustained multi-machine manual GUI acceptance is still in progress (see the [roadmap](docs/roadmap.md)).
-- **Reboot recovery** — Sessions survive window close and app quit while the daemon runs, but a full system reboot or daemon shutdown reopens fresh shells in your saved directories.
+- **macOS desktop app only for now** — Automated acceptance and prebuilt desktop releases cover macOS Apple Silicon (`arm64`); Intel macOS, Windows, and Linux desktop clients are not yet platform-accepted.
+- **Remote hosts** — Standalone `termleveld` supports remote macOS (`arm64`) and Linux (`x86_64` / `aarch64`) hosts via `termleveld service install` and single-use pairing tickets; sustained multi-machine manual GUI acceptance is still in progress (see the [roadmap](docs/roadmap.md)).
+- **Reboot recovery** — Sessions survive window close and app quit while `termleveld` runs, but a full system reboot or daemon shutdown reopens fresh shells in your saved directories.
 - **Git scope** — Git views cover inspection, fetch/pull/push, branches, and worktrees; staging, committing, merge, rebase, stash, and conflict resolution are intentionally out of scope.
-- **Ongoing acceptance** — Full Neovim/tmux compatibility, complex IME/emoji edge cases, and distribution signing/notarization are still in progress.
+- **Ongoing acceptance** — Full Neovim/tmux compatibility, complex IME/emoji edge cases, and Apple Developer ID signing/notarization are still in progress.
 
 ## Design References
 

@@ -1,6 +1,6 @@
 [package]
 name = "termlevel-native"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
@@ -26,7 +26,7 @@ default-members = [
 resolver = "3"
 
 [dependencies]
-termlevel-protocol = { path = "crates/termlevel-protocol", version = "=0.1.0" }
+termlevel-protocol = { path = "crates/termlevel-protocol", version = "=0.2.0" }
 base64 = "=0.22.1"
 hyper-util = { version = "0.1", features = ["tokio"] }
 iroh = "1.6.0"
@@ -47,8 +47,8 @@ unicode-width = "0.2"
 url = "2.5"
 
 [dev-dependencies]
-termlevel-core = { path = "crates/termlevel-core", version = "=0.1.0" }
-termlevel-ghostty-vt = { path = "crates/ghostty-vt", version = "=0.1.0" }
+termlevel-core = { path = "crates/termlevel-core", version = "=0.2.0" }
+termlevel-ghostty-vt = { path = "crates/ghostty-vt", version = "=0.2.0" }
 
 # Native terminal surface and AppKit input integration.
 [target.'cfg(target_os = "macos")'.dependencies]

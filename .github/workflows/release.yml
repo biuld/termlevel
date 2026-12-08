@@ -416,20 +416,25 @@ jobs:
           cat > release-header.md <<EOF
           ## Downloads
 
-          ### macOS (Apple Silicon)
+          ### Desktop App — macOS (Apple Silicon)
 
-          | Architecture | Installer (DMG) | App Archive (ZIP) | Standalone Daemon (SSH Hosts) |
-          |---|---|---|---|
-          | Apple Silicon (\`arm64\`) | \`Termlevel-${VERSION}-macos-arm64.dmg\` | \`Termlevel-${VERSION}-macos-arm64.zip\` | \`termleveld-${VERSION}-macos-arm64.tar.gz\` |
+          \`Termlevel.app\` **already bundles \`termleveld\`** and manages it automatically for local sessions — you do not need to download the standalone daemon separately for local use.
 
-          ### Linux (Standalone \`termleveld\` for Remote SSH Hosts)
-
-          | Architecture | Standalone Daemon Archive |
-          |---|---|
-          | Linux \`x86_64\` | \`termleveld-${VERSION}-linux-x86_64.tar.gz\` |
-          | Linux \`aarch64\` | \`termleveld-${VERSION}-linux-aarch64.tar.gz\` |
+          | Architecture | Installer (DMG) | App Archive (ZIP) |
+          |---|---|---|
+          | Apple Silicon (\`arm64\`) | \`Termlevel-${VERSION}-macos-arm64.dmg\` | \`Termlevel-${VERSION}-macos-arm64.zip\` |
 
           ${SIGNING_NOTE}
+
+          ### Standalone \`termleveld\` (Optional — Remote Hosts Only)
+
+          Only needed on **other machines** (remote Linux servers or headless Macs) that you want to connect to from Termlevel. If a remote Mac already has \`Termlevel.app\`, you can also run \`/Applications/Termlevel.app/Contents/MacOS/termleveld service install\` directly.
+
+          | Platform | Standalone Daemon Archive |
+          |---|---|
+          | macOS \`arm64\` | \`termleveld-${VERSION}-macos-arm64.tar.gz\` |
+          | Linux \`x86_64\` | \`termleveld-${VERSION}-linux-x86_64.tar.gz\` |
+          | Linux \`aarch64\` | \`termleveld-${VERSION}-linux-aarch64.tar.gz\` |
 
           ### Verify checksums
 
@@ -439,14 +444,19 @@ jobs:
           sha256sum -c SHA256SUMS.txt --ignore-missing
           \`\`\`
 
-          ### Install standalone \`termleveld\` on a remote macOS or Linux SSH host
+          ### Set up \`termleveld\` on a remote macOS or Linux host
 
           \`\`\`sh
           # Replace <os>-<arch> with macos-arm64, linux-x86_64, or linux-aarch64
           tar -xzf termleveld-${VERSION}-<os>-<arch>.tar.gz
           install -m 755 termleveld-${VERSION}-<os>-<arch>/termleveld ~/.local/bin/termleveld
           termleveld --version
+
+          # Register as a background service (launchd on macOS / systemd on Linux) and mint a pairing ticket
+          termleveld service install
           \`\`\`
+
+          Copy the printed \`termlevel:v1:…\` ticket and paste it into **Termlevel → Settings → Hosts → Add host**. No SSH config, port forwarding, or passwords required.
 
           ---
           EOF

@@ -41,7 +41,7 @@ export function SystemSettings(props: {
       <Type role="label" tone="muted-foreground">Session lifecycle &amp; startup</Type>
       <SwitchRow
         label="Keep sessions running after quitting"
-        detail="Closing the window hides it while Termlevel stays in the menu bar. Quitting (⌘Q) exits Termlevel while local termleveld keeps terminal sessions alive in the background so reopening Termlevel reattaches automatically. Remote host sessions always remain running on their hosts."
+        detail="Closing the window hides it while Termlevel stays in the menu bar. Quitting (⌘Q) exits Termlevel while the built-in termleveld keeps local sessions alive in the background so reopening Termlevel reattaches automatically. Remote host sessions always remain running on their hosts."
         testID="setting-keep-sessions-on-quit"
         checked={system.keepSessionsOnQuit()}
         onChange={(checked) => system.keepSessionsOnQuit.set(checked)} />

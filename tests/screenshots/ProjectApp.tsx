@@ -16,6 +16,8 @@ mount(() => {
   const cwd = Runtime.cwd();
   const settings = createSettingsStore(parseSettingsRecord({
     appearance: "dark",
+    editorSoftWrap: true,
+    editorGitHeatmap: true,
     hosts: [
       {
         id: "dev-mac",

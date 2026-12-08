@@ -85,7 +85,7 @@ test("capture hero workspace tiling with split panes and agent icons", async () 
   }
 });
 
-test("capture unified Editor: Files and Markdown preview", async () => {
+test("capture unified Editor: Files and Outline/GitLens", async () => {
   const app = await open("./tests/screenshots/ProjectApp.tsx", windowOpts);
   try {
     await app.waitFor("id:session-panel");
@@ -99,25 +99,59 @@ test("capture unified Editor: Files and Markdown preview", async () => {
 
     await app.press("id:titlebar-editor");
     await app.waitFor("id:files-panel");
-    await app.waitFor("id:file-src");
-    await app.press("id:file-src");
-    await app.waitFor("id:file-src-lib-rs");
-    await app.press("id:file-src-lib-rs");
-    await app.waitFor("id:files-editor");
-    await app.wait(300);
+    await app.waitFor("id:file-README-md");
     await app.press("id:file-README-md");
-    await app.wait(300);
-    await app.press("id:editor-tab-src-lib-rs");
+    await app.waitFor("id:files-editor");
+    await app.press("id:file-src");
+    await app.waitFor("id:file-src-mermaid-rs");
+    await app.press("id:file-src-mermaid-rs");
+    await app.waitFor("id:editor-status-blame", { timeout: 10000 });
     await app.wait(400);
     await app.hover("id:sidebar-heading");
     await app.wait(150);
     await app.screenshot("docs/assets/screenshots/02-editor-files.png");
 
-    await app.press("id:editor-tab-README-md");
+    await app.press("id:editor-mode-outline");
+    await app.waitFor("id:outline-sidebar");
+    await app.waitFor("id:outline-symbol-row-0");
+    await app.wait(300);
+    await app.press("id:editor-status-blame");
+    await app.waitFor("id:gitlens-commit-popover");
+    await app.wait(500);
+    await app.hover("id:sidebar-heading");
+    await app.wait(200);
+    await app.screenshot("docs/assets/screenshots/14-editor-outline-gitlens.png");
+  } finally {
+    app.dispose();
+  }
+});
+
+test("capture side-by-side Markdown preview with Table of Contents", async () => {
+  const app = await open("./tests/screenshots/ProjectApp.tsx", windowOpts);
+  try {
+    await app.waitFor("id:session-panel");
+    await app.waitFor("id:screenshot-ids");
+    await app.waitFor("text:❯");
+    const { mainTab, agents } = readMapping(app);
+
+    await seedAgents(app, agents, false);
+    await app.press(`id:tab-${mainTab}`);
+    await app.waitFor(`id:terminal-${mainTab}`);
+
+    await app.press("id:titlebar-editor");
+    await app.waitFor("id:files-panel");
+    await app.waitFor("id:file-README-md");
+    await app.press("id:file-README-md");
+    await app.waitFor("id:files-editor");
     await app.wait(250);
-    await app.press("id:files-preview-toggle");
+    await app.press("id:files-toggle-tree");
+    await app.wait(200);
+    await app.press("id:files-split-preview");
     await app.waitFor("id:file-text-preview");
     await app.wait(500);
+    await app.press("id:preview-toc-toggle");
+    await app.waitFor("id:preview-toc-panel");
+    await app.wait(300);
     await app.hover("id:sidebar-heading");
     await app.wait(150);
     await app.screenshot("docs/assets/screenshots/03-markdown-preview.png");

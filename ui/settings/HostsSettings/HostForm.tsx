@@ -77,7 +77,7 @@ export function HostForm(props: {
       </If>
       <If when={!parsedTicket()}>
         <Hint>
-          Run `termleveld service install` (or `termleveld service pair`) on your remote machine, then paste the ticket here.
+          On the remote machine, run termleveld service install (or termleveld service pair) and paste the printed ticket here.
         </Hint>
       </If>
     </View>

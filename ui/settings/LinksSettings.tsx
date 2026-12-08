@@ -82,7 +82,7 @@ export function LinksSettings(props: {
       </View>
       <SwitchRow label="Detect plain-text URLs" detail="Hovering a URL underlines it and Cmd+click opens it."
         testID="link-detect-urls" checked={props.linkUrls()} onChange={(checked) => props.linkUrls.set(checked)} />
-      <SwitchRow label="Detect local paths" detail="Paths must exist; file:// targets follow the same rule."
+      <SwitchRow label="Detect file paths" detail="Paths must exist on the session's host; file:// targets follow the same rule."
         testID="link-detect-paths" checked={props.linkPaths()} onChange={(checked) => props.linkPaths.set(checked)} />
     </View>
 
