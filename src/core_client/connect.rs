@@ -23,21 +23,53 @@ use termlevel_protocol::{
 };
 use tokio::sync::mpsc;
 
+fn parse_semver_core(version: &str) -> Option<(u64, u64, u64)> {
+    let head = version.split(['-', '+']).next()?.trim();
+    let core = head.strip_prefix('v').unwrap_or(head);
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    Some((major, minor, patch))
+}
+
 fn is_daemon_stale(
     status: &DaemonStatus,
     is_local: bool,
     expected_local_mtime: Option<u64>,
 ) -> bool {
-    if status.build_id.as_deref() != Some(DAEMON_BUILD_ID) {
+    if is_local {
+        if status.build_id.as_deref() != Some(DAEMON_BUILD_ID) {
+            return true;
+        }
+        if let (Some(expected), Some(running)) = (expected_local_mtime, status.binary_mtime_ms)
+            && expected != running
+        {
+            return true;
+        }
+        return false;
+    }
+
+    if status.build_id.as_deref() == Some(DAEMON_BUILD_ID) {
+        return false;
+    }
+    if status.build_id.is_none() {
         return true;
     }
-    if is_local
-        && let (Some(expected), Some(running)) = (expected_local_mtime, status.binary_mtime_ms)
-        && expected != running
-    {
-        return true;
+    // Compatible newer remote daemons (same PROTOCOL_VERSION, higher semver)
+    // are not older/stale relative to this client.
+    if let (Some(remote_ver), Some(client_ver)) = (
+        parse_semver_core(&status.daemon_version),
+        parse_semver_core(env!("CARGO_PKG_VERSION")),
+    ) {
+        if remote_ver > client_ver {
+            return false;
+        }
+        if remote_ver < client_ver {
+            return true;
+        }
     }
-    false
+    true
 }
 
 impl CoreClient {
@@ -328,10 +360,14 @@ mod tests {
     use super::is_daemon_stale;
     use termlevel_protocol::{DAEMON_BUILD_ID, PROTOCOL_VERSION, pb::DaemonStatus};
 
-    fn status(build_id: Option<&str>, binary_mtime_ms: Option<u64>) -> DaemonStatus {
+    fn status(
+        daemon_version: &str,
+        build_id: Option<&str>,
+        binary_mtime_ms: Option<u64>,
+    ) -> DaemonStatus {
         DaemonStatus {
             protocol_version: PROTOCOL_VERSION,
-            daemon_version: "0.1.0".into(),
+            daemon_version: daemon_version.into(),
             daemon_pid: 1,
             session_count: 0,
             scrollback: 10_000,
@@ -345,27 +381,45 @@ mod tests {
 
     #[test]
     fn stale_check_detects_missing_or_mismatched_build_and_local_mtime() {
-        assert!(is_daemon_stale(&status(None, None), true, None));
+        let current = env!("CARGO_PKG_VERSION");
+        assert!(is_daemon_stale(&status(current, None, None), true, None));
         assert!(is_daemon_stale(
-            &status(Some("0.1.0+old"), None),
+            &status("0.1.0", Some("0.1.0+old"), None),
             true,
             None
         ));
         assert!(!is_daemon_stale(
-            &status(Some(DAEMON_BUILD_ID), Some(1000)),
+            &status(current, Some(DAEMON_BUILD_ID), Some(1000)),
             true,
             Some(1000)
         ));
         assert!(is_daemon_stale(
-            &status(Some(DAEMON_BUILD_ID), Some(1000)),
+            &status(current, Some(DAEMON_BUILD_ID), Some(1000)),
             true,
             Some(2000)
         ));
         // Remote daemons ignore local binary mtime differences.
         assert!(!is_daemon_stale(
-            &status(Some(DAEMON_BUILD_ID), Some(1000)),
+            &status(current, Some(DAEMON_BUILD_ID), Some(1000)),
             false,
             Some(2000)
+        ));
+        // Older remote daemons remain stale; compatible newer remote daemons do not.
+        assert!(is_daemon_stale(
+            &status("0.0.1", Some("0.0.1+search-v3"), None),
+            false,
+            None
+        ));
+        assert!(!is_daemon_stale(
+            &status("99.0.0", Some("99.0.0+search-v3"), None),
+            false,
+            None
+        ));
+        // Same semver with a different build suffix is still flagged stale.
+        assert!(is_daemon_stale(
+            &status(current, Some("0.2.0+old"), None),
+            false,
+            None
         ));
     }
 }

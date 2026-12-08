@@ -253,8 +253,11 @@ export function statusHeadline(
   if (info.state === "connected") {
     if (info.daemonStale) {
       const ver = info.daemonVersion ? `termleveld v${info.daemonVersion}` : "termleveld";
+      const isLocal = info.id === "local" || info.kind === "local";
       return {
-        text: `Connected · older ${ver} running (restart daemon to update)`,
+        text: isLocal
+          ? `Connected · older ${ver} running (restart daemon to update)`
+          : `Connected · older ${ver} running (update termleveld on host)`,
         tone: "git-modified",
       };
     }

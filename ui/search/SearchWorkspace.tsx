@@ -295,6 +295,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     openError: openError(),
     hostDisconnected: hostDisconnected(),
     daemonStale: !!activeHost()?.daemonStale,
+    hostIsLocal: (activeHost()?.id ?? "local") === "local",
     hostLabel: activeHost()?.label ?? "Remote host",
     scope: scope(),
     query: query(),

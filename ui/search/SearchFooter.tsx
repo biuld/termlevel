@@ -7,6 +7,7 @@ export interface SearchStatusInput {
   openError: string;
   hostDisconnected: boolean;
   daemonStale?: boolean;
+  hostIsLocal?: boolean;
   hostLabel: string;
   scope: SearchScopeTab;
   query: string;
@@ -34,7 +35,11 @@ export function formatSearchStatus(input: SearchStatusInput): string {
   if (input.openError) return input.openError;
   if (input.hostDisconnected) return `${input.hostLabel || "Remote host"} is disconnected.`;
   if (input.scope === "output" && !input.hasOutput) return "Terminal output is unavailable in preview.";
-  const staleSuffix = input.daemonStale ? " · Older termleveld running (restart in Settings → Hosts)" : "";
+  const staleSuffix = input.daemonStale
+    ? (input.hostIsLocal === false
+      ? " · Older termleveld running (update termleveld on host)"
+      : " · Older termleveld running (restart in Settings → Hosts)")
+    : "";
   if (!input.query.trim()) {
     if (input.scope === "output") return `Search the buffer of open terminals on this host.${staleSuffix}`;
     if (input.scope === "terminals") return `Search open terminals on this host.${staleSuffix}`;
