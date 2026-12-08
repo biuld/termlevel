@@ -280,10 +280,22 @@ fn build_linux(target: &str, out: &Path) {
         })
         .unwrap_or_else(|| "zig".to_owned());
 
+    // Prevent Ghostty's build.zig from walking up out of OUT_DIR into the host
+    // repository's .git directory, where unrelated release tags (e.g. v0.2.0)
+    // cause Ghostty's Config.init to panic on version mismatch.
+    let git_ceiling = extract_root
+        .canonicalize()
+        .unwrap_or_else(|_| extract_root.clone());
+
     let status = Command::new(&zig)
         .current_dir(&src_dir)
         .env("ZIG_GLOBAL_CACHE_DIR", &zig_global_cache)
         .env("ZIG_LOCAL_CACHE_DIR", &zig_local_cache)
+        .env("GIT_CEILING_DIRECTORIES", &git_ceiling)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_INDEX_FILE")
         .arg("build")
         .arg("--prefix")
         .arg(&install_dir)
