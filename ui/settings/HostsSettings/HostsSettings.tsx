@@ -266,11 +266,6 @@ export function HostsSettings(props: {
         next.set(id, info);
         return next;
       });
-      feedback.set({
-        id,
-        ok: true,
-        text: info.daemonVersion ? `Connected to termleveld v${info.daemonVersion}.` : "Connected.",
-      });
       props.onHostChanged?.();
     } catch (error) {
       refreshStatuses();
@@ -434,7 +429,7 @@ export function HostsSettings(props: {
               onRetry={() => { void connectHost(host.id); }}
             />
           </If>
-          <If when={!!note()}>
+          <If when={!isError() && !!note()}>
             <Type role="caption" tone={note()!.ok ? "git-added" : "destructive"}>{note()!.text}</Type>
           </If>
           <View class="flex-row items-center justify-between gap-2 border-t border-sidebar-border pt-2">
