@@ -209,6 +209,11 @@ export function WorkspaceDialogs(props: {
       system={props.system}
       usedHostIds={usedRemoteHostIds}
       onHostChanged={props.onHostChanged}
+      onRemoveHostWorkspace={(hostId) => {
+        store.purgeHost(hostId);
+        if (props.selectedHostId?.() === hostId) props.selectedHostId.set("local");
+        props.onHostChanged?.();
+      }}
       onPetsChanged={props.onPetsChanged}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
   </>;

@@ -382,6 +382,40 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   /** A session closed by the daemon (e.g. from another client or CLI) drops from UI without re-sending close. */
   function closeRemoved(id: string) { removeTabs([id], "removed"); }
 
+  /** Removes every local workspace group and tab owned by a removed or unconfigured
+   *  remote host without sending close/detach RPCs to an unreachable daemon. */
+  function purgeHost(hostId: string) {
+    if (!hostId || hostId === "local") return;
+    const groupIds = groups().filter((g) => groupHostId(g) === hostId).map((g) => g.id);
+    const groupIdSet = new Set(groupIds);
+    const tabIds = tabs()
+      .filter((t) => resolveTabHostId(t.id, t.groupId ? group(t.groupId) : undefined) === hostId)
+      .map((t) => t.id);
+    batch(() => {
+      if (tabIds.length > 0) removeTabs(tabIds, "removed");
+      for (const gid of groupIds) {
+        fileViews.forget(gid);
+        searchTabs.forget(gid);
+      }
+      if (groupIds.length > 0) {
+        groups.update((all) => all.filter((g) => !groupIdSet.has(g.id)));
+        layouts.update((all) => {
+          let changed = false;
+          const copy = { ...all };
+          for (const gid of groupIds) {
+            if (gid in copy) { delete copy[gid]; changed = true; }
+          }
+          return changed ? copy : all;
+        });
+      }
+      if (groupIdSet.has(workspaceKey())) {
+        const fallback = tabs()[0];
+        if (fallback) select(fallback.id);
+        else workspaceKey.set("");
+      }
+    });
+  }
+
   const { addGroup, attachRemoteGroup, applyDaemonGroups, applySessionGroup, ungroup: rawUngroup, closeGroup, detachGroup, placeTab, inSplit, moveTab, combineTabs, togglePin, step, reorder } = groupOperations({
     transport, groups, tabs, expanded, workspaceKey, layouts, activeId, nextSequence: () => ++sequence,
     tab: tabStructural, group, addTab, attachSession, closeTabs, detachTabs, layoutOf, layoutKey, layoutSessions: tilingOps.layoutSessions,
@@ -454,7 +488,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     canvasOrigin: tilingOps.canvasOrigin, dropPreview: tilingOps.dropPreview, beginPaneDrag: tilingOps.beginPaneDrag,
     trackPaneDrag: tilingOps.trackPaneDrag, finishPaneDrag: tilingOps.finishPaneDrag, cancelPaneDrag: tilingOps.cancelPaneDrag,
     tab, tabStructural, tabRuntime: runtime.get, group, groupTitle, patchTab, patchGroup, select, addTab, attachSession, closeTab, detachTab, closeCleanExit, closeRemoved, addGroup, attachRemoteGroup, applyDaemonGroups, applySessionGroup,
-    reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession,
+    reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession, purgeHost,
     recentTerminals: () => recent.filter((id) => !!tabStructural(id)),
     ungroup, closeGroup, detachGroup, moveTab, placeTab, combineTabs, togglePin, step, reorder,
   };

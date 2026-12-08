@@ -39,6 +39,7 @@ export function HostsSettings(props: {
   usedHostIds?: () => ReadonlySet<string>;
   preview: boolean;
   onHostChanged?: () => void;
+  onRemoveHostWorkspace?: (hostId: string) => void;
 }) {
   const statuses = signal<Map<string, HostStatusInfo>>(new Map());
   const busyId = signal<string | null>(null);
@@ -306,8 +307,25 @@ export function HostsSettings(props: {
       refreshStatuses();
     }
     if (editing() === id) cancelEdit();
+    props.onRemoveHostWorkspace?.(id);
     props.onHostChanged?.();
   }
+
+  function removeOrphanHost(id: string) {
+    if (!props.preview) {
+      try { Hosts.remove(id); } catch { /* ignore */ }
+      refreshStatuses();
+    }
+    props.onRemoveHostWorkspace?.(id);
+    props.onHostChanged?.();
+  }
+
+  const orphanedHostIds = () => {
+    const used = props.usedHostIds?.();
+    if (!used || used.size === 0) return [];
+    const configured = new Set(props.hosts().map((item) => item.id));
+    return Array.from(used).filter((id) => id !== "local" && !configured.has(id));
+  };
 
   return <View testID="hosts-settings" class="gap-3">
     <View class="flex-row items-start justify-between gap-3">
@@ -328,11 +346,37 @@ export function HostsSettings(props: {
       }}
     />
 
-    <If when={props.hosts().length === 0 && editing() === null}>
+    <If when={props.hosts().length === 0 && orphanedHostIds().length === 0 && editing() === null}>
       <View class="rounded-(--radius-tab) border border-border bg-chrome px-3 py-3">
         <Type role="caption" tone="muted-foreground">
           No remote hosts configured yet. Click Add host to pair a remote machine.
         </Type>
+      </View>
+    </If>
+
+    <If when={orphanedHostIds().length > 0}>
+      <View class="gap-2">
+        <Each of={orphanedHostIds()}>{(item) => {
+          const orphanId = item();
+          return <View testID={`host-row-orphan-${orphanId}`} class="flex-row items-center justify-between gap-2 rounded-(--radius-tab) bg-chrome px-3 py-2.5">
+            <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+              <View class="h-7 w-7 shrink-0 items-center justify-center rounded-(--radius-control) border border-border bg-sidebar">
+                <Icon name="hostServer" size={14} color={token("subtle-foreground")} />
+              </View>
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Type role="body" class="font-medium" lines={1}>{orphanId}</Type>
+                <Type role="caption" tone="muted-foreground" lines={1}>
+                  Unconfigured host · leftover tabs/groups in workspace
+                </Type>
+              </View>
+            </View>
+            <View class="shrink-0">
+              <Action testID={`host-remove-orphan-${orphanId}`} destructive onPress={() => removeOrphanHost(orphanId)}>
+                Remove
+              </Action>
+            </View>
+          </View>;
+        }}</Each>
       </View>
     </If>
 

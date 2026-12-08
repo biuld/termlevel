@@ -166,6 +166,8 @@ test("Settings -> Hosts manages remote hosts, persists them, and binds remote gr
     await restored.waitFor("id:host-row-mac-studio");
     await restored.press("id:host-remove-mac-studio");
     await restored.waitUntil(() => !restored.shows("id:host-row-mac-studio"));
+    await restored.press("label:Close settings");
+    expect(restored.shows("id:sidebar-host-mac-studio")).toBe(false);
   } finally { restored.dispose(); }
 });
 

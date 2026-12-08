@@ -120,6 +120,7 @@ export function SettingsDialog(props: {
   scrollbackStep: number;
   usedHostIds?: () => ReadonlySet<string>;
   onHostChanged?: () => void;
+  onRemoveHostWorkspace?: (hostId: string) => void;
   onPetsChanged?: () => void;
 }) {
   const s = props.settings;
@@ -290,7 +291,8 @@ export function SettingsDialog(props: {
               linkSchemes={s.linkSchemes} linkUrls={s.linkUrls} linkPaths={s.linkPaths} linkRules={s.linkRules} />
           </If>
           <If when={page() === "hosts"}>
-            <HostsSettings hosts={s.hosts} preview={props.preview} usedHostIds={props.usedHostIds} onHostChanged={props.onHostChanged} />
+            <HostsSettings hosts={s.hosts} preview={props.preview} usedHostIds={props.usedHostIds}
+              onHostChanged={props.onHostChanged} onRemoveHostWorkspace={props.onRemoveHostWorkspace} />
           </If>
           <If when={page() === "system"}>
             <SystemSettings system={props.system} />
