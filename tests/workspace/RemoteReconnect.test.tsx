@@ -30,8 +30,8 @@ test("Disconnect keeps open remote tabs offline and reconnect auto-reattaches al
   const hostStatus = () => ({
     id: "mac-studio",
     label: "Mac Studio",
-    kind: "ssh",
-    target: "alice@192.168.1.20",
+    kind: "remote",
+    target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     state: hostConnected ? "connected" : "disconnected",
     daemonVersion: hostConnected ? "0.1.0" : null,
     daemonPid: hostConnected ? 4242 : null,
@@ -58,7 +58,7 @@ test("Disconnect keeps open remote tabs offline and reconnect auto-reattaches al
       settings: JSON.stringify({
         version: 1,
         hosts: [
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", port: null, remoteBin: null, socket: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", relayUrl: null },
         ],
       }),
     },
@@ -70,7 +70,7 @@ test("Disconnect keeps open remote tabs offline and reconnect auto-reattaches al
           hostStatus(),
         ],
         "Hosts.status": {
-          id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20",
+          id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           state: "connected", daemonVersion: "0.1.0", daemonPid: 4242, sessionCount: 2,
           capabilities: ["sessions", "workspace"], error: null,
         },
@@ -192,7 +192,7 @@ test("Startup preserves remote session IDs, auto-connects silently when possible
         settings: JSON.stringify({
           version: 1,
           hosts: [
-            { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", port: null, remoteBin: null, socket: null },
+            { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", relayUrl: null },
           ],
         }),
       },
@@ -295,7 +295,7 @@ test("Startup preserves remote session IDs, auto-connects silently when possible
         settings: JSON.stringify({
           version: 1,
           hosts: [
-            { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", port: null, remoteBin: null, socket: null },
+            { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", relayUrl: null },
           ],
         }),
       },
@@ -375,7 +375,7 @@ test("Per-host autoConnect controls startup silent connect independently of open
   const makeStatus = (id: string, label: string, target: string) => ({
     id,
     label,
-    kind: "ssh",
+    kind: "remote",
     target,
     state: connected.has(id) ? "connected" : "disconnected",
     daemonVersion: connected.has(id) ? "0.1.0" : null,
@@ -402,8 +402,8 @@ test("Per-host autoConnect controls startup silent connect independently of open
       settings: JSON.stringify({
         version: 1,
         hosts: [
-          { id: "no-auto", label: "Manual Host", kind: "ssh", target: "alice@manual.lan", port: null, remoteBin: null, socket: null, autoConnect: false },
-          { id: "always-auto", label: "Auto Host", kind: "ssh", target: "alice@auto.lan", port: null, remoteBin: null, socket: null, autoConnect: true },
+          { id: "no-auto", label: "Manual Host", kind: "remote", target: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", relayUrl: null, autoConnect: false },
+          { id: "always-auto", label: "Auto Host", kind: "remote", target: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", relayUrl: null, autoConnect: true },
         ],
       }),
     },

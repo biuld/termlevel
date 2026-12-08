@@ -16,7 +16,6 @@ function emptyBatch(overrides: Partial<DaemonSyncBatch> = {}): DaemonSyncBatch {
     sessionsRemoved: [],
     sessionsUpserted: [],
     notificationsChanged: false,
-    authPromptChanged: false,
     ...overrides,
   };
 }
@@ -58,7 +57,7 @@ test("quitting with session shutdown preserves local tabs, groups, and active lo
         version: 1,
         keepSessionsOnQuit: false,
         hosts: [
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", port: null, remoteBin: null, socket: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", relayUrl: null },
         ],
       }),
     },
@@ -67,10 +66,10 @@ test("quitting with session shutdown preserves local tabs, groups, and active lo
         "Runtime.previewMode": false,
         "Hosts.list": () => [
           { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 101, sessionCount: 2, capabilities: ["sessions"], error: null },
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", state: "disconnected", daemonVersion: null, daemonPid: null, sessionCount: 0, capabilities: [], error: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", state: "disconnected", daemonVersion: null, daemonPid: null, sessionCount: 0, capabilities: [], error: null },
         ],
         "Hosts.status": (id: string) => id === "mac-studio"
-          ? { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", state: "disconnected", daemonVersion: null, daemonPid: null, sessionCount: 0, capabilities: [], error: null }
+          ? { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", state: "disconnected", daemonVersion: null, daemonPid: null, sessionCount: 0, capabilities: [], error: null }
           : { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 101, sessionCount: 2, capabilities: ["sessions"], error: null },
         "Hosts.upsert": () => {},
         "Hosts.remove": () => {},
@@ -165,7 +164,7 @@ test("switching from a remote host tab to a local tab and quitting immediately p
         version: 1,
         keepSessionsOnQuit: true,
         hosts: [
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", port: null, remoteBin: null, socket: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", relayUrl: null },
         ],
       }),
     },
@@ -174,10 +173,10 @@ test("switching from a remote host tab to a local tab and quitting immediately p
         "Runtime.previewMode": false,
         "Hosts.list": () => [
           { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 101, sessionCount: 1, capabilities: ["sessions"], error: null },
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", state: "disconnected", daemonVersion: null, daemonPid: null, sessionCount: 0, capabilities: [], error: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", state: "disconnected", daemonVersion: null, daemonPid: null, sessionCount: 0, capabilities: [], error: null },
         ],
         "Hosts.status": (id: string) => id === "mac-studio"
-          ? { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", state: "disconnected", daemonVersion: null, daemonPid: null, sessionCount: 0, capabilities: [], error: null }
+          ? { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", state: "disconnected", daemonVersion: null, daemonPid: null, sessionCount: 0, capabilities: [], error: null }
           : { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 101, sessionCount: 1, capabilities: ["sessions"], error: null },
         "Hosts.upsert": () => {},
         "Hosts.remove": () => {},

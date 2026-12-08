@@ -1,5 +1,5 @@
 //! Integration tests for `termleveld service` (systemd / launchd unit generation,
-//! install, status, reinstall, and idempotent uninstall).
+//! default remote-access registration, automatic pairing ticket minting, and idempotent uninstall).
 
 use std::{
     fs,
@@ -36,28 +36,30 @@ fn termleveld_bin() -> &'static str {
     env!("CARGO_BIN_EXE_termleveld")
 }
 
-fn run_service(service_dir: &Path, args: &[&str]) -> std::process::Output {
+fn run_service(service_dir: &Path, iroh_dir: &Path, args: &[&str]) -> std::process::Output {
     let mut cmd = Command::new(termleveld_bin());
     cmd.arg("service")
         .args(args)
         .env("TERMLEVEL_SERVICE_DIR", service_dir)
+        .env("TERMLEVEL_IROH_DIR", iroh_dir)
         .env("TERMLEVEL_SERVICE_NO_CTL", "1");
     cmd.output().expect("spawn termleveld service")
 }
 
 #[test]
-fn service_print_renders_both_systemd_and_launchd_formats() {
+fn service_print_renders_both_systemd_and_launchd_with_remote_by_default() {
     let tmp = TempDir::new("service-print");
+    let state_dir = tmp.path().join("state");
 
     let systemd_out = run_service(
         tmp.path(),
+        &state_dir,
         &[
             "print",
             "--format",
             "systemd",
             "--bin",
             "/usr/local/bin/termleveld",
-            "--iroh",
             "--relay-url",
             "https://relay.example.com",
             "--system",
@@ -74,19 +76,19 @@ fn service_print_renders_both_systemd_and_launchd_formats() {
     assert!(unit.contains("[Unit]"));
     assert!(unit.contains("User=deploy"));
     assert!(unit.contains(
-        "ExecStart=/usr/local/bin/termleveld daemon --foreground --iroh --relay-url https://relay.example.com"
+        "ExecStart=/usr/local/bin/termleveld daemon --foreground --remote --relay-url https://relay.example.com"
     ));
     assert!(unit.contains("WantedBy=multi-user.target"));
 
     let launchd_out = run_service(
         tmp.path(),
+        &state_dir,
         &[
             "print",
             "--format",
             "launchd",
             "--bin",
             "/Applications/Termlevel.app/Contents/MacOS/termleveld",
-            "--iroh",
             "--socket",
             "/tmp/custom/daemon.sock",
         ],
@@ -103,33 +105,36 @@ fn service_print_renders_both_systemd_and_launchd_formats() {
     );
     assert!(plist.contains("<string>--socket</string>"));
     assert!(plist.contains("<string>/tmp/custom/daemon.sock</string>"));
-    assert!(plist.contains("<string>--iroh</string>"));
+    assert!(plist.contains("<string>--remote</string>"));
 }
 
 #[test]
-fn service_install_status_reinstall_and_idempotent_uninstall() {
-    let tmp = TempDir::new("service-print");
-    let dir = tmp.path();
+fn service_install_enables_remote_mints_ticket_and_uninstalls_idempotently() {
+    let tmp = TempDir::new("service-lifecycle");
+    let dir = tmp.path().join("units");
+    let state_dir = tmp.path().join("state");
 
     // Status before install.
-    let status0 = run_service(dir, &["status", "--json"]);
+    let status0 = run_service(&dir, &state_dir, &["status", "--json"]);
     assert!(status0.status.success());
     let json0: serde_json::Value =
         serde_json::from_slice(&status0.stdout).expect("parse status0 json");
     assert_eq!(json0["installed"], false);
+    assert_eq!(json0["host_id"].as_str().unwrap().len(), 64);
+    assert_eq!(json0["authorized_peers"], 0);
 
     // Start before install fails cleanly.
-    let start_missing = run_service(dir, &["start"]);
+    let start_missing = run_service(&dir, &state_dir, &["start"]);
     assert!(!start_missing.status.success());
     let start_err = String::from_utf8_lossy(&start_missing.stderr);
     assert!(start_err.contains("not installed"), "got: {start_err}");
 
-    // Install with --iroh.
+    // Default install enables remote access and mints a `termlevel:v1:...` pairing ticket.
     let install = run_service(
-        dir,
+        &dir,
+        &state_dir,
         &[
             "install",
-            "--iroh",
             "--relay-url",
             "https://relay.example.com",
             "--json",
@@ -148,30 +153,42 @@ fn service_install_status_reinstall_and_idempotent_uninstall() {
         "unit file should exist at {}",
         unit_path.display()
     );
-    assert_eq!(install_json["enable_iroh"], true);
+    assert_eq!(install_json["remote_enabled"], true);
     assert_eq!(install_json["relay_url"], "https://relay.example.com");
+    let ticket = install_json["pairing_ticket"]
+        .as_str()
+        .expect("pairing_ticket should be minted by default");
+    assert!(ticket.starts_with("termlevel:v1:"), "got ticket: {ticket}");
 
     let content = fs::read_to_string(unit_path).expect("read unit file");
     assert!(content.contains("--foreground"));
-    assert!(content.contains("--iroh"));
+    assert!(content.contains("--remote"));
     assert!(content.contains("https://relay.example.com"));
 
     // Status after install.
-    let status1 = run_service(dir, &["status", "--json"]);
+    let status1 = run_service(&dir, &state_dir, &["status", "--json"]);
     assert!(status1.status.success());
     let json1: serde_json::Value =
         serde_json::from_slice(&status1.stdout).expect("parse status1 json");
     assert_eq!(json1["installed"], true);
 
-    // Reinstall without --iroh overwrites the service definition.
-    let reinstall = run_service(dir, &["install", "--no-start", "--json"]);
+    // Reinstall with --no-remote removes --remote and skips ticket minting.
+    let reinstall = run_service(
+        &dir,
+        &state_dir,
+        &["install", "--no-remote", "--no-start", "--json"],
+    );
     assert!(reinstall.status.success());
+    let reinstall_json: serde_json::Value =
+        serde_json::from_slice(&reinstall.stdout).expect("parse reinstall json");
+    assert_eq!(reinstall_json["remote_enabled"], false);
+    assert!(reinstall_json.get("pairing_ticket").is_none());
     let updated = fs::read_to_string(unit_path).expect("read updated unit file");
-    assert!(!updated.contains("--iroh"));
+    assert!(!updated.contains("--remote"));
     assert!(!updated.contains("relay.example.com"));
 
     // Uninstall removes the definition.
-    let uninstall = run_service(dir, &["uninstall", "--json"]);
+    let uninstall = run_service(&dir, &state_dir, &["uninstall", "--json"]);
     assert!(
         uninstall.status.success(),
         "stderr: {}",
@@ -183,14 +200,14 @@ fn service_install_status_reinstall_and_idempotent_uninstall() {
     assert!(!unit_path.exists());
 
     // Second uninstall (using `remove` alias) is idempotent.
-    let uninstall2 = run_service(dir, &["remove", "--json"]);
+    let uninstall2 = run_service(&dir, &state_dir, &["remove", "--json"]);
     assert!(uninstall2.status.success());
     let uninstall2_json: serde_json::Value =
         serde_json::from_slice(&uninstall2.stdout).expect("parse uninstall2 json");
     assert_eq!(uninstall2_json["removed"], false);
 
     // Status after uninstall.
-    let status2 = run_service(dir, &["status", "--json"]);
+    let status2 = run_service(&dir, &state_dir, &["status", "--json"]);
     assert!(status2.status.success());
     let json2: serde_json::Value =
         serde_json::from_slice(&status2.stdout).expect("parse status2 json");
@@ -199,15 +216,41 @@ fn service_install_status_reinstall_and_idempotent_uninstall() {
 
 #[test]
 fn service_rejects_invalid_arguments() {
-    let tmp = TempDir::new("service-print");
-    let dir = tmp.path();
+    let tmp = TempDir::new("service-invalid");
+    let dir = tmp.path().join("units");
+    let state_dir = tmp.path().join("state");
 
-    let user_without_system = run_service(dir, &["print", "--user", "alice"]);
-    assert!(!user_without_system.status.success());
-
-    let relative_bin = run_service(dir, &["print", "--bin", "relative/termleveld"]);
-    assert!(!relative_bin.status.success());
-
-    let bad_relay = run_service(dir, &["print", "--relay-url", "ftp://bad.example"]);
-    assert!(!bad_relay.status.success());
+    assert!(
+        !run_service(&dir, &state_dir, &["print", "--user", "alice"])
+            .status
+            .success()
+    );
+    assert!(
+        !run_service(&dir, &state_dir, &["print", "--bin", "relative/termleveld"])
+            .status
+            .success()
+    );
+    assert!(
+        !run_service(
+            &dir,
+            &state_dir,
+            &["print", "--relay-url", "ftp://bad.example"]
+        )
+        .status
+        .success()
+    );
+    assert!(
+        !run_service(
+            &dir,
+            &state_dir,
+            &[
+                "print",
+                "--no-remote",
+                "--relay-url",
+                "https://relay.example.com"
+            ]
+        )
+        .status
+        .success()
+    );
 }

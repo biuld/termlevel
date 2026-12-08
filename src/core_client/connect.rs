@@ -1,16 +1,13 @@
 //! Connection lifecycle for `CoreClient`: establishing local Unix-socket or
-//! remote SSH stdio-proxy channels, refreshing surviving session handles on
-//! reconnect, and supporting non-interactive background connects.
+//! remote P2P QUIC channels, refreshing surviving session handles on
+//! reconnect, and supporting background connects.
 
 use super::{
     Connection, CoreClient, DaemonMeta, LiveSessionState, RECONNECT_BACKOFF, StageGuard,
-    TransportGuard,
-    askpass::AskpassSession,
     control::{self, ControlCommand},
-    group_client, iroh as iroh_transport, session_client,
-    ssh_error::{self, SshFailure},
-    stdio::{self, HostTarget},
-    streams, transport,
+    group_client,
+    host_error::{HostTarget, RemoteFailure},
+    iroh as iroh_transport, session_client, streams, transport,
     watch::daemon as sync_watch,
 };
 use std::{
@@ -46,23 +43,21 @@ fn is_daemon_stale(
 impl CoreClient {
     pub(crate) fn connect_now(&self) -> Result<(), String> {
         *self.last_failure.lock().unwrap() = None;
-        self.connection_with_mode(true, true).map(|_| ())
+        self.connection_with_mode(true).map(|_| ())
     }
 
-    /// Attempts a non-interactive connection (`BatchMode=yes` over SSH) without
-    /// spawning `SSH_ASKPASS` prompts or persisting failure state when auth or
+    /// Attempts a background connection without persisting failure state when
     /// network access is unavailable.
     pub(crate) fn connect_silent(&self) -> Result<(), String> {
-        self.connection_with_mode(false, false).map(|_| ())
+        self.connection_with_mode(false).map(|_| ())
     }
 
     pub(super) fn connection(&self) -> Result<Arc<Connection>, String> {
-        self.connection_with_mode(true, true)
+        self.connection_with_mode(true)
     }
 
     pub(super) fn connection_with_mode(
         &self,
-        interactive: bool,
         record_failure: bool,
     ) -> Result<Arc<Connection>, String> {
         if let Some(existing) = self.conn.lock().unwrap().as_ref()
@@ -77,7 +72,6 @@ impl CoreClient {
                 if !existing.is_closed() {
                     return Ok(existing.clone());
                 }
-                // Tear down any closed SSH proxy before opening a replacement tunnel.
                 slot.take();
             }
         }
@@ -88,7 +82,7 @@ impl CoreClient {
             return Err(err.summary.clone());
         }
         let epoch = self.disconnect_epoch.load(Ordering::Acquire);
-        match self.establish_connection(interactive) {
+        match self.establish_connection() {
             Ok(fresh) => {
                 if self.disconnect_epoch.load(Ordering::Acquire) != epoch {
                     return Err("Connection cancelled.".into());
@@ -110,36 +104,24 @@ impl CoreClient {
         }
     }
 
-    fn establish_connection(&self, interactive: bool) -> Result<Arc<Connection>, SshFailure> {
+    fn establish_connection(&self) -> Result<Arc<Connection>, RemoteFailure> {
         let target = self.target.clone();
         let host_id = self.host_id.clone();
-        let host_label = self
-            .host_label
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
         let stage_slot = self.connect_stage.clone();
         let _stage_guard = StageGuard {
             host_id: host_id.clone(),
             slot: stage_slot.clone(),
         };
-        match &target {
-            HostTarget::Ssh { .. } => {
-                *stage_slot.lock().unwrap() = Some("ssh".into());
-                sync_watch::emit_host_changed(&host_id);
-            }
-            HostTarget::Iroh { .. } => {
-                *stage_slot.lock().unwrap() = Some("iroh".into());
-                sync_watch::emit_host_changed(&host_id);
-            }
-            _ => {}
+        if matches!(&target, HostTarget::Remote { .. }) {
+            *stage_slot.lock().unwrap() = Some("remote".into());
+            sync_watch::emit_host_changed(&host_id);
         }
         let pair_token = self.pending_pair_token.lock().unwrap().clone();
         let handles = self.handles.clone();
         let live_sessions = self.live_sessions.clone();
         let notices = self.notices.clone();
         let groups = self.groups.clone();
-        let (conn, daemon_meta, paired_iroh) = self.runtime().block_on(async move {
+        let (conn, daemon_meta, paired_remote) = self.runtime().block_on(async move {
             let is_local = matches!(target, HostTarget::Local);
             let expected_local_mtime = if is_local && !transport::use_isolated_test_daemon() {
                 transport::local_cli_binary_mtime_ms()
@@ -147,80 +129,46 @@ impl CoreClient {
                 None
             };
 
-            let (mut channel, mut isolated_stdin, transport_guard, askpass, paired_iroh) =
-                match &target {
-                    HostTarget::Local => {
-                        let (ch, stdin) = transport::connect()
-                            .await
-                            .map_err(|e| SshFailure::new("connection_failed", e.clone(), Some(e)))?;
-                        (transport::RpcChannel::local(ch), stdin, None, None, false)
-                    }
-                    HostTarget::Iroh {
+            let (mut channel, mut isolated_stdin, transport_guard, paired_remote) = match &target {
+                HostTarget::Local => {
+                    let (ch, stdin) = transport::connect()
+                        .await
+                        .map_err(|e| RemoteFailure::new("connection_failed", e.clone(), Some(e)))?;
+                    (transport::RpcChannel::local(ch), stdin, None, false)
+                }
+                HostTarget::Remote {
+                    endpoint_id,
+                    relay_url,
+                    direct_addrs,
+                    ..
+                } => {
+                    let (ch, guard, paired) = iroh_transport::connect_target(
                         endpoint_id,
-                        relay_url,
+                        relay_url.as_deref(),
                         direct_addrs,
-                        ..
-                    } => {
-                        let (ch, guard, paired) = iroh_transport::connect_target(
-                            endpoint_id,
-                            relay_url.as_deref(),
-                            direct_addrs,
-                            pair_token.as_deref(),
-                        )
-                        .await?;
-                        (
-                            transport::RpcChannel::remote(ch),
-                            None,
-                            Some(TransportGuard::Iroh(guard)),
-                            None,
-                            paired,
-                        )
-                    }
-                    _ => {
-                        let stage_for_prompt = stage_slot.clone();
-                        let host_for_prompt = host_id.clone();
-                        let on_prompt: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-                            *stage_for_prompt.lock().unwrap() = Some("auth".into());
-                            sync_watch::emit_host_changed(&host_for_prompt);
-                        });
-                        let (ch, guard, askpass) = stdio::connect_target(
-                            &target,
-                            &host_id,
-                            &host_label,
-                            interactive,
-                            interactive.then_some(on_prompt),
-                        )
-                        .await?;
-                        (
-                            transport::RpcChannel::remote(ch),
-                            None,
-                            Some(TransportGuard::Ssh(guard)),
-                            askpass,
-                            false,
-                        )
-                    }
-                };
+                        pair_token.as_deref(),
+                    )
+                    .await?;
+                    (transport::RpcChannel::remote(ch), None, Some(guard), paired)
+                }
+                #[cfg(test)]
+                HostTarget::UnixSocket(path) => {
+                    let ch = transport::try_connect_unix(path)
+                        .await
+                        .map_err(|e| RemoteFailure::new("connection_failed", e.clone(), Some(e)))?;
+                    (transport::RpcChannel::remote(ch), None, None, false)
+                }
+            };
 
             let mut daemon = transport::daemon_client(channel.clone());
             let mut status = match daemon.get_status(Empty {}).await {
                 Ok(resp) => resp.into_inner(),
                 Err(e) => {
-                    tokio::time::sleep(Duration::from_millis(80)).await;
-                    let stderr = transport_guard
-                        .as_ref()
-                        .map(TransportGuard::stderr_summary)
-                        .unwrap_or_default();
-                    let cancelled = askpass.as_ref().is_some_and(AskpassSession::was_cancelled);
-                    return Err(ssh_error::classify(
-                        &stderr,
-                        e.message(),
-                        cancelled,
-                        &target.display_target(),
-                    ));
+                    let msg = e.message().to_owned();
+                    return Err(RemoteFailure::new("connection_failed", msg.clone(), Some(msg)));
                 }
             };
-            drop(askpass);
-            if matches!(target, HostTarget::Ssh { .. } | HostTarget::Iroh { .. }) {
+            if matches!(target, HostTarget::Remote { .. }) {
                 *stage_slot.lock().unwrap() = Some("daemon".into());
                 sync_watch::emit_host_changed(&host_id);
             }
@@ -229,7 +177,11 @@ impl CoreClient {
                     "Protocol version mismatch: client expects v{PROTOCOL_VERSION}, remote termleveld is v{} ({}).",
                     status.protocol_version, status.daemon_version
                 );
-                return Err(SshFailure::new("protocol_mismatch", msg.clone(), Some(msg)));
+                return Err(RemoteFailure::new(
+                    "protocol_mismatch",
+                    msg.clone(),
+                    Some(msg),
+                ));
             }
 
             // If an older local `termleveld` is idling with zero active PTY sessions and a
@@ -248,7 +200,7 @@ impl CoreClient {
                 transport::wait_local_socket_closed(Duration::from_secs(2)).await;
                 let (fresh_ch, fresh_stdin) = transport::connect()
                     .await
-                    .map_err(|e| SshFailure::new("connection_failed", e.clone(), Some(e)))?;
+                    .map_err(|e| RemoteFailure::new("connection_failed", e.clone(), Some(e)))?;
                 channel = transport::RpcChannel::local(fresh_ch);
                 isolated_stdin = fresh_stdin;
                 let mut fresh_daemon = transport::daemon_client(channel.clone());
@@ -257,7 +209,7 @@ impl CoreClient {
                     .await
                     .map_err(|e| {
                         let msg = format!("reconnect termleveld: {}", e.message());
-                        SshFailure::new("connection_failed", msg.clone(), Some(msg))
+                        RemoteFailure::new("connection_failed", msg.clone(), Some(msg))
                     })?
                     .into_inner();
                 daemon_stale = is_daemon_stale(&status, is_local, expected_local_mtime);
@@ -348,7 +300,7 @@ impl CoreClient {
                 tasks.push(task);
             }
 
-            Ok::<_, SshFailure>((
+            Ok::<_, RemoteFailure>((
                 Arc::new(Connection {
                     channel,
                     workspace_client_id,
@@ -360,10 +312,10 @@ impl CoreClient {
                     tasks,
                 }),
                 daemon_meta,
-                paired_iroh,
+                paired_remote,
             ))
         })?;
-        if paired_iroh {
+        if paired_remote {
             *self.pending_pair_token.lock().unwrap() = None;
         }
         *self.meta.lock().unwrap() = Some(daemon_meta);

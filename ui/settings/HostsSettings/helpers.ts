@@ -1,11 +1,11 @@
-import { Hosts } from "termlevel/native";
-import { isValidIrohEndpointId, isValidIrohRelayUrl } from "../../state";
+import { Hosts, type HostSpec, type HostStatusInfo } from "termlevel/native";
+import { isValidHostId, isValidRelayUrl, isValidRemoteHostId, type RemoteHostConfig } from "../../state";
 
-export const IROH_TICKET_PREFIX = "termlevel-iroh:v1:";
+export const PAIR_TICKET_PREFIX = "termlevel:v1:";
 const PAIR_TOKEN_RE = /^[0-9a-fA-F]{32,128}$/;
 
-export interface ParsedIrohInput {
-  endpointId: string;
+export interface ParsedRemoteHostInput {
+  hostId: string;
   relayUrl: string | null;
   directAddrs: string[];
   pairToken: string | null;
@@ -61,45 +61,45 @@ function decodeBase64UrlToUtf8(encoded: string): string | null {
 }
 
 /**
- * Parses either a single-line `termlevel-iroh:v1:<base64url>` pairing/connection ticket
- * or a bare 64-character hex server `EndpointId`.
+ * Parses either a single-line `termlevel:v1:<base64url>` pairing ticket
+ * or a bare 64-character hex Host ID.
  */
-export function parseIrohInput(raw: string): ParsedIrohInput {
+export function parseRemoteHostInput(raw: string): ParsedRemoteHostInput {
   const trimmed = raw.trim();
   if (!trimmed) {
     return {
-      endpointId: "",
+      hostId: "",
       relayUrl: null,
       directAddrs: [],
       pairToken: null,
       label: null,
       fromTicket: false,
-      error: "Paste a `termlevel-iroh:v1:…` pairing ticket or a 64-character server Endpoint ID.",
+      error: "Paste a `termlevel:v1:…` pairing ticket or a 64-character Host ID.",
     };
   }
-  if (trimmed.startsWith(IROH_TICKET_PREFIX)) {
-    const body = trimmed.slice(IROH_TICKET_PREFIX.length);
+  if (trimmed.startsWith(PAIR_TICKET_PREFIX)) {
+    const body = trimmed.slice(PAIR_TICKET_PREFIX.length);
     if (!body || body.length > 2048) {
       return {
-        endpointId: "",
+        hostId: "",
         relayUrl: null,
         directAddrs: [],
         pairToken: null,
         label: null,
         fromTicket: true,
-        error: "Invalid Iroh ticket length.",
+        error: "Invalid pairing ticket length.",
       };
     }
     const jsonText = decodeBase64UrlToUtf8(body);
     if (!jsonText) {
       return {
-        endpointId: "",
+        hostId: "",
         relayUrl: null,
         directAddrs: [],
         pairToken: null,
         label: null,
         fromTicket: true,
-        error: "Could not decode Iroh ticket.",
+        error: "Could not decode pairing ticket.",
       };
     }
     let payload: Record<string, unknown>;
@@ -111,37 +111,37 @@ export function parseIrohInput(raw: string): ParsedIrohInput {
       payload = parsed as Record<string, unknown>;
     } catch {
       return {
-        endpointId: "",
+        hostId: "",
         relayUrl: null,
         directAddrs: [],
         pairToken: null,
         label: null,
         fromTicket: true,
-        error: "Malformed Iroh ticket payload.",
+        error: "Malformed pairing ticket payload.",
       };
     }
     const id = typeof payload.id === "string" ? payload.id.trim() : "";
-    if (!isValidIrohEndpointId(id)) {
+    if (!isValidRemoteHostId(id)) {
       return {
-        endpointId: "",
+        hostId: "",
         relayUrl: null,
         directAddrs: [],
         pairToken: null,
         label: null,
         fromTicket: true,
-        error: "Iroh ticket contains an invalid server Endpoint ID.",
+        error: "Pairing ticket contains an invalid Host ID.",
       };
     }
     const rawRelay = typeof payload.relay === "string" ? payload.relay.trim() : "";
-    if (rawRelay && !isValidIrohRelayUrl(rawRelay)) {
+    if (rawRelay && !isValidRelayUrl(rawRelay)) {
       return {
-        endpointId: "",
+        hostId: "",
         relayUrl: null,
         directAddrs: [],
         pairToken: null,
         label: null,
         fromTicket: true,
-        error: "Iroh ticket contains an invalid relay URL.",
+        error: "Pairing ticket contains an invalid relay URL.",
       };
     }
     const directAddrs: string[] = [];
@@ -155,18 +155,18 @@ export function parseIrohInput(raw: string): ParsedIrohInput {
     const rawToken = typeof payload.token === "string" ? payload.token.trim() : "";
     if (rawToken && !PAIR_TOKEN_RE.test(rawToken)) {
       return {
-        endpointId: "",
+        hostId: "",
         relayUrl: null,
         directAddrs: [],
         pairToken: null,
         label: null,
         fromTicket: true,
-        error: "Iroh ticket contains an invalid pairing token.",
+        error: "Pairing ticket contains an invalid pairing token.",
       };
     }
     const rawLabel = typeof payload.label === "string" ? payload.label.trim() : "";
     return {
-      endpointId: id.toLowerCase(),
+      hostId: id.toLowerCase(),
       relayUrl: rawRelay || null,
       directAddrs,
       pairToken: rawToken ? rawToken.toLowerCase() : null,
@@ -174,19 +174,19 @@ export function parseIrohInput(raw: string): ParsedIrohInput {
       fromTicket: true,
     };
   }
-  if (!isValidIrohEndpointId(trimmed)) {
+  if (!isValidRemoteHostId(trimmed)) {
     return {
-      endpointId: "",
+      hostId: "",
       relayUrl: null,
       directAddrs: [],
       pairToken: null,
       label: null,
       fromTicket: false,
-      error: "Enter a `termlevel-iroh:v1:…` pairing ticket or a 64-character hex Endpoint ID.",
+      error: "Enter a `termlevel:v1:…` pairing ticket or a 64-character hex Host ID.",
     };
   }
   return {
-    endpointId: trimmed.toLowerCase(),
+    hostId: trimmed.toLowerCase(),
     relayUrl: null,
     directAddrs: [],
     pairToken: null,
@@ -195,16 +195,85 @@ export function parseIrohInput(raw: string): ParsedIrohInput {
   };
 }
 
-export function formatIrohTargetSummary(endpointId: string, relayUrl?: string | null): string {
-  const short = endpointId.length > 16 ? `${endpointId.slice(0, 12)}…` : endpointId;
-  return relayUrl ? `iroh ${short} · custom relay` : `iroh ${short}`;
+export function makeHostId(seed: string, existing: readonly RemoteHostConfig[]): string {
+  const used = new Set(["local", ...existing.map((item) => item.id)]);
+  const slug = seed
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40) || "host";
+  if (!used.has(slug) && isValidHostId(slug)) return slug;
+  for (let n = 2; n < 1000; n++) {
+    const candidate = `${slug}-${n}`;
+    if (!used.has(candidate) && isValidHostId(candidate)) return candidate;
+  }
+  return `host-${Date.now()}`;
 }
 
-export function loadLocalIrohIdSafe(onLoaded: (id: string | null) => void) {
+export function toHostSpec(
+  host: RemoteHostConfig,
+  pairToken?: string | null,
+  directAddrs?: string[] | null,
+): HostSpec {
+  return {
+    id: host.id,
+    label: host.label,
+    kind: host.kind,
+    target: host.target,
+    relayUrl: host.relayUrl ?? null,
+    directAddrs: directAddrs && directAddrs.length > 0 ? directAddrs : null,
+    pairToken: pairToken ?? null,
+  };
+}
+
+export function formatHostTargetSummary(hostId: string, relayUrl?: string | null): string {
+  const short = hostId.length > 16 ? `${hostId.slice(0, 12)}…` : hostId;
+  return relayUrl ? `${short} · custom relay` : short;
+}
+
+export function hostStageText(stage: string | null | undefined): string {
+  switch (stage) {
+    case "daemon":
+      return "Connecting to remote termleveld…";
+    default:
+      return "Connecting…";
+  }
+}
+
+export function statusHeadline(
+  info: HostStatusInfo | undefined,
+  preview: boolean,
+  busy: boolean,
+): { text: string; tone: "muted-foreground" | "git-added" | "git-modified" | "destructive" } {
+  if (preview) return { text: "Preview mode (not connected)", tone: "muted-foreground" };
+  if (busy || info?.state === "connecting") {
+    return { text: hostStageText(info?.connectStage), tone: "git-modified" };
+  }
+  if (!info) return { text: "Disconnected", tone: "muted-foreground" };
+  if (info.state === "connected") {
+    if (info.daemonStale) {
+      const ver = info.daemonVersion ? `termleveld v${info.daemonVersion}` : "termleveld";
+      return {
+        text: `Connected · older ${ver} running (restart daemon to update)`,
+        tone: "git-modified",
+      };
+    }
+    return {
+      text: info.daemonVersion ? `Connected · termleveld v${info.daemonVersion}` : "Connected",
+      tone: "git-added",
+    };
+  }
+  if (info.state === "error") {
+    return { text: info.error || "Connection failed", tone: "destructive" };
+  }
+  return { text: "Disconnected", tone: "muted-foreground" };
+}
+
+export function loadLocalClientIdSafe(onLoaded: (id: string | null) => void) {
   try {
     const fn = (Hosts as unknown as {
-      irohClientId?: () => string | Promise<string>;
-    }).irohClientId;
+      clientId?: () => string | Promise<string>;
+    }).clientId;
     if (typeof fn !== "function") {
       onLoaded(null);
       return;

@@ -4,7 +4,7 @@
 //! performs a one-line JSON authorization/pairing handshake on the QUIC bi-stream, and
 //! hands the authenticated byte stream directly to `tonic` HTTP/2 gRPC (+ zstd).
 
-use super::{registry::shared_runtime, ssh_error::SshFailure};
+use super::{host_error::RemoteFailure, registry::shared_runtime};
 use hyper_util::rt::TokioIo;
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, SecretKey,
@@ -202,21 +202,21 @@ pub(crate) async fn connect_target(
     relay_url: Option<&str>,
     direct_addrs: &[String],
     pair_token: Option<&str>,
-) -> Result<(Channel, IrohGuard, bool), SshFailure> {
+) -> Result<(Channel, IrohGuard, bool), RemoteFailure> {
     let normalized_id = normalize_endpoint_id(endpoint_id)
-        .map_err(|e| SshFailure::new("invalid_target", e.clone(), Some(e)))?;
+        .map_err(|e| RemoteFailure::new("invalid_target", e.clone(), Some(e)))?;
     let server_id: EndpointId = normalized_id.parse().map_err(|e| {
-        let msg = format!("Invalid Iroh Endpoint ID: {e}");
-        SshFailure::new("invalid_target", msg.clone(), Some(msg))
+        let msg = format!("Invalid Host ID: {e}");
+        RemoteFailure::new("invalid_target", msg.clone(), Some(msg))
     })?;
 
     let parsed_relay: Option<RelayUrl> = match relay_url.map(str::trim).filter(|s| !s.is_empty()) {
         Some(raw) => {
             let clean = normalize_relay_url(raw)
-                .map_err(|e| SshFailure::new("invalid_target", e.clone(), Some(e)))?;
+                .map_err(|e| RemoteFailure::new("invalid_target", e.clone(), Some(e)))?;
             let url: RelayUrl = clean.parse().map_err(|e| {
-                let msg = format!("Invalid Iroh relay URL '{clean}': {e}");
-                SshFailure::new("invalid_target", msg.clone(), Some(msg))
+                let msg = format!("Invalid relay URL '{clean}': {e}");
+                RemoteFailure::new("invalid_target", msg.clone(), Some(msg))
             })?;
             Some(url)
         }
@@ -224,14 +224,14 @@ pub(crate) async fn connect_target(
     };
 
     let normalized_addrs = normalize_direct_addrs(direct_addrs)
-        .map_err(|e| SshFailure::new("invalid_target", e.clone(), Some(e)))?;
+        .map_err(|e| RemoteFailure::new("invalid_target", e.clone(), Some(e)))?;
     let parsed_addrs: Vec<SocketAddr> = normalized_addrs
         .iter()
         .filter_map(|raw| raw.parse::<SocketAddr>().ok())
         .collect();
 
     let secret = load_or_create_client_secret()
-        .map_err(|e| SshFailure::new("connection_failed", e.clone(), Some(e)))?;
+        .map_err(|e| RemoteFailure::new("connection_failed", e.clone(), Some(e)))?;
 
     let relay_mode = match &parsed_relay {
         Some(url) => RelayMode::Custom(RelayMap::from(url.clone())),
@@ -244,10 +244,10 @@ pub(crate) async fn connect_target(
         .bind()
         .await
         .map_err(|e| {
-            let detail = format!("bind local iroh endpoint: {e}");
-            SshFailure::new(
+            let detail = format!("bind local remote endpoint: {e}");
+            RemoteFailure::new(
                 "connection_failed",
-                "Failed to start local Iroh P2P endpoint.",
+                "Failed to start local remote-connection transport.",
                 Some(detail),
             )
         })?;
@@ -273,17 +273,17 @@ pub(crate) async fn connect_target(
         Ok(Err(e)) => {
             endpoint.close().await;
             let detail = e.to_string();
-            return Err(SshFailure::new(
+            return Err(RemoteFailure::new(
                 "host_unreachable",
-                "Could not reach remote termleveld over Iroh P2P. Verify the daemon is running with `termleveld daemon --iroh` and check relay connectivity.",
+                "Could not reach remote host. Verify `termleveld service status` on the remote machine and check network connectivity.",
                 Some(detail),
             ));
         }
         Err(_) => {
             endpoint.close().await;
-            return Err(SshFailure::new(
+            return Err(RemoteFailure::new(
                 "timeout",
-                "Timed out connecting to remote termleveld over Iroh P2P. Ensure the server daemon is running with `--iroh`.",
+                "Timed out connecting to remote host. Make sure `termleveld` is running (`termleveld service status`).",
                 None,
             ));
         }
@@ -294,10 +294,10 @@ pub(crate) async fn connect_target(
         Err(e) => {
             conn.close(0u32.into(), b"open_bi_failed");
             endpoint.close().await;
-            let detail = format!("open iroh bi-stream: {e}");
-            return Err(SshFailure::new(
+            let detail = format!("open remote bi-stream: {e}");
+            return Err(RemoteFailure::new(
                 "connection_failed",
-                "Failed to open Iroh stream to remote termleveld.",
+                "Failed to open connection stream to remote host.",
                 Some(detail),
             ));
         }
@@ -320,9 +320,9 @@ pub(crate) async fn connect_target(
     };
 
     let mut frame = serde_json::to_vec(&req).map_err(|e| {
-        SshFailure::new(
+        RemoteFailure::new(
             "connection_failed",
-            "Encode Iroh handshake failed.",
+            "Failed to encode remote handshake.",
             Some(e.to_string()),
         )
     })?;
@@ -330,9 +330,9 @@ pub(crate) async fn connect_target(
     if let Err(e) = send.write_all(&frame).await {
         conn.close(0u32.into(), b"handshake_write_failed");
         endpoint.close().await;
-        return Err(SshFailure::new(
+        return Err(RemoteFailure::new(
             "connection_failed",
-            "Failed to send Iroh handshake.",
+            "Failed to send remote handshake.",
             Some(e.to_string()),
         ));
     }
@@ -344,18 +344,18 @@ pub(crate) async fn connect_target(
             Ok(Err(detail)) => {
                 conn.close(0u32.into(), b"handshake_read_failed");
                 endpoint.close().await;
-                return Err(SshFailure::new(
+                return Err(RemoteFailure::new(
                     "connection_failed",
-                    "Iroh handshake with remote termleveld failed.",
+                    "Remote handshake with termleveld failed.",
                     Some(detail),
                 ));
             }
             Err(_) => {
                 conn.close(0u32.into(), b"handshake_timeout");
                 endpoint.close().await;
-                return Err(SshFailure::new(
+                return Err(RemoteFailure::new(
                     "timeout",
-                    "Timed out waiting for Iroh authorization response from remote termleveld.",
+                    "Timed out waiting for authorization response from remote host.",
                     None,
                 ));
             }
@@ -366,9 +366,9 @@ pub(crate) async fn connect_target(
         Err(e) => {
             conn.close(0u32.into(), b"handshake_decode_failed");
             endpoint.close().await;
-            return Err(SshFailure::new(
+            return Err(RemoteFailure::new(
                 "connection_failed",
-                "Received invalid Iroh handshake response from remote daemon.",
+                "Received invalid handshake response from remote host.",
                 Some(e.to_string()),
             ));
         }
@@ -380,27 +380,27 @@ pub(crate) async fn connect_target(
         let code = resp.code.as_deref().unwrap_or("auth_failed");
         let summary = resp
             .error
-            .unwrap_or_else(|| "Remote termleveld rejected Iroh authorization.".into());
-        return Err(SshFailure::new(code, summary.clone(), Some(summary)));
+            .unwrap_or_else(|| "Remote host rejected client authorization.".into());
+        return Err(RemoteFailure::new(code, summary.clone(), Some(summary)));
     }
 
     let io_slot = Mutex::new(Some(IrohBiStream { recv, send }));
     let channel = TonicEndpoint::try_from("http://[::]:50051")
-        .map_err(|e| SshFailure::new("connection_failed", e.to_string(), Some(e.to_string())))?
+        .map_err(|e| RemoteFailure::new("connection_failed", e.to_string(), Some(e.to_string())))?
         .connect_timeout(Duration::from_secs(10))
         .connect_with_connector(service_fn(move |_: Uri| {
             let io = io_slot.lock().unwrap().take();
             async move {
-                let io = io.ok_or_else(|| io::Error::other("iroh stream already consumed"))?;
+                let io = io.ok_or_else(|| io::Error::other("remote stream already consumed"))?;
                 Ok::<_, io::Error>(TokioIo::new(io))
             }
         }))
         .await
         .map_err(|e| {
             let detail = e.to_string();
-            SshFailure::new(
+            RemoteFailure::new(
                 "connection_failed",
-                "Connected over Iroh P2P, but failed to establish HTTP/2 gRPC channel.",
+                "Connected to remote host, but failed to establish gRPC channel.",
                 Some(detail),
             )
         })?;

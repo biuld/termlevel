@@ -44,7 +44,7 @@ test("GroupPathDialog unifies local and remote path input with live smart matchi
       settings: JSON.stringify({
         version: 1,
         hosts: [
-          { id: "prod", label: "Prod Box", kind: "ssh", target: "alice@10.0.0.5", port: null, remoteBin: null, socket: null },
+          { id: "prod", label: "Prod Box", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", relayUrl: null },
         ],
       }),
     },
@@ -54,7 +54,7 @@ test("GroupPathDialog unifies local and remote path input with live smart matchi
         "Runtime.home": "/Users/localdev",
         "Hosts.list": () => [
           { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 101, sessionCount: 0, capabilities: ["sessions", "workspace"], error: null },
-          { id: "prod", label: "Prod Box", kind: "ssh", target: "alice@10.0.0.5", state: "connected", daemonVersion: "0.1.0", daemonPid: 202, sessionCount: 0, capabilities: ["sessions", "workspace"], error: null },
+          { id: "prod", label: "Prod Box", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", state: "connected", daemonVersion: "0.1.0", daemonPid: 202, sessionCount: 0, capabilities: ["sessions", "workspace"], error: null },
         ],
         "Hosts.homeDir": (hostId: string | null) => (!hostId || hostId === "local" ? "/Users/localdev" : "/home/alice"),
         "Hosts.upsert": () => {},

@@ -119,7 +119,7 @@ fn acquire_exclusive_lock(socket: &Path) -> Result<File, String> {
 #[derive(Clone, Debug, Default)]
 pub struct DaemonOptions {
     pub exit_on_stdin_eof: bool,
-    pub enable_iroh: bool,
+    pub enable_remote: bool,
     pub relay_url: Option<String>,
 }
 
@@ -140,7 +140,7 @@ pub async fn run_foreground(socket: &Path, options: DaemonOptions) -> Result<(),
     } else {
         crate::iroh::store::load_config()
     };
-    let use_iroh = options.enable_iroh || iroh_cfg.enabled;
+    let use_remote = options.enable_remote || iroh_cfg.enabled;
     let relay_url = options.relay_url.or(iroh_cfg.relay_url);
 
     let mut caps = vec![
@@ -148,11 +148,11 @@ pub async fn run_foreground(socket: &Path, options: DaemonOptions) -> Result<(),
         "link-probe".into(),
         "file-search-stream".into(),
     ];
-    if use_iroh {
-        caps.push("iroh".into());
+    if use_remote {
+        caps.push("remote".into());
     }
     let host = Arc::new(CoreHost::with_capabilities(caps));
-    if use_iroh {
+    if use_remote {
         let _endpoint_id =
             crate::iroh::server::spawn_listener(socket.to_path_buf(), relay_url, host.clone())
                 .await?;
@@ -238,7 +238,7 @@ fn wait_for_socket(socket: &Path, mut child: Option<std::process::Child>) -> Res
 
 pub fn spawn_background(
     socket: &Path,
-    enable_iroh: bool,
+    enable_remote: bool,
     relay_url: Option<&str>,
 ) -> Result<(), String> {
     if std::os::unix::net::UnixStream::connect(socket).is_ok() {
@@ -263,8 +263,8 @@ pub fn spawn_background(
         .arg("--foreground")
         .arg("--socket")
         .arg(socket);
-    if enable_iroh {
-        cmd.arg("--iroh");
+    if enable_remote {
+        cmd.arg("--remote");
     }
     if let Some(url) = relay_url {
         cmd.arg("--relay-url").arg(url);
@@ -283,16 +283,6 @@ pub fn spawn_background(
         .spawn()
         .map_err(|e| format!("spawn termlevel daemon: {e}"))?;
     wait_for_socket(socket, Some(child))
-}
-
-pub async fn connect_or_spawn(socket: &Path) -> Result<UnixStream, String> {
-    if let Ok(stream) = UnixStream::connect(socket).await {
-        return Ok(stream);
-    }
-    spawn_background(socket, false, None)?;
-    UnixStream::connect(socket)
-        .await
-        .map_err(|e| format!("connect {}: {e}", socket.display()))
 }
 
 #[cfg(test)]

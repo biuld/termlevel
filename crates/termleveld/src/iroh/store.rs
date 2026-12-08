@@ -10,7 +10,7 @@ use std::{
 };
 use termlevel_protocol::iroh::{
     DEFAULT_PAIR_TTL_SECS, MAX_PAIR_TTL_SECS, constant_time_eq, hex_decode, hex_encode,
-    is_valid_pair_token, normalize_endpoint_id, normalize_relay_url,
+    is_valid_pair_token, normalize_endpoint_id,
 };
 
 const MAX_ACTIVE_PAIR_TOKENS: usize = 16;
@@ -181,26 +181,6 @@ pub fn load_config() -> IrohConfig {
         return IrohConfig::default();
     };
     serde_json::from_slice(&bytes).unwrap_or_default()
-}
-
-pub fn save_config(enabled: bool, relay_url: Option<Option<String>>) -> Result<IrohConfig, String> {
-    let dir = state_dir();
-    let _lock = acquire_lock(&dir)?;
-    let path = dir.join("config.json");
-    let mut cfg: IrohConfig = fs::read(&path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    cfg.enabled = enabled;
-    if let Some(relay_opt) = relay_url {
-        cfg.relay_url = match relay_opt {
-            Some(url) => Some(normalize_relay_url(&url)?),
-            None => None,
-        };
-    }
-    let json = serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?;
-    write_atomic_private(&path, &json)?;
-    Ok(cfg)
 }
 
 fn read_peers_unlocked(dir: &Path) -> Vec<AuthorizedPeer> {

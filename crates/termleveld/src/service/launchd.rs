@@ -203,6 +203,8 @@ pub fn status(skip_ctl: bool) -> ServiceStatus {
             active: None,
             linger: None,
             detail: None,
+            host_id: None,
+            authorized_peers: None,
         };
     }
 
@@ -238,6 +240,8 @@ pub fn status(skip_ctl: bool) -> ServiceStatus {
         active,
         linger: None,
         detail,
+        host_id: None,
+        authorized_peers: None,
     }
 }
 
@@ -299,15 +303,16 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn renders_plist_with_xml_escaping_and_iroh_flags() {
+    fn renders_plist_with_xml_escaping_and_remote_flags() {
         let opts = ServiceOptions {
             bin: PathBuf::from("/Applications/Termlevel & Co.app/Contents/MacOS/termleveld"),
             socket: Some(PathBuf::from("/tmp/tl<sock>/daemon.sock")),
-            enable_iroh: true,
+            enable_remote: true,
             relay_url: Some("https://relay.example.com/?a=1&b=2".into()),
             system: false,
             user: None,
             no_start: false,
+            no_ticket: false,
         };
         let plist = render_plist(
             &opts,
@@ -318,7 +323,7 @@ mod tests {
             "<string>/Applications/Termlevel &amp; Co.app/Contents/MacOS/termleveld</string>"
         ));
         assert!(plist.contains("<string>/tmp/tl&lt;sock&gt;/daemon.sock</string>"));
-        assert!(plist.contains("<string>--iroh</string>"));
+        assert!(plist.contains("<string>--remote</string>"));
         assert!(plist.contains("<string>https://relay.example.com/?a=1&amp;b=2</string>"));
         assert!(plist.contains("<key>SuccessfulExit</key>\n    <false/>"));
     }

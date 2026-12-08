@@ -48,7 +48,7 @@ const DAEMON_CHILD_GUARD_ENV: &str = "TERMLEVEL_DAEMON_CHILD";
 
 /// Transport channel tagged with whether gRPC payload compression (Zstd) is
 /// enabled. Local Unix sockets stay uncompressed to avoid CPU/buffer overhead;
-/// remote SSH / command stdio tunnels keep Zstd enabled for bandwidth savings.
+/// remote connections keep Zstd enabled for bandwidth savings.
 #[derive(Clone)]
 pub(crate) struct RpcChannel {
     channel: Channel,
@@ -243,7 +243,7 @@ pub(super) async fn connect() -> Result<(Channel, Option<ChildStdin>), String> {
     Ok((channel, stdin_guard))
 }
 
-async fn try_connect_unix(socket: &Path) -> Result<Channel, String> {
+pub(super) async fn try_connect_unix(socket: &Path) -> Result<Channel, String> {
     let path = socket.to_path_buf();
     Endpoint::try_from("http://[::]:50051")
         .map_err(|e| format!("endpoint: {e}"))?

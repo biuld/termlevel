@@ -1,5 +1,30 @@
 import { expect, open, test } from "nsh/test";
 
+const HOST_ID_A = "a".repeat(64);
+const HOST_ID_B = "b".repeat(64);
+const CLIENT_ID = "c".repeat(64);
+
+function encodeTicket(payload: Record<string, unknown>): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const text = JSON.stringify(payload);
+  const bytes: number[] = [];
+  for (let i = 0; i < text.length; i++) bytes.push(text.charCodeAt(i) & 0xff);
+  let out = "";
+  let i = 0;
+  while (i < bytes.length) {
+    const b0 = bytes[i++];
+    const has1 = i < bytes.length;
+    const b1 = has1 ? bytes[i++] : 0;
+    const has2 = i < bytes.length;
+    const b2 = has2 ? bytes[i++] : 0;
+    out += alphabet[b0 >> 2];
+    out += alphabet[((b0 & 3) << 4) | (b1 >> 4)];
+    if (has1) out += alphabet[((b1 & 15) << 2) | (b2 >> 6)];
+    if (has2) out += alphabet[b2 & 63];
+  }
+  return `termlevel:v1:${out}`;
+}
+
 const options = {
   platform: "macos" as const,
   width: 1400,
@@ -8,12 +33,11 @@ const options = {
   modules: { "termlevel/native": { "Runtime.previewMode": true } },
 };
 
-test("Settings -> Hosts manages SSH hosts, persists them, and binds remote groups", async () => {
+test("Settings -> Hosts manages remote hosts, persists them, and binds remote groups", async () => {
   const app = await open("./fixtures/RestoreFixture.tsx", options);
   let savedWorkspace: string;
   let savedSettings: string;
   try {
-    // Persistent HOSTS footer shows This Mac even before any remote host is configured.
     await app.waitFor("id:sidebar-host-local");
     expect(app.shows("id:sidebar-hosts-summary")).toBe(false);
 
@@ -22,40 +46,39 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
     await app.waitFor("id:hosts-settings");
     expect(app.shows("id:host-row-local")).toBe(true);
 
-    // Reject invalid SSH destination before saving.
-    await app.press("id:add-ssh-host");
+    // Reject invalid Host ID before saving.
+    await app.press("id:add-host");
     await app.waitFor("id:host-form");
     await app.type("id:host-label-input", "Mac Studio");
-    await app.type("id:host-target-input", "-oBadFlag");
+    await app.type("id:host-target-input", "not-a-valid-host-id");
     await app.press("id:host-save");
     await app.waitFor("id:host-form-error");
     await app.press("id:host-cancel");
 
-    // Reject invalid SSH port, then save valid SSH host.
-    await app.press("id:add-ssh-host");
+    // Reject invalid custom relay URL, then save valid remote host.
+    await app.press("id:add-host");
     await app.waitFor("id:host-form");
     await app.type("id:host-label-input", "Mac Studio");
-    await app.type("id:host-target-input", "alice@192.168.1.20");
+    await app.type("id:host-target-input", HOST_ID_A);
     await app.press("id:host-advanced-toggle");
     await app.waitFor("id:host-advanced-fields");
-    await app.type("id:host-port-input", "99999");
+    await app.type("id:host-relay-input", "ftp://bad-relay.example");
     await app.press("id:host-save");
     await app.waitFor("id:host-form-error");
     await app.press("id:host-cancel");
 
-    await app.press("id:add-ssh-host");
+    await app.press("id:add-host");
     await app.waitFor("id:host-form");
     await app.type("id:host-label-input", "Mac Studio");
-    await app.type("id:host-target-input", "alice@192.168.1.20");
+    await app.type("id:host-target-input", HOST_ID_A);
     await app.press("id:host-icon-laptop");
     await app.press("id:host-auto-connect");
     await app.press("id:host-advanced-toggle");
     await app.waitFor("id:host-advanced-fields");
-    await app.type("id:host-port-input", "2222");
-    await app.type("id:host-bin-input", "/opt/homebrew/bin/termleveld");
+    await app.type("id:host-relay-input", "https://relay.example.com");
     await app.press("id:host-save");
     await app.waitFor("id:host-row-mac-studio");
-    expect(app.shows("text:ssh alice@192.168.1.20:2222")).toBe(true);
+    expect(app.shows(`text:${HOST_ID_A.slice(0, 12)}… · custom relay`)).toBe(true);
     await app.waitUntil(() => {
       const raw = app.storage().settings;
       if (!raw) return false;
@@ -63,6 +86,9 @@ test("Settings -> Hosts manages SSH hosts, persists them, and binds remote group
       return Array.isArray(parsed.hosts)
         && parsed.hosts.length === 1
         && parsed.hosts[0].id === "mac-studio"
+        && parsed.hosts[0].kind === "remote"
+        && parsed.hosts[0].target === HOST_ID_A
+        && parsed.hosts[0].relayUrl === "https://relay.example.com"
         && parsed.hosts[0].icon === "laptop"
         && parsed.hosts[0].autoConnect === false;
     });
@@ -168,8 +194,8 @@ test("Sidebar HOSTS footer reflects live status and toggles manual connect / dis
     ["mac-studio", {
       id: "mac-studio",
       label: "Mac Studio",
-      kind: "ssh",
-      target: "alice@192.168.1.20",
+      kind: "remote",
+      target: HOST_ID_A,
       state: "disconnected",
       daemonVersion: null,
       daemonPid: null,
@@ -180,14 +206,14 @@ test("Sidebar HOSTS footer reflects live status and toggles manual connect / dis
     ["build-box", {
       id: "build-box",
       label: "Build Box",
-      kind: "ssh",
-      target: "ci@10.0.0.8",
+      kind: "remote",
+      target: HOST_ID_B,
       state: "error",
       daemonVersion: null,
       daemonPid: null,
       sessionCount: 0,
       capabilities: [],
-      error: "Connection refused",
+      error: "Host unreachable",
     }],
   ]);
   const calls: string[] = [];
@@ -199,8 +225,8 @@ test("Sidebar HOSTS footer reflects live status and toggles manual connect / dis
       settings: JSON.stringify({
         version: 1,
         hosts: [
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", port: null, remoteBin: null, socket: null },
-          { id: "build-box", label: "Build Box", kind: "ssh", target: "ci@10.0.0.8", port: null, remoteBin: null, socket: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: HOST_ID_A, relayUrl: null },
+          { id: "build-box", label: "Build Box", kind: "remote", target: HOST_ID_B, relayUrl: null },
         ],
       }),
     },
@@ -239,13 +265,11 @@ test("Sidebar HOSTS footer reflects live status and toggles manual connect / dis
     expect(app.shows("text:1/3")).toBe(true);
     expect(app.shows("id:sidebar-host-action-local")).toBe(false);
 
-    // Connect a disconnected remote host directly from the sidebar footer.
     await app.press("id:sidebar-host-action-mac-studio");
     await app.waitUntil(() => app.shows("text:2/3"));
     expect(calls).toEqual(["connect:mac-studio"]);
     expect(app.shows("id:sidebar-host-count-mac-studio")).toBe(true);
 
-    // Local count, remote count, and hover disconnect action share the same right-slot center.
     const cx = (id: string) => { const b = app.layout(id)!; return b.x + b.width / 2; };
     const dy = (child: string, row: string) => {
       const c = app.layout(child)!, r = app.layout(row)!;
@@ -259,12 +283,10 @@ test("Sidebar HOSTS footer reflects live status and toggles manual connect / dis
     expect(Math.abs(dy("id:sidebar-host-count-local", "id:sidebar-host-local") - remoteOffsetY)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(dy("id:sidebar-host-action-mac-studio", "id:sidebar-host-mac-studio") - remoteOffsetY)).toBeLessThanOrEqual(0.5);
 
-    // Disconnect the connected remote host from the sidebar footer.
     await app.press("id:sidebar-host-action-mac-studio");
     await app.waitUntil(() => app.shows("text:1/3"));
     expect(calls).toEqual(["connect:mac-studio", "disconnect:mac-studio"]);
 
-    // Reconnect a remote host currently in error state.
     await app.press("id:sidebar-host-action-build-box");
     await app.waitUntil(() => app.shows("text:2/3"));
     expect(calls).toEqual(["connect:mac-studio", "disconnect:mac-studio", "connect:build-box"]);
@@ -291,7 +313,7 @@ test("Search Everywhere distinguishes remote host labels in terminals, output, a
       settings: JSON.stringify({
         version: 1,
         hosts: [
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", port: null, remoteBin: null, socket: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: HOST_ID_A, relayUrl: null },
         ],
       }),
     },
@@ -300,7 +322,7 @@ test("Search Everywhere distinguishes remote host labels in terminals, output, a
         "Runtime.previewMode": false,
         "Hosts.list": () => [
           { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 1, sessionCount: 1, capabilities: [], error: null },
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", state: "connected", daemonVersion: "0.1.0", daemonPid: 2, sessionCount: 1, capabilities: [], error: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: HOST_ID_A, state: "connected", daemonVersion: "0.1.0", daemonPid: 2, sessionCount: 1, capabilities: [], error: null },
         ],
         "Hosts.upsert": () => {},
         "Hosts.remove": () => {},
@@ -337,7 +359,6 @@ test("Search Everywhere distinguishes remote host labels in terminals, output, a
   });
 
   try {
-    // Active tab is on Mac Studio, so the sidebar isolates Mac Studio's groups until switched to This Mac.
     await app.waitFor("id:group-group-remote");
     expect(app.shows("id:group-group-local")).toBe(false);
     await app.press("id:sidebar-host-select-local");
@@ -348,22 +369,18 @@ test("Search Everywhere distinguishes remote host labels in terminals, output, a
     await app.press("id:search-files");
     await app.waitFor("id:search-panel");
 
-    // Host tabs appear and default to the active group's remote host (Mac Studio).
     await app.waitFor("id:search-host-tabs");
     await app.waitFor("id:search-host-mac-studio");
     await app.waitFor("id:search-host-local");
 
-    // Empty query shows remote terminal with "<group> · <host>".
     await app.waitFor("text:api · Mac Studio");
 
-    // Querying file/output shows remote host label on headers, status, and output row.
     await app.type("id:search-files-query", "server");
     await app.waitFor("text:Files & folders · api · Mac Studio");
     await app.waitFor("text:Text · api · Mac Studio");
     await app.waitFor("id:search-output-out-remote-1");
     expect(app.texts()).toContain("· api · Mac Studio");
 
-    // Switching Host Tab to This Mac switches headers to the local group and isolates local terminals.
     await app.press("id:search-host-local");
     await app.waitFor("text:Files & folders · api");
     await app.press("id:search-close");
@@ -374,7 +391,6 @@ test("Search Everywhere distinguishes remote host labels in terminals, output, a
     await app.waitFor("id:search-panel >> text:zsh");
     expect(app.shows("id:search-panel >> text:cargo")).toBe(false);
 
-    // Switching back to Mac Studio restores remote terminal scope.
     await app.press("id:search-host-mac-studio");
     await app.type("id:search-files-query", "Mac Studio");
     await app.waitFor("id:search-panel >> text:cargo");
@@ -383,21 +399,8 @@ test("Search Everywhere distinguishes remote host labels in terminals, output, a
   } finally { app.dispose(); }
 });
 
-test("SSH host UX supports ~/.ssh/config import, pasted ssh commands, interactive SshAuthDialog, and structured errors", async () => {
-  type Prompt = {
-    id: string;
-    hostId: string;
-    hostLabel: string;
-    target: string;
-    kind: string;
-    prompt: string;
-    fingerprint: string | null;
-    keyType: string | null;
-    keyPath: string | null;
-    attempt: number;
-  };
-  const promptQueue: Prompt[] = [];
-  const replies: Array<{ id: string; accepted: boolean; response: string | null }> = [];
+test("Remote host UX parses pairing tickets, passes directAddrs/pairToken without persisting tokens, and surfaces peer_unauthorized recovery", async () => {
+  const upserts: Array<Record<string, unknown>> = [];
   const liveHosts = new Map<string, Record<string, unknown>>([
     ["local", {
       id: "local", label: "This Mac", kind: "local", target: "local",
@@ -413,30 +416,23 @@ test("SSH host UX supports ~/.ssh/config import, pasted ssh commands, interactiv
         "Runtime.previewMode": false,
         "Hosts.list": () => Array.from(liveHosts.values()),
         "Hosts.watchOpen": 0,
-        "Hosts.upsert": (spec: { id: string; label: string; target: string }) => {
-          liveHosts.set(spec.id, {
-            id: spec.id, label: spec.label, kind: "ssh", target: spec.target,
+        "Hosts.clientId": () => CLIENT_ID,
+        "Hosts.upsert": (spec: Record<string, unknown>) => {
+          upserts.push(spec);
+          liveHosts.set(String(spec.id), {
+            id: spec.id, label: spec.label, kind: "remote", target: spec.target,
             state: "disconnected", daemonVersion: null, daemonPid: null, sessionCount: 0,
             capabilities: [], error: null, errorCode: null, errorDetail: null, connectStage: null,
           });
         },
         "Hosts.remove": (id: string) => { liveHosts.delete(id); },
-        "Hosts.discoverSshConfig": () => [
-          { alias: "mbp-lan", hostname: "macbookpro.lan", user: "alice", port: null },
-        ],
-        "Hosts.pendingAuthPrompt": () => promptQueue[0] ?? null,
-        "Hosts.respondAuthPrompt": (id: string, accepted: boolean, response: string | null) => {
-          replies.push({ id, accepted, response });
-          if (promptQueue[0]?.id === id) promptQueue.shift();
-          return true;
-        },
-        "Hosts.probe": async (spec: { id: string; label: string; target: string }) => ({
-          id: spec.id, label: spec.label, kind: "ssh", target: spec.target,
+        "Hosts.probe": async (spec: Record<string, unknown>) => ({
+          id: spec.id, label: spec.label, kind: "remote", target: spec.target,
           state: "error", daemonVersion: null, daemonPid: null, sessionCount: 0,
           capabilities: [],
-          error: `SSH connected to ${spec.target}, but termleveld was not found.`,
-          errorCode: "daemon_not_found",
-          errorDetail: "Searched PATH, /Applications/Termlevel.app, ~/Applications/Termlevel.app.",
+          error: `Client ${CLIENT_ID} is not authorized on this host.`,
+          errorCode: "peer_unauthorized",
+          errorDetail: `Run termleveld service allow ${CLIENT_ID}`,
           connectStage: null,
         }),
         "Hosts.connect": async (id: string) => {
@@ -455,46 +451,43 @@ test("SSH host UX supports ~/.ssh/config import, pasted ssh commands, interactiv
   try {
     await app.press("id:sidebar-hosts-manage");
     await app.waitFor("id:hosts-settings");
-    await app.press("id:add-ssh-host");
-    await app.waitFor("id:ssh-config-suggestions");
-    await app.press("id:ssh-config-pick-mbp-lan");
-    await app.press("id:host-test");
-    await app.waitFor("text:Set binary path");
-    await app.press("text:Set binary path");
-    await app.waitFor("id:host-advanced-fields");
-    await app.press("id:host-cancel");
-    await app.press("id:add-ssh-host");
+    await app.press("id:add-host");
     await app.waitFor("id:host-form");
-    await app.type("id:host-target-input", "ssh -p 2222 alice@macbookpro.lan");
+    await app.waitFor("id:copy-client-id");
+
+    // Probing a bare unauthorized Host ID shows the allow-command recovery button.
+    await app.type("id:host-target-input", HOST_ID_B);
+    await app.press("id:host-test");
+    await app.waitFor("text:Copy allow command");
+    await app.press("id:host-cancel");
+
+    // Pasting a pairing ticket auto-fills label, passes directAddrs/pairToken, and never persists pairToken.
+    const token = "0123456789abcdef0123456789abcdef";
+    const ticket = encodeTicket({
+      id: HOST_ID_A,
+      addrs: ["192.168.64.2:45381"],
+      token,
+      label: "Linux Dev",
+    });
+    await app.press("id:add-host");
+    await app.waitFor("id:host-form");
+    await app.type("id:host-target-input", ticket);
+    await app.waitFor("id:host-ticket-badge");
+    expect(app.shows("text:Pairing ticket detected (direct + relay). Ready to connect.")).toBe(true);
     await app.press("id:host-save-connect");
-    await app.waitFor("id:host-row-macbookpro-lan");
-    expect(app.shows("text:ssh alice@macbookpro.lan:2222")).toBe(true);
-    promptQueue.push(
-      {
-        id: "p-hostkey", hostId: "macbookpro-lan", hostLabel: "macbookpro.lan",
-        target: "alice@macbookpro.lan:2222", kind: "host_key",
-        prompt: "Are you sure you want to continue connecting (yes/no/[fingerprint])?",
-        fingerprint: "SHA256:testfingerprint123", keyType: "ED25519", keyPath: null, attempt: 1,
-      },
-      {
-        id: "p-pass", hostId: "macbookpro-lan", hostLabel: "macbookpro.lan",
-        target: "alice@macbookpro.lan:2222", kind: "password",
-        prompt: "(alice@macbookpro.lan) Password:",
-        fingerprint: null, keyType: null, keyPath: null, attempt: 2,
-      },
-    );
-    await app.waitFor("id:ssh-auth-dialog");
-    await app.waitFor("id:ssh-auth-fingerprint");
-    expect(app.shows("text:SHA256:testfingerprint123")).toBe(true);
-    await app.press("id:ssh-auth-confirm");
-    await app.waitFor("id:ssh-auth-input");
-    expect(app.shows("id:ssh-auth-retry-note")).toBe(true);
-    await app.type("id:ssh-auth-input", "hunter2");
-    await app.press("id:ssh-auth-submit");
-    await app.waitUntil(() => !app.shows("id:ssh-auth-dialog"));
-    expect(replies).toEqual([
-      { id: "p-hostkey", accepted: true, response: "yes" },
-      { id: "p-pass", accepted: true, response: "hunter2" },
-    ]);
+    await app.waitFor("id:host-row-linux-dev");
+
+    const pairedUpsert = upserts.find((u) => u.id === "linux-dev" && u.pairToken === token);
+    expect(pairedUpsert).toBeDefined();
+    expect(pairedUpsert?.directAddrs).toEqual(["192.168.64.2:45381"]);
+
+    await app.waitUntil(() => {
+      const raw = app.storage().settings;
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      return parsed.hosts?.[0]?.id === "linux-dev"
+        && parsed.hosts?.[0]?.target === HOST_ID_A
+        && !raw.includes(token);
+    });
   } finally { app.dispose(); }
 });

@@ -26,7 +26,6 @@ import { createWorkspaceNoticeFilter, installDaemonSyncCoordinator, supportsNati
 import { createGlobalRefresh } from "../global-refresh";
 import { installMenusAndKeys } from "../menus-and-keys";
 import { installPersistenceSync } from "../persistence-sync";
-import { createSshAuthController } from "../ssh-auth-poll";
 import { createSystemIntegration } from "../system-integration";
 import { rootViewBackdrop, windowBackdropAttributes, windowFloorColor } from "../window-backdrop";
 import { WorkspaceDialogs, type NameEditor } from "./WorkspaceDialogs";
@@ -174,14 +173,11 @@ export function WorkspaceApp(props: {
   const closingGroup = signal<string | null>(null);
   const choosingPath = signal(false);
   const pathError = signal("");
-  const sshAuth = createSshAuthController(preview, pushDrivenSync);
-  const sshAuthPrompt = sshAuth.prompt;
   const version = Runtime.version();
 
   const hasModalOpen = () =>
     editingGroup() !== null || editor() !== null || searching() || settingsOpen()
-    || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen()
-    || sshAuthPrompt() !== null;
+    || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen();
 
   effect(() => {
     const blocked = hasModalOpen() || store.canvasBlocked();
@@ -294,10 +290,8 @@ export function WorkspaceApp(props: {
     store,
     hostMonitor,
     notifications,
-    onAuthPromptChanged: sshAuth.poll,
     preview,
   });
-  if (!daemonSync.active) sshAuth.startFallback();
   stopDaemonSync = daemonSync.stop;
   const globalRefresh = createGlobalRefresh({
     store,
@@ -470,7 +464,6 @@ export function WorkspaceApp(props: {
       searching={searching} query={query} closingGroup={closingGroup}
       choosingPath={choosingPath} pathError={pathError} notifying={notifying}
       searchOpen={searchOpen} settingsOpen={settingsOpen} settingsPage={settingsPage}
-      sshAuthPrompt={sshAuthPrompt} respondSshAuthPrompt={sshAuth.respond}
       systemNotificationStatus={systemNotificationStatus}
       toggleSystemNotifications={toggleSystemNotifications} system={system}
       onHostChanged={() => hostMonitor.refreshStatuses()}

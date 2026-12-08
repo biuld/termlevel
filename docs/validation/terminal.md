@@ -876,3 +876,32 @@ Uncommitted changes on top of `893f189`. Added `termleveld service install|unins
 ### Unverified
 
 - Live `systemctl --user enable --now` / `loginctl enable-linger` execution on a PID-1 `systemd` Linux host (the local Debian Apple container does not boot `systemd` as PID 1) and live `launchctl bootstrap`/`bootout` registration against the user's host `~/Library/LaunchAgents` were not run to avoid altering host services; CLI lifecycle tests ran hermetic install/reinstall/status/uninstall with `TERMLEVEL_SERVICE_DIR` + `TERMLEVEL_SERVICE_NO_CTL=1`.
+
+## 2026-12-08 · Service-first remote architecture (SSH removed; Iroh encapsulated behind `termleveld service`)
+
+Uncommitted changes on top of `c1b26bc`. Consolidated remote hosts onto the internal Iroh QUIC P2P transport and removed all SSH transport, `~/.ssh/config` discovery, `SSH_ASKPASS`, `SshAuthDialog`, `termleveld proxy`, and top-level `termleveld iroh` CLI commands. `termleveld service install` now enables remote listening (`--remote`) by default (opt-out via `--no-remote`), automatically mints a `termlevel:v1:...` pairing ticket (opt-out via `--no-ticket`), and exposes all remote pairing/authorization operations (`service pair`, `service id`, `service allow`, `service revoke`, `service peers`, `service status`) without exposing Iroh or SSH jargon in CLI or Settings → Hosts UI. Ad-hoc local `termleveld daemon` spawns remain local-only by default.
+
+### Commands and tests
+
+- macOS host (`aarch64-apple-darwin`):
+  - `cargo fmt --all -- --check`, `git diff --check`, `./scripts/verify-versions`: passed.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+  - `./scripts/nsh build` and `./scripts/nsh check`: passed.
+  - `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: passed (including `termlevel-native` 133/133, `termlevel-workspace` 107/107, `termlevel-protocol` 7/7, `termleveld` 4 unit + `daemon` 2/2 + `iroh_p2p` 1/1 + `service` 3/3 + `symbols` 1/1 + `workspace` 1/1, and `tests/module_structure/` 5/5).
+  - Headless TSX suites (`unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test ...`):
+    - `tests/workspace/RemoteHosts.test.tsx`: passed (4/4 including `termlevel:v1:` pairing ticket parsing, `directAddrs`/`pairToken` handoff without token persistence, `Hosts.clientId`, and `peer_unauthorized` recovery).
+    - `tests/workspace/RemoteReconnect.test.tsx`: passed (3/3).
+    - `tests/workspace/DaemonSyncCoordinator.test.tsx`: passed.
+    - `tests/workspace/GroupPath.test.tsx`: passed (1/1).
+    - `tests/workspace/DaemonGroupsAndDetach.test.tsx`: passed (3/3).
+    - `tests/workspace/ShutdownPersistence.test.tsx`: passed (3/3).
+- Linux container (`aarch64-unknown-linux-gnu`, `devuser`, `CARGO_TARGET_DIR=/tmp/target-linux`):
+  - `cargo clippy -p termlevel-protocol -p termleveld --all-targets -- -D warnings`: passed (0 warnings).
+  - `cargo test -p termlevel-protocol -p termleveld`: passed (`termlevel-protocol` 7/7, `termleveld` 4 unit + `daemon` 2/2 + `iroh_p2p` 1/1 + `service` 3/3 + `symbols` 1/1 + `workspace` 1/1).
+  - `cargo build --release -p termleveld` installed to `/usr/local/bin/termleveld`: passed.
+- Live macOS → Linux zero-relay direct P2P round-trip (`TERMLEVEL_IROH_TEST_DIRECT_ONLY=1 TERMLEVEL_IROH_TEST_TICKET="termlevel:v1:..." cargo test --locked -p termleveld --test iroh_p2p live_iroh_p2p_pair_authorize_and_stream_grpc_pty -- --ignored --nocapture`): **1 / 1 passed** (0.14s) against `/usr/local/bin/termleveld daemon --remote` + `termleveld service pair --json` inside `termlevel-linux-dev` (`192.168.64.2:39265`).
+
+### Unverified
+
+- Full headless discovery across every unrelated `tests/` file and foreground native AppKit automation (`./scripts/test-native ...`) were not rerun in this batch.
+- Live PID-1 `systemd` Linux host installation, live macOS `launchd` installation, cross-NAT public-internet traversal, and manual GUI acceptance remain open in [roadmap.md](../roadmap.md).

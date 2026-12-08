@@ -1,11 +1,10 @@
-//! End-to-end gRPC + `termleveld proxy` (HTTP/2 over stdio) integration test.
+//! End-to-end gRPC Unix-socket integration tests for `termleveld` session
+//! persistence, delta viewport streaming, and single-instance reuse.
 
 use hyper_util::rt::TokioIo;
 use std::{
     path::PathBuf,
-    pin::Pin,
-    process::{Command, Stdio},
-    task::{Context, Poll},
+    process::Command,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use termlevel_protocol::{
@@ -16,11 +15,11 @@ use termlevel_protocol::{
         viewport_service_client::ViewportServiceClient,
     },
 };
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::UnixStream;
 use tokio_stream::{StreamExt, wrappers::UnboundedReceiverStream};
 use tonic::{
     codec::CompressionEncoding,
-    transport::{Endpoint, Uri},
+    transport::{Channel, Endpoint, Uri},
 };
 use tower::service_fn;
 
@@ -53,52 +52,31 @@ impl Drop for SocketGuard {
     }
 }
 
-/// Adapts a child process's `(stdout, stdin)` into a single `AsyncRead + AsyncWrite`
-/// stream for `tonic` — the exact transport used by future `ssh host termlevel proxy`.
-struct StdioIo {
-    stdout: tokio::process::ChildStdout,
-    stdin: tokio::process::ChildStdin,
-}
-
-impl AsyncRead for StdioIo {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.stdout).poll_read(cx, buf)
-    }
-}
-
-impl AsyncWrite for StdioIo {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<std::io::Result<usize>> {
-        Pin::new(&mut self.stdin).poll_write(cx, buf)
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.stdin).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.stdin).poll_shutdown(cx)
-    }
+async fn connect_unix(socket: PathBuf) -> Channel {
+    Endpoint::try_from("http://[::]:50051")
+        .unwrap()
+        .connect_with_connector(service_fn(move |_: Uri| {
+            let path = socket.clone();
+            async move {
+                let stream = UnixStream::connect(&path).await?;
+                Ok::<_, std::io::Error>(TokioIo::new(stream))
+            }
+        }))
+        .await
+        .expect("connect gRPC over Unix socket")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn grpc_over_proxy_streams_delta_viewports_and_survives_disconnect() {
+async fn grpc_streams_delta_viewports_and_survives_client_disconnect() {
     let socket = temp_socket("persist");
     let _guard = SocketGuard(socket.clone());
 
-    // 1. Auto-spawn daemon via `termlevel new`.
+    // 1. Auto-spawn daemon via `termleveld new`.
     let out = Command::new(bin())
         .args(["new", "--cwd", "/tmp", "--shell", "/bin/sh", "--socket"])
         .arg(&socket)
         .output()
-        .expect("run termlevel new");
+        .expect("run termleveld new");
     assert!(
         out.status.success(),
         "new failed: {}",
@@ -107,30 +85,9 @@ async fn grpc_over_proxy_streams_delta_viewports_and_survives_disconnect() {
     let session_id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
     assert!(session_id.starts_with("session-"));
 
-    // 2. Connect full HTTP/2 gRPC directly over `termlevel proxy` stdin/stdout!
+    // 2. Connect full HTTP/2 + zstd gRPC over the Unix socket.
     {
-        let mut child = tokio::process::Command::new(bin())
-            .args(["proxy", "--socket"])
-            .arg(&socket)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("spawn proxy");
-        let stdio = std::sync::Mutex::new(Some(StdioIo {
-            stdout: child.stdout.take().unwrap(),
-            stdin: child.stdin.take().unwrap(),
-        }));
-        let channel = Endpoint::try_from("http://[::]:50051")
-            .unwrap()
-            .connect_with_connector(service_fn(move |_: Uri| {
-                let io = stdio.lock().unwrap().take();
-                async move {
-                    let io = io.ok_or_else(|| std::io::Error::other("stdio already consumed"))?;
-                    Ok::<_, std::io::Error>(TokioIo::new(io))
-                }
-            }))
-            .await
-            .expect("connect gRPC over proxy stdio");
+        let channel = connect_unix(socket.clone()).await;
 
         let mut sessions = SessionServiceClient::new(channel.clone())
             .send_compressed(CompressionEncoding::Zstd)
@@ -139,7 +96,6 @@ async fn grpc_over_proxy_streams_delta_viewports_and_survives_disconnect() {
             .send_compressed(CompressionEncoding::Zstd)
             .accept_compressed(CompressionEncoding::Zstd);
 
-        // Start WatchViewport bidirectional stream.
         let (vp_tx, vp_rx) = tokio::sync::mpsc::unbounded_channel();
         vp_tx
             .send(ViewportCommand {
@@ -156,7 +112,6 @@ async fn grpc_over_proxy_streams_delta_viewports_and_survives_disconnect() {
             .expect("open WatchViewport")
             .into_inner();
 
-        // Start StreamInput fire-and-forget stream and send command.
         let (in_tx, in_rx) = tokio::sync::mpsc::unbounded_channel();
         in_tx
             .send(InputCommand {
@@ -198,15 +153,14 @@ async fn grpc_over_proxy_streams_delta_viewports_and_survives_disconnect() {
         drop(vp_stream);
         drop(in_tx);
         let _ = tokio::time::timeout(Duration::from_secs(1), input_task).await;
-        let _ = child.kill().await;
     }
 
-    // 3. After proxy disconnects, verify session is STILL running inside daemon.
+    // 3. After client disconnects, verify session is STILL running inside daemon.
     let ls = Command::new(bin())
         .args(["ls", "--json", "--socket"])
         .arg(&socket)
         .output()
-        .expect("run termlevel ls");
+        .expect("run termleveld ls");
     assert!(ls.status.success());
     let listed: serde_json::Value = serde_json::from_slice(&ls.stdout).unwrap();
     let entries = listed.as_array().unwrap();
@@ -234,7 +188,7 @@ async fn grpc_over_proxy_streams_delta_viewports_and_survives_disconnect() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn proxy_reuses_existing_daemon_and_exits_cleanly_on_disconnect_or_shutdown() {
+async fn daemon_reuses_existing_instance_and_stops_cleanly_on_shutdown() {
     let socket = temp_socket("reuse");
     let _guard = SocketGuard(socket.clone());
 
@@ -249,7 +203,6 @@ async fn proxy_reuses_existing_daemon_and_exits_cleanly_on_disconnect_or_shutdow
         json["daemon_pid"].as_u64().expect("daemon_pid present")
     };
 
-    // Start daemon once.
     assert!(
         Command::new(bin())
             .args(["daemon", "--socket"])
@@ -260,38 +213,18 @@ async fn proxy_reuses_existing_daemon_and_exits_cleanly_on_disconnect_or_shutdow
     );
     let initial_pid = daemon_pid(&socket);
 
-    // 1. Proxy connects to the existing daemon (same PID) and exits promptly on stdin EOF.
-    let mut proxy1 = tokio::process::Command::new(bin())
-        .args(["proxy", "--socket"])
-        .arg(&socket)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn proxy 1");
-    tokio::time::sleep(Duration::from_millis(120)).await;
-    assert_eq!(daemon_pid(&socket), initial_pid);
-    drop(proxy1.stdin.take());
-    let status1 = tokio::time::timeout(Duration::from_secs(2), proxy1.wait())
-        .await
-        .expect("proxy 1 must exit promptly when stdin closes")
-        .expect("wait proxy 1");
-    assert!(status1.success(), "proxy 1 exited with {status1}");
+    // Invoking `daemon` again reuses the existing single-instance daemon.
+    assert!(
+        Command::new(bin())
+            .args(["daemon", "--socket"])
+            .arg(&socket)
+            .status()
+            .expect("reuse daemon")
+            .success()
+    );
     assert_eq!(daemon_pid(&socket), initial_pid);
 
-    // 2. Proxy exits promptly when the daemon shuts down even if stdin stays open.
-    let mut proxy2 = tokio::process::Command::new(bin())
-        .args(["proxy", "--socket"])
-        .arg(&socket)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn proxy 2");
-    let _keep_stdin_open = proxy2.stdin.take();
-    tokio::time::sleep(Duration::from_millis(120)).await;
-    assert_eq!(daemon_pid(&socket), initial_pid);
-
+    // Shutdown terminates the daemon cleanly.
     assert!(
         Command::new(bin())
             .args(["shutdown", "--socket"])
@@ -300,9 +233,12 @@ async fn proxy_reuses_existing_daemon_and_exits_cleanly_on_disconnect_or_shutdow
             .expect("shutdown daemon")
             .success()
     );
-    let status2 = tokio::time::timeout(Duration::from_secs(2), proxy2.wait())
-        .await
-        .expect("proxy 2 must exit promptly when daemon shuts down")
-        .expect("wait proxy 2");
-    assert!(status2.success(), "proxy 2 exited with {status2}");
+    let status_after = Command::new(bin())
+        .args(["status", "--json", "--socket"])
+        .arg(&socket)
+        .output()
+        .expect("status after shutdown");
+    assert!(status_after.status.success());
+    let json_after: serde_json::Value = serde_json::from_slice(&status_after.stdout).unwrap();
+    assert_eq!(json_after["running"], false);
 }

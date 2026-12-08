@@ -260,7 +260,7 @@ async fn handle_stream(
                 &IrohHandshakeResponse {
                     ok: false,
                     code: Some("bad_handshake".into()),
-                    error: Some("Malformed Iroh handshake request.".into()),
+                    error: Some("Malformed remote handshake request.".into()),
                     paired: false,
                 },
             )
@@ -277,7 +277,7 @@ async fn handle_stream(
                 ok: false,
                 code: Some("protocol_mismatch".into()),
                 error: Some(format!(
-                    "Unsupported Iroh handshake version {} (server expects {HANDSHAKE_VERSION}).",
+                    "Unsupported remote handshake version {} (server expects {HANDSHAKE_VERSION}).",
                     req.v
                 )),
                 paired: false,
@@ -313,7 +313,7 @@ async fn handle_stream(
                             ok: false,
                             code: Some("pair_invalid".into()),
                             error: Some(
-                                "Pairing ticket is invalid, expired, or already used. Run `termleveld iroh pair` on the server to generate a new ticket."
+                                "Pairing ticket is invalid, expired, or already used. Run `termleveld service pair` on the server to generate a new ticket."
                                     .into(),
                             ),
                             paired: false,
@@ -348,7 +348,7 @@ async fn handle_stream(
                         ok: false,
                         code: Some("peer_unauthorized".into()),
                         error: Some(format!(
-                            "Client peer {peer_id} is not authorized on this server. Run `termleveld iroh allow {peer_id}` or connect with a fresh `termleveld iroh pair` ticket."
+                            "Client {peer_id} is not authorized on this host. Run `termleveld service allow {peer_id}` or connect with a fresh `termleveld service pair` ticket."
                         )),
                         paired: false,
                     },
@@ -378,7 +378,7 @@ async fn handle_stream(
                 &IrohHandshakeResponse {
                     ok: false,
                     code: Some("bad_handshake".into()),
-                    error: Some("Unknown Iroh handshake mode.".into()),
+                    error: Some("Unknown remote handshake mode.".into()),
                     paired: false,
                 },
             )

@@ -37,7 +37,6 @@ export interface DaemonSyncDeps {
   store: Workspace;
   hostMonitor?: Pick<HostStatusMonitor, "refreshStatuses" | "rowById">;
   notifications?: Pick<NotificationCenter, "refresh">;
-  onAuthPromptChanged?: () => void;
   readGroups?: (hostId: string) => { revision: number; groups: DaemonGroupMeta[] } | null;
 }
 
@@ -54,8 +53,7 @@ function isBatchEmpty(batchData: DaemonSyncBatch): boolean {
     && batchData.groupsChanged.length === 0
     && batchData.sessionsRemoved.length === 0
     && batchData.sessionsUpserted.length === 0
-    && !batchData.notificationsChanged
-    && !batchData.authPromptChanged;
+    && !batchData.notificationsChanged;
 }
 
 function defaultReadGroups(hostId: string): { revision: number; groups: DaemonGroupMeta[] } | null {
@@ -178,10 +176,6 @@ export function applyDaemonSyncBatch(
 
   if (batchData.notificationsChanged) {
     notifications?.refresh();
-  }
-
-  if (batchData.authPromptChanged) {
-    deps.onAuthPromptChanged?.();
   }
 }
 

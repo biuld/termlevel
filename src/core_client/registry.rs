@@ -1,7 +1,9 @@
 //! Multi-host registry mapping `host_id` (`"local"` or configured remote host IDs)
 //! to independent `CoreClient` instances sharing one Tokio gRPC runtime.
 
-use super::{CoreClient, stdio::HostTarget};
+use super::{CoreClient, host_error::HostTarget};
+#[cfg(test)]
+use std::path::PathBuf;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, OnceLock},
@@ -35,9 +37,6 @@ pub(crate) struct HostSpecRecord {
     pub(crate) label: String,
     pub(crate) kind: String,
     pub(crate) target: String,
-    pub(crate) port: Option<u16>,
-    pub(crate) remote_bin: String,
-    pub(crate) socket: Option<String>,
     pub(crate) relay_url: Option<String>,
     pub(crate) direct_addrs: Vec<String>,
     pub(crate) pair_token: Option<String>,
@@ -47,13 +46,7 @@ impl HostSpecRecord {
     fn to_target(&self) -> Result<HostTarget, String> {
         match self.kind.as_str() {
             "local" => Ok(HostTarget::Local),
-            "ssh" => Ok(HostTarget::Ssh {
-                destination: self.target.clone(),
-                port: self.port,
-                remote_bin: self.remote_bin.clone(),
-                socket: self.socket.clone(),
-            }),
-            "iroh" => {
+            "remote" | "iroh" => {
                 let parsed = termlevel_protocol::iroh::IrohTicket::parse(&self.target)?;
                 let relay_url = match self
                     .relay_url
@@ -78,18 +71,16 @@ impl HostSpecRecord {
                 if let Some(tok) = &pair_token
                     && !termlevel_protocol::iroh::is_valid_pair_token(tok)
                 {
-                    return Err("Invalid Iroh pairing token.".into());
+                    return Err("Invalid pairing token.".into());
                 }
-                Ok(HostTarget::Iroh {
+                Ok(HostTarget::Remote {
                     endpoint_id: parsed.id,
                     relay_url,
                     direct_addrs,
                     pair_token,
                 })
             }
-            other => Err(format!(
-                "Unsupported host kind '{other}'. Use 'ssh' or 'iroh'."
-            )),
+            other => Err(format!("Unsupported host kind '{other}'.")),
         }
     }
 }
@@ -124,18 +115,11 @@ fn registry() -> &'static Mutex<RegistryState> {
             label: "This Mac".into(),
             kind: "local".into(),
             target: "local".into(),
-            port: None,
-            remote_bin: "termleveld".into(),
-            socket: None,
             relay_url: None,
             direct_addrs: Vec::new(),
             pair_token: None,
         };
-        let local_client = Arc::new(CoreClient::new(
-            LOCAL_HOST_ID.into(),
-            "This Mac".into(),
-            HostTarget::Local,
-        ));
+        let local_client = Arc::new(CoreClient::new(LOCAL_HOST_ID.into(), HostTarget::Local));
         let mut hosts = HashMap::new();
         hosts.insert(
             LOCAL_HOST_ID.into(),
@@ -233,17 +217,10 @@ fn validate_spec(spec: &HostSpecRecord) -> Result<HostTarget, String> {
     if id.contains("::") || id.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("Host id must not contain whitespace, control characters, or '::'.".into());
     }
-    if spec.kind != "ssh" && spec.kind != "iroh" {
-        return Err(format!(
-            "Unsupported host kind '{}'. Use 'ssh' or 'iroh'.",
-            spec.kind
-        ));
+    if spec.kind != "remote" && spec.kind != "iroh" {
+        return Err(format!("Unsupported host kind '{}'.", spec.kind));
     }
-    let target = spec.to_target()?;
-    if spec.kind == "ssh" {
-        let _ = super::stdio::build_proxy_argv(&target, true)?;
-    }
-    Ok(target)
+    spec.to_target()
 }
 
 pub(crate) fn upsert_host(spec: HostSpecRecord) -> Result<(), String> {
@@ -252,24 +229,20 @@ pub(crate) fn upsert_host(spec: HostSpecRecord) -> Result<(), String> {
     if let Some(existing) = state.hosts.get_mut(&spec.id) {
         let same_target = existing.spec.kind == spec.kind
             && existing.spec.target == spec.target
-            && existing.spec.port == spec.port
-            && existing.spec.remote_bin == spec.remote_bin
-            && existing.spec.socket == spec.socket
             && existing.spec.relay_url == spec.relay_url
             && existing.spec.direct_addrs == spec.direct_addrs
             && spec.pair_token.is_none();
         existing.spec = spec.clone();
-        existing.client.set_label(spec.label.clone());
         if !same_target {
             existing.client.disconnect();
-            existing.client = Arc::new(CoreClient::new(spec.id.clone(), spec.label, target));
+            existing.client = Arc::new(CoreClient::new(spec.id.clone(), target));
         }
         drop(state);
         super::watch::daemon::emit_host_changed(&spec.id);
         return Ok(());
     }
     let id = spec.id.clone();
-    let client = Arc::new(CoreClient::new(id.clone(), spec.label.clone(), target));
+    let client = Arc::new(CoreClient::new(id.clone(), target));
     state.order.push(id.clone());
     state.hosts.insert(id.clone(), HostEntry { spec, client });
     drop(state);
@@ -415,7 +388,7 @@ pub(crate) async fn test_host(spec: HostSpecRecord) -> Result<HostStatusSnapshot
     let target = validate_spec(&spec)?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     shared_runtime().spawn_blocking(move || {
-        let probe = Arc::new(CoreClient::new(spec.id.clone(), spec.label.clone(), target));
+        let probe = Arc::new(CoreClient::new(spec.id.clone(), target));
         let res = probe.connect_now().map(|()| probe.status_snapshot(&spec));
         probe.disconnect();
         let _ = tx.send(res);
@@ -430,7 +403,7 @@ pub(crate) async fn probe_host(spec: HostSpecRecord) -> Result<HostStatusSnapsho
     let target = validate_spec(&spec)?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     shared_runtime().spawn_blocking(move || {
-        let probe = Arc::new(CoreClient::new(spec.id.clone(), spec.label.clone(), target));
+        let probe = Arc::new(CoreClient::new(spec.id.clone(), target));
         let _ = probe.connect_now();
         let snap = probe.status_snapshot(&spec);
         probe.disconnect();
@@ -441,24 +414,17 @@ pub(crate) async fn probe_host(spec: HostSpecRecord) -> Result<HostStatusSnapsho
 }
 
 #[cfg(test)]
-pub(crate) fn register_test_command_host(id: &str, program: String, args: Vec<String>) {
+pub(crate) fn register_test_unix_socket_host(id: &str, socket: PathBuf) {
     let spec = HostSpecRecord {
         id: id.into(),
         label: id.into(),
-        kind: "ssh".into(),
-        target: "test-proxy".into(),
-        port: None,
-        remote_bin: program.clone(),
-        socket: None,
+        kind: "remote".into(),
+        target: socket.display().to_string(),
         relay_url: None,
         direct_addrs: Vec::new(),
         pair_token: None,
     };
-    let client = Arc::new(CoreClient::new(
-        id.into(),
-        id.into(),
-        HostTarget::Command { program, args },
-    ));
+    let client = Arc::new(CoreClient::new(id.into(), HostTarget::UnixSocket(socket)));
     let mut state = registry().lock().unwrap_or_else(|e| e.into_inner());
     if !state.order.iter().any(|x| x == id) {
         state.order.push(id.into());

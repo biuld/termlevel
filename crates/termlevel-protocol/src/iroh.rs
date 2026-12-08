@@ -10,8 +10,8 @@ use std::net::SocketAddr;
 /// QUIC ALPN negotiated between Termlevel clients and `termleveld --iroh`.
 pub const IROH_ALPN: &[u8] = b"termlevel/grpc/1";
 
-/// Prefix for copyable single-line Iroh connection / one-time pairing tickets.
-pub const IROH_TICKET_PREFIX: &str = "termlevel-iroh:v1:";
+/// Prefix for copyable single-line connection / one-time pairing tickets.
+pub const IROH_TICKET_PREFIX: &str = "termlevel:v1:";
 
 /// Maximum newline-delimited JSON handshake frame length on a freshly opened QUIC bi-stream.
 pub const MAX_HANDSHAKE_BYTES: usize = 1024;
@@ -80,7 +80,7 @@ pub fn is_valid_endpoint_id(raw: &str) -> bool {
 pub fn normalize_endpoint_id(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if !is_valid_endpoint_id(trimmed) {
-        return Err("Invalid Iroh Endpoint ID (expected 64 hexadecimal characters).".into());
+        return Err("Invalid Host ID (expected 64 hexadecimal characters).".into());
     }
     Ok(trimmed.to_ascii_lowercase())
 }
@@ -220,18 +220,18 @@ impl IrohTicket {
         ))
     }
 
-    /// Parses either a `termlevel-iroh:v1:<base64url>` ticket or a bare 64-hex `EndpointId`.
+    /// Parses either a `termlevel:v1:<base64url>` ticket or a bare 64-hex Host ID.
     pub fn parse(raw: &str) -> Result<Self, String> {
         let trimmed = raw.trim();
         if let Some(body) = trimmed.strip_prefix(IROH_TICKET_PREFIX) {
             if body.is_empty() || body.len() > 2048 {
-                return Err("Invalid Iroh ticket length.".into());
+                return Err("Invalid pairing ticket length.".into());
             }
             let bytes = URL_SAFE_NO_PAD
                 .decode(body)
-                .map_err(|_| "Invalid Iroh ticket encoding.".to_owned())?;
+                .map_err(|_| "Invalid pairing ticket encoding.".to_owned())?;
             let parsed: Self = serde_json::from_slice(&bytes)
-                .map_err(|_| "Invalid Iroh ticket payload.".to_owned())?;
+                .map_err(|_| "Invalid pairing ticket payload.".to_owned())?;
             let id = normalize_endpoint_id(&parsed.id)?;
             let relay = match parsed
                 .relay
@@ -250,7 +250,7 @@ impl IrohTicket {
                 .filter(|s| !s.is_empty())
             {
                 Some(tok) if is_valid_pair_token(tok) => Some(tok.to_ascii_lowercase()),
-                Some(_) => return Err("Invalid pairing token inside Iroh ticket.".into()),
+                Some(_) => return Err("Invalid pairing token inside ticket.".into()),
                 None => None,
             };
             let label = parsed

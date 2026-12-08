@@ -90,6 +90,8 @@ pub fn status(_system: bool, _skip_ctl: bool) -> ServiceStatus {
         active: None,
         linger: None,
         detail: Some("unsupported platform".into()),
+        host_id: None,
+        authorized_peers: None,
     }
 }
 

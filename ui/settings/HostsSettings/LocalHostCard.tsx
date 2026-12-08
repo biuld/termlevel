@@ -5,7 +5,7 @@ import { errorMessage } from "../../shared/format";
 import { LOCAL_HOST_ICON } from "../../shared/host-icons";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
-import { statusHeadline } from "./ssh-helpers";
+import { statusHeadline } from "./helpers";
 
 export function LocalHostCard(props: {
   info: HostStatusInfo | undefined;

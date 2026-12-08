@@ -224,6 +224,8 @@ pub fn status(system: bool, skip_ctl: bool) -> ServiceStatus {
             active: None,
             linger: None,
             detail: None,
+            host_id: None,
+            authorized_peers: None,
         };
     }
     let enabled = run_systemctl(system, &["is-enabled", UNIT_NAME])
@@ -249,6 +251,8 @@ pub fn status(system: bool, skip_ctl: bool) -> ServiceStatus {
         active,
         linger,
         detail,
+        host_id: None,
+        authorized_peers: None,
     }
 }
 
@@ -278,16 +282,17 @@ mod tests {
         let opts = ServiceOptions {
             bin: PathBuf::from("/opt/My Tools/termleveld"),
             socket: Some(PathBuf::from("/tmp/tl %sock/daemon.sock")),
-            enable_iroh: true,
+            enable_remote: true,
             relay_url: Some("https://relay.example.com".into()),
             system: false,
             user: None,
             no_start: false,
+            no_ticket: false,
         };
         let unit = render_unit(&opts);
         assert!(unit.contains("WorkingDirectory=%h\n"));
         assert!(unit.contains(
-            "ExecStart=\"/opt/My Tools/termleveld\" daemon --foreground --socket \"/tmp/tl %%sock/daemon.sock\" --iroh --relay-url https://relay.example.com\n"
+            "ExecStart=\"/opt/My Tools/termleveld\" daemon --foreground --socket \"/tmp/tl %%sock/daemon.sock\" --remote --relay-url https://relay.example.com\n"
         ));
         assert!(unit.contains("WantedBy=default.target\n"));
     }
@@ -297,11 +302,12 @@ mod tests {
         let opts = ServiceOptions {
             bin: PathBuf::from("/usr/local/bin/termleveld"),
             socket: None,
-            enable_iroh: false,
+            enable_remote: false,
             relay_url: None,
             system: true,
             user: Some("alice".into()),
             no_start: false,
+            no_ticket: false,
         };
         let unit = render_unit(&opts);
         assert!(unit.contains("User=alice\n"));

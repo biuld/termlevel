@@ -1,73 +1,18 @@
-//! `termleveld service` CLI for installing, managing, and removing the OS background service
+//! `termleveld service` CLI for installing, managing, and pairing the OS background service
 //! (`systemd` on Linux, `launchd` LaunchAgent on macOS).
 
 pub mod launchd;
+mod options;
 mod platform;
 pub mod systemd;
 
-use crate::{client, daemon};
+pub use options::{ServiceOptions, ServiceStatus};
+
+use crate::{client, daemon, iroh};
+use options::{parse_install_or_print_args, parse_simple_args};
 use serde::Serialize;
-use std::{env, path::PathBuf, time::Duration};
-use termlevel_protocol::{iroh::normalize_relay_url, pb::Empty};
-
-#[derive(Clone, Debug)]
-pub struct ServiceOptions {
-    pub bin: PathBuf,
-    pub socket: Option<PathBuf>,
-    pub enable_iroh: bool,
-    pub relay_url: Option<String>,
-    pub system: bool,
-    pub user: Option<String>,
-    pub no_start: bool,
-}
-
-impl ServiceOptions {
-    pub fn daemon_args(&self) -> Vec<String> {
-        let mut args = vec![
-            self.bin.display().to_string(),
-            "daemon".into(),
-            "--foreground".into(),
-        ];
-        if let Some(socket) = &self.socket {
-            args.push("--socket".into());
-            args.push(socket.display().to_string());
-        }
-        if self.enable_iroh {
-            args.push("--iroh".into());
-        }
-        if let Some(relay_url) = &self.relay_url {
-            args.push("--relay-url".into());
-            args.push(relay_url.clone());
-        }
-        args
-    }
-
-    pub fn effective_system_user(&self) -> Option<String> {
-        if let Some(user) = &self.user {
-            return Some(user.clone());
-        }
-        if let Ok(sudo_user) = env::var("SUDO_USER")
-            && !sudo_user.is_empty()
-        {
-            return Some(sudo_user);
-        }
-        env::var("USER").ok().filter(|u| !u.is_empty())
-    }
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct ServiceStatus {
-    pub manager: String,
-    pub service_name: String,
-    pub unit_path: String,
-    pub installed: bool,
-    pub enabled: Option<bool>,
-    pub active: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub linger: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
-}
+use std::{env, thread, time::Duration};
+use termlevel_protocol::pb::Empty;
 
 #[derive(Serialize)]
 struct InstallOutput {
@@ -75,9 +20,13 @@ struct InstallOutput {
     service_name: String,
     unit_path: String,
     started: bool,
-    enable_iroh: bool,
+    remote_enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     relay_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    host_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pairing_ticket: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     hint: Option<String>,
 }
@@ -95,22 +44,30 @@ fn usage() -> &'static str {
 Usage: termleveld service <subcommand> [options]
 
 Subcommands:
-  install [--iroh] [--relay-url <url>] [--socket <path>] [--bin <path>]
-          [--system [--user <name>]] [--no-start] [--json]
+  install [--relay-url <url>] [--socket <path>] [--bin <path>]
+          [--system [--user <name>]] [--no-remote] [--no-start] [--no-ticket] [--json]
       Register termleveld as an OS background service (systemd on Linux,
-      LaunchAgent on macOS) and start it.
+      LaunchAgent on macOS) with remote access enabled by default, start it,
+      and print a single-use pairing ticket.
   uninstall [--system] [--json]
       Stop, disable, and remove the registered OS service definition.
   status [--system] [--json]
-      Show service installation, enablement, and running state.
-  start [--system]
-      Start the registered OS service.
-  stop [--system]
-      Stop the registered OS service.
-  restart [--system]
-      Restart the registered OS service.
-  print [--iroh] [--relay-url <url>] [--socket <path>] [--bin <path>]
-        [--system [--user <name>]] [--format systemd|launchd]
+      Show service installation, running state, Host ID, and authorized clients.
+  pair [--ttl <seconds>] [--relay-url <url>] [--label <name>] [--addr <ip:port>]
+       [--no-addrs] [--json]
+      Generate a short-lived, single-use pairing ticket for Termlevel.
+  id
+      Print this host's persistent 64-character Host ID.
+  allow <client-id> [--label <name>]
+      Authorize a Termlevel client by its Client ID.
+  revoke <client-id>
+      Revoke an authorized Termlevel client.
+  peers [--json]
+      List all authorized Termlevel clients.
+  start | stop | restart [--system]
+      Control the registered OS service.
+  print [--relay-url <url>] [--socket <path>] [--bin <path>]
+        [--system [--user <name>]] [--no-remote] [--format systemd|launchd]
       Print the generated service unit/plist without modifying the system.
 "
 }
@@ -121,130 +78,6 @@ fn skip_service_manager() -> bool {
         .unwrap_or(false)
 }
 
-fn resolve_binary(explicit: Option<PathBuf>) -> Result<PathBuf, String> {
-    let raw = match explicit {
-        Some(path) => path,
-        None => env::current_exe().map_err(|e| format!("resolve current executable: {e}"))?,
-    };
-    let resolved = raw.canonicalize().unwrap_or(raw);
-    if !resolved.is_absolute() {
-        return Err(format!(
-            "binary path '{}' must be absolute",
-            resolved.display()
-        ));
-    }
-    Ok(resolved)
-}
-
-fn validate_user_name(name: &str) -> Result<String, String> {
-    let trimmed = name.trim();
-    if trimmed.is_empty()
-        || trimmed
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || c == ':')
-    {
-        return Err(format!("invalid user name '{name}'"));
-    }
-    Ok(trimmed.to_owned())
-}
-
-fn parse_install_or_print_args(
-    args: &[String],
-    allow_format: bool,
-) -> Result<(ServiceOptions, bool, Option<String>), String> {
-    let mut bin: Option<PathBuf> = None;
-    let mut socket: Option<PathBuf> = None;
-    let mut enable_iroh = false;
-    let mut relay_url: Option<String> = None;
-    let mut system = false;
-    let mut user: Option<String> = None;
-    let mut no_start = false;
-    let mut json = false;
-    let mut format: Option<String> = None;
-
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--bin" => {
-                i += 1;
-                let value = args.get(i).ok_or("--bin requires a path")?;
-                bin = Some(PathBuf::from(value));
-            }
-            "--socket" => {
-                i += 1;
-                let value = args.get(i).ok_or("--socket requires a path")?;
-                socket = Some(PathBuf::from(value));
-            }
-            "--iroh" => enable_iroh = true,
-            "--relay-url" => {
-                i += 1;
-                let value = args.get(i).ok_or("--relay-url requires a URL")?;
-                relay_url = Some(normalize_relay_url(value)?);
-                enable_iroh = true;
-            }
-            "--system" => system = true,
-            "--user" => {
-                i += 1;
-                let value = args.get(i).ok_or("--user requires a username")?;
-                user = Some(validate_user_name(value)?);
-            }
-            "--no-start" => no_start = true,
-            "--json" => json = true,
-            "--format" if allow_format => {
-                i += 1;
-                let value = args.get(i).ok_or("--format requires systemd or launchd")?;
-                match value.as_str() {
-                    "systemd" | "launchd" => format = Some(value.clone()),
-                    other => {
-                        return Err(format!(
-                            "unknown format '{other}' (expected systemd or launchd)"
-                        ));
-                    }
-                }
-            }
-            other => return Err(format!("unknown argument '{other}'")),
-        }
-        i += 1;
-    }
-
-    if user.is_some() && !system {
-        return Err("--user requires --system".into());
-    }
-    if system && !allow_format && !cfg!(target_os = "linux") {
-        return Err("--system is only supported on Linux systemd".into());
-    }
-
-    let opts = ServiceOptions {
-        bin: resolve_binary(bin)?,
-        socket,
-        enable_iroh,
-        relay_url,
-        system,
-        user,
-        no_start,
-    };
-    Ok((opts, json, format))
-}
-
-fn parse_simple_args(args: &[String], allow_json: bool) -> Result<(bool, bool), String> {
-    let mut system = false;
-    let mut json = false;
-    for arg in args {
-        match arg.as_str() {
-            "--system" => system = true,
-            "--json" if allow_json => json = true,
-            other => return Err(format!("unknown argument '{other}'")),
-        }
-    }
-    if system && !cfg!(target_os = "linux") {
-        return Err("--system is only supported on Linux systemd".into());
-    }
-    Ok((system, json))
-}
-
-/// Before starting a newly registered OS service, hand off cleanly if an unmanaged idle
-/// `termleveld daemon` (0 active sessions) is currently holding the target socket.
-/// If active sessions exist, leave them intact and return an advisory notice.
 fn handoff_idle_unmanaged_daemon(socket: &std::path::Path) -> Option<String> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -275,6 +108,15 @@ fn handoff_idle_unmanaged_daemon(socket: &std::path::Path) -> Option<String> {
     })
 }
 
+fn wait_briefly_for_live_direct_addrs(host_id: &str) {
+    for _ in 0..15 {
+        if !iroh::store::load_live_direct_addrs(host_id).is_empty() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
 pub fn cmd_service(args: &[String]) -> Result<(), String> {
     let Some((sub, rest)) = args.split_first() else {
         print!("{}", usage());
@@ -288,6 +130,11 @@ pub fn cmd_service(args: &[String]) -> Result<(), String> {
         "install" => cmd_install(rest),
         "uninstall" | "remove" => cmd_uninstall(rest),
         "status" => cmd_status(rest),
+        "id" => iroh::cmd_id(rest),
+        "pair" => iroh::cmd_pair(rest),
+        "allow" => iroh::cmd_allow(rest),
+        "revoke" => iroh::cmd_revoke(rest),
+        "peers" => iroh::cmd_peers(rest),
         "start" | "stop" | "restart" => cmd_control(sub, rest),
         "print" => cmd_print(rest),
         other => Err(format!(
@@ -330,6 +177,31 @@ fn cmd_install(args: &[String]) -> Result<(), String> {
     }
 
     let (manager, service_name, unit_path, platform_hint) = platform::install(&opts, skip_ctl)?;
+    let started = !opts.no_start && !skip_ctl;
+
+    let mut host_id: Option<String> = None;
+    let mut pairing_ticket: Option<String> = None;
+    let mut ticket_ttl: Option<u64> = None;
+    let mut ticket_direct_addrs: usize = 0;
+
+    if opts.enable_remote && !opts.system {
+        if let Ok((id, _)) = iroh::remote_summary() {
+            if started {
+                wait_briefly_for_live_direct_addrs(&id);
+            }
+            host_id = Some(id);
+        }
+        if !opts.no_ticket
+            && let Ok(pair) =
+                iroh::mint_pairing_ticket(None, opts.relay_url.clone(), None, Vec::new(), true)
+        {
+            host_id = Some(pair.host_id);
+            ticket_ttl = Some(pair.ttl_secs);
+            ticket_direct_addrs = pair.direct_addrs.len();
+            pairing_ticket = Some(pair.ticket);
+        }
+    }
+
     let hint = match (platform_hint, notice) {
         (Some(a), Some(b)) => Some(format!("{a}\n{b}")),
         (Some(a), None) => Some(a),
@@ -342,9 +214,11 @@ fn cmd_install(args: &[String]) -> Result<(), String> {
             manager: manager.into(),
             service_name: service_name.into(),
             unit_path: unit_path.display().to_string(),
-            started: !opts.no_start && !skip_ctl,
-            enable_iroh: opts.enable_iroh,
+            started,
+            remote_enabled: opts.enable_remote,
             relay_url: opts.relay_url.clone(),
+            host_id,
+            pairing_ticket,
             hint,
         };
         println!(
@@ -358,10 +232,23 @@ fn cmd_install(args: &[String]) -> Result<(), String> {
         "Installed {manager} service ({service_name}) at {}",
         unit_path.display()
     );
-    if !opts.no_start && !skip_ctl {
+    if started {
         println!("Service is enabled and running.");
     } else if opts.no_start {
         println!("Service definition written (not started due to --no-start).");
+    }
+    if let Some(ticket) = pairing_ticket {
+        let ttl = ticket_ttl.unwrap_or(300);
+        println!();
+        if ticket_direct_addrs > 0 {
+            println!(
+                "Pairing ticket ({ticket_direct_addrs} direct address hint(s), expires in {ttl}s):"
+            );
+        } else {
+            println!("Pairing ticket (expires in {ttl}s):");
+        }
+        println!("  {ticket}");
+        println!("Paste into Termlevel → Settings → Hosts → Add host.");
     }
     if let Some(h) = hint {
         println!("Note: {h}");
@@ -405,7 +292,11 @@ fn cmd_uninstall(args: &[String]) -> Result<(), String> {
 fn cmd_status(args: &[String]) -> Result<(), String> {
     let (system, json) = parse_simple_args(args, true)?;
     let skip_ctl = skip_service_manager();
-    let st = platform::status(system, skip_ctl);
+    let mut st = platform::status(system, skip_ctl);
+    if !system && let Ok((id, count)) = iroh::remote_summary() {
+        st.host_id = Some(id);
+        st.authorized_peers = Some(count);
+    }
 
     if json {
         println!(
@@ -432,6 +323,12 @@ fn cmd_status(args: &[String]) -> Result<(), String> {
     }
     if let Some(linger) = st.linger {
         println!("Linger:    {}", if linger { "yes" } else { "no" });
+    }
+    if let Some(id) = st.host_id {
+        println!("Host ID:   {id}");
+    }
+    if let Some(peers) = st.authorized_peers {
+        println!("Clients:   {peers} authorized");
     }
     Ok(())
 }

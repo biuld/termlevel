@@ -33,7 +33,7 @@ test("New group lists authoritative remote daemon groups/sessions and supports A
       settings: JSON.stringify({
         version: 1,
         hosts: [
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", port: null, remoteBin: null, socket: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", relayUrl: null },
         ],
       }),
     },
@@ -42,7 +42,7 @@ test("New group lists authoritative remote daemon groups/sessions and supports A
         "Runtime.previewMode": false,
         "Hosts.list": () => [
           { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 101, sessionCount: 0, capabilities: ["sessions"], error: null },
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", state: "connected", daemonVersion: "0.1.0", daemonPid: 4242, sessionCount: remoteSessions.size, capabilities: ["sessions", "workspace"], error: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", state: "connected", daemonVersion: "0.1.0", daemonPid: 4242, sessionCount: remoteSessions.size, capabilities: ["sessions", "workspace"], error: null },
         ],
         "Hosts.upsert": () => {},
         "Hosts.remove": () => {},

@@ -199,7 +199,7 @@ fn iroh_cli_manages_identity_pairing_tickets_and_peer_allowlist() {
             .expect("run termleveld iroh")
     };
 
-    let id1 = run(&["iroh", "id"]);
+    let id1 = run(&["service", "id"]);
     assert!(
         id1.status.success(),
         "{}",
@@ -209,29 +209,19 @@ fn iroh_cli_manages_identity_pairing_tickets_and_peer_allowlist() {
     assert_eq!(endpoint_id.len(), 64);
 
     // Identity is persistent across invocations.
-    let id2 = run(&["iroh", "id"]);
+    let id2 = run(&["service", "id"]);
     assert_eq!(String::from_utf8(id2.stdout).unwrap().trim(), endpoint_id);
 
-    // Enable with custom relay URL.
-    let enable = run(&["iroh", "enable", "--relay-url", "https://relay.example.com"]);
-    assert!(enable.status.success());
-
-    let status = run(&["iroh", "status", "--json"]);
-    assert!(status.status.success());
-    let status_json: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-    assert_eq!(status_json["enabled"], true);
-    assert_eq!(status_json["endpoint_id"], endpoint_id);
-    assert_eq!(status_json["relay_url"], "https://relay.example.com");
-    assert_eq!(status_json["authorized_peers"], 0);
-
-    // Generate pairing ticket with explicit direct address hint and verify decoding.
+    // Generate pairing ticket with explicit direct address hint and custom relay URL.
     let pair = run(&[
-        "iroh",
+        "service",
         "pair",
         "--ttl",
         "120",
         "--label",
         "dev-linux",
+        "--relay-url",
+        "https://relay.example.com",
         "--addr",
         "192.168.64.2:41234",
         "--json",
@@ -248,25 +238,20 @@ fn iroh_cli_manages_identity_pairing_tickets_and_peer_allowlist() {
     // Allow, list, and revoke a peer.
     let peer_id = "b".repeat(64);
     assert!(
-        run(&["iroh", "allow", &peer_id, "--label", "my-mac"])
+        run(&["service", "allow", &peer_id, "--label", "my-mac"])
             .status
             .success()
     );
-    let peers = run(&["iroh", "peers", "--json"]);
+    let peers = run(&["service", "peers", "--json"]);
     let peers_json: serde_json::Value = serde_json::from_slice(&peers.stdout).unwrap();
     assert_eq!(peers_json.as_array().unwrap().len(), 1);
     assert_eq!(peers_json[0]["id"], peer_id);
     assert_eq!(peers_json[0]["label"], "my-mac");
 
-    assert!(run(&["iroh", "revoke", &peer_id]).status.success());
-    let peers_after = run(&["iroh", "peers", "--json"]);
+    assert!(run(&["service", "revoke", &peer_id]).status.success());
+    let peers_after = run(&["service", "peers", "--json"]);
     let peers_after_json: serde_json::Value = serde_json::from_slice(&peers_after.stdout).unwrap();
     assert!(peers_after_json.as_array().unwrap().is_empty());
-
-    assert!(run(&["iroh", "disable"]).status.success());
-    let status_disabled = run(&["iroh", "status", "--json"]);
-    let disabled_json: serde_json::Value = serde_json::from_slice(&status_disabled.stdout).unwrap();
-    assert_eq!(disabled_json["enabled"], false);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -283,14 +268,14 @@ async fn live_iroh_p2p_pair_authorize_and_stream_grpc_pty() {
         let sock = dir.join("daemon.sock");
         let start = Command::new(bin())
             .env("TERMLEVEL_IROH_DIR", &dir)
-            .args(["daemon", "--iroh", "--socket"])
+            .args(["daemon", "--remote", "--socket"])
             .arg(&sock)
             .status()
-            .expect("spawn daemon --iroh");
-        assert!(start.success(), "termleveld daemon --iroh failed");
+            .expect("spawn daemon --remote");
+        assert!(start.success(), "termleveld daemon --remote failed");
         let pair = Command::new(bin())
             .env("TERMLEVEL_IROH_DIR", &dir)
-            .args(["iroh", "pair", "--json"])
+            .args(["service", "pair", "--json"])
             .output()
             .expect("generate pairing ticket");
         assert!(pair.status.success());
@@ -353,7 +338,7 @@ async fn live_iroh_p2p_pair_authorize_and_stream_grpc_pty() {
         .send_compressed(CompressionEncoding::Zstd)
         .accept_compressed(CompressionEncoding::Zstd);
     let status = daemon.get_status(Empty {}).await.unwrap().into_inner();
-    assert!(status.capabilities.iter().any(|c| c == "iroh"));
+    assert!(status.capabilities.iter().any(|c| c == "remote"));
     assert!(status.capabilities.iter().any(|c| c == "workspace"));
     conn2.close(0u32.into(), b"done");
     ep2.close().await;

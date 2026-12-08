@@ -1,6 +1,5 @@
-//! `termleveld` CLI: gRPC terminal multiplexer daemon, stdio proxy, and session management.
+//! `termleveld` CLI: gRPC terminal multiplexer daemon, background service, and session management.
 
-mod askpass;
 mod client;
 mod daemon;
 mod iroh;
@@ -17,15 +16,10 @@ fn usage() -> &'static str {
 Usage: termleveld <command> [options]
 
 Commands:
-  daemon [--socket <path>] [--foreground] [--iroh] [--relay-url <url>]
+  daemon [--socket <path>] [--foreground] [--remote] [--relay-url <url>]
       Run the persistent gRPC terminal multiplexer daemon.
-  iroh <subcommand> [options]
-      Manage Iroh P2P remote access (id, status, enable, disable, pair, allow, revoke, peers).
   service <subcommand> [options]
-      Install, remove, or control the OS background service (systemd / launchd).
-  proxy [--socket <path>]
-      Ensure the local daemon is running and bridge stdin/stdout to it
-      (for SSH remote gRPC transport).
+      Install, control, and pair the OS background service (systemd / launchd).
   ls [--json] [--socket <path>]
       List active and retained sessions in the daemon.
   new [--cwd <dir>] [--shell <path>] [--identity <id>] [--json] [--socket <path>]
@@ -41,16 +35,6 @@ Commands:
 
 fn main() -> ExitCode {
     let raw_args: Vec<String> = env::args().skip(1).collect();
-    if let Some(result) = askpass::maybe_run_from_env(&raw_args) {
-        return match result {
-            Ok(true) => ExitCode::SUCCESS,
-            Ok(false) => ExitCode::FAILURE,
-            Err(error) => {
-                eprintln!("termleveld: {error}");
-                ExitCode::FAILURE
-            }
-        };
-    }
     match run(raw_args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -76,14 +60,8 @@ fn run(raw_args: Vec<String>) -> Result<(), String> {
             println!("termleveld {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        "askpass" => match askpass::run_subcommand(&rest)? {
-            true => Ok(()),
-            false => Err("authentication cancelled".into()),
-        },
         "daemon" => cmd_daemon(&rest),
-        "iroh" => iroh::cmd_iroh(&rest),
         "service" => service::cmd_service(&rest),
-        "proxy" => cmd_proxy(&rest),
         "ls" | "list" => cmd_ls(&rest),
         "new" | "open" => cmd_new(&rest),
         "kill" | "close" => cmd_kill(&rest),
@@ -138,7 +116,7 @@ fn cmd_daemon(args: &[String]) -> Result<(), String> {
     let mut socket: Option<PathBuf> = None;
     let mut foreground = false;
     let mut exit_on_stdin_eof = false;
-    let mut enable_iroh = false;
+    let mut enable_remote = false;
     let mut relay_url: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
@@ -150,7 +128,7 @@ fn cmd_daemon(args: &[String]) -> Result<(), String> {
             }
             "--foreground" => foreground = true,
             "--exit-on-stdin-eof" => exit_on_stdin_eof = true,
-            "--iroh" => enable_iroh = true,
+            "--remote" => enable_remote = true,
             "--relay-url" => {
                 i += 1;
                 let value = args.get(i).ok_or("--relay-url requires a URL")?;
@@ -166,29 +144,13 @@ fn cmd_daemon(args: &[String]) -> Result<(), String> {
             &socket,
             daemon::DaemonOptions {
                 exit_on_stdin_eof,
-                enable_iroh,
+                enable_remote,
                 relay_url,
             },
         ))
     } else {
-        daemon::spawn_background(&socket, enable_iroh, relay_url.as_deref())
+        daemon::spawn_background(&socket, enable_remote, relay_url.as_deref())
     }
-}
-
-fn cmd_proxy(args: &[String]) -> Result<(), String> {
-    let (socket, _, _, _, positional) = parse_socket_and_flags(args)?;
-    if !positional.is_empty() {
-        return Err(format!("unexpected argument '{}'", positional[0]));
-    }
-    let rt = build_rt()?;
-    let result = rt.block_on(async {
-        let stream = daemon::connect_or_spawn(&socket).await?;
-        client::run_proxy(stream).await
-    });
-    // `tokio::io::stdin()` uses Tokio's blocking pool; shut down without
-    // blocking if stdin is still open when the daemon exits or a signal fires.
-    rt.shutdown_background();
-    result
 }
 
 fn cmd_ls(args: &[String]) -> Result<(), String> {

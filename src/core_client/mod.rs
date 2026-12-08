@@ -1,17 +1,14 @@
 //! Async `tokio` + `tonic` gRPC client to `termleveld` (local Unix domain socket
-//! or remote SSH `termleveld proxy` stdio tunnel).
+//! or remote P2P QUIC transport).
 
-pub(crate) mod askpass;
 mod connect;
 mod control;
 pub(crate) mod convert;
 pub(crate) mod handle;
+pub(crate) mod host_error;
 pub(crate) mod iroh;
 pub(crate) mod registry;
 mod rpc;
-pub(crate) mod ssh_config;
-pub(crate) mod ssh_error;
-pub(crate) mod stdio;
 mod streams;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -21,7 +18,7 @@ pub(crate) mod watch;
 pub(crate) mod workspace;
 
 use control::{ControlCommand, GroupCache, NotificationCache};
-use ssh_error::SshFailure;
+use host_error::{HostTarget, RemoteFailure};
 use std::{
     collections::HashMap,
     process::ChildStdin,
@@ -31,7 +28,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use stdio::{HostTarget, ProxyGuard};
 use termlevel_protocol::{
     ImageKey,
     cache::{ByteLruCache, DEFAULT_IMAGE_CACHE_BYTES, DEFAULT_IMAGE_CACHE_ENTRIES},
@@ -67,20 +63,6 @@ pub(crate) struct DaemonMeta {
     pub(crate) home_dir: Option<String>,
 }
 
-pub(super) enum TransportGuard {
-    Ssh(ProxyGuard),
-    Iroh(#[allow(dead_code)] iroh::IrohGuard),
-}
-
-impl TransportGuard {
-    pub(super) fn stderr_summary(&self) -> String {
-        match self {
-            Self::Ssh(guard) => guard.stderr_summary(),
-            Self::Iroh(_) => String::new(),
-        }
-    }
-}
-
 pub(super) struct Connection {
     channel: RpcChannel,
     workspace_client_id: Option<String>,
@@ -88,7 +70,7 @@ pub(super) struct Connection {
     pub(super) control_tx: mpsc::UnboundedSender<ControlCommand>,
     closed: Arc<AtomicBool>,
     _isolated_stdin: Option<ChildStdin>,
-    _transport_guard: Option<TransportGuard>,
+    _transport_guard: Option<iroh::IrohGuard>,
     tasks: Vec<JoinHandle<()>>,
 }
 
@@ -110,13 +92,12 @@ const RECONNECT_BACKOFF: Duration = Duration::from_secs(2);
 
 pub(crate) struct CoreClient {
     host_id: String,
-    host_label: Mutex<String>,
     target: HostTarget,
-    /// Single-use Iroh pairing token consumed on the first successful handshake.
+    /// Single-use pairing token consumed on the first successful handshake.
     pub(super) pending_pair_token: Mutex<Option<String>>,
     /// Short-lived lock protecting only the live connection pointer; never held
     /// across `establish_connection()` so UI polls (`is_connected`, `Hosts.list`)
-    /// never block or deadlock against interactive `SSH_ASKPASS` prompts.
+    /// never block while a remote connection is establishing.
     pub(super) conn: Mutex<Option<Arc<Connection>>>,
     /// Serializes concurrent connection attempts without blocking status readers.
     pub(super) connect_lock: Mutex<()>,
@@ -124,7 +105,7 @@ pub(crate) struct CoreClient {
     pub(super) connect_epoch: AtomicU64,
     pub(super) meta: Mutex<Option<DaemonMeta>>,
     pub(super) connect_stage: Arc<Mutex<Option<String>>>,
-    pub(super) last_failure: Mutex<Option<(Instant, SshFailure)>>,
+    pub(super) last_failure: Mutex<Option<(Instant, RemoteFailure)>>,
     pub(super) handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
     pub(super) live_sessions: Arc<Mutex<HashMap<String, LiveSessionState>>>,
     images: Arc<Mutex<ByteLruCache<ImageKey, Arc<Pixels>>>>,
@@ -145,14 +126,13 @@ impl Drop for StageGuard {
 }
 
 impl CoreClient {
-    pub(super) fn new(host_id: String, host_label: String, target: HostTarget) -> Self {
+    pub(super) fn new(host_id: String, target: HostTarget) -> Self {
         let pending_pair_token = match &target {
-            HostTarget::Iroh { pair_token, .. } => pair_token.clone(),
+            HostTarget::Remote { pair_token, .. } => pair_token.clone(),
             _ => None,
         };
         Self {
             host_id,
-            host_label: Mutex::new(host_label),
             target,
             pending_pair_token: Mutex::new(pending_pair_token),
             conn: Mutex::new(None),
@@ -171,10 +151,6 @@ impl CoreClient {
             notices: Arc::new(NotificationCache::default()),
             groups: Arc::new(GroupCache::default()),
         }
-    }
-
-    pub(super) fn set_label(&self, label: String) {
-        *self.host_label.lock().unwrap_or_else(|e| e.into_inner()) = label;
     }
 
     pub(crate) fn host_id(&self) -> &str {
@@ -231,7 +207,6 @@ impl CoreClient {
 
     pub(crate) fn disconnect(&self) {
         self.disconnect_epoch.fetch_add(1, Ordering::AcqRel);
-        askpass::cancel_host_prompts(&self.host_id);
         self.conn.lock().unwrap().take();
         self.live_sessions.lock().unwrap().clear();
         self.images.lock().unwrap().clear();

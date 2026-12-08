@@ -1,6 +1,6 @@
 import { Scroll, signal, Text, token, type Signal, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
-import { Runtime, type SshAuthPrompt } from "termlevel/native";
+import { Runtime } from "termlevel/native";
 import { createHostTransportRegistry, resolveTabHostId } from "../../hosts";
 import type { FilesTransport } from "../../files/types";
 import type { NotificationCenter } from "../../notifications/notifications";
@@ -16,7 +16,6 @@ import { GroupPathDialog } from "../../workspace/GroupPathDialog";
 import type { HostStatusMonitor } from "../../workspace/Sidebar";
 import type { Workspace } from "../../workspace/state";
 import { daemonGroupId, groupHostId, isRemoteGroup } from "../../workspace/state";
-import { SshAuthDialog } from "../SshAuthDialog";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
 export type NameEditor = { title: string; value: string; save: (value: string) => void };
@@ -46,8 +45,6 @@ export function WorkspaceDialogs(props: {
   searchOpen: Signal<boolean>;
   settingsOpen: Signal<boolean>;
   settingsPage?: Signal<SettingsPage>;
-  sshAuthPrompt?: Signal<SshAuthPrompt | null>;
-  respondSshAuthPrompt?: (id: string, accepted: boolean, response: string | null) => void;
   systemNotificationStatus: Signal<string>;
   toggleSystemNotifications: (on: boolean) => void;
   system: SystemSettingsModel;
@@ -204,7 +201,7 @@ export function WorkspaceDialogs(props: {
     </If>
 
     <SettingsDialog open={props.settingsOpen()} page={props.settingsPage}
-      dismiss={() => { if (!props.sshAuthPrompt?.()) props.settingsOpen.set(false); }}
+      dismiss={() => props.settingsOpen.set(false)}
       settings={props.settings} clipboardRead={store.clipboardRead}
       version={props.version} preview={props.preview}
       systemNotificationStatus={props.systemNotificationStatus}
@@ -214,9 +211,5 @@ export function WorkspaceDialogs(props: {
       onHostChanged={props.onHostChanged}
       onPetsChanged={props.onPetsChanged}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
-
-    <If when={!!props.sshAuthPrompt && !!props.respondSshAuthPrompt}>
-      <SshAuthDialog prompt={props.sshAuthPrompt!()} onRespond={props.respondSshAuthPrompt!} />
-    </If>
   </>;
 }

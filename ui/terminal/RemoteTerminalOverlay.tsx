@@ -6,7 +6,7 @@ import type { HostVisualState } from "../workspace/Sidebar";
 
 /**
  * Full-surface placeholder or non-destructive top banner for remote terminals
- * whose SSH host is disconnected/connecting or whose remote session ended.
+ * whose host is disconnected/connecting or whose remote session ended.
  */
 export function RemoteTerminalOverlay(props: {
   mode: "card" | "banner";
@@ -24,7 +24,6 @@ export function RemoteTerminalOverlay(props: {
   const isError = () => props.hostState === "error";
   const connectHeadline = () => {
     if (connecting()) {
-      if (props.connectStage === "auth") return `Waiting for authentication on ${props.hostLabel}…`;
       if (props.connectStage === "daemon") return `Starting termleveld on ${props.hostLabel}…`;
       return `Connecting to ${props.hostLabel}…`;
     }

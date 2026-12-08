@@ -7,7 +7,7 @@ Captures run directly on the current Termlevel repository with privacy guards:
 - Real workspace storage (`storage.json`) is never read or written (`persist` stays off).
 - Terminals run a temporary `/bin/bash` wrapper in `/tmp` created by `setup.sh` with no personal startup files and a neutral `❯ ` prompt.
 - Agent icons, progress and notification captures emit OSC 7501 / OSC 9;4 / OSC 777 sequences directly from the shell; no agent binary, account or private session is launched.
-- The sample SSH host entry (`Mac Studio`) is configured in memory without reading `~/.ssh/config` or opening a network connection.
+- The sample remote host entry (`Mac Studio`) is configured in memory without opening a network connection.
 
 ## Capture
 

@@ -18,13 +18,12 @@ pub(crate) struct SyncBatch {
     pub(crate) sessions_removed: Vec<String>,
     pub(crate) sessions_upserted: Vec<SessionInfo>,
     pub(crate) notifications_changed: bool,
-    pub(crate) auth_prompt_changed: bool,
 }
 
 /// Coalescing strategy for daemon workspace state events:
 /// - host and group changes deduplicate by host ID,
 /// - session removals supersede pending upserts for the same ID (and vice versa),
-/// - notification and SSH auth prompt changes fold into dirty flags.
+/// - notification changes fold into a dirty flag.
 #[derive(Default)]
 struct DaemonSyncBuffer {
     hosts_changed: BTreeSet<String>,
@@ -32,7 +31,6 @@ struct DaemonSyncBuffer {
     sessions_removed: BTreeSet<String>,
     sessions_upserted: BTreeMap<String, SessionInfo>,
     notifications_changed: bool,
-    auth_prompt_changed: bool,
 }
 
 impl WatchBuffer for DaemonSyncBuffer {
@@ -44,14 +42,11 @@ impl WatchBuffer for DaemonSyncBuffer {
             && self.sessions_removed.is_empty()
             && self.sessions_upserted.is_empty()
             && !self.notifications_changed
-            && !self.auth_prompt_changed
     }
 
     fn take_batch(&mut self) -> SyncBatch {
         let notifications_changed = self.notifications_changed;
         self.notifications_changed = false;
-        let auth_prompt_changed = self.auth_prompt_changed;
-        self.auth_prompt_changed = false;
         SyncBatch {
             hosts_changed: std::mem::take(&mut self.hosts_changed)
                 .into_iter()
@@ -66,7 +61,6 @@ impl WatchBuffer for DaemonSyncBuffer {
                 .into_values()
                 .collect(),
             notifications_changed,
-            auth_prompt_changed,
         }
     }
 
@@ -132,11 +126,5 @@ pub(crate) fn emit_notifications_changed() {
     NOTIFICATIONS_REV.fetch_add(1, Ordering::AcqRel);
     hub().broadcast(|pending| {
         pending.notifications_changed = true;
-    });
-}
-
-pub(crate) fn emit_auth_prompt_changed() {
-    hub().broadcast(|pending| {
-        pending.auth_prompt_changed = true;
     });
 }

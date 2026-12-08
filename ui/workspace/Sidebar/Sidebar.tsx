@@ -65,7 +65,7 @@ export function Sidebar(props: {
       rows.push({
         id: hostId,
         label: hostId,
-        kind: "ssh",
+        kind: "remote",
         icon: "hostServer",
         target: hostId,
         state: "disconnected",

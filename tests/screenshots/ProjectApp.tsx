@@ -9,7 +9,7 @@ const SHELL = "/tmp/termlevel-screenshot-shell";
 
 // Real-project screenshot host: opens the current Termlevel repository with a
 // neutral bash shell wrapper and non-persisted settings so real workspace
-// storage, shell profiles and ~/.ssh/config are never modified or read.
+// storage and shell profiles are never modified.
 mount(() => {
   Notifications.clear();
   setRememberedPanelSize({ width: 1080, height: 640 });
@@ -20,11 +20,9 @@ mount(() => {
       {
         id: "dev-mac",
         label: "Mac Studio",
-        kind: "ssh",
-        target: "dev@mac-studio.local",
-        port: null,
-        remoteBin: null,
-        socket: null,
+        kind: "remote",
+        target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        relayUrl: null,
         icon: "desktop",
       },
     ],

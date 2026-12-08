@@ -46,7 +46,6 @@ function emptyBatch(overrides: Partial<DaemonSyncBatch> = {}): DaemonSyncBatch {
     sessionsRemoved: [],
     sessionsUpserted: [],
     notificationsChanged: false,
-    authPromptChanged: false,
     ...overrides,
   };
 }
@@ -98,7 +97,6 @@ test("DaemonSyncCoordinator projects session open/move/remove, group update/dele
   ];
   let hostRefreshes = 0;
   let noticeRefreshes = 0;
-  let authRefreshes = 0;
   let hostConnected = true;
 
   const state = createDaemonSyncState();
@@ -107,13 +105,12 @@ test("DaemonSyncCoordinator projects session open/move/remove, group update/dele
     hostMonitor: {
       refreshStatuses: () => { hostRefreshes += 1; },
       rowById: (id: string) => id === "mac-studio"
-        ? { id, label: "Mac Studio", kind: "ssh" as const, icon: "terminal" as const, target: "ssh mac-studio", state: hostConnected ? "connected" as const : "disconnected" as const, sessionCount: 2, daemonVersion: "0.1.0", daemonPid: 42, error: null, connectStage: null }
+        ? { id, label: "Mac Studio", kind: "remote" as const, icon: "terminal" as const, target: "a".repeat(64), state: hostConnected ? "connected" as const : "disconnected" as const, sessionCount: 2, daemonVersion: "0.1.0", daemonPid: 42, error: null, connectStage: null }
         : undefined,
     },
     notifications: {
       refresh: () => { noticeRefreshes += 1; },
     },
-    onAuthPromptChanged: () => { authRefreshes += 1; },
     readGroups: (hostId: string) => hostId === "mac-studio" ? { revision: 1, groups: remoteGroups } : null,
   };
 
@@ -179,11 +176,9 @@ test("DaemonSyncCoordinator projects session open/move/remove, group update/dele
   applyDaemonSyncBatch(emptyBatch({
     hostsChanged: ["mac-studio"],
     notificationsChanged: true,
-    authPromptChanged: true,
   }), deps, state);
   expect(hostRefreshes).toBe(1);
   expect(noticeRefreshes).toBe(1);
-  expect(authRefreshes).toBe(1);
   expect(state.seenDaemonGroups.has("mac-studio")).toBe(false);
 });
 
@@ -299,7 +294,7 @@ test("NotificationPanel renders remote host label and hides unmounted remote ses
       settings: JSON.stringify({
         version: 1,
         hosts: [
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", port: null, remoteBin: null, socket: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", relayUrl: null },
         ],
       }),
     },
@@ -308,10 +303,10 @@ test("NotificationPanel renders remote host label and hides unmounted remote ses
         "Runtime.previewMode": false,
         "Hosts.list": () => [
           { id: "local", label: "This Mac", kind: "local", target: "local", state: "connected", daemonVersion: "0.1.0", daemonPid: 101, sessionCount: 0, capabilities: ["sessions"], error: null },
-          { id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20", state: "connected", daemonVersion: "0.1.0", daemonPid: 4242, sessionCount: 2, capabilities: ["sessions", "workspace"], error: null },
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", state: "connected", daemonVersion: "0.1.0", daemonPid: 4242, sessionCount: 2, capabilities: ["sessions", "workspace"], error: null },
         ],
         "Hosts.status": () => ({
-          id: "mac-studio", label: "Mac Studio", kind: "ssh", target: "alice@192.168.1.20",
+          id: "mac-studio", label: "Mac Studio", kind: "remote", target: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           state: "connected", daemonVersion: "0.1.0", daemonPid: 4242, sessionCount: 2,
           capabilities: ["sessions", "workspace"], error: null,
         }),

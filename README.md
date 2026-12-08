@@ -2,7 +2,7 @@
 
 **One native macOS workspace for your terminals, coding agents, files, and Git.**
 
-Termlevel brings Firefox-style vertical tabs, colored project groups, split panes, a built-in editor, Git inspection, and Search Everywhere into a single fast AppKit window — with no WebView and no browser engine. Sessions run as real PTYs on the Ghostty terminal engine inside a lightweight background daemon, keeping your work alive across window closes, app restarts, and remote SSH hosts.
+Termlevel brings Firefox-style vertical tabs, colored project groups, split panes, a built-in editor, Git inspection, and Search Everywhere into a single fast AppKit window — with no WebView and no browser engine. Sessions run as real PTYs on the Ghostty terminal engine inside a lightweight background daemon, keeping your work alive across window closes, app restarts, and remote hosts.
 
 ![Termlevel workspace with split panes, vertical tab groups, agent status icons and host switcher](docs/assets/screenshots/01-workspace-tiling.png)
 
@@ -16,10 +16,10 @@ Termlevel brings Firefox-style vertical tabs, colored project groups, split pane
 - **Flexible split panes** — Split terminals right (`⌘D`) or down (`⌘⇧D`), drag tabs into panes, move or swap focus from the keyboard, and maximize any pane temporarily (`⌘⇧Enter`).
 - **Workspace restore** — Groups, tab order, split layouts, sidebar state, and preferences are preserved automatically.
 
-### Persistent sessions — locally and over SSH
+### Persistent sessions — locally and on remote hosts
 
 - **Always-on background daemon** — Closing the window hides Termlevel to the macOS menu bar. Quitting (`⌘Q`) detaches cleanly while your terminals keep running; reopening reattaches with live output and scrollback intact. Use **Quit and Close All Sessions** (`⌘⌥Q`) whenever you want a clean stop.
-- **Multi-host SSH & Iroh P2P workspaces** — Connect to remote macOS or Linux machines from the sidebar **HOSTS** switcher over standard SSH (with `~/.ssh/config` discovery and native auth prompts) or **Iroh P2P** over the public internet (NAT hole-punching + n0 or custom relay, Ed25519 mutual-TLS peer allowlist, and single-use `termleveld iroh pair` tickets). Open remote terminals, edit remote files, inspect remote Git repos, and search remote projects from the same window.
+- **Multi-host remote workspaces** — Install `termleveld` on any remote macOS or Linux machine, run `termleveld service install`, and paste the single-use pairing ticket (`termlevel:v1:…`) into **Settings → Hosts**. Connects directly over your local network or across the public internet with Ed25519 mutual authentication — no SSH config, port forwarding, or passwords required. Open remote terminals, edit remote files, inspect remote Git repos, and search remote projects from the same window.
 
 ### Built for speed and coding agents
 
@@ -121,7 +121,7 @@ Builds a self-contained, ad-hoc signed `Termlevel.app` (including the bundled `t
 Termlevel is early software (`0.1.0`):
 
 - **macOS only for now** — Automated acceptance covers macOS arm64; Intel macOS, Windows, and Linux are not yet platform-accepted.
-- **Remote hosts** — Standalone `termleveld` supports remote macOS and Linux (`x86_64` / `aarch64`) hosts over SSH and Iroh P2P; sustained multi-machine manual GUI acceptance is still in progress (see the [roadmap](docs/roadmap.md)).
+- **Remote hosts** — Standalone `termleveld` supports remote macOS and Linux (`x86_64` / `aarch64`) hosts via `termleveld service install` and single-use pairing tickets; sustained multi-machine manual GUI acceptance is still in progress (see the [roadmap](docs/roadmap.md)).
 - **Reboot recovery** — Sessions survive window close and app quit while the daemon runs, but a full system reboot or daemon shutdown reopens fresh shells in your saved directories.
 - **Git scope** — Git views cover inspection, fetch/pull/push, branches, and worktrees; staging, committing, merge, rebase, stash, and conflict resolution are intentionally out of scope.
 - **Ongoing acceptance** — Full Neovim/tmux compatibility, complex IME/emoji edge cases, and distribution signing/notarization are still in progress.
@@ -144,7 +144,7 @@ Technical architecture, protocol support, design specs, and validation records l
 |---|---|
 | [Screenshots](docs/screenshots.md) | Full gallery of workspace, Editor, Git, Search, settings, and status views |
 | [Development guide](docs/development.md) | Setup, directory ownership, tests, and validation commands |
-| [Architecture](docs/architecture/README.md) | Daemon, multi-host SSH, terminal, editor, Git, and search internals |
+| [Architecture](docs/architecture/README.md) | Daemon, multi-host remote workspaces, terminal, editor, Git, and search internals |
 | [UI design](docs/design/ui.md) | Layout, surfaces, typography, and theme rules |
 | [Terminal design](docs/design/terminal.md) | Renderer, input, selection, and frame scheduling |
 | [Tiling design](docs/design/tiling.md) | Multi-pane layout, focus, and drag-and-drop |

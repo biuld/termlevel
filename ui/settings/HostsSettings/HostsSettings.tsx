@@ -1,69 +1,61 @@
 import { cleanup, effect, signal, token, View, type Signal } from "nsh";
 import { Switch } from "nsh/base";
-import { Hosts, type HostSpec, type HostStatusInfo, type SshConfigEntry } from "termlevel/native";
+import { Hosts, type HostStatusInfo } from "termlevel/native";
 import { Action } from "../../shared/controls";
 import { errorMessage } from "../../shared/format";
-import {
-  hostIconName,
-  nextDefaultHostIcon,
-  resolveHostIconId,
-  type HostIconId,
-} from "../../shared/host-icons";
+import { hostIconName, nextDefaultHostIcon, resolveHostIconId, type HostIconId } from "../../shared/host-icons";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import {
-  isValidIrohRelayUrl,
+  isValidRelayUrl,
   resolveHostAutoConnect,
   type RemoteHostConfig,
-  type RemoteHostKind,
 } from "../../state";
 import { HostErrorCard } from "./HostErrorCard";
 import { HostForm, type HostProbeFailure } from "./HostForm";
-import { formatIrohTargetSummary, loadLocalIrohIdSafe, parseIrohInput } from "./iroh-helpers";
-import { LocalHostCard } from "./LocalHostCard";
 import {
-  loadSshConfigSafe,
+  formatHostTargetSummary,
+  loadLocalClientIdSafe,
   makeHostId,
-  parsePortNumber,
-  parseSshInput,
+  parseRemoteHostInput,
   statusHeadline,
-  suggestHostLabel,
   toHostSpec,
-} from "./ssh-helpers";
+} from "./helpers";
+import { LocalHostCard } from "./LocalHostCard";
 
-interface BuiltDraft {
-  config: RemoteHostConfig;
+interface DraftBuildResult {
+  host: RemoteHostConfig;
   pairToken: string | null;
   directAddrs: string[];
 }
 
+/**
+ * Settings -> Hosts page: shows the local daemon plus configured remote
+ * `termleveld` hosts with add/edit/remove, pairing tickets, test connection,
+ * and manual connect/disconnect.
+ */
 export function HostsSettings(props: {
   hosts: Signal<RemoteHostConfig[]>;
-  preview: boolean;
   usedHostIds?: () => ReadonlySet<string>;
+  preview: boolean;
   onHostChanged?: () => void;
 }) {
-  const statuses = signal<ReadonlyMap<string, HostStatusInfo>>(new Map());
+  const statuses = signal<Map<string, HostStatusInfo>>(new Map());
   const busyId = signal<string | null>(null);
   const feedback = signal<{ id: string; ok: boolean; text: string } | null>(null);
 
   const editing = signal<string | "new" | null>(null);
   const showAdvanced = signal(false);
-  const draftKind = signal<RemoteHostKind>("ssh");
   const draftLabel = signal("");
   const draftTarget = signal("");
   const draftRelayUrl = signal("");
   const draftIcon = signal<HostIconId>("server");
   const draftAutoConnect = signal(true);
-  const draftPort = signal("");
-  const draftBin = signal("");
-  const draftSocket = signal("");
-  const localIrohId = signal<string | null>(null);
+  const localClientId = signal<string | null>(null);
   const formError = signal("");
   const formProbeFailure = signal<HostProbeFailure | null>(null);
   const formNotice = signal("");
   const testing = signal(false);
-  const sshConfigHosts = signal<SshConfigEntry[]>([]);
 
   function applyStatusList(list: HostStatusInfo[]) {
     const map = new Map<string, HostStatusInfo>();
@@ -89,17 +81,17 @@ export function HostsSettings(props: {
     }
   }
 
-  function ensureLocalIrohId() {
-    if (props.preview || localIrohId()) return;
-    loadLocalIrohIdSafe((id) => {
-      if (id) localIrohId.set(id);
+  function ensureLocalClientId() {
+    if (props.preview || localClientId()) return;
+    loadLocalClientIdSafe((id) => {
+      if (id) localClientId.set(id);
     });
   }
 
   effect(() => {
     const configured = props.hosts();
     refreshStatuses();
-    if (configured.some((h) => h.kind === "iroh")) ensureLocalIrohId();
+    if (configured.length > 0) ensureLocalClientId();
   });
 
   // Poll live connection stage while a remote connect is in flight.
@@ -113,196 +105,150 @@ export function HostsSettings(props: {
   function openAdd() {
     editing.set("new");
     showAdvanced.set(false);
-    draftKind.set("ssh");
     draftLabel.set("");
     draftTarget.set("");
     draftRelayUrl.set("");
     draftIcon.set(nextDefaultHostIcon(props.hosts()));
     draftAutoConnect.set(true);
-    draftPort.set("");
-    draftBin.set("");
-    draftSocket.set("");
     formError.set("");
     formProbeFailure.set(null);
     formNotice.set("");
-    sshConfigHosts.set([]);
-    if (!props.preview) {
-      loadSshConfigSafe((entries) => {
-        if (editing() === "new") sshConfigHosts.set(entries);
-      });
-    }
+    ensureLocalClientId();
   }
 
   function openEdit(host: RemoteHostConfig, expandAdvanced = false) {
     editing.set(host.id);
-    draftKind.set(host.kind);
-    showAdvanced.set(
-      expandAdvanced
-      || (host.kind === "iroh" ? !!host.relayUrl : (host.port !== null || !!host.remoteBin || !!host.socket)),
-    );
+    showAdvanced.set(expandAdvanced || !!host.relayUrl);
     draftLabel.set(host.label);
     draftTarget.set(host.target);
     draftRelayUrl.set(host.relayUrl ?? "");
     draftIcon.set(resolveHostIconId(host, props.hosts()));
     draftAutoConnect.set(resolveHostAutoConnect(host, props.usedHostIds?.()));
-    draftPort.set(host.port ? String(host.port) : "");
-    draftBin.set(host.remoteBin ?? "");
-    draftSocket.set(host.socket ?? "");
     formError.set("");
     formProbeFailure.set(null);
     formNotice.set("");
-    if (host.kind === "iroh") ensureLocalIrohId();
+    ensureLocalClientId();
   }
 
-  function selectDraftKind(kind: RemoteHostKind) {
-    draftKind.set(kind);
-    formError.set("");
-    formProbeFailure.set(null);
-    formNotice.set("");
-    if (kind === "iroh") ensureLocalIrohId();
-  }
-
-  function applySshConfigEntry(entry: SshConfigEntry) {
-    draftTarget.set(entry.alias);
-    if (!draftLabel().trim()) draftLabel.set(entry.alias);
-    draftPort.set("");
+  function cancelEdit() {
+    editing.set(null);
     formError.set("");
     formProbeFailure.set(null);
     formNotice.set("");
   }
 
-  function buildDraftConfig(): BuiltDraft | null {
-    formError.set("");
-    formProbeFailure.set(null);
-    const mode = editing();
-    if (draftKind() === "iroh") {
-      const parsed = parseIrohInput(draftTarget());
-      if (parsed.error) {
-        formError.set(parsed.error);
-        return null;
-      }
-      const rawRelay = draftRelayUrl().trim();
-      if (rawRelay && !isValidIrohRelayUrl(rawRelay)) {
-        formError.set("Relay URL must start with https:// or http:// and contain a valid host.");
-        return null;
-      }
-      const relayUrl = rawRelay || parsed.relayUrl || null;
-      const label = draftLabel().trim() || parsed.label || `iroh-${parsed.endpointId.slice(0, 8)}`;
-      const id = mode && mode !== "new" ? mode : makeHostId(label, props.hosts());
-      return {
-        config: {
-          id,
-          label,
-          kind: "iroh",
-          target: parsed.endpointId,
-          port: null,
-          remoteBin: null,
-          socket: null,
-          relayUrl,
-          icon: draftIcon(),
-          autoConnect: draftAutoConnect(),
-        },
-        pairToken: parsed.pairToken,
-        directAddrs: parsed.directAddrs,
-      };
-    }
-
-    const parsed = parseSshInput(draftTarget());
+  function buildDraftHost(): DraftBuildResult | null {
+    const parsed = parseRemoteHostInput(draftTarget());
     if (parsed.error) {
       formError.set(parsed.error);
       return null;
     }
-    const portResult = parsePortNumber(draftPort());
-    if (portResult.error) {
-      formError.set(portResult.error);
+    const rawRelay = draftRelayUrl().trim() || parsed.relayUrl || "";
+    if (rawRelay && !isValidRelayUrl(rawRelay)) {
+      formError.set("Relay URL must be a valid https:// or http:// address.");
       return null;
     }
-    const port = portResult.port ?? parsed.port;
-    const label = draftLabel().trim() || suggestHostLabel(parsed.target);
-    const remoteBin = draftBin().trim() || null;
-    const socket = draftSocket().trim() || null;
-    const id = mode && mode !== "new" ? mode : makeHostId(label, props.hosts());
+    const label = draftLabel().trim() || parsed.label || `host-${parsed.hostId.slice(0, 8)}`;
+    const mode = editing();
+    const id = mode && mode !== "new"
+      ? mode
+      : makeHostId(label, props.hosts());
     return {
-      config: {
+      host: {
         id,
         label,
-        kind: "ssh",
-        target: parsed.target,
-        port,
-        remoteBin,
-        socket,
+        kind: "remote",
+        target: parsed.hostId,
+        relayUrl: rawRelay || null,
         icon: draftIcon(),
         autoConnect: draftAutoConnect(),
       },
-      pairToken: null,
-      directAddrs: [],
+      pairToken: parsed.pairToken,
+      directAddrs: parsed.directAddrs,
     };
   }
 
-  function persistDraft(built: BuiltDraft) {
-    const next = built.config;
+  function persistDraft(built: DraftBuildResult): RemoteHostConfig {
+    const { host, pairToken, directAddrs } = built;
     const mode = editing();
-    if (mode && mode !== "new") {
-      props.hosts.update((all) => all.map((item) => item.id === mode ? next : item));
-    } else {
-      props.hosts.update((all) => [...all, next]);
-    }
+    const next = mode && mode !== "new"
+      ? props.hosts().map((item) => (item.id === mode ? host : item))
+      : [...props.hosts(), host];
+    props.hosts.set(next);
     if (!props.preview) {
-      try { Hosts.upsert(toHostSpec(next, built.pairToken, built.directAddrs)); } catch { /* surfaced on connect */ }
+      try {
+        Hosts.upsert(toHostSpec(host, pairToken, directAddrs));
+      } catch {
+        // Registry sync error will surface on connect.
+      }
+      refreshStatuses();
     }
+    props.onHostChanged?.();
     editing.set(null);
-    feedback.set(null);
-    refreshStatuses();
+    formError.set("");
+    formProbeFailure.set(null);
+    formNotice.set("");
+    return host;
   }
 
-  function saveDraft() {
-    const built = buildDraftConfig();
-    if (!built) return;
-    persistDraft(built);
+  function saveDraft(): RemoteHostConfig | null {
+    const built = buildDraftHost();
+    if (!built) return null;
+    return persistDraft(built);
   }
 
   async function saveAndConnectDraft() {
-    const built = buildDraftConfig();
+    const built = buildDraftHost();
     if (!built) return;
-    persistDraft(built);
+    const saved = persistDraft(built);
     if (!props.preview) {
-      await connectHost(built.config.id);
+      await connectHost(saved.id);
     }
   }
 
   async function testDraft() {
-    const built = buildDraftConfig();
-    if (!built || props.preview) return;
-    const next = built.config;
-    testing.set(true);
-    formNotice.set("");
     formError.set("");
     formProbeFailure.set(null);
+    formNotice.set("");
+    const built = buildDraftHost();
+    if (!built) return;
+    if (props.preview) {
+      formNotice.set("Preview mode does not dial remote hosts.");
+      return;
+    }
+    testing.set(true);
     try {
-      const spec = toHostSpec(next, built.pairToken, built.directAddrs);
-      const probeFn = (Hosts as unknown as { probe?: (s: HostSpec) => Promise<HostStatusInfo> }).probe;
-      const info = typeof probeFn === "function" ? await probeFn(spec) : await Hosts.test(spec);
-      if (info.state === "connected") {
-        const ver = info.daemonVersion ? `termleveld v${info.daemonVersion}` : "termleveld";
-        const caps = info.capabilities.length > 0 ? ` (${info.capabilities.join(", ")})` : "";
-        const prefix = built.pairToken ? "Paired & reachable" : "Reachable";
-        formNotice.set(`${prefix} · ${ver}${caps}`);
-        // One-time pairing token was consumed; keep the clean Endpoint ID + relay URL in the form.
-        if (built.pairToken) {
-          draftTarget.set(next.target);
-          if (next.relayUrl && !draftRelayUrl().trim()) draftRelayUrl.set(next.relayUrl);
+      const probeFn = (Hosts as unknown as {
+        probe?: (spec: ReturnType<typeof toHostSpec>) => Promise<HostStatusInfo>;
+      }).probe;
+      const spec = toHostSpec(
+        { ...built.host, id: `probe-${Date.now()}` },
+        built.pairToken,
+        built.directAddrs,
+      );
+      if (typeof probeFn === "function") {
+        const result = await probeFn(spec);
+        if (result.state === "connected") {
+          const ver = result.daemonVersion ? `termleveld v${result.daemonVersion}` : "termleveld";
+          formNotice.set(`Connected (${ver}, ${result.sessionCount} sessions).`);
+        } else {
+          formProbeFailure.set({
+            code: result.errorCode ?? null,
+            summary: result.error || "Connection test failed.",
+            detail: result.errorDetail ?? null,
+          });
         }
       } else {
-        formProbeFailure.set({
-          target: next.target,
-          port: next.port,
-          code: info.errorCode ?? null,
-          summary: info.error || "Could not reach remote termleveld.",
-          detail: info.errorDetail ?? null,
-        });
+        const result = await Hosts.test(spec);
+        const ver = result.daemonVersion ? `termleveld v${result.daemonVersion}` : "termleveld";
+        formNotice.set(`Connected (${ver}, ${result.sessionCount} sessions).`);
       }
     } catch (error) {
-      formError.set(errorMessage(error, "Could not reach remote termleveld."));
+      formProbeFailure.set({
+        code: null,
+        summary: errorMessage(error, "Connection test failed."),
+        detail: null,
+      });
     } finally {
       testing.set(false);
     }
@@ -314,68 +260,81 @@ export function HostsSettings(props: {
     feedback.set(null);
     try {
       const info = await Hosts.connect(id);
-      refreshStatuses();
+      statuses.update((prev) => {
+        const next = new Map(prev);
+        next.set(id, info);
+        return next;
+      });
+      feedback.set({
+        id,
+        ok: true,
+        text: info.daemonVersion ? `Connected to termleveld v${info.daemonVersion}.` : "Connected.",
+      });
       props.onHostChanged?.();
-      feedback.set({ id, ok: true, text: `Connected to ${info.label}.` });
     } catch (error) {
       refreshStatuses();
-      const snap = statuses().get(id);
-      if (snap?.state !== "error") {
-        feedback.set({ id, ok: false, text: errorMessage(error, "Could not connect.") });
-      }
+      feedback.set({ id, ok: false, text: errorMessage(error, "Connection failed.") });
     } finally {
       busyId.set(null);
+      refreshStatuses();
     }
   }
 
   function disconnectHost(id: string) {
     if (props.preview) return;
+    feedback.set(null);
     try {
       Hosts.disconnect(id);
       refreshStatuses();
       props.onHostChanged?.();
-      feedback.set({ id, ok: true, text: "Disconnected. Remote sessions keep running." });
     } catch (error) {
-      feedback.set({ id, ok: false, text: errorMessage(error, "Could not disconnect.") });
+      feedback.set({ id, ok: false, text: errorMessage(error, "Disconnect failed.") });
     }
   }
 
   function setHostAutoConnect(id: string, enabled: boolean) {
-    props.hosts.update((all) => all.map((item) => item.id === id ? { ...item, autoConnect: enabled } : item));
+    props.hosts.set(props.hosts().map((item) => (
+      item.id === id ? { ...item, autoConnect: enabled } : item
+    )));
+    props.onHostChanged?.();
   }
 
   function removeHost(id: string) {
-    props.hosts.update((all) => all.filter((item) => item.id !== id));
-    if (editing() === id) editing.set(null);
-    feedback.set(null);
+    props.hosts.set(props.hosts().filter((item) => item.id !== id));
+    if (!props.preview) {
+      try { Hosts.remove(id); } catch { /* ignore */ }
+      refreshStatuses();
+    }
+    if (editing() === id) cancelEdit();
+    props.onHostChanged?.();
   }
 
-  const availableConfigSuggestions = () => {
-    const existing = new Set(props.hosts().map((h) => h.target));
-    return sshConfigHosts().filter((entry) => !existing.has(entry.alias)).slice(0, 8);
-  };
-
-  return <View testID="hosts-settings" class="gap-4">
-    <View class="gap-1">
-      <Type role="body">Remote hosts</Type>
-      <Type role="caption">Connect to remote macOS or Linux machines running termleveld over SSH (LAN/VPN) or Iroh P2P (public internet with NAT hole-punching and relay fallback).</Type>
+  return <View testID="hosts-settings" class="gap-3">
+    <View class="flex-row items-center justify-between gap-2">
+      <Type role="caption" tone="muted-foreground">
+        Install `termleveld` on a remote Linux or macOS machine, run `termleveld service install`, and paste the pairing ticket here.
+      </Type>
+      <Action testID="add-host" primary onPress={openAdd}>Add host</Action>
     </View>
 
-    <LocalHostCard info={statuses().get("local")} preview={props.preview}
-      onRestarted={() => { refreshStatuses(); props.onHostChanged?.(); }} />
+    <LocalHostCard
+      info={statuses().get("local")}
+      preview={props.preview}
+      onRestarted={() => {
+        refreshStatuses();
+        props.onHostChanged?.();
+      }}
+    />
+
+    <If when={props.hosts().length === 0 && editing() === null}>
+      <View class="rounded-(--radius-tab) border border-border bg-chrome px-3 py-3">
+        <Type role="caption" tone="muted-foreground">
+          No remote hosts configured yet. Click Add host to pair a remote machine.
+        </Type>
+      </View>
+    </If>
 
     <View class="gap-2">
-      <View class="flex-row items-center justify-between gap-2">
-        <Type role="body">Configured remote hosts</Type>
-        <Action testID="add-ssh-host" onPress={openAdd}>Add host</Action>
-      </View>
-
-      <If when={props.hosts().length === 0 && editing() === null}>
-        <View class="rounded-(--radius-tab) bg-chrome px-3 py-3">
-          <Type role="caption" tone="muted-foreground">No remote hosts configured yet. Add an SSH or Iroh P2P host to open remote terminal groups, Files, Git, and Search.</Type>
-        </View>
-      </If>
-
       <Each of={props.hosts()}>{(item) => {
         const host = item();
         const info = () => statuses().get(host.id);
@@ -391,9 +350,7 @@ export function HostsSettings(props: {
             : isError()
               ? token("destructive")
               : token("subtle-foreground");
-        const targetSummary = host.kind === "iroh"
-          ? formatIrohTargetSummary(host.target, host.relayUrl)
-          : `ssh ${host.target}${host.port ? `:${host.port}` : ""}`;
+        const targetSummary = formatHostTargetSummary(host.target, host.relayUrl);
         return <View testID={`host-row-${host.id}`} class="gap-2 rounded-(--radius-tab) bg-chrome px-3 py-2.5">
           <View class="flex-row items-center justify-between gap-2">
             <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
@@ -424,14 +381,11 @@ export function HostsSettings(props: {
           <If when={isError()}>
             <HostErrorCard
               testID={`host-error-${host.id}`}
-              target={host.target}
-              port={host.port}
               code={info()?.errorCode}
               summary={info()?.error || "Connection failed"}
               detail={info()?.errorDetail}
-              localIrohId={host.kind === "iroh" ? localIrohId() : null}
+              localClientId={localClientId()}
               onRetry={() => { void connectHost(host.id); }}
-              onEditPath={host.kind === "ssh" ? () => openEdit(host, true) : undefined}
             />
           </If>
           <If when={!!note()}>
@@ -458,26 +412,19 @@ export function HostsSettings(props: {
         mode={editing()!}
         preview={props.preview}
         showAdvanced={showAdvanced}
-        draftKind={draftKind}
         draftLabel={draftLabel}
         draftTarget={draftTarget}
         draftRelayUrl={draftRelayUrl}
         draftIcon={draftIcon}
         draftAutoConnect={draftAutoConnect}
-        draftPort={draftPort}
-        draftBin={draftBin}
-        draftSocket={draftSocket}
-        localIrohId={localIrohId}
+        localClientId={localClientId}
         formError={formError}
         formProbeFailure={formProbeFailure}
         formNotice={formNotice}
         testing={testing}
-        configSuggestions={availableConfigSuggestions}
-        onSelectKind={selectDraftKind}
-        onApplyConfig={applySshConfigEntry}
         onTest={() => { void testDraft(); }}
-        onCancel={() => editing.set(null)}
-        onSave={saveDraft}
+        onCancel={cancelEdit}
+        onSave={() => { saveDraft(); }}
         onSaveAndConnect={() => { void saveAndConnectDraft(); }}
       />
     </If>

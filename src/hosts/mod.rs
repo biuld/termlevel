@@ -10,35 +10,27 @@ pub(crate) use capabilities::HostCapabilities;
 use crate::{
     core_client::{
         HostStatusSnapshot,
-        askpass::{self, SshAuthPromptInfo},
         registry::{self, HostSpecRecord},
-        ssh_config::{self, SshConfigHost},
         watch::daemon::{self as sync_watch, SyncBatch},
     },
     sessions::SessionInfo,
 };
 use nsh_core::prelude::*;
 
-/// Configuration for registering or testing a remote `termleveld` host (`"ssh"` or `"iroh"`).
+/// Configuration for registering or testing a remote `termleveld` host.
 #[derive(Clone, Debug, PartialEq, Eq, JsObject)]
 pub struct HostSpec {
     pub id: String,
     pub label: String,
-    /// Host transport kind (`"ssh"` or `"iroh"`).
+    /// Host kind (`"remote"`).
     pub kind: String,
-    /// SSH destination (`user@host` or alias) or Iroh server Endpoint ID / pairing ticket.
+    /// Remote Host ID (64-char hex) or `termlevel:v1:...` pairing ticket.
     pub target: String,
-    /// Optional SSH port (`1..=65535`).
-    pub port: Option<u32>,
-    /// Optional path to `termleveld` (or `Termlevel.app`) on the remote SSH host.
-    pub remote_bin: Option<String>,
-    /// Optional explicit daemon Unix socket path on the remote SSH host.
-    pub socket: Option<String>,
-    /// Optional custom Iroh relay URL (`https://...`).
+    /// Optional custom relay URL (`https://...`).
     pub relay_url: Option<String>,
-    /// Optional direct `ip:port` UDP hints from an Iroh ticket for direct LAN/public-IP bootstrap.
+    /// Optional direct `ip:port` UDP hints from a pairing ticket for LAN/public-IP bootstrap.
     pub direct_addrs: Option<Vec<String>>,
-    /// Optional single-use Iroh pairing token (never persisted in settings).
+    /// Optional single-use pairing token (never persisted in settings).
     pub pair_token: Option<String>,
 }
 
@@ -58,11 +50,11 @@ pub struct HostStatusInfo {
     pub session_count: u64,
     pub capabilities: Vec<String>,
     pub error: Option<String>,
-    /// Machine-readable error category (`"auth_failed"`, `"daemon_not_found"`, etc.).
+    /// Machine-readable error category (`"peer_unauthorized"`, `"host_unreachable"`, etc.).
     pub error_code: Option<String>,
-    /// Raw diagnostic stderr detail when available.
+    /// Raw diagnostic transport detail when available.
     pub error_detail: Option<String>,
-    /// Active connection phase (`"ssh"`, `"auth"`, or `"daemon"`).
+    /// Active connection phase (`"remote"` or `"daemon"`).
     pub connect_stage: Option<String>,
 }
 
@@ -88,78 +80,7 @@ impl From<HostStatusSnapshot> for HostStatusInfo {
     }
 }
 
-/// Pending interactive SSH authentication or host-key prompt.
-#[derive(Clone, Debug, PartialEq, Eq, JsObject)]
-pub struct SshAuthPrompt {
-    pub id: String,
-    pub host_id: String,
-    pub host_label: String,
-    pub target: String,
-    /// `"host_key"`, `"password"`, `"passphrase"`, `"confirm"`, `"generic"`, or `"info"`.
-    pub kind: String,
-    pub prompt: String,
-    pub fingerprint: Option<String>,
-    pub key_type: Option<String>,
-    pub key_path: Option<String>,
-    pub attempt: u32,
-}
-
-impl From<SshAuthPromptInfo> for SshAuthPrompt {
-    fn from(p: SshAuthPromptInfo) -> Self {
-        Self {
-            id: p.id,
-            host_id: p.host_id,
-            host_label: p.host_label,
-            target: p.target,
-            kind: p.kind,
-            prompt: p.prompt,
-            fingerprint: p.fingerprint,
-            key_type: p.key_type,
-            key_path: p.key_path,
-            attempt: p.attempt,
-        }
-    }
-}
-
-/// Concrete host alias discovered from `~/.ssh/config`.
-#[derive(Clone, Debug, PartialEq, Eq, JsObject)]
-pub struct SshConfigEntry {
-    pub alias: String,
-    pub hostname: Option<String>,
-    pub user: Option<String>,
-    pub port: Option<u32>,
-}
-
-impl From<SshConfigHost> for SshConfigEntry {
-    fn from(h: SshConfigHost) -> Self {
-        Self {
-            alias: h.alias,
-            hostname: h.hostname,
-            user: h.user,
-            port: h.port.map(u32::from),
-        }
-    }
-}
-
 fn to_record(spec: HostSpec) -> Result<HostSpecRecord, String> {
-    let port = match spec.port {
-        None | Some(0) => None,
-        Some(p) if p <= u32::from(u16::MAX) => Some(p as u16),
-        Some(p) => return Err(format!("SSH port {p} is out of range (1-65535).")),
-    };
-    let remote_bin = spec
-        .remote_bin
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("termleveld")
-        .to_owned();
-    let socket = spec
-        .socket
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
     let relay_url = spec
         .relay_url
         .as_deref()
@@ -173,6 +94,12 @@ fn to_record(spec: HostSpec) -> Result<HostSpecRecord, String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
+    let raw_kind = spec.kind.trim().to_ascii_lowercase();
+    let kind = if raw_kind.is_empty() || raw_kind == "iroh" {
+        "remote".to_owned()
+    } else {
+        raw_kind
+    };
     Ok(HostSpecRecord {
         id: spec.id.trim().to_owned(),
         label: if spec.label.trim().is_empty() {
@@ -180,11 +107,8 @@ fn to_record(spec: HostSpec) -> Result<HostSpecRecord, String> {
         } else {
             spec.label.trim().to_owned()
         },
-        kind: spec.kind.trim().to_ascii_lowercase(),
+        kind,
         target: spec.target.trim().to_owned(),
-        port,
-        remote_bin,
-        socket,
         relay_url,
         direct_addrs,
         pair_token,
@@ -204,8 +128,6 @@ pub struct DaemonSyncBatch {
     pub sessions_upserted: Vec<SessionInfo>,
     /// Whether aggregated notifications across local and connected remote hosts changed.
     pub notifications_changed: bool,
-    /// Whether the pending interactive SSH auth prompt queue changed.
-    pub auth_prompt_changed: bool,
 }
 
 impl From<SyncBatch> for DaemonSyncBatch {
@@ -216,7 +138,6 @@ impl From<SyncBatch> for DaemonSyncBatch {
             sessions_removed: b.sessions_removed,
             sessions_upserted: b.sessions_upserted,
             notifications_changed: b.notifications_changed,
-            auth_prompt_changed: b.auth_prompt_changed,
         }
     }
 }
@@ -258,13 +179,12 @@ impl Hosts {
         registry::connect_host(id).await.map(Into::into)
     }
 
-    /// Attempts a non-interactive background SSH connect (`BatchMode=yes`) without
-    /// prompting for credentials or recording an error state on failure.
+    /// Attempts a background connect without recording an error state on failure.
     pub async fn connect_silent(id: String) -> Result<HostStatusInfo, String> {
         registry::connect_host_silent(id).await.map(Into::into)
     }
 
-    /// Closes a host's local transport tunnel without shutting down remote sessions.
+    /// Closes a host's local transport connection without shutting down remote sessions.
     pub fn disconnect(id: String) -> Result<(), String> {
         registry::disconnect_host(&id)
     }
@@ -287,26 +207,8 @@ impl Hosts {
         registry::probe_host(record).await.map(Into::into)
     }
 
-    /// Returns the oldest pending interactive SSH prompt, if any.
-    pub fn pending_auth_prompt() -> Option<SshAuthPrompt> {
-        askpass::pending_prompt().map(Into::into)
-    }
-
-    /// Submits or cancels a pending interactive SSH prompt by ID.
-    pub fn respond_auth_prompt(id: String, accepted: bool, response: Option<String>) -> bool {
-        askpass::respond(&id, accepted, response)
-    }
-
-    /// Discovers concrete host aliases from `~/.ssh/config`.
-    pub fn discover_ssh_config() -> Vec<SshConfigEntry> {
-        ssh_config::discover_ssh_config_hosts()
-            .into_iter()
-            .map(Into::into)
-            .collect()
-    }
-
-    /// Returns this client's persistent Ed25519 Iroh Endpoint ID (lazily generating `client.key`).
-    pub fn iroh_client_id() -> Result<String, String> {
+    /// Returns this client's persistent 64-char Ed25519 Client ID (lazily generating `client.key`).
+    pub fn client_id() -> Result<String, String> {
         crate::core_client::iroh::client_endpoint_id()
     }
 

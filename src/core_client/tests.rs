@@ -21,7 +21,6 @@ use std::{
 };
 
 pub(crate) struct IsolatedDaemon {
-    bin: PathBuf,
     tmp: PathBuf,
     sock: PathBuf,
     stdin: Option<ChildStdin>,
@@ -66,7 +65,6 @@ impl IsolatedDaemon {
             sock.display()
         );
         Self {
-            bin,
             tmp,
             sock,
             stdin,
@@ -75,15 +73,7 @@ impl IsolatedDaemon {
     }
 
     pub(crate) fn register_proxy(&self, host_id: &str) {
-        registry::register_test_command_host(
-            host_id,
-            self.bin.to_string_lossy().into_owned(),
-            vec![
-                "proxy".into(),
-                "--socket".into(),
-                self.sock.to_string_lossy().into_owned(),
-            ],
-        );
+        registry::register_test_unix_socket_host(host_id, self.sock.clone());
     }
 
     pub(crate) fn tmp(&self) -> &Path {
@@ -262,11 +252,15 @@ fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
 #[test]
 fn status_and_list_never_block_while_remote_connect_is_in_flight() {
     let host_id = format!("test-slow-connect-{}", std::process::id());
-    registry::register_test_command_host(
-        &host_id,
-        "/bin/sh".into(),
-        vec!["-c".into(), "sleep 1".into()],
-    );
+    let sock = std::env::temp_dir().join(format!("tl-slow-connect-{}.sock", std::process::id()));
+    let _ = fs::remove_file(&sock);
+    let listener = std::os::unix::net::UnixListener::bind(&sock).expect("bind stalled socket");
+    let stall_server = thread::spawn(move || {
+        if let Ok((_stream, _)) = listener.accept() {
+            thread::sleep(Duration::from_secs(1));
+        }
+    });
+    registry::register_test_unix_socket_host(&host_id, sock.clone());
 
     let connect_id = host_id.clone();
     let worker = thread::spawn(move || {
@@ -296,6 +290,8 @@ fn status_and_list_never_block_while_remote_connect_is_in_flight() {
     assert!(disc_start.elapsed() < Duration::from_millis(200));
 
     let _ = worker.join();
+    let _ = stall_server.join();
+    let _ = fs::remove_file(&sock);
     let _ = registry::remove_host(&host_id);
 }
 
@@ -395,7 +391,10 @@ fn remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect()
 
     // Silent connect failure must leave host cleanly disconnected rather than error.
     let fail_id = format!("test-silent-fail-{}", std::process::id());
-    registry::register_test_command_host(&fail_id, "/usr/bin/false".into(), vec![]);
+    registry::register_test_unix_socket_host(
+        &fail_id,
+        std::env::temp_dir().join(format!("tl-missing-{}.sock", std::process::id())),
+    );
     assert!(
         shared_runtime()
             .block_on(registry::connect_host_silent(fail_id.clone()))
