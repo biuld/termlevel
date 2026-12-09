@@ -33,7 +33,7 @@ export function installMenusAndKeys(options: {
     "mod+w": () => {
       if (editorShowing()) { store.editorActions.closeActiveTab(); return; }
       const id = store.activeId();
-      if (id) store.closeTab(id);
+      if (id) store.requestCloseTab(id);
     },
     "mod+alt+f": () => {
       if (editorShowing()) store.editorActions.replace?.();

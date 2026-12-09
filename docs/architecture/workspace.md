@@ -24,7 +24,7 @@ Each side of the split boundary is allocated half the gap; the root-level sideba
 
 ## Session titles, bells and exit status
 
-A session title comes from low-frequency metadata. After the user renames a session, the program title no longer overwrites it. When an inactive session rings its bell, a marker appears and is cleared when the session is selected. A non-zero exit or startup failure shows a brief status and a new-terminal entry in the pane title bar; existing output is retained and details go to notification history. Exit code 0 closes the terminal.
+A session title comes from low-frequency metadata. After the user renames a session, the program title no longer overwrites it. When an inactive session rings its bell, a marker appears and is cleared when the session is selected. A non-zero exit or startup/configuration failure shows a brief status and an in-place retry path (`SessionFailureOverlay` with editable working directory and optional shell override, plus a Retry button in the pane toolbar) that keeps the exact session ID instead of silently creating a replacement session; existing output is retained and details go to notification history. Closing a terminal, deleting a group, or quitting with session shutdown checks active foreground and background processes (`ui/app/close-guard.ts` + `Sessions.checkRunningWork`) and prompts before terminating running work, while idle shells close immediately. Exit code 0 closes the terminal.
 
 ## Tab drag and drop
 

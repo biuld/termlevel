@@ -10,7 +10,8 @@ use std::{
 use termlevel_protocol::{
     delta::{apply_delta, build_accessible_text},
     pb::{
-        InputCommand, ViewportCommand, ViewportSubscribe, input_command::Payload as InputPayload,
+        CheckRunningWorkRequest, Empty, InputCommand, SessionOpenRequest, SessionRetryRequest,
+        ViewportCommand, ViewportSubscribe, input_command::Payload as InputPayload,
         session_service_client::SessionServiceClient, viewport_command::Payload as VpPayload,
         viewport_service_client::ViewportServiceClient,
     },
@@ -241,4 +242,147 @@ async fn daemon_reuses_existing_instance_and_stops_cleanly_on_shutdown() {
     assert!(status_after.status.success());
     let json_after: serde_json::Value = serde_json::from_slice(&status_after.stdout).unwrap();
     assert_eq!(json_after["running"], false);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn grpc_retry_reuses_session_id_and_check_running_work_detects_active_child() {
+    let socket = temp_socket("retry");
+    let _guard = SocketGuard(socket.clone());
+
+    assert!(
+        Command::new(bin())
+            .args(["daemon", "--socket"])
+            .arg(&socket)
+            .status()
+            .expect("start daemon")
+            .success()
+    );
+
+    let channel = connect_unix(socket.clone()).await;
+    let mut sessions = SessionServiceClient::new(channel);
+
+    // 1. Opening with a missing directory returns a failed session entry (no panic/replacement).
+    let failed = sessions
+        .open(SessionOpenRequest {
+            cwd: "/nonexistent-termlevel-retry-dir-xyz".into(),
+            foreground: None,
+            background: None,
+            shell: Some("/bin/sh".into()),
+            identity: None,
+            group_id: Some("grp-retry".into()),
+        })
+        .await
+        .expect("open RPC returns failed SessionInfo")
+        .into_inner();
+    assert_eq!(failed.state, "error");
+    assert!(failed.error.is_some());
+    assert_eq!(failed.group_id.as_deref(), Some("grp-retry"));
+    let session_id = failed.id.clone();
+
+    // 2. Retrying with an invalid shell keeps the exact same session ID and updates the error.
+    let still_failed = sessions
+        .retry(SessionRetryRequest {
+            session_id: session_id.clone(),
+            cwd: Some("/tmp".into()),
+            foreground: None,
+            background: None,
+            shell: Some("/nonexistent-termlevel-shell-xyz".into()),
+            identity: None,
+            group_id: None,
+        })
+        .await
+        .expect("retry RPC with bad shell")
+        .into_inner();
+    assert_eq!(still_failed.id, session_id);
+    assert_eq!(still_failed.state, "error");
+    assert!(
+        still_failed
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("Shell not found")),
+        "unexpected error: {:?}",
+        still_failed.error
+    );
+
+    // 3. Retrying with a valid directory & shell succeeds in place under the SAME session ID.
+    let recovered = sessions
+        .retry(SessionRetryRequest {
+            session_id: session_id.clone(),
+            cwd: Some("/tmp".into()),
+            foreground: None,
+            background: None,
+            shell: Some("/bin/sh".into()),
+            identity: None,
+            group_id: None,
+        })
+        .await
+        .expect("retry RPC with valid config")
+        .into_inner();
+    assert_eq!(recovered.id, session_id);
+    assert_eq!(recovered.state, "running");
+    assert!(recovered.error.is_none());
+    assert_eq!(recovered.group_id.as_deref(), Some("grp-retry"));
+
+    let listed = sessions.list(Empty {}).await.unwrap().into_inner().sessions;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, session_id);
+
+    // 4. Retrying an already-running session is rejected so live shells are never disrupted.
+    let rejected = sessions
+        .retry(SessionRetryRequest {
+            session_id: session_id.clone(),
+            cwd: Some("/tmp".into()),
+            foreground: None,
+            background: None,
+            shell: Some("/bin/sh".into()),
+            identity: None,
+            group_id: None,
+        })
+        .await;
+    assert!(
+        rejected.is_err_and(|s| s.code() == tonic::Code::FailedPrecondition),
+        "retry on running session must return FailedPrecondition"
+    );
+
+    // 5. Start a background process and verify CheckRunningWork reports it.
+    let (in_tx, in_rx) = tokio::sync::mpsc::unbounded_channel();
+    in_tx
+        .send(InputCommand {
+            session_id: session_id.clone(),
+            payload: Some(InputPayload::Raw(b"sleep 30 &\n".to_vec())),
+        })
+        .unwrap();
+    let mut input_client = sessions.clone();
+    let input_task = tokio::spawn(async move {
+        let _ = input_client
+            .stream_input(UnboundedReceiverStream::new(in_rx))
+            .await;
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let mut detected = false;
+    while Instant::now() < deadline {
+        let reply = sessions
+            .check_running_work(CheckRunningWorkRequest {
+                session_ids: vec![session_id.clone()],
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        if reply.sessions.iter().any(|w| {
+            w.session_id == session_id
+                && (w.has_background || w.has_foreground)
+                && (w.background_commands.iter().any(|c| c.contains("sleep"))
+                    || w.foreground_commands.iter().any(|c| c.contains("sleep")))
+        }) {
+            detected = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(detected, "CheckRunningWork never reported background sleep");
+
+    drop(in_tx);
+    let _ = tokio::time::timeout(Duration::from_secs(1), input_task).await;
+    let _ = sessions.shutdown(Empty {}).await;
 }

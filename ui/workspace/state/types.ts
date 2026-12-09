@@ -61,10 +61,18 @@ export interface SessionListItem {
   groupId?: string | null;
 }
 
+export interface SessionRetryParams {
+  sessionId: string;
+  cwd?: string;
+  shell?: string;
+  groupId?: string;
+}
+
 export interface SessionTransport {
   cwd: string;
   list(): SessionListItem[];
   open(cwd: string, hostId?: string, groupId?: string): SessionListItem;
+  retry?(params: SessionRetryParams): SessionListItem | Promise<SessionListItem>;
   close(id: string): void;
   detach?(id: string): void;
   isHostConnected?(hostId: string): boolean;

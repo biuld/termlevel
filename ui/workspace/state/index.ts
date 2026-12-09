@@ -195,12 +195,13 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   }
 
   const {
-    leaveActiveEditor, requestAppQuit, openFiles, openGitView,
+    leaveActiveEditor, requestAppQuit, registerCloseTabGuard, requestCloseTab, openFiles, openGitView,
     revealFileInGroup, revealDirectoryInGroup, openEditorFile, showEditor,
     closeEditor, closeFiles, closeGitView, openSearchTab, showSearchTab,
     closeSearchTab, updateSearchTab,
   } = createViewActions({
     workspaceKey, filesShowing, editorShowing, fileViews, standalone, searchTabs, settings, group, patchGroup,
+    closeTabDirect: (id: string) => closeTab(id),
   });
 
   function selectGroup(id: string) {
@@ -422,7 +423,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     placeSplit: tilingOps.placeSplit, select, forgetSession: tilingOps.forgetSession, patchGroup,
     nextPane: tilingOps.nextPane, setLayout, forgetFiles: (id: string) => { fileViews.forget(id); searchTabs.forget(id); },
   });
-  const { reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession } = remoteSyncOperations({
+  const { reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession, retryTab } = remoteSyncOperations({
     transport, groups, tabs, layouts, foreground, recent, runtime, activeId, nextSequence: () => ++sequence,
     tab: tabStructural, group, patchTab, applyDaemonGroups, closeCleanExit, select,
   });
@@ -476,7 +477,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     selectStandaloneTab: standalone.selectTab, closeStandaloneTab: standalone.closeTab, setStandaloneTabs: standalone.setTabs,
     standaloneUnsaved: standalone.unsaved, standaloneDirtyPaths: standalone.dirtyPaths, standaloneLeave: standalone.leave, releaseStandaloneEditor: standalone.release,
     standaloneRevealState: standalone.reveal, clearStandaloneReveal: standalone.clearReveal,
-    registerEditorTarget, editorActions, requestAppQuit,
+    registerEditorTarget, editorActions, requestAppQuit, registerCloseTabGuard, requestCloseTab,
     canvasBlocked, selectGroup, selectUngrouped, openGitView, closeGitView,
     tiling, paneList, inputBlocked, cellWidth, canvasSize, setCanvasSize, paneMinimum, fullGeometry, constrained, projected,
     paneForSession, frameForSession,
@@ -488,7 +489,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     canvasOrigin: tilingOps.canvasOrigin, dropPreview: tilingOps.dropPreview, beginPaneDrag: tilingOps.beginPaneDrag,
     trackPaneDrag: tilingOps.trackPaneDrag, finishPaneDrag: tilingOps.finishPaneDrag, cancelPaneDrag: tilingOps.cancelPaneDrag,
     tab, tabStructural, tabRuntime: runtime.get, group, groupTitle, patchTab, patchGroup, select, addTab, attachSession, closeTab, detachTab, closeCleanExit, closeRemoved, addGroup, attachRemoteGroup, applyDaemonGroups, applySessionGroup,
-    reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession, purgeHost,
+    reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession, retryTab, purgeHost,
     recentTerminals: () => recent.filter((id) => !!tabStructural(id)),
     ungroup, closeGroup, detachGroup, moveTab, placeTab, combineTabs, togglePin, step, reorder,
   };

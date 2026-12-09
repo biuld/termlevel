@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, token, type Signal, type ViewRef } from "nsh";
+import { effect, Scroll, signal, Text, token, type Signal, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Runtime } from "termlevel/native";
 import { createHostTransportRegistry, resolveTabHostId } from "../../hosts";
@@ -17,6 +17,11 @@ import { GroupPathDialog } from "../../workspace/GroupPathDialog";
 import type { HostStatusMonitor } from "../../workspace/Sidebar";
 import type { Workspace } from "../../workspace/state";
 import { daemonGroupId, groupHostId, isRemoteGroup } from "../../workspace/state";
+import {
+  formatMultiSessionWorkSummary,
+  formatSingleTabWorkDescription,
+  type CloseGuard,
+} from "../close-guard";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
 export type NameEditor = { title: string; value: string; save: (value: string) => void };
@@ -40,6 +45,7 @@ export function WorkspaceDialogs(props: {
   searching: Signal<boolean>;
   query: Signal<string>;
   closingGroup: Signal<string | null>;
+  closeGuard?: CloseGuard;
   choosingPath: Signal<boolean>;
   pathError: Signal<string>;
   notifying: Signal<boolean>;
@@ -84,16 +90,47 @@ export function WorkspaceDialogs(props: {
     const id = props.closingGroup();
     return !props.preview && !!id && isRemoteGroup(store.group(id));
   };
+  effect(() => {
+    props.closeGuard?.refreshGroupRunningSummary(props.closingGroup());
+  });
+
   const closingGroupDescription = () => {
-    const unsaved = store.filesUnsaved() && store.filesShowing() && props.closingGroup() === store.workspaceKey();
-    if (unsaved) {
-      return closingGroupRemote()
-        ? "Unsaved edits in Files will be discarded. Detach keeps the group and running processes alive on the remote host; Delete closes all terminals and ends their processes."
-        : "Unsaved edits in Files will be discarded. All terminals in this group will close and their processes will end.";
+    const id = props.closingGroup();
+    const unsaved = store.filesUnsaved() && store.filesShowing() && id === store.workspaceKey();
+    const running = id && props.closeGuard ? props.closeGuard.groupRunningSummary() : "";
+    const parts: string[] = [];
+    if (running) parts.push(running);
+    if (unsaved) parts.push("Unsaved edits in Files will be discarded.");
+    if (props.preview) {
+      parts.push("All terminals in this group will close. Their preview output will be discarded.");
+    } else if (closingGroupRemote()) {
+      parts.push("Detach keeps this group and its running processes alive on the remote host. Delete closes all terminals and ends their processes.");
+    } else {
+      parts.push("All terminals in this group will close and their processes will end.");
     }
-    if (props.preview) return "All terminals in this group will close. Their preview output will be discarded.";
-    if (closingGroupRemote()) return "Detach keeps this group and its running processes alive on the remote host. Delete closes all terminals and ends their processes.";
-    return "All terminals in this group will close and their processes will end.";
+    return parts.join(" ");
+  };
+
+  const pendingClose = () => props.closeGuard?.pending() ?? null;
+  const closeConfirmTitle = () => {
+    const current = pendingClose();
+    if (!current) return undefined;
+    if (current.kind === "tab") return `Close "${current.title}"?`;
+    return current.work.length === 1
+      ? "Close running terminal and quit?"
+      : `Close ${current.work.length} running terminals and quit?`;
+  };
+  const closeConfirmDescription = () => {
+    const current = pendingClose();
+    if (!current) return "";
+    if (current.kind === "tab") {
+      return formatSingleTabWorkDescription(current.work[0], current.remote);
+    }
+    const summary = formatMultiSessionWorkSummary(current.work);
+    const tail = current.hasRemoteTabs
+      ? "Local running processes will be terminated; remote sessions stay running on their hosts."
+      : "Quitting and closing all sessions will terminate those processes.";
+    return `${summary} ${tail}`;
   };
 
   const usedRemoteHostIds = () => {
@@ -147,6 +184,25 @@ export function WorkspaceDialogs(props: {
         }</Each>
         <If when={searchResults().length === 0}><Text class="px-2 py-3 text-(length:--text-body) text-muted-foreground">No matching terminals.</Text></If>
       </Scroll>
+    </AppDialog>
+
+    <AppDialog testID="close-confirm-dialog" open={pendingClose() !== null} role="alertdialog"
+      label={closeConfirmTitle() ?? "Close running terminal"}
+      title={closeConfirmTitle()}
+      description={closeConfirmDescription()}
+      frame="w-[400px]" dismiss={() => props.closeGuard?.cancel()}>
+      <DialogActions>
+        <Action testID="cancel-close-running" onPress={() => props.closeGuard?.cancel()}>Cancel</Action>
+        <If when={pendingClose()?.kind === "tab" && (pendingClose() as { remote?: boolean }).remote}>
+          <Action testID="detach-close-running" onPress={() => props.closeGuard?.detach()}>Detach</Action>
+        </If>
+        <If when={pendingClose()?.kind === "shutdown" && Boolean((pendingClose() as { onKeepRunningQuit?: unknown }).onKeepRunningQuit)}>
+          <Action testID="keep-running-quit" onPress={() => props.closeGuard?.keepRunning()}>Quit & keep running</Action>
+        </If>
+        <Action destructive testID="confirm-close-running" onPress={() => props.closeGuard?.confirm()}>
+          {pendingClose()?.kind === "shutdown" ? "Quit and close all" : "Close terminal"}
+        </Action>
+      </DialogActions>
     </AppDialog>
 
     <AppDialog open={props.closingGroup() !== null} role="alertdialog" label="Delete group"

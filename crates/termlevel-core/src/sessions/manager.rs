@@ -1,8 +1,23 @@
 use super::*;
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LaunchConfig {
+    pub cwd: String,
+    pub shell: Option<String>,
+    pub foreground: Option<String>,
+    pub background: Option<String>,
+    pub identity: Option<String>,
+    pub group_id: Option<String>,
+}
+
+pub struct FailedEntry {
+    pub info: SessionInfo,
+    pub launch: LaunchConfig,
+}
+
 pub enum Entry {
     Session(Arc<Session>),
-    Failed(Box<SessionInfo>),
+    Failed(Box<FailedEntry>),
 }
 
 pub struct SessionManager {
@@ -97,9 +112,10 @@ impl SessionManager {
                         affected.push(session.clone());
                     }
                 }
-                Entry::Failed(info) => {
-                    if info.group_id.as_deref() == Some(key) {
-                        info.group_id = None;
+                Entry::Failed(failed) => {
+                    if failed.info.group_id.as_deref() == Some(key) {
+                        failed.info.group_id = None;
+                        failed.launch.group_id = None;
                     }
                 }
             }
@@ -117,8 +133,9 @@ impl SessionManager {
             .filter(|id| !id.is_empty());
         match self.entries.get_mut(session_id) {
             Some(Entry::Session(session)) => Some(session.clone()),
-            Some(Entry::Failed(info)) => {
-                info.group_id = normalized;
+            Some(Entry::Failed(failed)) => {
+                failed.info.group_id = normalized.clone();
+                failed.launch.group_id = normalized;
                 None
             }
             None => None,
@@ -177,9 +194,56 @@ impl SessionManager {
     pub fn get(&self, id: &str) -> Result<Arc<Session>, String> {
         match self.entries.get(id) {
             Some(Entry::Session(session)) => Ok(session.clone()),
-            Some(Entry::Failed(info)) => Err(info.error.clone().unwrap_or_default()),
+            Some(Entry::Failed(failed)) => Err(failed.info.error.clone().unwrap_or_default()),
             None => Err("This terminal session is closed or missing".into()),
         }
+    }
+
+    /// Validates an explicit in-place retry request for `id`, returning the
+    /// prior launch configuration (if known) and any dead session to shut down.
+    /// Running sessions are rejected so retry never disrupts a live shell.
+    pub fn prepare_retry(
+        &self,
+        id: &str,
+    ) -> Result<(Option<LaunchConfig>, Option<Arc<Session>>), String> {
+        let key = id.trim();
+        if key.is_empty() {
+            return Err("Session id must not be empty.".into());
+        }
+        match self.entries.get(key) {
+            Some(Entry::Failed(failed)) => Ok((Some(failed.launch.clone()), None)),
+            Some(Entry::Session(session)) => {
+                let info = session.info();
+                if info.state == "running" {
+                    return Err("This terminal session is already running.".into());
+                }
+                let mut launch = session.launch_config();
+                if launch.group_id.is_none() {
+                    launch.group_id = info.group_id;
+                }
+                Ok((Some(launch), Some(session.clone())))
+            }
+            None => Ok((None, None)),
+        }
+    }
+
+    pub fn sessions_for_work_check(&self, ids: &[String]) -> Vec<Arc<Session>> {
+        if ids.is_empty() {
+            return self
+                .entries
+                .values()
+                .filter_map(|entry| match entry {
+                    Entry::Session(session) => Some(session.clone()),
+                    Entry::Failed(_) => None,
+                })
+                .collect();
+        }
+        ids.iter()
+            .filter_map(|id| match self.entries.get(id) {
+                Some(Entry::Session(session)) => Some(session.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     pub fn len(&self) -> usize {
@@ -213,8 +277,8 @@ impl SessionManager {
             .values()
             .map(|entry| match entry {
                 Entry::Session(session) => EntrySnapshot::Session(session.clone()),
-                Entry::Failed(info) => {
-                    EntrySnapshot::Failed(Box::new(status::resolved(info.as_ref().clone())))
+                Entry::Failed(failed) => {
+                    EntrySnapshot::Failed(Box::new(status::resolved(failed.info.clone())))
                 }
             })
             .collect()
@@ -329,14 +393,22 @@ pub fn start_entry(
     }) {
         Ok(session) => Entry::Session(session),
         Err(error) => {
-            let mut info = status::new_session_info(id, cwd, "error", None);
+            let mut info = status::new_session_info(id, cwd.clone(), "error", None);
             info.error = Some(error);
-            Entry::Failed(Box::new(info))
+            let launch = LaunchConfig {
+                cwd,
+                shell: None,
+                foreground: colors.0.map(str::to_owned),
+                background: colors.1.map(str::to_owned),
+                identity: identity.map(str::to_owned),
+                group_id: None,
+            };
+            Entry::Failed(Box::new(FailedEntry { info, launch }))
         }
     };
     let info = match &entry {
         Entry::Session(session) => session.info(),
-        Entry::Failed(info) => status::resolved(info.as_ref().clone()),
+        Entry::Failed(failed) => status::resolved(failed.info.clone()),
     };
     (entry, info)
 }

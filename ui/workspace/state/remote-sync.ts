@@ -1,5 +1,5 @@
 import { batch, type Signal } from "nsh";
-import { groupHostId, isRemoteHost, resolveTabHostId, sessionHostId } from "../../hosts";
+import { groupHostId, resolveTabHostId, sessionHostId } from "../../hosts";
 import type { LayoutNode, TilingState } from "../tiling";
 import { daemonGroupId, syncGroupToDaemon, tabFromSession } from "./daemon-sync";
 import { extractRuntime, type RuntimeRegistry } from "./runtime";
@@ -45,16 +45,16 @@ export function remoteSyncOperations(context: Context) {
   } = context;
 
   /**
-   * Reconciles already-open local groups and tabs targeting `hostId` against the
-   * remote daemon's live state after connect/reconnect without auto-adopting
-   * unrelated remote groups or detached sessions.
+   * Reconciles already-open local or remote groups and tabs targeting `hostId`
+   * against the daemon's live state after connect/reconnect without auto-adopting
+   * unrelated groups or silently spawning replacement shells for ended sessions.
    */
   function reconcileHostSessions(
     hostId: string,
     liveGroups: DaemonGroupMeta[],
     liveSessions: SessionListItem[],
   ) {
-    if (!isRemoteHost(hostId)) return;
+    if (!hostId) return;
     const liveById = new Map(liveSessions.map((item) => [item.id, item]));
     const liveGroupIds = new Set(liveGroups.map((g) => g.id));
     applyDaemonGroups(hostId, liveGroups);
@@ -118,14 +118,14 @@ export function remoteSyncOperations(context: Context) {
     for (const id of cleanExits) closeCleanExit(id);
   }
 
-  /** Marks open tabs for a disconnected remote host offline without failing remote sessions. */
+  /** Marks open tabs for a disconnected local or remote host offline without failing sessions. */
   function markHostDisconnected(hostId: string) {
-    if (!isRemoteHost(hostId)) return;
+    if (!hostId) return;
     batch(() => {
       for (const item of tabs()) {
         if (tabOwningHostId(item, group) !== hostId) continue;
         const currentState = runtime.peek(item.id).state;
-        if (currentState === "missing" || currentState === "exited") continue;
+        if (currentState === "missing" || currentState === "exited" || currentState === "error") continue;
         patchTab(item.id, {
           state: "disconnected",
           progress: undefined,
@@ -185,5 +185,47 @@ export function remoteSyncOperations(context: Context) {
     return structural.id;
   }
 
-  return { reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession };
+  /**
+   * Retries starting a failed or exited session in place under the exact same
+   * session ID without creating a replacement tab or changing tiling slots.
+   */
+  async function retryTab(id: string, overrides?: { cwd?: string; shell?: string }): Promise<boolean> {
+    const existing = tab(id);
+    if (!existing || !transport?.retry) return false;
+    const targetGroup = existing.groupId ? group(existing.groupId) : undefined;
+    const cwd = (overrides?.cwd?.trim() || existing.liveCwd || existing.cwd || targetGroup?.cwd || "~");
+    const retried = await transport.retry({
+      sessionId: id,
+      cwd,
+      shell: overrides?.shell,
+      groupId: targetGroup ? daemonGroupId(targetGroup) : undefined,
+    });
+    if (!tab(id)) return false;
+    const ok = retried.state !== "error" && !retried.error;
+    patchTab(id, {
+      cwd: retried.cwd || cwd,
+      liveCwd: retried.currentCwd ?? undefined,
+      state: retried.state,
+      exitCode: retried.exitCode ?? null,
+      error: retried.error ?? null,
+      inputWarning: null,
+      progress: retried.progress ?? undefined,
+      activity: retried.activity ?? undefined,
+      status: retried.status,
+      statusRevision: retried.statusRevision,
+      shellPhase: retried.shellPhase,
+      lastCommand: retried.lastCommand ?? undefined,
+      lastExitCode: retried.lastExitCode ?? undefined,
+      iconName: retried.iconName,
+      context: retried.context ?? undefined,
+      comment: retried.comment,
+      userVars: retried.userVars,
+      mouseShape: retried.mouseShape,
+      atPrompt: retried.atPrompt,
+      ...(!existing.customTitle && (retried.title || retried.iconName) ? { title: retried.title || retried.iconName } : {}),
+    });
+    return ok;
+  }
+
+  return { reconcileHostSessions, markHostDisconnected, replaceTabWithNewSession, retryTab };
 }

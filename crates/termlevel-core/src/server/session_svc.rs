@@ -1,14 +1,17 @@
 use super::{
     CoreHost,
-    session_helpers::{open_session_blocking, to_ghostty_key, to_ghostty_mouse},
+    session_helpers::{
+        open_session_blocking, retry_session_blocking, to_ghostty_key, to_ghostty_mouse,
+    },
 };
 use std::{pin::Pin, sync::Arc};
 use termlevel_protocol::{
     TerminalSize,
     pb::{
-        AcknowledgeRequest, BoolValue, DragDropRequest, Empty, InputCommand, MouseReportReply,
-        MouseReportsRequest, OptionalString, PasteKind, SessionEvent, SessionId, SessionInfo,
-        SessionList, SessionOpenRequest, input_command::Payload,
+        AcknowledgeRequest, BoolValue, CheckRunningWorkReply, CheckRunningWorkRequest,
+        DragDropRequest, Empty, InputCommand, MouseReportReply, MouseReportsRequest,
+        OptionalString, PasteKind, SessionEvent, SessionId, SessionInfo, SessionList,
+        SessionOpenRequest, SessionRetryRequest, input_command::Payload,
         session_service_server::SessionService,
     },
 };
@@ -43,6 +46,41 @@ impl SessionService for SessionSvc {
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
         Ok(Response::new(info))
+    }
+
+    async fn retry(
+        &self,
+        req: Request<SessionRetryRequest>,
+    ) -> Result<Response<SessionInfo>, Status> {
+        let params = req.into_inner();
+        let host = self.0.clone();
+        let info = tokio::task::spawn_blocking(move || retry_session_blocking(host, params))
+            .await
+            .map_err(|e| Status::internal(e.to_string()))?
+            .map_err(Status::failed_precondition)?;
+        Ok(Response::new(info))
+    }
+
+    async fn check_running_work(
+        &self,
+        req: Request<CheckRunningWorkRequest>,
+    ) -> Result<Response<CheckRunningWorkReply>, Status> {
+        let ids = req.into_inner().session_ids;
+        let sessions = self
+            .0
+            .sessions
+            .lock()
+            .unwrap()
+            .sessions_for_work_check(&ids);
+        let work = tokio::task::spawn_blocking(move || {
+            sessions
+                .into_iter()
+                .filter_map(|s| s.inspect_running_work())
+                .collect()
+        })
+        .await
+        .map_err(|e| Status::internal(e.to_string()))?;
+        Ok(Response::new(CheckRunningWorkReply { sessions: work }))
     }
 
     async fn list(&self, _req: Request<Empty>) -> Result<Response<SessionList>, Status> {

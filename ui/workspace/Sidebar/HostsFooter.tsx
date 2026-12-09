@@ -39,7 +39,16 @@ export function HostsFooter(props: {
         onSelect: () => props.onNewTerminalInHome(item.id),
       },
     ];
-    if (item.kind !== "local") {
+    if (item.kind === "local") {
+      if (item.state !== "connected") {
+        items.push({ type: "separator" });
+        items.push({
+          label: item.state === "connecting" ? "Reconnecting…" : "Reconnect daemon",
+          disabled: props.preview || item.state === "connecting",
+          onSelect: () => { void monitor.connectHost(item); },
+        });
+      }
+    } else {
       items.push({ type: "separator" });
       if (item.state === "connected") {
         items.push({
@@ -50,7 +59,7 @@ export function HostsFooter(props: {
         });
       } else {
         items.push({
-          label: item.state === "error" ? "Reconnect" : "Connect",
+          label: item.state === "error" || item.connectionLost ? "Reconnect" : "Connect",
           disabled: props.preview || item.state === "connecting",
           onSelect: () => { void monitor.connectHost(item); },
         });
@@ -70,7 +79,7 @@ export function HostsFooter(props: {
     const metaStyle = hostMetaStyle(item.state);
     return <DetailHint
       title={item.label}
-      meta={hostStateLabel(item.state, item.connectStage)}
+      meta={hostStateLabel(item.state, item.connectStage, item.reconnecting, item.reconnectAttempt, item.reconnectMaxAttempts)}
       metaTone={metaStyle.tone}
       metaDot={metaStyle.dot}
       metaDotHollow={metaStyle.hollow}
@@ -114,7 +123,7 @@ export function HostsFooter(props: {
         testID={`sidebar-host-select-${item().id}`}
         role="tab"
         selected={isSelected()}
-        accessibilityLabel={`${item().label}, ${hostStateLabel(item().state, item().connectStage)}`}
+        accessibilityLabel={`${item().label}, ${hostStateLabel(item().state, item().connectStage, item().reconnecting, item().reconnectAttempt, item().reconnectMaxAttempts)}`}
         onPress={() => props.onSelectHost(item().id)}
         class="h-full min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
       >
@@ -136,11 +145,27 @@ export function HostsFooter(props: {
       </Button>
       <If when={!isRemote()}>
         <View class="h-5 min-w-5 shrink-0 items-center justify-center">
-          <Type testID={`sidebar-host-count-${item().id}`} role="caption"
-            tone={item().sessionCount > 0 ? "muted-foreground" : "subtle-foreground"}
-            class="tabular-nums">
-            {String(item().sessionCount)}
-          </Type>
+          <If when={item().state === "connecting"}>
+            <Type role="caption" tone="git-modified">…</Type>
+          </If>
+          <If when={item().state === "connected"}>
+            <Type testID={`sidebar-host-count-${item().id}`} role="caption"
+              tone={item().sessionCount > 0 ? "muted-foreground" : "subtle-foreground"}
+              class="tabular-nums">
+              {String(item().sessionCount)}
+            </Type>
+          </If>
+          <If when={!props.preview && (item().state === "disconnected" || item().state === "error")}>
+            <Button
+              testID={`sidebar-host-action-${item().id}`}
+              accessibilityLabel={`Reconnect ${item().label}`}
+              tooltip={<Hint>Reconnect local daemon</Hint>}
+              onPress={() => { void monitor.connectHost(item()); }}
+              class="h-5 w-5 items-center justify-center rounded-(--radius-control) hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-sidebar-ring"
+            >
+              <Icon name="refresh" size={12} color={token(item().state === "error" ? "destructive" : "git-modified")} />
+            </Button>
+          </If>
         </View>
       </If>
       <If when={isRemote()}>
@@ -237,8 +262,8 @@ export function HostsFooter(props: {
             <If when={!!props.onManageHosts}>
               <Button
                 testID="sidebar-hosts-manage"
-                accessibilityLabel="Manage SSH hosts"
-                tooltip={<Hint>Manage SSH hosts</Hint>}
+                accessibilityLabel="Manage hosts"
+                tooltip={<Hint>Manage hosts</Hint>}
                 onPress={() => props.onManageHosts?.()}
                 class="h-5 w-5 items-center justify-center rounded-(--radius-control) hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-sidebar-ring"
               >

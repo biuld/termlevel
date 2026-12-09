@@ -11,7 +11,7 @@ use std::{
     collections::HashMap,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 use termlevel_protocol::pb::{
@@ -20,17 +20,28 @@ use termlevel_protocol::pb::{
 use tokio::{sync::mpsc, task::JoinHandle};
 use tokio_stream::{StreamExt, wrappers::UnboundedReceiverStream};
 
-fn mark_connection_closed(host_id: &str, closed: &AtomicBool) {
-    if !closed.swap(true, Ordering::AcqRel) {
-        sync_watch::emit_host_changed(host_id);
+#[derive(Clone)]
+pub(super) struct DropContext {
+    pub(super) host_id: String,
+    pub(super) closed: Arc<AtomicBool>,
+    pub(super) disconnect_epoch: Arc<AtomicU64>,
+    pub(super) expected_epoch: u64,
+    pub(super) connection_lost: Arc<AtomicBool>,
+}
+
+fn mark_connection_closed(ctx: &DropContext) {
+    if !ctx.closed.swap(true, Ordering::AcqRel) {
+        if ctx.disconnect_epoch.load(Ordering::Acquire) == ctx.expected_epoch {
+            ctx.connection_lost.store(true, Ordering::Release);
+        }
+        sync_watch::emit_host_changed(&ctx.host_id);
         sync_watch::emit_notifications_changed();
     }
 }
 
 pub(super) async fn attach_workspace_lifecycle(
-    host_id: String,
     channel: RpcChannel,
-    closed: Arc<AtomicBool>,
+    ctx: DropContext,
 ) -> (Option<String>, Option<JoinHandle<()>>) {
     let Ok(resp) = transport::workspace_lifecycle_client(channel)
         .attach(Empty {})
@@ -45,34 +56,33 @@ pub(super) async fn attach_workspace_lifecycle(
     let client_id = attached.client_id;
     let task = tokio::spawn(async move {
         while let Some(Ok(_)) = stream.next().await {}
-        mark_connection_closed(&host_id, &closed);
+        mark_connection_closed(&ctx);
     });
     (Some(client_id), Some(task))
 }
 
 pub(super) fn spawn_input_stream(
-    host_id: String,
     channel: RpcChannel,
     input_rx: mpsc::UnboundedReceiver<InputCommand>,
-    closed: Arc<AtomicBool>,
+    ctx: DropContext,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let stream = UnboundedReceiverStream::new(input_rx);
         let _ = session_client(channel).stream_input(stream).await;
-        mark_connection_closed(&host_id, &closed);
+        mark_connection_closed(&ctx);
     })
 }
 
 pub(super) fn spawn_session_watcher(
-    host_id: String,
     channel: RpcChannel,
     handles: Arc<Mutex<HashMap<String, Arc<SessionHandle>>>>,
     live_sessions: Arc<Mutex<HashMap<String, LiveSessionState>>>,
-    closed: Arc<AtomicBool>,
+    ctx: DropContext,
 ) -> JoinHandle<()> {
+    let host_id = ctx.host_id.clone();
     tokio::spawn(async move {
         let Ok(resp) = session_client(channel).watch_sessions(Empty {}).await else {
-            mark_connection_closed(&host_id, &closed);
+            mark_connection_closed(&ctx);
             return;
         };
         let mut stream = resp.into_inner();
@@ -141,7 +151,7 @@ pub(super) fn spawn_session_watcher(
                 }
             }
         }
-        mark_connection_closed(&host_id, &closed);
+        mark_connection_closed(&ctx);
     })
 }
 

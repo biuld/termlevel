@@ -29,6 +29,7 @@ pub(crate) struct HostStatusSnapshot {
     pub(crate) error_code: Option<String>,
     pub(crate) error_detail: Option<String>,
     pub(crate) connect_stage: Option<String>,
+    pub(crate) connection_lost: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

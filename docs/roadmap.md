@@ -57,9 +57,9 @@ The current non-macOS platform entry is an explicit placeholder, not a working r
 
 - [ ] Live multi-machine remote GUI acceptance: perform sustained macOS ↔ macOS and macOS ↔ Linux manual GUI acceptance (`termleveld` Linux `x86_64`/`aarch64` static builds, `crates/ghostty-vt-sys` Linux Zig 0.17 build support, Linux daemon tests, `termleveld service` systemd/launchd registration, and live macOS ↔ Linux P2P pairing/gRPC integration are in place; real `x86_64` host runtime, PID-1 `systemd` service verification, NAT traversal across distinct public networks, and sustained interactive GUI acceptance remain open).
 - [ ] CLI interactive `termleveld attach <session-id>` TUI client.
-- [ ] Crash recovery and user-visible daemon reconnection states.
-- [ ] Close prompts while foreground or background work is running, including group close and explicit session shutdown.
-- [ ] Configuration errors and shell start failures, with a retry path that does not silently create a replacement session.
+- [ ] Crash recovery and user-visible daemon reconnection states: manual GUI acceptance (`connection_lost` tracking, bounded exponential-backoff auto-reconnect, visible reconnecting banners, and post-reconnect local/remote session reconciliation without silent replacement are in place).
+- [ ] Close prompts while foreground or background work is running: manual GUI acceptance (on-demand `SessionService.CheckRunningWork` POSIX PTY process-group inspection + OSC status, single-tab close prompts, enriched group delete warnings, and explicit session shutdown prompts are in place).
+- [ ] Configuration errors and shell start failures: manual GUI acceptance (`SessionService.Retry` preserving exact session ID and group assignment plus `SessionFailureOverlay` editable directory/shell retry UI are in place without silently creating replacement sessions).
 
 Only explicit session operations may create or close processes; a view remount, group collapse or selection change must not do so.
 

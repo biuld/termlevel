@@ -137,7 +137,15 @@ impl Session {
             input: InputQueue::default(),
             osc: Mutex::new(Default::default()),
             dnd: Mutex::new(Default::default()),
-            info: Mutex::new(status::new_session_info(id, cwd, "running", pid)),
+            info: Mutex::new(status::new_session_info(id, cwd.clone(), "running", pid)),
+            launch: Mutex::new(manager::LaunchConfig {
+                cwd,
+                shell: None,
+                foreground: colors.0.map(str::to_owned),
+                background: colors.1.map(str::to_owned),
+                identity: identity.map(str::to_owned),
+                group_id: None,
+            }),
             status: Mutex::new(StatusState::default()),
             control: Mutex::new(Control {
                 master: Some(pair.master),
@@ -247,6 +255,16 @@ impl Session {
     }
 
     pub fn close(&self) {
+        self.close_inner(true);
+    }
+
+    /// Shuts down an exited or failed session before replacing it in place under
+    /// the same session ID, without broadcasting `removed: true`.
+    pub fn close_for_retry(&self) {
+        self.close_inner(false);
+    }
+
+    fn close_inner(&self, emit_removed: bool) {
         if self.closed.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -306,16 +324,18 @@ impl Session {
         self.notifications.clear_session_external(&session_id);
         let revision = self.revision.fetch_add(1, Ordering::AcqRel) + 1;
         self.notify.notify_waiters();
-        let _ = self.events_tx.send(SessionEvent {
-            session_id,
-            revision,
-            bells: self.bells.load(Ordering::Acquire),
-            input_epoch: self.input_epoch.load(Ordering::Acquire),
-            check_images: false,
-            render_held: false,
-            mouse_enabled: false,
-            removed: true,
-            info: None,
-        });
+        if emit_removed {
+            let _ = self.events_tx.send(SessionEvent {
+                session_id,
+                revision,
+                bells: self.bells.load(Ordering::Acquire),
+                input_epoch: self.input_epoch.load(Ordering::Acquire),
+                check_images: false,
+                render_held: false,
+                mouse_enabled: false,
+                removed: true,
+                info: None,
+            });
+        }
     }
 }

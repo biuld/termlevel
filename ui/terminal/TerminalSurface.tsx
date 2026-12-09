@@ -8,6 +8,7 @@ import type { Workspace } from "../workspace/state";
 import type { HostStatusMonitor, HostVisualState } from "../workspace/Sidebar";
 import { FindBar } from "./FindBar";
 import { RemoteTerminalOverlay } from "./RemoteTerminalOverlay";
+import { SessionFailureOverlay } from "./SessionFailureOverlay";
 import { Type } from "../shared/type";
 
 export type PreviewSurface = (props: { id: string; workspace: Workspace; finding: Signal<boolean>; findQuery: Signal<string> }) => JSX.Element;
@@ -40,40 +41,36 @@ export function TerminalSurface(props: {
   };
   const caps = () => hostCapabilities(tabHostId());
   const isRemoteHostTab = () => caps().isRemote;
-  const hostRow = () => {
-    const hid = tabHostId();
-    return hid !== "local" ? props.hostMonitor?.rowById(hid) : undefined;
-  };
+  const hostRow = () => props.hostMonitor?.rowById(tabHostId());
   const hostConfig = () => {
     const hid = tabHostId();
     return hid !== "local" ? store.settings.hosts().find((h) => h.id === hid) : undefined;
   };
-  const hostLabel = () => hostRow()?.label ?? hostConfig()?.label ?? tabHostId();
+  const hostLabel = () => hostRow()?.label ?? hostConfig()?.label ?? (isRemoteHostTab() ? tabHostId() : "This Mac");
   const hostIcon = () => hostRow()?.icon ?? hostIconName(resolveHostIconId(hostConfig(), store.settings.hosts()));
   const hostState = (): HostVisualState => {
-    if (!isRemoteHostTab()) return "connected";
     const row = hostRow();
     if (row) return row.state;
-    return rt().state === "disconnected" ? "disconnected" : "connected";
+    if (rt().state === "disconnected") return "disconnected";
+    return "connected";
   };
-  const hostConnected = () => !isRemoteHostTab() || hostState() === "connected";
-  const isMissing = () => isRemoteHostTab() && rt().state === "missing";
-  const hasMountedSession = signal(!isRemoteHostTab() || (hostConnected() && !isMissing() && rt().state !== "disconnected"));
+  const hostConnected = () => hostState() === "connected";
+  const isMissing = () => rt().state === "missing";
+  const isError = () => rt().state === "error" || Boolean(rt().error);
+  const canMountNative = () => hostConnected() && !isMissing() && rt().state !== "disconnected" && !isError();
+  const hasMountedSession = signal(canMountNative());
   effect(() => {
-    if (!isRemoteHostTab()) {
-      hasMountedSession.set(true);
-      return;
-    }
-    if (hostConnected() && !isMissing() && rt().state !== "disconnected") {
+    if (canMountNative()) {
       hasMountedSession.set(true);
     }
   });
-  const showNativeTerminal = () => !isRemoteHostTab() || (hasMountedSession() && !isMissing());
-  const showDisconnectedBanner = () => isRemoteHostTab() && hasMountedSession() && !isMissing() && !hostConnected();
-  const showDisconnectedCard = () => isRemoteHostTab() && !hasMountedSession() && !isMissing();
+  const showNativeTerminal = () => hasMountedSession() && !isMissing();
+  const showDisconnectedBanner = () => hasMountedSession() && !isMissing() && !hostConnected();
+  const showDisconnectedCard = () => !hasMountedSession() && !isMissing() && !hostConnected();
+  const showFailureBanner = () => hasMountedSession() && !isMissing() && hostConnected() && isError();
+  const showFailureCard = () => !hasMountedSession() && !isMissing() && hostConnected() && isError();
   const reconnectHost = () => {
-    const hid = tabHostId();
-    if (hid !== "local") void props.hostMonitor?.connectHostById(hid);
+    void props.hostMonitor?.connectHostById(tabHostId());
   };
   const linkHovered = signal(false);
   const mouseCursor = () => (linkHovered() ? "pointer" : (rt().mouseShape ?? "text")) as ViewStyle["cursor"];
@@ -199,11 +196,16 @@ export function TerminalSurface(props: {
       <RemoteTerminalOverlay
         mode="banner"
         kind="disconnected"
+        isLocal={!isRemoteHostTab()}
         hostLabel={hostLabel()}
         hostIcon={hostIcon()}
         hostState={hostState()}
         hostError={hostRow()?.error}
         connectStage={hostRow()?.connectStage}
+        connectionLost={hostRow()?.connectionLost}
+        reconnecting={hostRow()?.reconnecting}
+        reconnectAttempt={hostRow()?.reconnectAttempt}
+        reconnectMaxAttempts={hostRow()?.reconnectMaxAttempts}
         onReconnect={reconnectHost}
         onStartNew={() => { store.replaceTabWithNewSession(id); }}
         onClose={() => { store.closeTab(id); }}
@@ -213,11 +215,16 @@ export function TerminalSurface(props: {
       <RemoteTerminalOverlay
         mode="card"
         kind="disconnected"
+        isLocal={!isRemoteHostTab()}
         hostLabel={hostLabel()}
         hostIcon={hostIcon()}
         hostState={hostState()}
         hostError={hostRow()?.error}
         connectStage={hostRow()?.connectStage}
+        connectionLost={hostRow()?.connectionLost}
+        reconnecting={hostRow()?.reconnecting}
+        reconnectAttempt={hostRow()?.reconnectAttempt}
+        reconnectMaxAttempts={hostRow()?.reconnectMaxAttempts}
         onReconnect={reconnectHost}
         onStartNew={() => { store.replaceTabWithNewSession(id); }}
         onClose={() => { store.closeTab(id); }}
@@ -227,13 +234,36 @@ export function TerminalSurface(props: {
       <RemoteTerminalOverlay
         mode="card"
         kind="missing"
+        isLocal={!isRemoteHostTab()}
         hostLabel={hostLabel()}
         hostIcon={hostIcon()}
         hostState={hostState()}
         hostError={hostRow()?.error}
         connectStage={hostRow()?.connectStage}
+        connectionLost={hostRow()?.connectionLost}
+        reconnecting={hostRow()?.reconnecting}
+        reconnectAttempt={hostRow()?.reconnectAttempt}
+        reconnectMaxAttempts={hostRow()?.reconnectMaxAttempts}
         onReconnect={reconnectHost}
         onStartNew={() => { store.replaceTabWithNewSession(id); }}
+        onClose={() => { store.closeTab(id); }}
+      />
+    </If>
+    <If when={showFailureBanner()}>
+      <SessionFailureOverlay
+        mode="banner"
+        cwd={tab()?.liveCwd ?? tab()?.cwd ?? "~"}
+        error={rt().error ?? "Terminal error"}
+        onRetry={(overrides) => store.retryTab(id, overrides)}
+        onClose={() => { store.closeTab(id); }}
+      />
+    </If>
+    <If when={showFailureCard()}>
+      <SessionFailureOverlay
+        mode="card"
+        cwd={tab()?.liveCwd ?? tab()?.cwd ?? "~"}
+        error={rt().error ?? "Terminal could not start."}
+        onRetry={(overrides) => store.retryTab(id, overrides)}
         onClose={() => { store.closeTab(id); }}
       />
     </If>

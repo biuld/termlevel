@@ -120,6 +120,7 @@ impl CoreClient {
                     return Err("Connection cancelled.".into());
                 }
                 *self.last_failure.lock().unwrap() = None;
+                self.connection_lost.store(false, Ordering::Release);
                 *self.conn.lock().unwrap() = Some(fresh.clone());
                 self.connect_epoch.fetch_add(1, Ordering::AcqRel);
                 sync_watch::emit_host_changed(&self.host_id);
@@ -144,15 +145,26 @@ impl CoreClient {
             host_id: host_id.clone(),
             slot: stage_slot.clone(),
         };
-        if matches!(&target, HostTarget::Remote { .. }) {
-            *stage_slot.lock().unwrap() = Some("remote".into());
-            sync_watch::emit_host_changed(&host_id);
+        match &target {
+            HostTarget::Local => {
+                *stage_slot.lock().unwrap() = Some("local_daemon".into());
+                sync_watch::emit_host_changed(&host_id);
+            }
+            HostTarget::Remote { .. } => {
+                *stage_slot.lock().unwrap() = Some("remote".into());
+                sync_watch::emit_host_changed(&host_id);
+            }
+            #[cfg(test)]
+            HostTarget::UnixSocket(_) => {}
         }
         let pair_token = self.pending_pair_token.lock().unwrap().clone();
         let handles = self.handles.clone();
         let live_sessions = self.live_sessions.clone();
         let notices = self.notices.clone();
         let groups = self.groups.clone();
+        let disconnect_epoch_ref = self.disconnect_epoch.clone();
+        let connect_disconnect_epoch = disconnect_epoch_ref.load(Ordering::Acquire);
+        let connection_lost = self.connection_lost.clone();
         let (conn, daemon_meta, paired_remote) = self.runtime().block_on(async move {
             let is_local = matches!(target, HostTarget::Local);
             let expected_local_mtime = if is_local && !transport::use_isolated_test_daemon() {
@@ -305,22 +317,27 @@ impl CoreClient {
             }
 
             let closed = Arc::new(AtomicBool::new(false));
+            let drop_ctx = streams::DropContext {
+                host_id: host_id.clone(),
+                closed: closed.clone(),
+                disconnect_epoch: disconnect_epoch_ref,
+                expected_epoch: connect_disconnect_epoch,
+                connection_lost,
+            };
             let (input_tx, input_rx) = mpsc::unbounded_channel::<InputCommand>();
             let (control_tx, control_rx) = mpsc::unbounded_channel::<ControlCommand>();
 
             let (workspace_client_id, t_ws_lifecycle) =
-                streams::attach_workspace_lifecycle(host_id.clone(), channel.clone(), closed.clone())
-                    .await;
+                streams::attach_workspace_lifecycle(channel.clone(), drop_ctx.clone()).await;
 
             let t_input =
-                streams::spawn_input_stream(host_id.clone(), channel.clone(), input_rx, closed.clone());
+                streams::spawn_input_stream(channel.clone(), input_rx, drop_ctx.clone());
             let t_control = control::spawn_control_worker(channel.clone(), control_rx);
             let t_sessions = streams::spawn_session_watcher(
-                host_id.clone(),
                 channel.clone(),
                 handles,
                 live_sessions,
-                closed.clone(),
+                drop_ctx,
             );
             let t_groups = streams::spawn_group_watcher(host_id.clone(), channel.clone(), groups);
             let t_notices =

@@ -2,9 +2,13 @@
 
 use crate::core_client::{
     client, client_for_session, connected_clients, host_client, is_local_host, normalize_host_id,
-    registry, shared_runtime,
+    qualify_session_id, registry, shared_runtime, split_session_id,
 };
 use nsh_core::prelude::*;
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 pub(crate) use crate::core_client::SessionHandle;
 pub(crate) use termlevel_protocol::home_directory;
@@ -126,6 +130,29 @@ pub struct SessionOpenOptions {
     pub group_id: Option<String>,
 }
 
+/// Structured options for retrying a failed or exited session under the same ID.
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct SessionRetryOptions {
+    pub session_id: String,
+    pub cwd: Option<String>,
+    pub foreground: Option<String>,
+    pub background: Option<String>,
+    pub shell: Option<String>,
+    pub identity: Option<String>,
+    pub group_id: Option<String>,
+}
+
+/// Active foreground or background work detected inside a running terminal session.
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct SessionRunningWorkInfo {
+    pub session_id: String,
+    pub has_foreground: bool,
+    pub has_background: bool,
+    pub foreground_commands: Vec<String>,
+    pub background_commands: Vec<String>,
+    pub status_label: Option<String>,
+}
+
 /// Authoritative group metadata stored in `termleveld`.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct DaemonGroupInfo {
@@ -144,9 +171,16 @@ pub struct HostWorkspaceSnapshot {
     pub sessions: Vec<SessionInfo>,
 }
 
-fn error_session_info(cwd: String, error: String) -> SessionInfo {
+fn next_error_session_id(host_id: Option<&str>) -> String {
+    static ERROR_SEQ: AtomicU64 = AtomicU64::new(1);
+    let seq = ERROR_SEQ.fetch_add(1, Ordering::Relaxed);
+    let raw = format!("session-error-{}-{seq}", std::process::id());
+    qualify_session_id(normalize_host_id(host_id), &raw)
+}
+
+fn error_session_info_with_id(id: String, cwd: String, error: String) -> SessionInfo {
     SessionInfo {
-        id: format!("session-error-{}", std::process::id()),
+        id,
         cwd,
         current_cwd: None,
         title: String::new(),
@@ -177,6 +211,10 @@ fn error_session_info(cwd: String, error: String) -> SessionInfo {
     }
 }
 
+fn error_session_info(host_id: Option<&str>, cwd: String, error: String) -> SessionInfo {
+    error_session_info_with_id(next_error_session_id(host_id), cwd, error)
+}
+
 pub(crate) fn scrollback_limit() -> usize {
     client().get_scrollback()
 }
@@ -191,7 +229,9 @@ impl Sessions {
     pub fn open(options: SessionOpenOptions) -> SessionInfo {
         let cli = match host_client(options.host_id.as_deref()) {
             Ok(cli) => cli,
-            Err(error) => return error_session_info(options.cwd, error),
+            Err(error) => {
+                return error_session_info(options.host_id.as_deref(), options.cwd, error);
+            }
         };
         match cli.open_session(
             options.cwd.clone(),
@@ -202,8 +242,70 @@ impl Sessions {
             options.group_id,
         ) {
             Ok(info) => info,
-            Err(error) => error_session_info(options.cwd, error),
+            Err(error) => error_session_info(options.host_id.as_deref(), options.cwd, error),
         }
+    }
+
+    /// Retries starting a failed or exited session in place under the same session ID
+    /// without blocking the UI thread.
+    pub async fn retry(options: SessionRetryOptions) -> SessionInfo {
+        let fallback_cwd = options.cwd.clone().unwrap_or_else(|| "~".into());
+        let (cli, raw_id) = match client_for_session(&options.session_id) {
+            Ok(pair) => pair,
+            Err(error) => {
+                return error_session_info_with_id(options.session_id, fallback_cwd, error);
+            }
+        };
+        let session_id = options.session_id.clone();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        shared_runtime().spawn_blocking(move || {
+            let info = match cli.retry_session(
+                raw_id,
+                options.cwd,
+                options.foreground,
+                options.background,
+                options.shell,
+                options.identity,
+                options.group_id,
+            ) {
+                Ok(info) => info,
+                Err(error) => error_session_info_with_id(session_id, fallback_cwd, error),
+            };
+            let _ = tx.send(info);
+        });
+        rx.await.unwrap_or_else(|_| {
+            error_session_info_with_id(
+                options.session_id,
+                "~".into(),
+                "Session retry task cancelled.".into(),
+            )
+        })
+    }
+
+    /// Inspects active foreground or background processes for the given sessions
+    /// (or all local running sessions when `session_ids` is empty) off the UI thread.
+    pub async fn check_running_work(session_ids: Vec<String>) -> Vec<SessionRunningWorkInfo> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        shared_runtime().spawn_blocking(move || {
+            let results = if session_ids.is_empty() {
+                client().check_running_work(Vec::new())
+            } else {
+                let mut by_host: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+                for qualified in &session_ids {
+                    let (host_id, raw_id) = split_session_id(qualified);
+                    by_host.entry(host_id).or_default().push(raw_id.to_owned());
+                }
+                let mut out = Vec::new();
+                for (host_id, raw_ids) in by_host {
+                    if let Ok(cli) = host_client(Some(host_id)) {
+                        out.extend(cli.check_running_work(raw_ids));
+                    }
+                }
+                out
+            };
+            let _ = tx.send(results);
+        });
+        rx.await.unwrap_or_default()
     }
 
     /// Existing sessions across local and connected remote daemons for reattach.

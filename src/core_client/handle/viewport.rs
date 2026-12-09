@@ -54,6 +54,7 @@ struct ActiveStream {
     cmd_tx: mpsc::UnboundedSender<ViewportCommand>,
     task: JoinHandle<()>,
     conn_epoch: u64,
+    session_gen: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,9 +128,10 @@ impl ViewportSubscription {
             return ReattachState::Unchanged;
         }
         let epoch = self.session.host_connect_epoch();
+        let session_gen = self.session.session_generation();
         let mut active = self.active.lock().unwrap();
         let closed = self.shared.closed.load(Ordering::Acquire);
-        let host_changed = active.conn_epoch != epoch;
+        let host_changed = active.conn_epoch != epoch || active.session_gen != session_gen;
         if !closed && !host_changed {
             return ReattachState::Unchanged;
         }
@@ -159,6 +161,7 @@ impl ViewportSubscription {
         active.cmd_tx = cmd_tx;
         active.task = task;
         active.conn_epoch = epoch;
+        active.session_gen = session_gen;
         if host_changed {
             ReattachState::HostReconnected
         } else {
@@ -173,6 +176,7 @@ impl SessionHandle {
     ) -> Result<(ViewportSubscription, ViewportFrame), String> {
         let channel = self.client.live_channel()?;
         let conn_epoch = self.host_connect_epoch();
+        let session_gen = self.session_generation();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<ViewportCommand>();
         let _ = cmd_tx.send(ViewportCommand {
             payload: Some(Payload::Subscribe(ViewportSubscribe {
@@ -215,6 +219,7 @@ impl SessionHandle {
                         cmd_tx,
                         task,
                         conn_epoch,
+                        session_gen,
                     }),
                 },
                 frame,

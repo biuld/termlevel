@@ -28,8 +28,20 @@ export function createViewActions(deps: {
   settings: SettingsStore;
   group: (id: string) => TabGroup | undefined;
   patchGroup: (id: string, patch: Partial<Omit<TabGroup, "id">>) => void;
+  closeTabDirect: (id: string) => void;
 }) {
-  const { workspaceKey, filesShowing, editorShowing, fileViews, standalone, searchTabs, settings, group, patchGroup } = deps;
+  const { workspaceKey, filesShowing, editorShowing, fileViews, standalone, searchTabs, settings, group, patchGroup, closeTabDirect } = deps;
+  let closeTabGuard: ((id: string) => void) | null = null;
+
+  function registerCloseTabGuard(guard: ((id: string) => void) | null) {
+    closeTabGuard = guard;
+    return () => { if (closeTabGuard === guard) closeTabGuard = null; };
+  }
+
+  function requestCloseTab(id: string) {
+    if (closeTabGuard) closeTabGuard(id);
+    else closeTabDirect(id);
+  }
 
   /** Switching between editors, terminals, search, and groups never blocks on unsaved edits. */
   function leaveActiveEditor(_target: LeaveTarget, proceed: () => void): boolean {
@@ -209,6 +221,8 @@ export function createViewActions(deps: {
   return {
     leaveActiveEditor,
     requestAppQuit,
+    registerCloseTabGuard,
+    requestCloseTab,
     openFiles,
     openGitView,
     revealFileInGroup,

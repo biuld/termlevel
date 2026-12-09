@@ -905,3 +905,24 @@ Uncommitted changes on top of `c1b26bc`. Consolidated remote hosts onto the inte
 
 - Full headless discovery across every unrelated `tests/` file and foreground native AppKit automation (`./scripts/test-native ...`) were not rerun in this batch.
 - Live PID-1 `systemd` Linux host installation, live macOS `launchd` installation, cross-NAT public-internet traversal, and manual GUI acceptance remain open in [roadmap.md](../roadmap.md).
+
+## 2026-12-10 · Session lifecycle resilience: daemon crash recovery, running-work close prompts, and in-place shell failure retry
+
+Uncommitted changes on top of `bc1ee63` (macOS arm64, NSH 0.9.0, Rust 1.100.1). Implemented three session lifecycle gaps across `termlevel-protocol`, `termlevel-core`, `termlevel-native`, and TSX:
+
+- **In-place shell failure retry (`SessionService.Retry`):** `crates/termlevel-protocol/proto/termlevel.proto`, `crates/termlevel-core/src/sessions/manager.rs`, `crates/termlevel-core/src/server/session_helpers.rs`, `src/core_client/session_ops.rs`, `src/sessions.rs` (`async Sessions.retry`), `ui/workspace/state/remote-sync.ts` (`retryTab`), `ui/terminal/SessionFailureOverlay.tsx`, and `ui/workspace/TilingCanvas.tsx` (toolbar Retry action). Retries failed or exited sessions in place under the exact same session ID and group assignment with editable working directory and optional shell override, rejecting retry on running sessions with `FailedPrecondition` and never silently spawning replacement sessions.
+- **Close prompts for running foreground/background work (`SessionService.CheckRunningWork`):** `crates/termlevel-core/src/sessions/job_control.rs`, `crates/termlevel-core/src/sessions/work_check.rs`, `src/core_client/session_ops.rs`, `src/sessions.rs` (`async Sessions.check_running_work`), `ui/app/close-guard.ts`, `ui/workspace/state/views.ts` (`registerCloseTabGuard` / `requestCloseTab`), `ui/app/system-integration.ts`, `ui/app/WorkspaceApp/WorkspaceDialogs.tsx`, and all single-tab close entry points (`⌘W`, sidebar close button, sidebar tab menu, pane toolbar menu). Idle shells close immediately; running foreground/background jobs prompt with detected command names (plus Detach on remote tabs, enriched group delete warnings, and Quit & keep running / Quit and close all on explicit shutdown).
+- **Daemon crash recovery and visible reconnection states:** `src/core_client/` (`connection_lost` tracking, local `local_daemon` connect stage), `src/hosts/mod.rs`, `ui/workspace/Sidebar/host-status/` (`reconnect.ts`, `monitor.ts`, `format.ts`), `ui/workspace/Sidebar/HostsFooter.tsx`, `ui/workspace/Sidebar/TabRow.tsx`, `ui/workspace/state/remote-sync.ts`, `ui/terminal/RemoteTerminalOverlay.tsx`, and `ui/terminal/TerminalSurface.tsx`. Tracks unexpected drops for both local and remote daemons, surfaces reconnecting banners with bounded exponential backoff (`1s → 2s → 4s → 8s → 15s`, max 5 attempts) and manual Reconnect, and reconciles surviving vs. ended sessions in place after reconnect without silent replacement.
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: passed (including `termlevel-core` **20/20** with real PTY foreground/background work detection `detects_idle_shell_vs_background_and_foreground_work`, `termleveld --test daemon` **3/3** with real Unix-socket gRPC `grpc_retry_reuses_session_id_and_check_running_work_detects_active_child`, and `tests/module_structure/` **5/5** verifying all source files stay within 500 lines and respect barrel imports).
+- `./scripts/nsh check` and `./scripts/nsh build`: passed (`1.6 MB js, 5.2 MB bytecode, 1293 assets`; pre-existing Grok SVG `<foreignObject>` warning remains).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/session-recovery-headless.xml`: **687 tests: 686 passed, 0 failed, 1 skipped** (56.3s; skipped test is the `#[ignore]` live Iroh P2P test; includes new `tests/workspace/SessionRecovery.test.tsx` **3/3**, `tests/workspace/RemoteReconnect.test.tsx` **3/3**, and `tests/workspace/ShutdownPersistence.test.tsx` **3/3**).
+- `git diff --check`: passed.
+
+### Unverified
+
+- Foreground native AppKit automation (`./scripts/test-native ...`), packaged `.app` verification (`./scripts/nsh package --target macos`), Linux CI test execution for `/proc` process inspection, and manual GUI acceptance (killing a live local `termleveld` while active shells are open, real `⌘W` / group delete / `⌘⌥Q` prompts with live foreground/background jobs, and real directory/shell failure retry in a live macOS window) remain unverified.

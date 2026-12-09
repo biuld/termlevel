@@ -28,6 +28,7 @@ export function createSystemIntegration(options: {
   settingsOpen: Signal<boolean>;
   preferences: SystemPreferences;
   prepareShutdown: () => Promise<void>;
+  confirmShutdownSessions?: (onConfirmQuit: () => void, onKeepRunningQuit: () => void) => void;
   onNewTerminal: () => void;
   onOpenSettings: () => void;
 }): SystemIntegration {
@@ -119,11 +120,18 @@ export function createSystemIntegration(options: {
   }
 
   async function quitAndCloseAllSessions() {
-    if (!store.requestAppQuit(() => { void finishQuitAndCloseAllSessions(); })) {
+    const proceed = () => {
+      if (options.confirmShutdownSessions) {
+        options.confirmShutdownSessions(() => { void finishQuitAndCloseAllSessions(); }, finishQuit);
+        return;
+      }
+      void finishQuitAndCloseAllSessions();
+    };
+    if (!store.requestAppQuit(proceed)) {
       focusWindow();
       return;
     }
-    await finishQuitAndCloseAllSessions();
+    proceed();
   }
 
   const trayController = createTraySyncController({

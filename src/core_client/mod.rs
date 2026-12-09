@@ -9,6 +9,7 @@ pub(crate) mod host_error;
 pub(crate) mod iroh;
 pub(crate) mod registry;
 mod rpc;
+mod session_ops;
 mod streams;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -101,8 +102,9 @@ pub(crate) struct CoreClient {
     pub(super) conn: Mutex<Option<Arc<Connection>>>,
     /// Serializes concurrent connection attempts without blocking status readers.
     pub(super) connect_lock: Mutex<()>,
-    pub(super) disconnect_epoch: AtomicU64,
+    pub(super) disconnect_epoch: Arc<AtomicU64>,
     pub(super) connect_epoch: AtomicU64,
+    pub(super) connection_lost: Arc<AtomicBool>,
     pub(super) meta: Mutex<Option<DaemonMeta>>,
     pub(super) connect_stage: Arc<Mutex<Option<String>>>,
     pub(super) last_failure: Mutex<Option<(Instant, RemoteFailure)>>,
@@ -137,8 +139,9 @@ impl CoreClient {
             pending_pair_token: Mutex::new(pending_pair_token),
             conn: Mutex::new(None),
             connect_lock: Mutex::new(()),
-            disconnect_epoch: AtomicU64::new(0),
+            disconnect_epoch: Arc::new(AtomicU64::new(0)),
             connect_epoch: AtomicU64::new(0),
+            connection_lost: Arc::new(AtomicBool::new(false)),
             meta: Mutex::new(None),
             connect_stage: Arc::new(Mutex::new(None)),
             last_failure: Mutex::new(None),
@@ -207,6 +210,7 @@ impl CoreClient {
 
     pub(crate) fn disconnect(&self) {
         self.disconnect_epoch.fetch_add(1, Ordering::AcqRel);
+        self.connection_lost.store(false, Ordering::Release);
         self.conn.lock().unwrap().take();
         self.live_sessions.lock().unwrap().clear();
         self.images.lock().unwrap().clear();
@@ -264,6 +268,7 @@ impl CoreClient {
             error_code: failure.as_ref().map(|f| f.code.clone()),
             error_detail: failure.and_then(|f| f.detail),
             connect_stage,
+            connection_lost: !connected && self.connection_lost.load(Ordering::Acquire),
         }
     }
 

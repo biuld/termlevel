@@ -22,6 +22,7 @@ import { createHostStatusMonitor } from "../../workspace/Sidebar";
 import { createWorkspace, type Workspace } from "../../workspace/state";
 import { TilingCanvas } from "../../workspace/TilingCanvas";
 import type { WorkspaceSnapshot } from "../../workspace/workspace-snapshot";
+import { createCloseGuard } from "../close-guard";
 import { createWorkspaceNoticeFilter, installDaemonSyncCoordinator, supportsNativeDaemonWatch } from "../daemon-sync";
 import { createGlobalRefresh } from "../global-refresh";
 import { installMenusAndKeys } from "../menus-and-keys";
@@ -63,6 +64,11 @@ export function WorkspaceApp(props: {
       identity: settings.terminalIdentity(),
       hostId: hostId ?? null,
       groupId: groupId ?? null,
+    }),
+    retry: (opts) => Sessions.retry({
+      sessionId: opts.sessionId, cwd: opts.cwd ?? null, foreground: token("terminal-foreground"),
+      background: token("terminal-background"), shell: opts.shell ?? props.shell ?? null,
+      identity: settings.terminalIdentity(), groupId: opts.groupId ?? null,
     }),
     close: Sessions.close,
     detach: (id) => (Sessions as { detach?: (sessionId: string) => void }).detach?.(id),
@@ -144,6 +150,9 @@ export function WorkspaceApp(props: {
 
   let prepareShutdown: () => Promise<void> = async () => {};
   let stopDaemonSync = () => {};
+  let focusAppWindow = () => {};
+  const closeGuard = createCloseGuard({ store, preview, onFocusWindow: () => focusAppWindow() });
+  cleanup(store.registerCloseTabGuard(closeGuard.requestCloseTab));
   const system = createSystemIntegration({
     store,
     win,
@@ -155,6 +164,7 @@ export function WorkspaceApp(props: {
       keepSessionsOnQuit: settings.keepSessionsOnQuit,
     },
     prepareShutdown: () => prepareShutdown(),
+    confirmShutdownSessions: (onConfirm, onKeep) => { closeGuard.requestShutdown(onConfirm, onKeep); },
     onNewTerminal: () => {
       const key = store.workspaceKey();
       const gid = workspaceGroupId(key);
@@ -163,6 +173,7 @@ export function WorkspaceApp(props: {
     },
     onOpenSettings: () => settingsOpen.set(true),
   });
+  focusAppWindow = system.focusWindow;
 
   const persistence = installPersistenceSync({
     store,
@@ -182,7 +193,7 @@ export function WorkspaceApp(props: {
 
   const hasModalOpen = () =>
     editingGroup() !== null || editor() !== null || searching() || settingsOpen()
-    || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen();
+    || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen() || closeGuard.pending() !== null;
 
   effect(() => {
     const blocked = hasModalOpen() || store.canvasBlocked();
@@ -471,7 +482,7 @@ export function WorkspaceApp(props: {
       notifications={notifications} notificationAnchor={() => notificationAnchor}
       windowHeight={windowHeight} windowWidth={windowWidth}
       editor={editor} draft={draft} saveEditor={saveEditor}
-      searching={searching} query={query} closingGroup={closingGroup}
+      searching={searching} query={query} closingGroup={closingGroup} closeGuard={closeGuard}
       choosingPath={choosingPath} pathError={pathError} notifying={notifying}
       searchOpen={searchOpen} settingsOpen={settingsOpen} settingsPage={settingsPage}
       systemNotificationStatus={systemNotificationStatus}

@@ -201,6 +201,33 @@ message SessionOpenRequest {
   optional string group_id = 6;
 }
 
+message SessionRetryRequest {
+  string session_id = 1;
+  optional string cwd = 2;
+  optional string foreground = 3;
+  optional string background = 4;
+  optional string shell = 5;
+  optional string identity = 6;
+  optional string group_id = 7;
+}
+
+message CheckRunningWorkRequest {
+  repeated string session_ids = 1;
+}
+
+message SessionRunningWork {
+  string session_id = 1;
+  bool has_foreground = 2;
+  bool has_background = 3;
+  repeated string foreground_commands = 4;
+  repeated string background_commands = 5;
+  optional string status_label = 6;
+}
+
+message CheckRunningWorkReply {
+  repeated SessionRunningWork sessions = 1;
+}
+
 message AcknowledgeRequest {
   string session_id = 1;
   uint64 observed_revision = 2;
@@ -390,6 +417,8 @@ message DebugInputProbeReply {
 
 service SessionService {
   rpc Open(SessionOpenRequest) returns (SessionInfo);
+  rpc Retry(SessionRetryRequest) returns (SessionInfo);
+  rpc CheckRunningWork(CheckRunningWorkRequest) returns (CheckRunningWorkReply);
   rpc List(Empty) returns (SessionList);
   rpc GetInfo(SessionId) returns (SessionInfo);
   rpc Close(SessionId) returns (Empty);

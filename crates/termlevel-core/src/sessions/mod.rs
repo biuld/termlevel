@@ -40,6 +40,7 @@ mod osc;
 mod program_status;
 mod pty;
 mod status;
+mod work_check;
 
 use input_queue::InputQueue;
 pub use manager::{SessionManager, default_shell, expand_home, home_directory};
@@ -80,6 +81,7 @@ pub struct Session {
     osc: Mutex<osc::Scanner>,
     dnd: Mutex<DndState>,
     info: Mutex<SessionInfo>,
+    launch: Mutex<manager::LaunchConfig>,
     status: Mutex<StatusState>,
     control: Mutex<Control>,
     notifications: Arc<NotificationStore>,
@@ -95,6 +97,14 @@ pub struct Session {
 impl Session {
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
+    }
+
+    pub fn launch_config(&self) -> manager::LaunchConfig {
+        self.launch.lock().unwrap().clone()
+    }
+
+    pub fn set_launch_config(&self, config: manager::LaunchConfig) {
+        *self.launch.lock().unwrap() = config;
     }
 
     pub(super) fn wake_wait_thread(&self) {

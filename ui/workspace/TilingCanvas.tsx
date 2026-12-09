@@ -104,7 +104,7 @@ export function TilingCanvas(props: {
         })),
       ] },
       ...(remote ? [{ label: "Detach terminal", onSelect: () => store.detachTab(id) }] : []),
-      { label: "Close terminal", destructive: true, onSelect: () => store.closeTab(id) },
+      { label: "Close terminal", destructive: true, onSelect: () => store.requestCloseTab(id) },
     ]);
   }
   function SessionPane(row: { id: string }) {
@@ -169,6 +169,13 @@ export function TilingCanvas(props: {
                   ? "Ended on host"
                   : "Error"}
             </Type>
+            <If when={rt().state === "error" || rt().state === "exited"}>
+              <IconButton icon="refresh" label="Retry terminal" testID={`session-retry-${id}`}
+                onPress={() => {
+                  store.select(id);
+                  store.retryTab(id);
+                }} />
+            </If>
             <IconButton icon="plus" label="Open new terminal" testID={`session-new-${id}`}
               onPress={() => {
                 store.select(id);

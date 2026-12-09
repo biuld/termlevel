@@ -271,7 +271,7 @@ impl CoreClient {
         self.enqueue_control(ControlCommand::SetScrollback(lines));
     }
 
-    fn sync_notifications(&self) {
+    pub(super) fn sync_notifications(&self) {
         let Ok(ch) = self.live_channel() else {
             return;
         };

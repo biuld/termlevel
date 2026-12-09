@@ -53,13 +53,15 @@ export function TabRow(props: {
     const groupId = tab()?.groupId;
     return groupId ? groupHostId(store.group(groupId)) : "local";
   };
-  const hostRow = () => {
-    const hid = tabHostId();
-    return hid !== "local" ? props.hostMonitor?.rowById(hid) : undefined;
-  };
+  const hostRow = () => props.hostMonitor?.rowById(tabHostId());
   const connectionState = (): RemoteConnectionState | undefined => {
-    if (!remote()) return undefined;
     if (rt().state === "missing") return "missing";
+    if (!remote()) {
+      const hState = hostRow()?.state;
+      if (hState === "connecting") return "connecting";
+      if (hState === "disconnected" || hState === "error" || rt().state === "disconnected") return "disconnected";
+      return undefined;
+    }
     const hState = hostRow()?.state;
     if (hState === "connecting") return "connecting";
     if (hState === "disconnected" || hState === "error" || rt().state === "disconnected") return "disconnected";
@@ -76,9 +78,9 @@ export function TabRow(props: {
   const agent = () => connectionState() ? null : idleTerminalAgent(status());
   const connLabel = () => {
     const conn = connectionState();
-    if (conn === "connecting") return "Connecting…";
-    if (conn === "disconnected") return "Host disconnected";
-    if (conn === "missing") return "Session ended on remote host";
+    if (conn === "connecting") return remote() ? "Connecting…" : "Reconnecting daemon…";
+    if (conn === "disconnected") return remote() ? "Host disconnected" : "Local daemon disconnected";
+    if (conn === "missing") return remote() ? "Session ended on remote host" : "Session ended after daemon restart";
     return undefined;
   };
   const summary = () => [tab()?.title ?? "Terminal", connLabel() ?? (agent() ? "Idle" : status()?.label), progress()?.label].filter(Boolean).join(", ");
@@ -205,7 +207,7 @@ export function TabRow(props: {
         <If when={remote()}>
           <IconButton icon="detach" label={`Detach ${tab()?.title}`} testID={`detach-${id}`} onPress={() => store.detachTab(id)} />
         </If>
-        <IconButton icon="close" label={`Close ${tab()?.title}`} testID={`close-${id}`} onPress={() => store.closeTab(id)} />
+        <IconButton icon="close" label={`Close ${tab()?.title}`} testID={`close-${id}`} onPress={() => store.requestCloseTab(id)} />
       </View>
     </If>
   </View>;

@@ -54,8 +54,10 @@ pub struct HostStatusInfo {
     pub error_code: Option<String>,
     /// Raw diagnostic transport detail when available.
     pub error_detail: Option<String>,
-    /// Active connection phase (`"remote"` or `"daemon"`).
+    /// Active connection phase (`"remote"`, `"daemon"`, or `"local_daemon"`).
     pub connect_stage: Option<String>,
+    /// Whether the most recent disconnect was an unexpected drop/crash rather than user-initiated.
+    pub connection_lost: Option<bool>,
 }
 
 impl From<HostStatusSnapshot> for HostStatusInfo {
@@ -76,6 +78,7 @@ impl From<HostStatusSnapshot> for HostStatusInfo {
             error_code: s.error_code,
             error_detail: s.error_detail,
             connect_stage: s.connect_stage,
+            connection_lost: Some(s.connection_lost),
         }
     }
 }

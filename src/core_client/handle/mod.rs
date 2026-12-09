@@ -37,6 +37,7 @@ pub(crate) struct SessionHandle {
     pub(super) client: Arc<CoreClient>,
     info: Mutex<SessionInfo>,
     pub(crate) revision: AtomicU64,
+    pub(crate) generation: AtomicU64,
     pub(crate) bells: AtomicU64,
     pub(crate) input_epoch: AtomicU64,
     pub(crate) check_images: AtomicBool,
@@ -56,6 +57,7 @@ impl SessionHandle {
             info: Mutex::new(info),
             // Start at 1 so newly mounted views immediately emit initial StatusChange.
             revision: AtomicU64::new(1),
+            generation: AtomicU64::new(0),
             bells: AtomicU64::new(0),
             input_epoch: AtomicU64::new(0),
             check_images: AtomicBool::new(false),
@@ -135,6 +137,17 @@ impl SessionHandle {
         *self.info.lock().unwrap() = converted;
         self.revision.fetch_add(1, Ordering::AcqRel);
         self.notify_views();
+    }
+
+    pub(crate) fn apply_retried_info(&self, info: SessionInfo) {
+        *self.info.lock().unwrap() = info;
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        self.notify_views();
+    }
+
+    pub(crate) fn session_generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
     }
 
     pub(crate) fn is_host_connected(&self) -> bool {
