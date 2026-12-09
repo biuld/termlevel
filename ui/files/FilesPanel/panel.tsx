@@ -313,7 +313,10 @@ export function FilesPanel(props: FilesPanelProps) {
     });
   };
 
-  const { isRemote, openWithDefaultApp, revealInFinder, copyPath, copyRelativePath, fileOps, menu, confirmMoveToTrash } = createFilesPanelActions({
+  const {
+    isRemote, openWithDefaultApp, revealInFinder, copyPath, copyRelativePath,
+    uploadFiles, uploadDropped, downloadPath, fileOps, menu, confirmMoveToTrash,
+  } = createFilesPanelActions({
     root: () => props.root,
     transport: () => props.transport,
     openTabs: () => props.openTabs,
@@ -364,6 +367,8 @@ export function FilesPanel(props: FilesPanelProps) {
           }}
           onNewFile={props.transport?.createFile ? () => fileOps.open({ kind: "new-file", target: defaultNewTargetDir(), isDir: false }) : undefined}
           onNewFolder={props.transport?.createDir ? () => fileOps.open({ kind: "new-folder", target: defaultNewTargetDir(), isDir: true }) : undefined}
+          onUploadFiles={isRemote() ? () => uploadFiles(defaultNewTargetDir()) : undefined}
+          onDropUpload={isRemote() ? uploadDropped : undefined}
           onTreeRef={(ref) => treeRef.set(ref)}
           onExpanded={(paths) => {
             treeReveal.cancelPending();
@@ -458,6 +463,7 @@ export function FilesPanel(props: FilesPanelProps) {
           onOpenWithDefaultApp={props.transport && !isRemote() ? openWithDefaultApp : undefined}
           onRevealInFiles={props.transport ? revealInFiles : undefined}
           onRevealInFinder={props.transport && !isRemote() ? revealInFinder : undefined}
+          onDownload={props.transport && isRemote() ? (path) => downloadPath(path, false) : undefined}
           onCopyPath={props.transport ? copyPath : undefined}
           onCopyRelativePath={props.transport ? copyRelativePath : undefined}
           getPreviewScroll={layoutHelpers.getPreviewScroll}

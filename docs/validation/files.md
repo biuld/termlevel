@@ -30,6 +30,7 @@
 | 2026-12-02 | HTML id/name anchors and custom heading IDs in Markdown and HTML previews |
 | 2026-12-05 | Upgrade merman to 0.12.0 and migrate Mermaid rendering to Theme v2 |
 | 2026-12-06 | Editor UX overhaul (8 commits: non-blocking switching, disk compare, shortcuts, navigation, inline hunks, status bar, side preview, tree/split polish) |
+| 2026-12-09 | Remote file transfer (`TransferService`), terminal Finder drop staging, and `⌘V` clipboard image paste |
 
 ## 2026-11-18 · Git marks on rows already listed
 
@@ -705,3 +706,18 @@ Based on commits `100a0bd`..`2b1dcd9` on top of `80a8bc3` (macOS arm64, NSH 0.8.
 ### Unverified
 
 - Native macOS AppKit automation (`--target macos`) and manual GUI acceptance in a live window (including `⌘+Click` definition link hover feedback, keyboard shortcut routing across terminal/editor focus transitions, live inline hunk block rendering, drag-to-split with side preview / clone tabs, and Light/Dark visual contrast) remain unverified.
+
+## 2026-12-09 · Remote file transfer (`TransferService`), terminal Finder drop staging, and `⌘V` clipboard image paste
+
+Based on uncommitted changes on top of `6059cff` (macOS arm64, NSH 0.9.0). Implemented `TransferService` (`crates/termlevel-protocol/proto/transfer.proto`, `crates/termlevel-workspace/src/transfer/`, `crates/termlevel-workspace/src/server/transfer_svc.rs`), dedicated Iroh QUIC bi-stream channel opening (`IrohGuard::open_dedicated_channel`), client transfer manager (`src/transfer/`), remote terminal Finder drop staging + `⌘V` PNG/TIFF clipboard image paste on both local and remote terminals (`src/session_view/`), and Files panel / Editor upload, download, Finder drop, and floating `TransfersOverlay` / `TransferPromptDialog` UI (`ui/transfers/`).
+
+### Commands
+
+- `./scripts/nsh check`: passed (Rust check + TypeScript check + native crate build).
+- `cargo build -p termleveld && ./scripts/nsh build`: passed (`1.6 MB js, 5.2 MB bytecode, 1293 assets`, zero class or Rust warnings).
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: passed (0 failed across all crates, including `termlevel-workspace::transfer::tests` 4/4, `termlevel-native::transfer::tests` 3/3, `termleveld --test transfer` real-daemon gRPC integration test 1/1, and `module_structure` 5/5).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test`: **680 passed, 0 failed, 1 skipped** (1m 19s).
+
+### Unverified
+
+- Native macOS AppKit automation (`--target macos`) and manual GUI acceptance in a live multi-machine remote window (real Finder drag-and-drop highlight on remote Files rows, macOS screenshot `⌘⇧⌃4` + `⌘V` TIFF-to-PNG paste into local and remote coding agents, conflict/large-folder dialogs, and sustained large-file transfer concurrency alongside interactive terminal typing over Iroh P2P and Relay) remain unverified.

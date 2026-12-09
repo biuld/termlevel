@@ -5,6 +5,7 @@ import type { BufferStore } from "../editor";
 import { matchesPathOrPrefix } from "../editor";
 import type { JumpHistory } from "../navigation";
 import type { FileTree } from "../tree";
+import { promptAndDownload, promptAndUploadFiles, promptAndUploadFolder, uploadDroppedFiles } from "../../transfers";
 import type { FilesTransport } from "../types";
 import { openFilesTreeContextMenu } from "./context-menu";
 import { createFileOpController } from "./FileOpDialogs";
@@ -37,6 +38,30 @@ export function createFilesPanelActions(input: {
   }
 
   const isRemote = () => !!input.transport()?.remote;
+  const remoteHostId = () => {
+    const t = input.transport();
+    return t?.remote && t.hostId ? t.hostId : null;
+  };
+
+  const uploadFiles = (targetDir: string) => {
+    const hostId = remoteHostId();
+    if (hostId) void promptAndUploadFiles({ hostId, root: input.root(), targetDir, notify: input.notify });
+  };
+
+  const uploadFolder = (targetDir: string) => {
+    const hostId = remoteHostId();
+    if (hostId) void promptAndUploadFolder({ hostId, root: input.root(), targetDir, notify: input.notify });
+  };
+
+  const uploadDropped = (targetDir: string, uris: string[]) => {
+    const hostId = remoteHostId();
+    if (hostId) uploadDroppedFiles({ hostId, root: input.root(), targetDir, uris, notify: input.notify });
+  };
+
+  const downloadPath = (path: string, isDir = false) => {
+    const hostId = remoteHostId();
+    if (hostId) void promptAndDownload({ hostId, root: input.root(), remotePath: path, isDir, notify: input.notify });
+  };
 
   const openWithDefaultApp = (path: string) => {
     const t = input.transport();
@@ -99,6 +124,9 @@ export function createFilesPanelActions(input: {
       path, at, root: input.root(), transport: t, item: input.tree().entries.get(path),
       fileOps, onRevealInFinder: revealInFinder, onOpenWithDefaultApp: openWithDefaultApp,
       onOpenTerminal: input.onOpenTerminal, onCopyPath: copyPath, onCopyRelativePath: copyRelativePath,
+      onUploadFiles: remoteHostId() ? uploadFiles : undefined,
+      onUploadFolder: remoteHostId() ? uploadFolder : undefined,
+      onDownload: remoteHostId() ? downloadPath : undefined,
       onRequestTrash: (target) => { input.trashPath.set(target); input.confirmTrash.set(true); }, run,
     });
   }
@@ -115,5 +143,8 @@ export function createFilesPanelActions(input: {
     });
   };
 
-  return { isRemote, openWithDefaultApp, revealInFinder, copyPath, copyRelativePath, fileOps, menu, confirmMoveToTrash };
+  return {
+    isRemote, openWithDefaultApp, revealInFinder, copyPath, copyRelativePath,
+    uploadFiles, uploadFolder, uploadDropped, downloadPath, fileOps, menu, confirmMoveToTrash,
+  };
 }

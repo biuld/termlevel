@@ -17,7 +17,10 @@ impl Display {
             return;
         };
         if !self.session.capabilities().can_accept_local_file_drop {
-            cx.emit(super::SessionTerminalEvent::FileDropBlocked);
+            cx.emit(super::SessionTerminalEvent::FocusRequest(true));
+            self.focus();
+            self.surface.request_follow();
+            cx.emit(super::SessionTerminalEvent::RemoteFileDrop(uris));
             return;
         }
         cx.emit(super::SessionTerminalEvent::FocusRequest(true));

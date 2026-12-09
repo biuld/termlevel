@@ -33,6 +33,7 @@ use termlevel_protocol::{
         notification_service_client::NotificationServiceClient,
         session_service_client::SessionServiceClient,
         terminal_search_service_client::TerminalSearchServiceClient,
+        transfer_service_client::TransferServiceClient,
         viewport_service_client::ViewportServiceClient,
         workspace_lifecycle_service_client::WorkspaceLifecycleServiceClient,
     },
@@ -171,6 +172,19 @@ pub(super) fn file_search_client(ch: RpcChannel) -> FileSearchServiceClient<Chan
         .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
         .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES);
     maybe_compress!(c, ch.compressed)
+}
+
+/// Builds a `TransferServiceClient` with adaptive Zstd compression: local Unix
+/// sockets stay uncompressed, and remote QUIC channels disable compression on
+/// incompressible files (images, video, archives) to avoid wasting CPU.
+pub(crate) fn transfer_client(
+    ch: RpcChannel,
+    compress_payload: bool,
+) -> TransferServiceClient<Channel> {
+    let c = TransferServiceClient::new(ch.channel)
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES);
+    maybe_compress!(c, ch.compressed && compress_payload)
 }
 
 pub(super) fn use_isolated_test_daemon() -> bool {

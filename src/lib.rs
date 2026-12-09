@@ -20,6 +20,7 @@ mod search;
 mod session_view;
 mod sessions;
 mod terminal;
+mod transfer;
 
 use nsh_core::prelude::*;
 
@@ -44,6 +45,7 @@ fn native(registry: &mut Registry) {
         .module::<hosts::Hosts>()
         .module::<pet_stage::Pets>()
         .module::<sessions::Sessions>()
+        .module::<transfer::Transfers>()
         .register::<dialog_keys::DialogKeys>()
         .register::<dialog_keys::ResizeKeys>()
         .register::<session_view::ModifierGestures>()

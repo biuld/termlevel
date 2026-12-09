@@ -3,7 +3,7 @@ import { Button, Input, type TreeEntry, type TreeItem } from "nsh/base";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import { DialogKeys, Hint, IconButton } from "../../shared/controls";
 import { interfaceFont } from "../../shared/fonts";
-import { gitToneToken, pathBasename, slugifyId, type GitTreeTone } from "../../shared/format";
+import { gitToneToken, pathBasename, pathDirname, slugifyId, type GitTreeTone } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
@@ -36,6 +36,8 @@ export function EditorSidebar(props: {
   onCollapseAll?: () => void;
   onNewFile?: () => void;
   onNewFolder?: () => void;
+  onUploadFiles?: () => void;
+  onDropUpload?: (targetDir: string, uris: string[]) => void;
   onTreeRef?: (ref: VirtualTreeRef | null) => void;
   onExpanded: (paths: string[]) => void;
   onLoadDirectory: (directory: string) => void;
@@ -51,6 +53,7 @@ export function EditorSidebar(props: {
   const expandedSet = computed(() => new Set(props.expanded));
   const filterOpen = signal(false);
   const filterQuery = signal("");
+  const dropTarget = signal<string | null>(null);
   const rootTitle = () => pathBasename(props.rootPath ?? "", "Files");
   const closeFilter = () => {
     filterOpen.set(false);
@@ -107,10 +110,20 @@ export function EditorSidebar(props: {
         : "foreground";
     const iconOpacity = ignored ? 0.55 : undefined;
     const guides = Array.from({ length: entry.depth }, (_, idx) => idx);
+    const rowTargetDir = entry.folder ? entry.id : pathDirname(entry.id);
+    const dropActive = !marker && !!props.onDropUpload && dropTarget() === rowTargetDir;
     return <View
       testID={marker ? undefined : `file-${slug}`}
-      class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
+      class={dropActive
+        ? "relative h-(--height-tree-row) w-full flex-row items-center gap-1.5 rounded-(--radius-tab) bg-primary/15 border border-ring"
+        : "relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"}
       style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}
+      onFileDragEnter={!marker && props.onDropUpload ? () => dropTarget.set(rowTargetDir) : undefined}
+      onFileDragLeave={!marker && props.onDropUpload ? () => { if (dropTarget() === rowTargetDir) dropTarget.set(null); } : undefined}
+      onFileDrop={!marker && props.onDropUpload ? (event) => {
+        dropTarget.set(null);
+        if (event.uris.length > 0) props.onDropUpload!(rowTargetDir, event.uris);
+      } : undefined}
       onContextMenu={(event) => { if (!marker) props.onContextMenu(entry.id, event.pagePosition); }}>
       <Each of={guides}>{(level) =>
         <View class="absolute bottom-0 top-0 w-px bg-sidebar-border/60"
@@ -195,6 +208,10 @@ export function EditorSidebar(props: {
                 <IconButton compact icon="folderPlus" label="New folder" testID="files-new-folder" tooltipPlacement="bottom"
                   onPress={props.onNewFolder!} />
               </If>
+              <If when={!!props.onUploadFiles}>
+                <IconButton compact icon="upload" label="Upload files…" testID="files-upload" tooltipPlacement="bottom"
+                  onPress={props.onUploadFiles!} />
+              </If>
               <If when={!!props.onCollapseAll}>
                 <IconButton compact icon="collapseAll" label="Collapse all folders" testID="files-collapse-all" tooltipPlacement="bottom"
                   disabled={props.expanded.length === 0} onPress={props.onCollapseAll!} />
@@ -225,17 +242,29 @@ export function EditorSidebar(props: {
             <IconButton compact icon="close" label="Hide filter" testID="files-filter-toggle" onPress={closeFilter} />
           </If>
         </View>
-        <VirtualTree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Files"
-          ref={props.onTreeRef}
-          items={filteredTree().items} expanded={filteredTree().expanded} selected={props.activeFilePath}
-          itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
-          renderItem={renderItem}
-          onExpandedChange={({ expanded: next }) => {
-            const capped = rememberExpanded(props.expanded, next);
-            props.onExpanded(capped);
-            for (const id of capped) props.onLoadDirectory(id);
-          }}
-          onSelectedChange={({ selected }) => props.onChooseFile(selected)} />
+        <View
+          class={props.onDropUpload && dropTarget() === ""
+            ? "min-h-0 flex-1 flex-col bg-primary/10 border border-ring"
+            : "min-h-0 flex-1 flex-col"}
+          onFileDragEnter={props.onDropUpload ? () => { if (dropTarget() === null) dropTarget.set(""); } : undefined}
+          onFileDragLeave={props.onDropUpload ? () => { if (dropTarget() === "") dropTarget.set(null); } : undefined}
+          onFileDrop={props.onDropUpload ? (event) => {
+            const target = dropTarget() ?? "";
+            dropTarget.set(null);
+            if (event.uris.length > 0) props.onDropUpload!(target, event.uris);
+          } : undefined}>
+          <VirtualTree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Files"
+            ref={props.onTreeRef}
+            items={filteredTree().items} expanded={filteredTree().expanded} selected={props.activeFilePath}
+            itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
+            renderItem={renderItem}
+            onExpandedChange={({ expanded: next }) => {
+              const capped = rememberExpanded(props.expanded, next);
+              props.onExpanded(capped);
+              for (const id of capped) props.onLoadDirectory(id);
+            }}
+            onSelectedChange={({ selected }) => props.onChooseFile(selected)} />
+        </View>
       </If>
     </If>
 

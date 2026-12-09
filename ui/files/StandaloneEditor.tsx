@@ -10,6 +10,7 @@ import { IconButton } from "../shared/controls";
 import { errorMessage } from "../shared/format";
 import type { AsyncWatchHandle } from "../shared/watch";
 import { STANDALONE_EDITOR_SCOPE } from "../state";
+import { promptAndDownload } from "../transfers";
 import type { Workspace } from "../workspace/state";
 import { previewKind } from "./preview";
 import { isPreviewToggleablePath, nextTabInOrder } from "./FilesPanel";
@@ -294,6 +295,11 @@ export function StandaloneEditor(props: {
         }
         : undefined}
       canRevealInFinder={(key) => canUseLocalAction(key) && !!transportFor(key).revealAbsolute}
+      onDownload={(key) => {
+        const { hostId, raw } = splitHostKey(key);
+        if (hostId !== "local") void promptAndDownload({ hostId, root: "", remotePath: raw, isDir: false, notify: props.notify });
+      }}
+      canDownload={(key) => splitHostKey(key).hostId !== "local"}
       onCopyPath={(key) => {
         const { raw } = splitHostKey(key);
         void run("Could not copy path", async () => { await Clipboard.writeText(raw); });

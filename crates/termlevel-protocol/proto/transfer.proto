@@ -1,0 +1,133 @@
+syntax = "proto3";
+
+package termlevel.v1;
+
+import "termlevel.proto";
+
+// ---------- Dedicated File Transfer Service ----------
+// Runs over an isolated QUIC bi-stream (or local Unix socket) so bulk transfers
+// never head-of-line block terminal input, viewport updates, or interactive RPCs.
+
+message UploadPlanItem {
+  string rel_path = 1;
+  string kind = 2; // "file" | "directory"
+  uint64 size = 3;
+  uint64 modified_ms = 4;
+}
+
+message PlanUploadRequest {
+  string root = 1;       // Group root; empty means absolute target_dir
+  string target_dir = 2; // Relative dir under root, or absolute dir when root is empty
+  repeated UploadPlanItem items = 3;
+}
+
+message UploadPlanStatus {
+  string rel_path = 1;
+  bool exists = 2;
+  string existing_kind = 3;
+  uint64 existing_size = 4;
+  uint64 existing_modified_ms = 5;
+  bool unchanged = 6;
+  optional string error = 7;
+}
+
+message PlanUploadReply {
+  repeated UploadPlanStatus statuses = 1;
+}
+
+message CreateDirBatchRequest {
+  string root = 1;
+  string target_dir = 2;
+  repeated string rel_dirs = 3;
+}
+
+message ListTreeRequest {
+  string root = 1; // Empty means absolute path
+  string path = 2; // Relative under root, or absolute when root is empty
+  uint32 max_entries = 3;
+}
+
+message TreeEntry {
+  string rel_path = 1; // Empty for single regular file; '/'-joined relative path for directories
+  string kind = 2;     // "file" | "directory"
+  uint64 size = 3;
+  uint64 modified_ms = 4;
+  bool executable = 5;
+  bool skipped_symlink = 6;
+}
+
+message PrepareUploadRequest {
+  string root = 1;
+  string target_dir = 2;
+  string rel_path = 3;
+  uint64 total_bytes = 4;
+  uint64 modified_ms = 5;
+  bool executable = 6;
+  string transfer_id = 7;
+  string conflict_policy = 8; // "overwrite" | "skip" | "keep_both"
+}
+
+message PrepareUploadReply {
+  bool skipped = 1;
+  string resolved_rel_path = 2;
+  uint64 resume_offset = 3;
+  bytes resume_blake3 = 4; // 32-byte BLAKE3 of 0..resume_offset when resume_offset > 0
+}
+
+message UploadChunk {
+  string root = 1;
+  string target_dir = 2;
+  string rel_path = 3; // For StageTempUpload: suggested filename
+  string transfer_id = 4;
+  uint64 offset = 5;
+  uint64 total_bytes = 6;
+  uint64 modified_ms = 7;
+  bool executable = 8;
+  string conflict_policy = 9; // "overwrite" | "skip" | "keep_both"
+  bytes data = 10;
+  bool eof = 11;
+  bytes final_blake3 = 12; // 32-byte BLAKE3 of complete file 0..total_bytes, sent on eof
+}
+
+message UploadResult {
+  string final_path = 1; // Relative path under root (or canonical absolute path for StageTempUpload)
+  uint64 bytes = 2;
+  uint64 modified_ms = 3;
+  bytes blake3 = 4;
+}
+
+message AbortUploadRequest {
+  string root = 1;
+  string target_dir = 2;
+  string rel_path = 3;
+  string transfer_id = 4;
+}
+
+message DownloadFileRequest {
+  string root = 1;          // Empty means absolute path
+  string path = 2;          // Relative under root, or absolute when root is empty
+  uint64 offset = 3;        // Resume byte offset in local .part file
+  bytes resume_blake3 = 4;  // 32-byte BLAKE3 of local 0..offset when offset > 0
+}
+
+message DownloadChunk {
+  uint64 offset = 1;        // Actual offset of this chunk (resets to 0 if resume mismatch)
+  uint64 total_bytes = 2;
+  uint64 modified_ms = 3;
+  bool executable = 4;
+  bytes data = 5;
+  bool eof = 6;
+  bytes final_blake3 = 7;   // 32-byte BLAKE3 of complete file 0..total_bytes, sent on eof
+}
+
+service TransferService {
+  rpc PlanUpload(PlanUploadRequest) returns (PlanUploadReply);
+  rpc CreateDirBatch(CreateDirBatchRequest) returns (Empty);
+  rpc ListTree(ListTreeRequest) returns (stream TreeEntry);
+  rpc PrepareUpload(PrepareUploadRequest) returns (PrepareUploadReply);
+  rpc UploadFile(stream UploadChunk) returns (UploadResult);
+  rpc AbortUpload(AbortUploadRequest) returns (Empty);
+  rpc DownloadFile(DownloadFileRequest) returns (stream DownloadChunk);
+  rpc StageTempUpload(stream UploadChunk) returns (UploadResult);
+  rpc CreateStagingDir(StringValue) returns (StringValue);
+}

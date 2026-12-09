@@ -5262,6 +5262,7 @@ name = "termlevel-native"
 version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
+ "blake3",
  "block2",
  "hyper-util",
  "iroh",
@@ -5310,6 +5311,7 @@ dependencies = [
 name = "termlevel-workspace"
 version = "0.2.0"
 dependencies = [
+ "blake3",
  "grep-matcher",
  "grep-regex",
  "grep-searcher",
@@ -5338,6 +5340,7 @@ dependencies = [
 name = "termleveld"
 version = "0.2.0"
 dependencies = [
+ "blake3",
  "hyper-util",
  "iroh",
  "iroh-mdns-address-lookup",

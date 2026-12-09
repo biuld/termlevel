@@ -70,7 +70,7 @@ pub(super) struct Connection {
     pub(super) control_tx: mpsc::UnboundedSender<ControlCommand>,
     closed: Arc<AtomicBool>,
     _isolated_stdin: Option<ChildStdin>,
-    _transport_guard: Option<iroh::IrohGuard>,
+    transport_guard: Option<iroh::IrohGuard>,
     tasks: Vec<JoinHandle<()>>,
 }
 
@@ -416,6 +416,29 @@ impl CoreClient {
 
     pub(crate) fn clear_handles(&self) {
         self.handles.lock().unwrap().clear();
+    }
+
+    /// Opens an isolated gRPC channel for bulk file transfer.
+    ///
+    /// On remote hosts, opens a fresh QUIC bi-stream on the already-authenticated
+    /// Iroh connection so file transfers never head-of-line block terminal I/O.
+    /// On the local host, reuses the local Unix socket channel.
+    pub(crate) async fn open_transfer_channel(&self) -> Result<RpcChannel, String> {
+        let conn = {
+            let guard = self.conn.lock().unwrap();
+            guard.as_ref().filter(|c| !c.is_closed()).cloned()
+        };
+        let conn = match conn {
+            Some(c) => c,
+            None if self.is_local() => self.connection()?,
+            None => return Err("Remote host is disconnected.".to_owned()),
+        };
+        if let Some(guard) = conn.transport_guard.as_ref() {
+            let ch = guard.open_dedicated_channel().await?;
+            Ok(RpcChannel::remote(ch))
+        } else {
+            Ok(conn.channel.clone())
+        }
     }
 
     /// Explicitly stops the local `termleveld` process and reconnects so a

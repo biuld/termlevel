@@ -7,8 +7,11 @@ use objc2::{
     runtime::{Bool, ProtocolObject},
     sel,
 };
-use objc2_app_kit::{NSEvent, NSPasteboard, NSPasteboardTypeString, NSValidatedUserInterfaceItem};
-use objc2_foundation::{NSArray, NSString};
+use objc2_app_kit::{
+    NSBitmapImageFileType, NSBitmapImageRep, NSEvent, NSPasteboard, NSPasteboardTypePNG,
+    NSPasteboardTypeString, NSPasteboardTypeTIFF, NSValidatedUserInterfaceItem,
+};
+use objc2_foundation::{NSArray, NSDictionary, NSString};
 use termlevel_protocol::input::raw::GHOSTTY_KEY_UNIDENTIFIED;
 
 use super::text_input::KeyDispatch;
@@ -169,6 +172,14 @@ impl Surface {
         {
             session.paste(&text);
             binding.note_follow();
+            return;
+        }
+        if let Some(png_bytes) = read_pasteboard_png(&pb) {
+            let host_id = session.host_id().to_owned();
+            let session_id = session.info().id;
+            crate::transfer::manager::manager()
+                .start_clipboard_image_paste(host_id, session_id, png_bytes);
+            binding.note_follow();
         }
     }
 
@@ -222,4 +233,29 @@ impl Surface {
             _ => Bool::NO,
         }
     }
+}
+
+const MAX_CLIPBOARD_IMAGE_BYTES: usize = 32 * 1024 * 1024;
+
+/// Reads PNG image bytes from the macOS pasteboard (converting TIFF screenshots
+/// to PNG via AppKit so remote Linux hosts and coding agents receive standard PNGs).
+fn read_pasteboard_png(pb: &NSPasteboard) -> Option<Vec<u8>> {
+    // SAFETY: immutable AppKit pasteboard type constants accessed on the main thread.
+    if let Some(png_data) = pb.dataForType(unsafe { NSPasteboardTypePNG }) {
+        let slice = unsafe { png_data.as_bytes_unchecked() };
+        if !slice.is_empty() && slice.len() <= MAX_CLIPBOARD_IMAGE_BYTES {
+            return Some(slice.to_vec());
+        }
+    }
+    let tiff_data = pb.dataForType(unsafe { NSPasteboardTypeTIFF })?;
+    let rep = NSBitmapImageRep::imageRepWithData(&tiff_data)?;
+    let empty_props = NSDictionary::new();
+    let png_data = unsafe {
+        rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &empty_props)
+    }?;
+    let slice = unsafe { png_data.as_bytes_unchecked() };
+    if slice.is_empty() || slice.len() > MAX_CLIPBOARD_IMAGE_BYTES {
+        return None;
+    }
+    Some(slice.to_vec())
 }

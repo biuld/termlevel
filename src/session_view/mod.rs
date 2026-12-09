@@ -233,8 +233,9 @@ pub enum SessionTerminalEvent {
     /// A file link needs a destination decision from the workspace.
     #[args(link)]
     FileLink(FileLink),
-    /// Local Finder file drop was blocked because the session runs on a remote SSH host.
-    FileDropBlocked,
+    /// Local Finder file drop targeted a remote session and should be staged via `Transfers`.
+    #[args(uris)]
+    RemoteFileDrop(Vec<String>),
     /// Pointer/drop actions may acknowledge; incidental native focus may not.
     #[args(acknowledge)]
     FocusRequest(bool),

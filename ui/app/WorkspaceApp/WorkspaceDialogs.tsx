@@ -12,6 +12,7 @@ import { Action, AppDialog, DialogActions, fieldClass } from "../../shared/contr
 import { pathBasename } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import type { SettingsStore } from "../../state";
+import { createTransferStore, TransferPromptDialog, TransfersOverlay } from "../../transfers";
 import { GroupPathDialog } from "../../workspace/GroupPathDialog";
 import type { HostStatusMonitor } from "../../workspace/Sidebar";
 import type { Workspace } from "../../workspace/state";
@@ -52,6 +53,7 @@ export function WorkspaceDialogs(props: {
   onPetsChanged?: () => void;
 }) {
   const { store, notifications } = props;
+  const transferStore = createTransferStore(props.preview);
   const searchResults = () => {
     const needle = props.query().toLowerCase();
     return store.tabs().filter((tab) =>
@@ -216,5 +218,9 @@ export function WorkspaceDialogs(props: {
       }}
       onPetsChanged={props.onPetsChanged}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
+
+    <TransfersOverlay store={transferStore}
+      hostLabel={(hid) => props.hostMonitor?.rowById(hid)?.label ?? props.settings.hosts().find((h) => h.id === hid)?.label ?? hid} />
+    <TransferPromptDialog store={transferStore} />
   </>;
 }

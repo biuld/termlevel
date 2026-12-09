@@ -25,4 +25,5 @@ tonic = { version = "0.14", default-features = false, features = ["codegen", "tr
 tower = "0.5"
 
 [dev-dependencies]
+blake3 = "1.8"
 tokio-stream = "0.1"

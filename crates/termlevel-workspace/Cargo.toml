@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 termlevel-protocol = { path = "../termlevel-protocol", version = "=0.2.0" }
+blake3 = "1.8"
 grep-matcher = "=0.1.10"
 grep-regex = "=0.1.15"
 grep-searcher = "=0.1.18"

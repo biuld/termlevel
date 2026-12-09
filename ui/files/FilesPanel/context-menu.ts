@@ -16,6 +16,9 @@ export function openFilesTreeContextMenu(input: {
   onOpenTerminal: (cwd: string) => void;
   onCopyPath: (path: string) => void;
   onCopyRelativePath?: (path: string) => void;
+  onUploadFiles?: (targetDir: string) => void;
+  onUploadFolder?: (targetDir: string) => void;
+  onDownload?: (path: string, isDir: boolean) => void;
   onRequestTrash: (path: string) => void;
   run: (title: string, action: () => Promise<void>) => Promise<void>;
 }) {
@@ -33,7 +36,11 @@ export function openFilesTreeContextMenu(input: {
     ...(!remote ? [
       { label: "Reveal in Finder", onSelect: () => input.onRevealInFinder(path) },
       { label: "Open with default app", onSelect: () => input.onOpenWithDefaultApp(path) },
-    ] : []),
+    ] : [
+      ...(input.onDownload ? [{ label: "Download…", onSelect: () => input.onDownload!(path, isDir) }] : []),
+      ...(input.onUploadFiles ? [{ label: "Upload files…", onSelect: () => input.onUploadFiles!(targetDir) }] : []),
+      ...(input.onUploadFolder ? [{ label: "Upload folder…", onSelect: () => input.onUploadFolder!(targetDir) }] : []),
+    ]),
     {
       label: "Open terminal here",
       onSelect: () => {

@@ -25,7 +25,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// Logical daemon feature/build revision reported by `DaemonStatus.build_id`.
 /// Bump whenever daemon-side behavior (such as search scoring or protocol
 /// extensions) changes in a way that makes an older running daemon stale.
-pub const DAEMON_BUILD_ID: &str = concat!(env!("CARGO_PKG_VERSION"), "+search-v3");
+pub const DAEMON_BUILD_ID: &str = concat!(env!("CARGO_PKG_VERSION"), "+transfer-v1");
 
 /// Maximum gRPC message size (64 MiB + margin) to accommodate Kitty RGBA images.
 pub const MAX_GRPC_MESSAGE_BYTES: usize = 64 * 1024 * 1024 + 1024;

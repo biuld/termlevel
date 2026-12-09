@@ -43,6 +43,23 @@ pub(crate) struct IrohGuard {
     conn: Option<Connection>,
 }
 
+impl IrohGuard {
+    /// Opens an independent QUIC bi-stream on the already-authenticated Iroh
+    /// connection and wraps it in a dedicated `tonic` gRPC channel. Used by bulk
+    /// file transfers so data traffic never head-of-line blocks terminal input
+    /// or viewport frames on the primary control channel.
+    pub(crate) async fn open_dedicated_channel(&self) -> Result<Channel, String> {
+        let conn = self
+            .conn
+            .as_ref()
+            .ok_or_else(|| "Remote QUIC connection is closed.".to_owned())?;
+        let (channel, _) = open_grpc_channel_on(conn, None)
+            .await
+            .map_err(|e| e.summary)?;
+        Ok(channel)
+    }
+}
+
 impl Drop for IrohGuard {
     fn drop(&mut self) {
         if let Some(conn) = self.conn.take() {
@@ -289,19 +306,37 @@ pub(crate) async fn connect_target(
         }
     };
 
-    let (mut send, mut recv) = match conn.open_bi().await {
-        Ok(stream) => stream,
-        Err(e) => {
-            conn.close(0u32.into(), b"open_bi_failed");
+    let (channel, paired) = match open_grpc_channel_on(&conn, pair_token).await {
+        Ok(res) => res,
+        Err(err) => {
+            conn.close(0u32.into(), b"channel_setup_failed");
             endpoint.close().await;
-            let detail = format!("open remote bi-stream: {e}");
-            return Err(RemoteFailure::new(
-                "connection_failed",
-                "Failed to open connection stream to remote host.",
-                Some(detail),
-            ));
+            return Err(err);
         }
     };
+
+    Ok((
+        channel,
+        IrohGuard {
+            endpoint: Some(endpoint),
+            conn: Some(conn),
+        },
+        paired,
+    ))
+}
+
+async fn open_grpc_channel_on(
+    conn: &Connection,
+    pair_token: Option<&str>,
+) -> Result<(Channel, bool), RemoteFailure> {
+    let (mut send, mut recv) = conn.open_bi().await.map_err(|e| {
+        let detail = format!("open remote bi-stream: {e}");
+        RemoteFailure::new(
+            "connection_failed",
+            "Failed to open connection stream to remote host.",
+            Some(detail),
+        )
+    })?;
 
     let req = if let Some(token) = pair_token.map(str::trim).filter(|s| !s.is_empty()) {
         IrohHandshakeRequest {
@@ -327,23 +362,19 @@ pub(crate) async fn connect_target(
         )
     })?;
     frame.push(b'\n');
-    if let Err(e) = send.write_all(&frame).await {
-        conn.close(0u32.into(), b"handshake_write_failed");
-        endpoint.close().await;
-        return Err(RemoteFailure::new(
+    send.write_all(&frame).await.map_err(|e| {
+        RemoteFailure::new(
             "connection_failed",
             "Failed to send remote handshake.",
             Some(e.to_string()),
-        ));
-    }
+        )
+    })?;
     let _ = send.flush().await;
 
     let resp_line =
         match tokio::time::timeout(HANDSHAKE_TIMEOUT, read_handshake_line(&mut recv)).await {
             Ok(Ok(line)) => line,
             Ok(Err(detail)) => {
-                conn.close(0u32.into(), b"handshake_read_failed");
-                endpoint.close().await;
                 return Err(RemoteFailure::new(
                     "connection_failed",
                     "Remote handshake with termleveld failed.",
@@ -351,8 +382,6 @@ pub(crate) async fn connect_target(
                 ));
             }
             Err(_) => {
-                conn.close(0u32.into(), b"handshake_timeout");
-                endpoint.close().await;
                 return Err(RemoteFailure::new(
                     "timeout",
                     "Timed out waiting for authorization response from remote host.",
@@ -361,22 +390,15 @@ pub(crate) async fn connect_target(
             }
         };
 
-    let resp: IrohHandshakeResponse = match serde_json::from_str(&resp_line) {
-        Ok(r) => r,
-        Err(e) => {
-            conn.close(0u32.into(), b"handshake_decode_failed");
-            endpoint.close().await;
-            return Err(RemoteFailure::new(
-                "connection_failed",
-                "Received invalid handshake response from remote host.",
-                Some(e.to_string()),
-            ));
-        }
-    };
+    let resp: IrohHandshakeResponse = serde_json::from_str(&resp_line).map_err(|e| {
+        RemoteFailure::new(
+            "connection_failed",
+            "Received invalid handshake response from remote host.",
+            Some(e.to_string()),
+        )
+    })?;
 
     if !resp.ok {
-        conn.close(0u32.into(), b"unauthorized");
-        endpoint.close().await;
         let code = resp.code.as_deref().unwrap_or("auth_failed");
         let summary = resp
             .error
@@ -405,12 +427,5 @@ pub(crate) async fn connect_target(
             )
         })?;
 
-    Ok((
-        channel,
-        IrohGuard {
-            endpoint: Some(endpoint),
-            conn: Some(conn),
-        },
-        resp.paired,
-    ))
+    Ok((channel, resp.paired))
 }

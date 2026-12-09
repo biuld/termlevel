@@ -147,6 +147,7 @@ pub async fn run_foreground(socket: &Path, options: DaemonOptions) -> Result<(),
         "workspace".into(),
         "link-probe".into(),
         "file-search-stream".into(),
+        "transfer".into(),
     ];
     if use_remote {
         caps.push("remote".into());

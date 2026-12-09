@@ -340,7 +340,7 @@ impl CoreClient {
                     control_tx,
                     closed,
                     _isolated_stdin: isolated_stdin,
-                    _transport_guard: transport_guard,
+                    transport_guard,
                     tasks,
                 }),
                 daemon_meta,

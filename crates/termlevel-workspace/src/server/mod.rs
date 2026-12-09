@@ -6,6 +6,7 @@ mod files_svc;
 mod git_ops_svc;
 mod git_svc;
 mod search_svc;
+mod transfer_svc;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -21,6 +22,7 @@ use termlevel_protocol::{
         files_service_server::FilesServiceServer,
         git_discovery_service_server::GitDiscoveryServiceServer,
         git_ops_service_server::GitOpsServiceServer, git_service_server::GitServiceServer,
+        transfer_service_server::TransferServiceServer,
         workspace_lifecycle_service_server::WorkspaceLifecycleServiceServer,
     },
 };
@@ -243,6 +245,12 @@ pub fn add_services(router: Router, host: Arc<WorkspaceHost>) -> Router {
         .accept_compressed(CompressionEncoding::Zstd)
         .send_compressed(CompressionEncoding::Zstd);
 
+    let transfer = TransferServiceServer::new(transfer_svc::TransferSvc)
+        .max_decoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_GRPC_MESSAGE_BYTES)
+        .accept_compressed(CompressionEncoding::Zstd)
+        .send_compressed(CompressionEncoding::Zstd);
+
     router
         .add_service(lifecycle)
         .add_service(files)
@@ -250,6 +258,7 @@ pub fn add_services(router: Router, host: Arc<WorkspaceHost>) -> Router {
         .add_service(git_ops)
         .add_service(discovery)
         .add_service(search)
+        .add_service(transfer)
 }
 
 #[cfg(test)]

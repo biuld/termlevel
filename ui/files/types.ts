@@ -45,8 +45,10 @@ export interface FileRangeText {
 
 /** Disk access for the file view. Preview and tests supply a fixture. */
 export interface FilesTransport {
-  /** True when backed by a remote SSH `termleveld` (hides local-only macOS Finder/Default App/Trash actions). */
+  /** True when backed by a remote `termleveld` (hides local-only macOS Finder/Default App/Trash actions). */
   remote?: boolean;
+  /** Owning host ID (`"local"` or remote host ID) for host-scoped file transfers. */
+  hostId?: string;
   homeDir?: () => Promise<string>;
   list: (root: string, directory: string) => Promise<DirectoryListing>;
   listAbsolute?: (path: string) => Promise<DirectoryListing>;

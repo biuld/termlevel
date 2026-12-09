@@ -26,6 +26,8 @@ export interface EditorTabMenuInput {
   canRevealInFinder?: (id: string) => boolean;
   onOpenWithDefaultApp?: (id: string) => void;
   canOpenWithDefaultApp?: (id: string) => boolean;
+  onDownload?: (id: string) => void;
+  canDownload?: (id: string) => boolean;
   onCopyPath?: (id: string) => void;
   onCopyRelativePath?: (id: string) => void;
   onRequestReload: (id: string) => void;
@@ -81,6 +83,9 @@ export function openEditorTabMenu(input: EditorTabMenuInput) {
         : []),
       ...(input.onOpenWithDefaultApp && (input.canOpenWithDefaultApp?.(id) ?? true)
         ? [{ label: "Open with default app", onSelect: () => input.onOpenWithDefaultApp!(id) }]
+        : []),
+      ...(input.onDownload && (input.canDownload?.(id) ?? true)
+        ? [{ label: "Download…", onSelect: () => input.onDownload!(id) }]
         : []),
       ...(input.onCopyPath ? [{ label: "Copy path", onSelect: () => input.onCopyPath!(id) }] : []),
       ...(input.onCopyRelativePath ? [{ label: "Copy relative path", onSelect: () => input.onCopyRelativePath!(id) }] : []),

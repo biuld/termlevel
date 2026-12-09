@@ -71,6 +71,8 @@ export interface EditorDockProps {
   onRevealInFiles?: (path: string) => void;
   onRevealInFinder?: (path: string) => void;
   canRevealInFinder?: (path: string) => boolean;
+  onDownload?: (path: string) => void;
+  canDownload?: (path: string) => boolean;
   hostLabel?: (hostId: string) => string | undefined;
   onCopyPath?: (path: string) => void;
   onCopyRelativePath?: (path: string) => void;
@@ -214,7 +216,9 @@ export function EditorDock(props: EditorDockProps) {
       onMergeGroup: applyCloseGroup,
       onRevealInFiles: props.onRevealInFiles, onRevealInFinder: props.onRevealInFinder,
       canRevealInFinder: props.canRevealInFinder, onOpenWithDefaultApp: props.onOpenWithDefaultApp,
-      canOpenWithDefaultApp: props.canOpenWithDefaultApp, onCopyPath: props.onCopyPath,
+      canOpenWithDefaultApp: props.canOpenWithDefaultApp,
+      onDownload: props.onDownload, canDownload: props.canDownload,
+      onCopyPath: props.onCopyPath,
       onCopyRelativePath: props.onCopyRelativePath,
       onRequestReload: requestReload,
     });

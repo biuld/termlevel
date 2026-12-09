@@ -7,6 +7,7 @@ export function createNativeFileTransport(hostId?: string | null): FilesTranspor
   const remote = host !== null;
   return {
     remote,
+    hostId: host ?? "local",
     homeDir: () => Files.homeDir(host),
     list: (root, directory) => Files.list(root, directory, host),
     listAbsolute: (path) => Files.listAbsolute(path, host),

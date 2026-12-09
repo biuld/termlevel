@@ -1,5 +1,5 @@
 import { effect, signal, token, View, type JSX, type Signal, type ViewStyle } from "nsh";
-import { SessionTerminal, Runtime, type FileLink, type SessionTerminalRef } from "termlevel/native";
+import { SessionTerminal, Runtime, Transfers, type FileLink, type SessionTerminalRef } from "termlevel/native";
 import { monoFont } from "../shared/fonts";
 import { errorMessage } from "../shared/format";
 import { hostIconName, resolveHostIconId } from "../shared/host-icons";
@@ -157,8 +157,12 @@ export function TerminalSurface(props: {
         linkSettings={store.linkSettingsJson()}
         onLinkHover={({ hovered }) => linkHovered.set(hovered)}
         onFileLink={({ link }) => { void openFileLink(link); }}
-        onFileDropBlocked={() => {
-          props.notify?.("info", "Remote terminal", "Local files cannot be dropped into a remote SSH terminal.");
+        onRemoteFileDrop={({ uris }) => {
+          try {
+            Transfers.uploadToTerminal(tabHostId(), id, uris);
+          } catch (error) {
+            props.notify?.("error", "Upload failed", errorMessage(error, "Could not upload dropped files."));
+          }
         }}
         fontFamily={monoFont()} fontSize={store.fontSize()} scrollbarWidth={token("width-terminal-scrollbar")} scrollbarInset={token("inset-terminal-scrollbar")}
         lineHeight={store.fontSize() + token("line-gap-terminal")}
