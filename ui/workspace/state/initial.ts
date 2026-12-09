@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { hostHomeDir, resolveTabHostId } from "../../hosts";
+import { homeWorkspaceKey, hostHomeDir, isHomeWorkspaceKey, resolveTabHostId } from "../../hosts";
 import { pathBasename } from "../../shared/format";
 import { nodeIds, panes, type LayoutNode, type TilingState } from "../tiling";
 import { daemonGroupId, normalizeGroupColor, sessionHostId } from "./daemon-sync";
@@ -150,10 +150,14 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
       for (const id of nodeIds(state.root)) layoutSequence = Math.max(layoutSequence, idSuffix(id));
     }
   }
-  // Each tab group is one tiling workspace. Ungrouped and pinned tabs share the "" workspace.
-  // The canvas shows only the active workspace, so a layout never mixes groups.
+  // Each tab group is one tiling workspace. Each host's ungrouped/pinned tabs
+  // have an isolated home workspace (`""` for local, `"home::<hostId>"` for remote).
+  // The canvas shows only the active workspace, so a layout never mixes groups or hosts.
   const NO_LAYOUT: TilingState = { root: null, focusedPaneId: null, zoomed: false };
-  const layoutKey = (groupId: string | null | undefined) => groupId ?? "";
+  const layoutKey = (groupId: string | null | undefined, hostId?: string | null) =>
+    groupId ? groupId : homeWorkspaceKey(hostId);
+  const tabLayoutKey = (tab: Pick<Tab, "id" | "groupId"> | undefined) =>
+    tab ? layoutKey(tab.groupId, tab.groupId ? undefined : sessionHostId(tab.id)) : "";
   const savedLayouts: Record<string, TilingState> = {};
   if (snapshot) {
     const tabById = new Map(tabs().map((tab) => [tab.id, tab]));
@@ -161,7 +165,7 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
       if (!node) return null;
       if (node.kind === "pane") {
         const sessionId = remap.get(node.sessionId);
-        return sessionId && layoutKey(tabById.get(sessionId)?.groupId) === key ? { ...node, sessionId } : null;
+        return sessionId && tabLayoutKey(tabById.get(sessionId)) === key ? { ...node, sessionId } : null;
       }
       const first = remapNode(node.first, key), second = remapNode(node.second, key);
       if (!first) return second;
@@ -182,7 +186,7 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
   const layouts = signal<Record<string, TilingState>>(savedLayouts);
   const activeFromSnapshot = snapshot?.activeTabId ? remap.get(snapshot.activeTabId) : undefined;
   const snapshotFallback = snapshot
-    ? tabs().find((tab) => layoutKey(tab.groupId) === snapshot.workspaceKey)?.id
+    ? tabs().find((tab) => tabLayoutKey(tab) === snapshot.workspaceKey)?.id
       ?? tabs().find((tab) => resolveTabHostId(tab.id, tab.groupId ? groupById.get(tab.groupId) : undefined) === "local")?.id
       ?? tabs()[0]?.id
       ?? null
@@ -195,9 +199,9 @@ export function initialWorkspace(transport?: SessionTransport, options: Workspac
       ? (tabs().some((tab) => tab.id === DEMO_ACTIVE) ? DEMO_ACTIVE : tabs()[0]?.id ?? null)
       : tabs()[0]?.id ?? null;
   const workspaceKey = signal(
-    snapshot && (!snapshot.workspaceKey || groupIds.has(snapshot.workspaceKey))
+    snapshot && (isHomeWorkspaceKey(snapshot.workspaceKey) || groupIds.has(snapshot.workspaceKey))
       ? snapshot.workspaceKey
-      : layoutKey(tabs().find((tab) => tab.id === initialActiveId)?.groupId),
+      : tabLayoutKey(tabs().find((tab) => tab.id === initialActiveId)),
   );
-  return { snapshot, groups, tabs, layoutSequence, sequence, NO_LAYOUT, layoutKey, layouts, initialActiveId, workspaceKey };
+  return { snapshot, groups, tabs, layoutSequence, sequence, NO_LAYOUT, layoutKey, tabLayoutKey, layouts, initialActiveId, workspaceKey };
 }

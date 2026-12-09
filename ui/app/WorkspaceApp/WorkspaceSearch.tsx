@@ -14,6 +14,7 @@ import { hostIconName, LOCAL_HOST_ICON, resolveHostIconId } from "../../shared/h
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
 import type { HostStatusMonitor } from "../../workspace/Sidebar";
 import type { Workspace } from "../../workspace/state";
+import { homeWorkspaceHostId } from "../../hosts";
 import { groupHostId, sessionHostId } from "../../workspace/state";
 
 function trimTrailingSlash(p: string): string {
@@ -89,10 +90,9 @@ function buildBindings(props: {
 
   const initialHostId = (): string => {
     const key = store.workspaceKey();
-    if (key) return groupHostId(store.group(key));
-    const active = store.activeTab();
-    if (active) return tabHostId(active.id, active.groupId);
-    return "local";
+    const homeHost = homeWorkspaceHostId(key);
+    if (homeHost) return homeHost;
+    return groupHostId(store.group(key));
   };
 
   const describeTerminal = (id: string): TerminalHit | undefined => {

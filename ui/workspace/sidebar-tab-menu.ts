@@ -1,6 +1,6 @@
 import type { Point } from "nsh";
 import { Menu } from "nsh/desktop";
-import { canJoinGroup, isRemoteSession, resolveTabHostId } from "../hosts";
+import { canJoinGroup, isRemoteSession, resolveTabHostId, sessionHostId } from "../hosts";
 import type { Workspace } from "./state";
 
 export function openSidebarTabMenu(store: Workspace, id: string, rename: () => void, at?: Point) {
@@ -9,7 +9,7 @@ export function openSidebarTabMenu(store: Workspace, id: string, rename: () => v
   const remote = isRemoteSession(id, currentGroup);
   const movingSplit = store.inSplit(id);
   const movedHosts = movingSplit
-    ? store.layoutSessions(current?.groupId ?? null).map((sid) => {
+    ? store.layoutSessions(current?.groupId ?? null, current?.groupId ? undefined : sessionHostId(id)).map((sid) => {
       const member = store.tab(sid);
       return resolveTabHostId(sid, member?.groupId ? store.group(member.groupId) : undefined);
     })

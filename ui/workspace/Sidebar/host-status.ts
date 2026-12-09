@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, signal, token, untracked } from "nsh";
 import { Hosts, Sessions, type HostStatusInfo } from "termlevel/native";
-import { groupHostId, resolveTabHostId, sessionHostId } from "../../hosts";
+import { groupHostId, homeWorkspaceHostId, resolveTabHostId, sessionHostId } from "../../hosts";
 import { errorMessage } from "../../shared/format";
 import {
   hostIconName,
@@ -258,14 +258,10 @@ export function createHostStatusMonitor(options: {
 
   const activeHostId = computed(() => {
     const key = store.workspaceKey();
-    if (key) {
-      const hid = store.group(key)?.hostId;
-      return hid && hid !== "local" ? hid : "local";
-    }
-    const active = store.activeTab();
-    if (!active) return "local";
-    const gid = active.groupId;
-    return hostIdFromTab(active.id, gid ? store.group(gid)?.hostId : undefined);
+    const homeHost = homeWorkspaceHostId(key);
+    if (homeHost) return homeHost;
+    const hid = store.group(key)?.hostId;
+    return hid && hid !== "local" ? hid : "local";
   });
 
   const rows = computed<HostRowItem[]>(() => {

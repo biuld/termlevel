@@ -3,7 +3,7 @@ import { Sessions } from "termlevel/native";
 import { geometry, minimum, panes, updateNode, type Pane, type Rect, type Size, type TilingState } from "../tiling";
 import type { EditorPanelMode, GitView, WorkspaceSnapshot } from "../workspace-snapshot";
 import { createRepositoryPreferences } from "../repository-preferences";
-import { groupHostId, resolveTabHostId, sessionHostId } from "../../hosts";
+import { groupHostId, homeWorkspaceHostId, homeWorkspaceKey, isHomeWorkspaceKey, normalizeHostId, resolveTabHostId, sessionHostId } from "../../hosts";
 import { createSessionStore, createSettingsStore, parseSettingsRecord } from "../../state";
 import { swapTerminal } from "./swap-terminal";
 import { createFiles } from "./files";
@@ -49,7 +49,7 @@ export interface EditorCommandTarget {
 }
 
 export function createWorkspace(transport?: SessionTransport, options: WorkspaceOptions = {}) {
-  const { snapshot, groups, tabs, NO_LAYOUT, layoutKey, layouts, initialActiveId, workspaceKey, ...counters } = initialWorkspace(transport, options);
+  const { snapshot, groups, tabs, NO_LAYOUT, layoutKey, tabLayoutKey, layouts, initialActiveId, workspaceKey, ...counters } = initialWorkspace(transport, options);
   const settings = options.settings
     ?? createSettingsStore(snapshot ? parseSettingsRecord(snapshot as unknown as Record<string, unknown>) : null);
   const session = options.session ?? createSessionStore();
@@ -112,7 +112,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     const current = id ? tabsById().get(id) : undefined;
     const stored = layouts()[workspaceKey()] ?? NO_LAYOUT;
     const open = panes(stored.root);
-    if (id && current && layoutKey(current.groupId) === workspaceKey() && open.length >= 2 && !open.some((p) => p.sessionId === id)) {
+    if (id && current && tabLayoutKey(current) === workspaceKey() && open.length >= 2 && !open.some((p) => p.sessionId === id)) {
       const paneId = `solo-${id}`;
       return { root: { kind: "pane" as const, id: paneId, sessionId: id }, focusedPaneId: paneId, zoomed: false };
     }
@@ -138,7 +138,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     return { ...base, ...runtime.get(id) };
   };
   const group = (id: string) => groupsById().get(id);
-  const groupTitle = (id: string | null) => id ? group(id)?.title.trim() || "Untitled group" : "~";
+  const groupTitle = (id: string | null) => id && !isHomeWorkspaceKey(id) ? group(id)?.title.trim() || "Untitled group" : "~";
   const activeTab = computed(() => {
     const id = activeId();
     return id ? tabStructural(id) : undefined;
@@ -218,15 +218,19 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     });
   }
 
-  function selectUngrouped() {
-    if (workspaceKey() === "" && !editorShowing() && !searchShowing()) return;
-    leaveActiveEditor({ kind: "switch-workspace", id: "" }, () => {
+  function selectUngrouped(hostId = "local") {
+    const targetHost = normalizeHostId(hostId);
+    const targetKey = homeWorkspaceKey(targetHost);
+    if (workspaceKey() === targetKey && !editorShowing() && !searchShowing()) return;
+    leaveActiveEditor({ kind: "switch-workspace", id: targetKey }, () => {
       batch(() => {
         standalone.hide();
-        searchTabs.hide("");
-        workspaceKey.set("");
-        if (!layoutOf("").root) {
-          const first = tabs().find((item) => !item.groupId && sessionHostId(item.id) === "local");
+        searchTabs.hide(targetKey);
+        workspaceKey.set(targetKey);
+        const fg = foreground();
+        if (fg && tabLayoutKey(tabStructural(fg)) !== targetKey) foreground.set(null);
+        if (!layoutOf(targetKey).root) {
+          const first = tabs().find((item) => !item.groupId && sessionHostId(item.id) === targetHost);
           if (first) applySelect(first.id, true);
         }
       });
@@ -238,10 +242,10 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     if (!currentTab) return;
     const observedRevision = runtime.peek(id).statusRevision;
     batch(() => {
-      const key = layoutKey(currentTab.groupId);
+      const key = tabLayoutKey(currentTab);
       standalone.hide();
       searchTabs.hide(key);
-      if (key) fileViews.hide(key);
+      if (!isHomeWorkspaceKey(key)) fileViews.hide(key);
       if (workspaceKey() !== key) workspaceKey.set(key);
       const state = layoutOf(key);
       const open = panes(state.root);
@@ -274,7 +278,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
   function select(id: string, acknowledge = true) {
     const currentTab = tabStructural(id);
     if (!currentTab) return;
-    leaveActiveEditor({ kind: "terminal", groupKey: layoutKey(currentTab.groupId) }, () => applySelect(id, acknowledge));
+    leaveActiveEditor({ kind: "terminal", groupKey: tabLayoutKey(currentTab) }, () => applySelect(id, acknowledge));
   }
 
   function addTab(groupId: string | null = null, focus = true, directory = "", hostId?: string) {
@@ -330,12 +334,8 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     const currentActive = activeId();
     const currentWorkspace = workspaceKey();
     const currentForeground = foreground();
-    const currentHost = currentWorkspace
-      ? groupHostId(group(currentWorkspace))
-      : currentActive
-        ? resolveTabHostId(currentActive, tabStructural(currentActive)?.groupId ? group(tabStructural(currentActive)!.groupId!) : undefined)
-        : "local";
-    const keys = new Set(valid.map((id) => layoutKey(tabStructural(id)?.groupId)));
+    const currentHost = homeWorkspaceHostId(currentWorkspace) ?? groupHostId(group(currentWorkspace));
+    const keys = new Set(valid.map((id) => tabLayoutKey(tabStructural(id))));
     for (const id of valid) {
       if (mode === "close") transport?.close(id);
       else if (mode === "detach") transport?.detach?.(id);
@@ -358,8 +358,8 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
         select(focus.sessionId);
         return;
       }
-      const sibling = recent.find((id) => tabStructural(id) && layoutKey(tabStructural(id)?.groupId) === currentWorkspace)
-        ?? tabs().find((t) => layoutKey(t.groupId) === currentWorkspace)?.id;
+      const sibling = recent.find((id) => tabStructural(id) && tabLayoutKey(tabStructural(id)) === currentWorkspace)
+        ?? tabs().find((t) => tabLayoutKey(t) === currentWorkspace)?.id;
       if (sibling) { select(sibling); return; }
       const onSameHost = (id: string) => {
         const t = tabStructural(id);
@@ -397,18 +397,18 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
         fileViews.forget(gid);
         searchTabs.forget(gid);
       }
-      if (groupIds.length > 0) {
-        groups.update((all) => all.filter((g) => !groupIdSet.has(g.id)));
-        layouts.update((all) => {
-          let changed = false;
-          const copy = { ...all };
-          for (const gid of groupIds) {
-            if (gid in copy) { delete copy[gid]; changed = true; }
-          }
-          return changed ? copy : all;
-        });
-      }
-      if (groupIdSet.has(workspaceKey())) {
+      const homeKey = homeWorkspaceKey(hostId);
+      searchTabs.forget(homeKey);
+      if (groupIds.length > 0) groups.update((all) => all.filter((g) => !groupIdSet.has(g.id)));
+      layouts.update((all) => {
+        let changed = false;
+        const copy = { ...all };
+        for (const gid of [...groupIds, homeKey]) {
+          if (gid in copy) { delete copy[gid]; changed = true; }
+        }
+        return changed ? copy : all;
+      });
+      if (groupIdSet.has(workspaceKey()) || workspaceKey() === homeKey) {
         const fallback = tabs()[0];
         if (fallback) select(fallback.id);
         else workspaceKey.set("");
@@ -457,7 +457,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     // Restoring saved Editor views happens after the initial selection, which
     // otherwise counts as choosing a terminal and closes it.
     fileViews.files.set(savedFiles);
-    if (!snapshot.workspaceKey || group(snapshot.workspaceKey)) workspaceKey.set(snapshot.workspaceKey);
+    if (isHomeWorkspaceKey(snapshot.workspaceKey) || group(snapshot.workspaceKey)) workspaceKey.set(snapshot.workspaceKey);
     for (const saved of snapshot.groups) {
       if (saved.collapsed !== group(saved.id)?.collapsed) patchGroup(saved.id, { collapsed: saved.collapsed });
     }

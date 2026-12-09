@@ -6,7 +6,7 @@ import { nativeFileTransport } from "../../files/native-files";
 import type { FilesTransport } from "../../files/types";
 import type { GitTransport } from "../../git/git-types";
 import { nativeGit } from "../../git/native-git";
-import { splitHostKey } from "../../hosts";
+import { homeWorkspaceHostId, isHomeWorkspaceKey, sessionHostId, splitHostKey, workspaceGroupId } from "../../hosts";
 import { createNotificationCenter } from "../../notifications/notifications";
 import type { SearchTransport } from "../../search/types";
 import type { SettingsPage } from "../../settings/SettingsDialog";
@@ -155,7 +155,12 @@ export function WorkspaceApp(props: {
       keepSessionsOnQuit: settings.keepSessionsOnQuit,
     },
     prepareShutdown: () => prepareShutdown(),
-    onNewTerminal: () => { store.addTab(store.workspaceKey() || null); },
+    onNewTerminal: () => {
+      const key = store.workspaceKey();
+      const gid = workspaceGroupId(key);
+      const hid = homeWorkspaceHostId(key);
+      store.addTab(gid, true, "", hid && hid !== "local" ? hid : undefined);
+    },
     onOpenSettings: () => settingsOpen.set(true),
   });
 
@@ -213,7 +218,7 @@ export function WorkspaceApp(props: {
   }
 
   const titleGroup = () => {
-    const name = store.groupTitle(store.workspaceKey() || null);
+    const name = store.groupTitle(workspaceGroupId(store.workspaceKey()));
     return name.replace(/^./u, (initial) => initial.toLocaleUpperCase());
   };
 
@@ -249,10 +254,15 @@ export function WorkspaceApp(props: {
     settings: () => settingsOpen.set(true),
     manageHosts: () => { settingsPage.set("hosts"); settingsOpen.set(true); },
     toggleSidebar,
-    newTerminal: () => { store.addTab(store.workspaceKey() || null); },
+    newTerminal: () => {
+      const key = store.workspaceKey();
+      const gid = workspaceGroupId(key);
+      const hid = homeWorkspaceHostId(key);
+      store.addTab(gid, true, "", hid && hid !== "local" ? hid : undefined);
+    },
   };
   function openCurrentFiles() {
-    if (!store.workspaceKey()) {
+    if (isHomeWorkspaceKey(store.workspaceKey())) {
       void Menu.popup([
         {
           label: "Open file in Editor…",
@@ -307,19 +317,19 @@ export function WorkspaceApp(props: {
   function toggleCurrentEditor() {
     if (hasModalOpen()) return;
     if (store.editorShowing()) {
-      const target = store.activeId() ?? store.tabs().find((t) => !t.groupId)?.id;
+      const target = store.activeId() ?? store.tabs().find((t) => !t.groupId && sessionHostId(t.id) === "local")?.id;
       if (target) store.select(target);
-      else store.selectUngrouped();
+      else store.selectUngrouped("local");
       return;
     }
     if (store.filesShowing()) {
-      const gid = store.workspaceKey();
+      const gid = workspaceGroupId(store.workspaceKey());
       const target = store.activeId() ?? store.tabs().find((t) => t.groupId === gid)?.id;
       if (target) store.select(target);
       else if (gid) store.patchFiles(gid, { showing: false });
       return;
     }
-    if (store.workspaceKey()) {
+    if (!isHomeWorkspaceKey(store.workspaceKey())) {
       store.openFiles();
     } else if (store.standaloneEditor().open) {
       store.showEditor();
@@ -357,7 +367,7 @@ export function WorkspaceApp(props: {
         <Type role="label">{store.searchShowing() ? `Search · ${titleGroup()}` : store.editorShowing() ? `Editor · ${editorTitle()}` : store.filesShowing() ? `Editor · ${titleGroup()}` : "Termlevel"}</Type>
       </View>
       <View testID="global-actions" desktop={{ windowDrag: false }} class="ml-auto flex-row items-center gap-0.5">
-        <IconButton icon="plus" tooltipPlacement="bottom" label={store.workspaceKey() ? `New terminal in ${store.groupTitle(store.workspaceKey())}` : "New ungrouped terminal"} testID="titlebar-new-terminal" onPress={actions.newTerminal} />
+        <IconButton icon="plus" tooltipPlacement="bottom" label={workspaceGroupId(store.workspaceKey()) ? `New terminal in ${store.groupTitle(store.workspaceKey())}` : "New ungrouped terminal"} testID="titlebar-new-terminal" onPress={actions.newTerminal} />
         <IconButton icon="files" tooltipPlacement="bottom" label="Editor" testID="titlebar-editor" onPress={openCurrentFiles} />
         <IconButton icon="groupPlus" tooltipPlacement="bottom" label="New group" testID="new-group" onPress={actions.newGroup} />
         <IconButton icon="search" tooltipPlacement="bottom" label="Search" testID="search-files" onPress={openSearch} />

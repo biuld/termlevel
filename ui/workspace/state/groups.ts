@@ -1,5 +1,5 @@
 import { batch, type Signal } from "nsh";
-import { canCombineHosts, canJoinGroup, remoteHostId, resolveTabHostId } from "../../hosts";
+import { canCombineHosts, canJoinGroup, groupHostId, homeWorkspaceKey, remoteHostId, resolveTabHostId, sessionHostId } from "../../hosts";
 import { groupPalette, type GroupColor } from "../../shared/theme";
 import { panes, type Pane, type TilingState } from "../tiling";
 import { daemonGroupId, normalizeGroupColor, removeGroupFromDaemon, syncGroupToDaemon, syncSessionGroupToDaemon } from "./daemon-sync";
@@ -16,8 +16,8 @@ type Context = {
   addTab: (id?: string | null, focus?: boolean) => unknown;
   attachSession: (session: SessionListItem, groupId: string | null, focus?: boolean) => string;
   closeTabs: (ids: string[]) => void; detachTabs: (ids: string[]) => void;
-  layoutOf: (key: string) => TilingState; layoutKey: (id: string | null | undefined) => string;
-  layoutSessions: (id: string | null) => string[]; placeSplit: (from: string | null, to: string | null) => void;
+  layoutOf: (key: string) => TilingState; layoutKey: (id: string | null | undefined, hostId?: string | null) => string;
+  layoutSessions: (id: string | null, hostId?: string | null) => string[]; placeSplit: (from: string | null, to: string | null, hostId?: string | null) => void;
   select: (id: string, acknowledge?: boolean) => void; forgetSession: (id: string) => void;
   patchGroup: (id: string, patch: Partial<Omit<TabGroup, "id">>) => void;
   forgetFiles: (id: string) => void;
@@ -94,10 +94,11 @@ export function groupOperations(context: Context) {
 
   function ungroupLocal(id: string, syncDaemon: boolean) {
     const target = group(id);
+    const homeKey = homeWorkspaceKey(groupHostId(target));
     const members = tabs().filter(t => t.groupId === id);
     const viewing = workspaceKey() === id;
     const groupLayout = layoutOf(id);
-    const loose = layoutOf("");
+    const loose = layoutOf(homeKey);
     const kept = panes(groupLayout.root).find(p => p.id === groupLayout.focusedPaneId)?.sessionId ?? members[0]?.id;
     if (syncDaemon) {
       for (const member of members) syncSessionGroupToDaemon(transport, member.id, undefined);
@@ -111,17 +112,17 @@ export function groupOperations(context: Context) {
       // that already has panes keeps it; the terminal on screen is placed into it.
       const adopted = !loose.root && groupLayout.root ? groupLayout : loose;
       layouts.update(all => {
-        const copy: Record<string, TilingState> = { ...all, "": adopted };
+        const copy: Record<string, TilingState> = { ...all, [homeKey]: adopted };
         delete copy[id];
         return copy;
       });
       if (viewing && kept) {
-        workspaceKey.set("");
+        workspaceKey.set(homeKey);
         select(kept);
       } else if (viewing) {
         const fallback = tabs()[0];
         if (fallback) select(fallback.id);
-        else workspaceKey.set("");
+        else workspaceKey.set(homeKey);
       }
     });
   }
@@ -143,7 +144,7 @@ export function groupOperations(context: Context) {
       if (workspaceKey() === id) {
         const fallback = tabs()[0];
         if (fallback) select(fallback.id);
-        else workspaceKey.set("");
+        else workspaceKey.set(homeWorkspaceKey(groupHostId(target)));
       }
       layouts.update(all => {
         if (!(id in all)) return all;
@@ -190,8 +191,9 @@ export function groupOperations(context: Context) {
     }
     if (current.groupId === groupId && current.pinned === pinned && from === index) return;
     next.splice(index, 0, { ...current, groupId, pinned });
-    const previousKey = layoutKey(current.groupId);
-    const nextKey = layoutKey(groupId);
+    const tabHost = resolveTabHostId(id, sourceGroup);
+    const previousKey = layoutKey(current.groupId, tabHost);
+    const nextKey = layoutKey(groupId, tabHost);
     const follow = activeId() === id;
     batch(() => {
       tabs.set(next);
@@ -220,13 +222,13 @@ export function groupOperations(context: Context) {
   function inSplit(id: string) {
     const current = tab(id);
     if (!current) return false;
-    const ids = layoutSessions(current.groupId);
+    const ids = layoutSessions(current.groupId, current.groupId ? undefined : sessionHostId(id));
     return ids.length >= 2 && ids.includes(id);
   }
   function moveTab(id: string, destination: string | null) {
     const current = tab(id);
     if (current && inSplit(id)) {
-      placeSplit(current.groupId, destination);
+      placeSplit(current.groupId, destination, resolveTabHostId(id, current.groupId ? group(current.groupId) : undefined));
       return;
     }
     if (current) placeTab(id, { groupId: destination, pinned: current.pinned, beforeId: null });

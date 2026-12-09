@@ -9,8 +9,11 @@ import {
   canJoinGroup,
   createHostTransportRegistry,
   groupHostId,
+  homeWorkspaceHostId,
+  homeWorkspaceKey,
   hostCapabilities,
   hostHomeDir,
+  isHomeWorkspaceKey,
   isRemoteGroup,
   isRemoteHost,
   isRemoteSession,
@@ -20,6 +23,7 @@ import {
   resolveTabHostId,
   sessionHostId,
   splitHostKey,
+  workspaceGroupId,
 } from "../../ui/hosts";
 import { openChangeInFiles, openRepoFileInFiles } from "../../ui/git/open-in-files";
 import {
@@ -383,5 +387,72 @@ describe("unified smart path matcher helpers", () => {
         exact: false,
       },
     ], false)).toBe(-1);
+  });
+});
+
+describe("per-host home workspace isolation", () => {
+  test("home workspace key helpers distinguish local home, remote home, and groups", () => {
+    expect(homeWorkspaceKey()).toBe("");
+    expect(homeWorkspaceKey("local")).toBe("");
+    expect(homeWorkspaceKey("dev-box")).toBe("home::dev-box");
+
+    expect(isHomeWorkspaceKey("")).toBe(true);
+    expect(isHomeWorkspaceKey("home::dev-box")).toBe(true);
+    expect(isHomeWorkspaceKey("group-1")).toBe(false);
+
+    expect(homeWorkspaceHostId("")).toBe("local");
+    expect(homeWorkspaceHostId("home::dev-box")).toBe("dev-box");
+    expect(homeWorkspaceHostId("group-1")).toBe(null);
+
+    expect(workspaceGroupId("")).toBe(null);
+    expect(workspaceGroupId("home::dev-box")).toBe(null);
+    expect(workspaceGroupId("group-1")).toBe("group-1");
+  });
+
+  test("selecting local home never jumps to a previously selected remote home session", () => {
+    let seq = 0;
+    const store = createWorkspace({
+      cwd: "~",
+      list: () => [],
+      open: (cwd, hostId) => {
+        seq++;
+        const id = hostId && hostId !== "local" ? `${hostId}::s${seq}` : `local-${seq}`;
+        return { id, title: id, cwd, state: "running" };
+      },
+      close: () => {},
+    });
+
+    const localGroup = store.addGroup("~/Projects/local-app");
+    const remoteHome = store.addTab(null, true, "~", "dev-box");
+    expect(store.workspaceKey()).toBe("home::dev-box");
+    expect(store.activeId()).toBe(remoteHome);
+
+    // Switch back to local group, then click local home (which has no ungrouped tabs yet).
+    store.selectGroup(localGroup);
+    expect(store.workspaceKey()).toBe(localGroup);
+    store.selectUngrouped("local");
+    expect(store.workspaceKey()).toBe("");
+    expect(store.activeId()).toBe(null);
+
+    // Add a local ungrouped terminal, bounce through remote home, and confirm each home preserves its own layout.
+    const localHome = store.addTab(null, true, "~");
+    expect(store.workspaceKey()).toBe("");
+    expect(store.activeId()).toBe(localHome);
+
+    store.selectUngrouped("dev-box");
+    expect(store.workspaceKey()).toBe("home::dev-box");
+    expect(store.activeId()).toBe(remoteHome);
+
+    store.selectGroup(localGroup);
+    store.selectUngrouped("local");
+    expect(store.workspaceKey()).toBe("");
+    expect(store.activeId()).toBe(localHome);
+
+    // Purging the remote host clears its isolated home layout and workspace key.
+    store.selectUngrouped("dev-box");
+    expect(store.workspaceKey()).toBe("home::dev-box");
+    store.purgeHost("dev-box");
+    expect(store.workspaceKey()).not.toBe("home::dev-box");
+    expect(store.snapshot().layouts["home::dev-box"]).toBe(undefined);
   });
 });

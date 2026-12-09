@@ -1,5 +1,5 @@
 import { batch, type Signal } from "nsh";
-import { canJoinGroup, resolveTabHostId } from "../../hosts";
+import { canCombineHosts, canJoinGroup, resolveTabHostId } from "../../hosts";
 import { panes, updateNode, type TilingState } from "../tiling";
 import type { Tab, TabGroup } from "./types";
 
@@ -20,7 +20,7 @@ export function swapTerminal(
     const replacementGroup = replacement.groupId ? group(replacement.groupId) : undefined;
     const currentHost = resolveTabHostId(currentId, currentGroup);
     const replacementHost = resolveTabHostId(replacementId, replacementGroup);
-    if (!canJoinGroup(currentHost, replacementGroup) || !canJoinGroup(replacementHost, currentGroup)) return;
+    if (!canCombineHosts(currentHost, replacementHost) || !canJoinGroup(currentHost, replacementGroup) || !canJoinGroup(replacementHost, currentGroup)) return;
 
     batch(() => {
       tabs.update(all => all.map(tab => {

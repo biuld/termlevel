@@ -1,7 +1,7 @@
 import { signal, Text, token, View, type Signal, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { Menu } from "nsh/desktop";
-import { splitHostKey } from "../../hosts";
+import { homeWorkspaceKey, splitHostKey } from "../../hosts";
 import { DetailHint, Hint, IconButton } from "../../shared/controls";
 import { interfaceFont } from "../../shared/fonts";
 import { pathBasename } from "../../shared/format";
@@ -34,6 +34,8 @@ export function HomeGroupRow(props: {
   const { store, drag, monitor } = props;
   const host = props.host;
   const isLocal = () => host().kind === "local";
+  const homeKey = () => homeWorkspaceKey(host().id);
+  const isCurrentWorkspace = () => store.workspaceKey() === homeKey();
   const collapsed = signal(false);
   const badgeHovered = signal(false);
   const badgeCorners = () => ({
@@ -102,38 +104,26 @@ export function HomeGroupRow(props: {
 
   function activateHome() {
     if (drag.dragMoved() || drag.dragging()) return;
-    if (isLocal()) {
-      if (store.workspaceKey() !== "") {
-        collapsed.set(false);
-        store.selectUngrouped();
-        return;
-      }
-      if (allTabIds().length === 0 && !hasStandaloneEditor() && !hasSearchTab()) {
-        store.selectUngrouped();
-        return;
-      }
-      collapsed.update((v) => !v);
-      return;
-    }
-    const ids = allTabIds();
-    const active = store.activeId();
-    if (ids.length > 0 && (!active || !ids.includes(active))) {
+    if (!isCurrentWorkspace()) {
       collapsed.set(false);
-      store.select(ids[0]!);
+      store.selectUngrouped(host().id);
       return;
     }
-    if (ids.length > 0) collapsed.update((v) => !v);
-    else openMenu();
+    if (allTabIds().length === 0 && !hasStandaloneEditor() && !hasSearchTab()) {
+      store.selectUngrouped(host().id);
+      return;
+    }
+    collapsed.update((v) => !v);
   }
 
   function openMenu(position?: { x: number; y: number }) {
     const items: Array<{ label: string; disabled?: boolean; onSelect: () => void }> = [];
-    if (isLocal() && store.workspaceKey() !== "") {
+    if (!isCurrentWorkspace()) {
       items.push({
         label: "Open workspace",
         onSelect: () => {
           collapsed.set(false);
-          store.selectUngrouped();
+          store.selectUngrouped(host().id);
         },
       });
     }
@@ -179,7 +169,7 @@ export function HomeGroupRow(props: {
         ref={(ref) => { trigger = ref; }}
         testID={isLocal() ? "workspace-ungrouped" : `workspace-ungrouped-${host().id}`}
         role="button"
-        accessibilityLabel={`~${isLocal() && store.workspaceKey() === "" ? ", current workspace" : ""}`}
+        accessibilityLabel={`~${isCurrentWorkspace() ? ", current workspace" : ""}`}
         accessibilityState={{ expanded: allTabIds().length > 0 || hasStandaloneEditor() || hasSearchTab() ? !collapsed() : undefined }}
         captureKeys={["enter", "space"]}
         onKeyDown={(event) => {

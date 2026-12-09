@@ -1,4 +1,4 @@
-import { groupHostId, hostHomeDir } from "../hosts";
+import { groupHostId, homeWorkspaceHostId, hostHomeDir } from "../hosts";
 import { groupFilePath } from "../shared/format";
 import type { Workspace } from "../workspace/state";
 
@@ -22,6 +22,6 @@ export function openRepoFileInFiles(store: Workspace, gitPath: string, repoRoot:
   const cleanRoot = repoRoot.replace(/[\\/]+$/, "");
   const cleanPath = gitPath.replace(/^[\\/]+/, "");
   if (!cleanRoot || !cleanPath) return false;
-  const hostId = groupHostId(store.group(store.workspaceKey()));
+  const hostId = homeWorkspaceHostId(store.workspaceKey()) ?? groupHostId(store.group(store.workspaceKey()));
   return store.openEditorFile(`${cleanRoot}/${cleanPath}`, line, undefined, hostId);
 }

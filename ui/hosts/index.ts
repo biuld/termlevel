@@ -1,6 +1,9 @@
 export {
   LOCAL_HOST_ID,
   groupHostId,
+  homeWorkspaceHostId,
+  homeWorkspaceKey,
+  isHomeWorkspaceKey,
   isRemoteGroup,
   isRemoteHost,
   isRemoteSession,
@@ -10,6 +13,7 @@ export {
   resolveTabHostId,
   sessionHostId,
   splitHostKey,
+  workspaceGroupId,
 } from "./identity";
 export {
   canCombineHosts,

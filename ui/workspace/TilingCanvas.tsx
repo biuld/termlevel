@@ -15,7 +15,7 @@ import { StandaloneEditor } from "../files/StandaloneEditor";
 import { openFileAt } from "../files/open-at";
 import type { FilesTransport } from "../files/types";
 import type { GitTransport } from "../git/git-types";
-import { canJoinGroup, createHostTransportRegistry, isRemoteHost, isRemoteSession, resolveTabHostId } from "../hosts";
+import { canCombineHosts, canJoinGroup, createHostTransportRegistry, homeWorkspaceHostId, homeWorkspaceKey, isHomeWorkspaceKey, isRemoteHost, isRemoteSession, resolveTabHostId, sessionHostId, workspaceGroupId } from "../hosts";
 import type { Workspace } from "./state";
 import type { HostStatusMonitor } from "./Sidebar";
 import type { Divider, Direction, Rect } from "./tiling";
@@ -56,7 +56,7 @@ export function TilingCanvas(props: {
     const remote = isRemoteSession(id, currentGroup);
     const movingSplit = store.inSplit(id);
     const movedHosts = movingSplit
-      ? store.layoutSessions(current?.groupId ?? null).map((sid) => {
+      ? store.layoutSessions(current?.groupId ?? null, current?.groupId ? undefined : currentHost).map((sid) => {
         const member = store.tab(sid);
         return resolveTabHostId(sid, member?.groupId ? store.group(member.groupId) : undefined);
       })
@@ -66,10 +66,10 @@ export function TilingCanvas(props: {
       if (store.paneForSession(tab.id)) return false;
       const otherGroup = tab.groupId ? store.group(tab.groupId) : undefined;
       const otherHost = resolveTabHostId(tab.id, otherGroup);
-      return canJoinGroup(currentHost, otherGroup) && canJoinGroup(otherHost, currentGroup);
+      return canCombineHosts(currentHost, otherHost) && canJoinGroup(currentHost, otherGroup) && canJoinGroup(otherHost, currentGroup);
     });
     const existing = (direction: Direction) => store.tabs()
-      .filter(tab => (tab.groupId ?? "") === store.workspaceKey())
+      .filter(tab => (tab.groupId ? tab.groupId : homeWorkspaceKey(sessionHostId(tab.id))) === store.workspaceKey())
       .map(tab => ({ label: tab.title, onSelect: () => store.splitTerminal(direction, tab.id) }));
     void Menu.popup([
       { label: "Split right", shortcut: "mod+d", disabled: !store.canSplit("right"), onSelect: () => store.splitTerminal("right") },
@@ -269,9 +269,13 @@ export function TilingCanvas(props: {
       <View testID="empty-state" class="flex-1 items-center justify-center gap-3 rounded-(--radius-panel) border border-pane-border bg-terminal-background">
         <View class="h-10 w-10 items-center justify-center rounded-(--radius-panel) border border-border bg-muted"><Icon name="terminal" size={20} /></View>
         <Type role="heading">Room for something new.</Type>
-        <Type role="body" tone="muted-foreground">{store.workspaceKey() ? "Open a terminal in this group." : "Open a terminal in your home folder, or create a group for a project."}</Type>
+        <Type role="body" tone="muted-foreground">{workspaceGroupId(store.workspaceKey()) ? "Open a terminal in this group." : "Open a terminal in your home folder, or create a group for a project."}</Type>
         <View class="flex-row items-center gap-2">
-          <Action primary onPress={() => store.addTab(store.workspaceKey() || null)} testID="empty-new-terminal">{store.workspaceKey() ? "Open terminal" : "Open terminal in Home"}</Action>
+          <Action primary onPress={() => {
+            const gid = workspaceGroupId(store.workspaceKey());
+            const hid = homeWorkspaceHostId(store.workspaceKey());
+            store.addTab(gid, true, "", hid && hid !== "local" ? hid : undefined);
+          }} testID="empty-new-terminal">{workspaceGroupId(store.workspaceKey()) ? "Open terminal" : "Open terminal in Home"}</Action>
           <Action onPress={() => props.newGroup()} testID="empty-new-group">New group…</Action>
         </View>
       </View>
@@ -291,7 +295,7 @@ export function TilingCanvas(props: {
         style={{ left: store.dropPreview()!.x, top: store.dropPreview()!.y, width: store.dropPreview()!.width, height: store.dropPreview()!.height,
           borderColor: token(store.paneDrag()!.allowed ? "ring" : "destructive"), pointerEvents: "none", zIndex: 20 }}>
         <Type role="label" class="rounded-(--radius-control) bg-popover px-2 py-1">{store.paneDrag()!.allowed
-          ? store.workspaceKey() === "" && store.paneDrag()!.position !== "center" ? "Add to split"
+          ? isHomeWorkspaceKey(store.workspaceKey()) && store.paneDrag()!.position !== "center" ? "Add to split"
             : store.paneDrag()!.joinsGroup ? "Add to this group"
             : store.paneDrag()!.position === "center" ? "Swap or replace terminal" : "Move terminal here"
           : "Cannot place terminal here"}</Type>

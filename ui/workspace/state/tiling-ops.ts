@@ -1,5 +1,5 @@
 import { batch, signal, token, type Signal } from "nsh";
-import { canJoinGroup, resolveTabHostId } from "../../hosts";
+import { canJoinGroup, groupHostId, homeWorkspaceHostId, resolveTabHostId, sessionHostId, workspaceGroupId } from "../../hosts";
 import {
   dropPosition,
   equalize,
@@ -38,13 +38,13 @@ export interface TilingDeps {
   tab: (id: string) => Tab | undefined;
   group: (id: string) => TabGroup | undefined;
   activeTab: () => Tab | undefined;
-  layoutKey: (groupId: string | null | undefined) => string;
+  layoutKey: (groupId: string | null | undefined, hostId?: string | null) => string;
   layoutOf: (key: string) => TilingState;
   setLayout: (key: string, state: TilingState) => void;
   patchTab: (id: string, patch: Partial<Omit<Tab, "id">>) => void;
   patchGroup: (id: string, patch: Partial<Omit<TabGroup, "id">>) => void;
   select: (id: string, acknowledge?: boolean) => void;
-  addTab: (groupId?: string | null, focus?: boolean, directory?: string) => string;
+  addTab: (groupId?: string | null, focus?: boolean, directory?: string, hostId?: string) => string;
   nextLayoutId: () => number;
 }
 
@@ -124,7 +124,7 @@ export function createTilingOps(deps: TilingDeps) {
     if (existingId && !tab(existingId)) return false;
     // A terminal from another group keeps that group's layout. Dragging it onto
     // this canvas is what joins the group; the menu only switches workspace.
-    if (existingId && layoutKey(tab(existingId)?.groupId) !== workspaceKey()) { select(existingId); return true; }
+    if (existingId && layoutKey(tab(existingId)?.groupId, sessionHostId(existingId)) !== workspaceKey()) { select(existingId); return true; }
     if (existingId && (paneForSession(existingId) || panes(layoutOf(workspaceKey()).root).some((p) => p.sessionId === existingId))) {
       select(existingId);
       return true;
@@ -140,7 +140,8 @@ export function createTilingOps(deps: TilingDeps) {
     const state = tiling();
     if (!state.root || !state.focusedPaneId) return false;
     batch(() => {
-      const id = existingId ?? addTab(activeTab()?.groupId ?? null, false);
+      const active = activeTab();
+      const id = existingId ?? addTab(active?.groupId ?? null, false, "", active && !active.groupId ? sessionHostId(active.id) : undefined);
       const pane = nextPane(id);
       if (!persistLayout({ root: insertPane(state.root!, state.focusedPaneId!, pane, direction, `split-${nextLayoutId()}`), focusedPaneId: pane.id, zoomed: false })) return;
       layoutMessage.set("");
@@ -149,22 +150,23 @@ export function createTilingOps(deps: TilingDeps) {
     return true;
   }
 
-  /** Sessions currently placed as panes in one group's layout, in tree order. */
-  function layoutSessions(groupId: string | null) {
-    return panes(layoutOf(layoutKey(groupId)).root).map((p) => p.sessionId);
+  /** Sessions currently placed as panes in one group's (or host home's) layout, in tree order. */
+  function layoutSessions(groupId: string | null, hostId?: string | null) {
+    return panes(layoutOf(layoutKey(groupId, hostId)).root).map((p) => p.sessionId);
   }
 
-  /** Moves a whole split, pane for pane, into a tab group or out to stand alone. */
-  function placeSplit(from: string | null, to: string | null) {
-    const fromKey = layoutKey(from);
-    const toKey = layoutKey(to);
+  /** Moves a whole split, pane for pane, into a tab group or out to stand alone on its host. */
+  function placeSplit(from: string | null, to: string | null, hostId?: string | null) {
+    const fromGroup = from ? group(from) : undefined;
+    const splitHost = fromGroup ? groupHostId(fromGroup) : hostId;
+    const fromKey = layoutKey(from, splitHost);
+    const toKey = layoutKey(to, splitHost);
     if (fromKey === toKey) return;
     const destinationGroup = to ? group(to) : undefined;
     if (to && !destinationGroup) return;
     const state = layoutOf(fromKey);
     const ids = panes(state.root).map((p) => p.sessionId);
     if (ids.length < 2) return;
-    const fromGroup = from ? group(from) : undefined;
     if (destinationGroup && ids.some((sid) => !canJoinGroup(resolveTabHostId(sid, fromGroup), destinationGroup))) {
       layoutMessage.set("Terminals from another host cannot join this group.");
       return;
@@ -270,11 +272,15 @@ export function createTilingOps(deps: TilingDeps) {
     const source = paneForSession(sessionId);
     const sourceTab = tab(sessionId);
     if (!state.root || !target || !sourceTab || source?.id === targetId || state.zoomed || constrained()) return false;
-    const joins = layoutKey(sourceTab.groupId) !== workspaceKey();
+    const joins = layoutKey(sourceTab.groupId, sessionHostId(sessionId)) !== workspaceKey();
     if (joins) {
-      const destinationGroup = workspaceKey() ? group(workspaceKey()) : undefined;
+      const targetGroupId = workspaceGroupId(workspaceKey());
+      const destinationGroup = targetGroupId ? group(targetGroupId) : undefined;
       const sourceGroup = sourceTab.groupId ? group(sourceTab.groupId) : undefined;
-      if (!canJoinGroup(resolveTabHostId(sessionId, sourceGroup), destinationGroup)) {
+      const sourceHost = resolveTabHostId(sessionId, sourceGroup);
+      const targetHomeHost = homeWorkspaceHostId(workspaceKey());
+      const allowedHost = targetHomeHost ? sourceHost === targetHomeHost : canJoinGroup(sourceHost, destinationGroup);
+      if (!allowedHost) {
         if (commit) layoutMessage.set("Terminals from another host cannot join this group.");
         return false;
       }
@@ -295,7 +301,7 @@ export function createTilingOps(deps: TilingDeps) {
     if (commit) {
       batch(() => {
         if (joins) {
-          const groupId = workspaceKey() || null;
+          const groupId = workspaceGroupId(workspaceKey());
           patchTab(sessionId, { groupId });
           forgetSession(sessionId);
         }
@@ -323,7 +329,7 @@ export function createTilingOps(deps: TilingDeps) {
       targetId: null,
       position: "center",
       allowed: false,
-      joinsGroup: layoutKey(tab(sessionId)?.groupId) !== workspaceKey(),
+      joinsGroup: layoutKey(tab(sessionId)?.groupId, sessionHostId(sessionId)) !== workspaceKey(),
     });
   }
 

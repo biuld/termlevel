@@ -1,6 +1,6 @@
 import { computed, effect, keymap, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button } from "nsh/base";
-import { groupHostId, resolveTabHostId, sessionHostId } from "../../hosts";
+import { groupHostId, resolveTabHostId, sessionHostId, workspaceGroupId } from "../../hosts";
 import { createScrollTooltipHandler, dismissTooltipsOnScroll } from "../../shared/controls";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
@@ -139,9 +139,7 @@ export function Sidebar(props: {
       store.selectGroup(firstGroup.id);
       return;
     }
-    if (hostId === "local") {
-      store.selectUngrouped();
-    }
+    store.selectUngrouped(hostId);
   }
 
   function newTerminalInHome(hostId: string) {
@@ -192,7 +190,9 @@ export function Sidebar(props: {
 
   const ungroupedSplits = computed(() => {
     const hid = selectedHost().id;
-    return splitSessions(null).filter((sid) => sessionHostId(sid) === hid);
+    const ids = store.layoutSessions(null, hid);
+    if (ids.length < 2) return [];
+    return ids.filter((sid) => (store.tabStructural(sid)?.groupId ?? null) === null && sessionHostId(sid) === hid);
   });
   const ungroupedSplitSet = computed(() => new Set(ungroupedSplits()));
   const ungroupedPinned = computed(() => {
@@ -241,8 +241,8 @@ export function Sidebar(props: {
       return;
     }
     if (host.state !== "connected") return;
-    const wsKey = store.workspaceKey();
-    if (wsKey && groupHostId(store.group(wsKey)) === host.id) {
+    const gid = workspaceGroupId(store.workspaceKey());
+    if (gid && groupHostId(store.group(gid)) === host.id) {
       actions.newTerminal();
     } else {
       store.addTab(null, true, "~", host.id);
@@ -348,7 +348,7 @@ export function Sidebar(props: {
       rows={hostRows}
       selectedHostId={selectedHostId}
       onSelectHost={selectHost}
-      onOpenHomeWorkspace={() => { selectedHostId.set("local"); store.selectUngrouped(); }}
+      onOpenHomeWorkspace={() => { selectedHostId.set("local"); store.selectUngrouped("local"); }}
       onNewTerminalInHome={newTerminalInHome}
       monitor={hostMonitor}
       expanded={props.expanded}

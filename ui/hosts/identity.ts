@@ -69,3 +69,32 @@ export function isRemoteGroup(group?: { hostId?: string }): boolean {
 export function isRemoteSession(sessionId: string, group?: { hostId?: string }): boolean {
   return isRemoteHost(resolveTabHostId(sessionId, group));
 }
+
+const HOME_WORKSPACE_PREFIX = "home::";
+
+/** Workspace/layout key for a host's built-in `~` (ungrouped) section.
+ *  Local keeps `""` for compatibility with saved snapshots and standalone tools;
+ *  remote hosts use `"home::<hostId>"` so ungrouped layouts stay isolated per host. */
+export function homeWorkspaceKey(hostId?: string | null): string {
+  const remote = remoteHostId(hostId);
+  return remote ? `${HOME_WORKSPACE_PREFIX}${remote}` : "";
+}
+
+/** True when `key` identifies any host's built-in `~` (ungrouped) workspace. */
+export function isHomeWorkspaceKey(key: string | null | undefined): boolean {
+  return !key || key.startsWith(HOME_WORKSPACE_PREFIX);
+}
+
+/** Returns the owning host ID for a home workspace key, or `null` for a named group key. */
+export function homeWorkspaceHostId(key: string | null | undefined): string | null {
+  if (!key) return LOCAL_HOST_ID;
+  if (key.startsWith(HOME_WORKSPACE_PREFIX)) {
+    return normalizeHostId(key.slice(HOME_WORKSPACE_PREFIX.length));
+  }
+  return null;
+}
+
+/** Extracts the real group ID from a workspace key, or `null` when it is any host's `~` workspace. */
+export function workspaceGroupId(key: string | null | undefined): string | null {
+  return isHomeWorkspaceKey(key) ? null : key!;
+}

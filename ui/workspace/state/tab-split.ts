@@ -1,5 +1,5 @@
 import { batch } from "nsh";
-import { canJoinGroup, resolveTabHostId } from "../../hosts";
+import { canCombineHosts, canJoinGroup, homeWorkspaceKey, resolveTabHostId } from "../../hosts";
 import { insertPane, minimum, panes, removePane, type Pane, type Size, type TilingState } from "../tiling";
 import type { Tab, TabGroup } from "./types";
 
@@ -23,11 +23,13 @@ export function splitTabDrop(context: {
     if (!source || !target || sourceId === targetId) return false;
     const destinationGroup = target.groupId ? context.group(target.groupId) : undefined;
     const sourceGroup = source.groupId ? context.group(source.groupId) : undefined;
-    if (!canJoinGroup(resolveTabHostId(sourceId, sourceGroup), destinationGroup)) {
+    const sourceHost = resolveTabHostId(sourceId, sourceGroup);
+    const targetHost = resolveTabHostId(targetId, destinationGroup);
+    if (!canCombineHosts(sourceHost, targetHost) || !canJoinGroup(sourceHost, destinationGroup)) {
       if (commit) context.report("Terminals from another host cannot join this group.");
       return false;
     }
-    const key = target.groupId ?? "";
+    const key = target.groupId ?? homeWorkspaceKey(targetHost);
     const state = context.layoutOf(key);
     const open = panes(state.root);
     const targetPane = open.find(pane => pane.sessionId === targetId);

@@ -4,6 +4,7 @@ import { DetailHint, IconButton } from "../../shared/controls";
 import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon, type RemoteConnectionState } from "../../shared/TerminalStatusIcon";
 import { Type } from "../../shared/type";
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
+import { isHomeWorkspaceKey } from "../../hosts";
 import { openSidebarTabMenu } from "../sidebar-tab-menu";
 import type { Tab, Workspace } from "../state";
 import { groupHostId, isRemoteSession, sessionHostId } from "../state";
@@ -27,7 +28,7 @@ export function TabRow(props: {
   const rt = () => store.tabRuntime(id);
   const active = () => store.activeId() === id && !store.canvasBlocked();
   const shownInLayout = () => store.activeId() !== id && !!store.frameForSession(id);
-  const layoutLabel = () => store.workspaceKey() ? "Shown in this group's layout" : "Shown in the layout";
+  const layoutLabel = () => isHomeWorkspaceKey(store.workspaceKey()) ? "Shown in the layout" : "Shown in this group's layout";
   const combining = () => drag.drop()?.combineId === id && drag.dragging() !== id;
   const canSplitCombine = computed(() =>
     combining() && props.tabDropAction() === "split" ? store.splitTabs(drag.dragging() ?? "", id) : false,
