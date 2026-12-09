@@ -5,7 +5,8 @@ import { Hint, IconButton } from "../shared/controls";
 import { hostIconName, hostStatusIconColor, LOCAL_HOST_ICON } from "../shared/host-icons";
 import { Icon, type IconName } from "../shared/icons";
 import { Type } from "../shared/type";
-import type { SearchDirectoryScope, SearchHostOption, SearchOptions, SearchScopeTab } from "./types";
+import { scopeDisplayLabel } from "./extra-rows";
+import type { SearchDirectoryScope, SearchHistoryEntry, SearchHostOption, SearchOptions, SearchScopeTab } from "./types";
 
 function resolveHostIcon(host: SearchHostOption): IconName {
   return host.icon ?? (host.isLocal ? LOCAL_HOST_ICON : hostIconName("server"));
@@ -31,6 +32,10 @@ export function SearchHeader(props: {
   hasOutput: boolean;
   hasFileSearch: boolean;
   hasSymbolSearch?: boolean;
+  hasActions?: boolean;
+  historyEntries?: readonly SearchHistoryEntry[];
+  onSelectHistory?: (entry: SearchHistoryEntry) => void;
+  onClearHistory?: () => void;
   dirScopes: readonly SearchDirectoryScope[];
   activeDirScope: SearchDirectoryScope | undefined;
   onSelectDirScope: (scopeId: string) => void;
@@ -63,6 +68,21 @@ export function SearchHeader(props: {
     const items = [
       ...primary.map(toMenuItem),
       ...(otherGroups.length > 0 ? [{ type: "separator" as const }, ...otherGroups.map(toMenuItem)] : []),
+    ];
+    void Menu.popup(items);
+  }
+
+  function openHistoryMenu() {
+    const entries = props.historyEntries ?? [];
+    if (entries.length === 0) return;
+    const items = [
+      ...entries.slice(0, 15).map((entry) => ({
+        label: `${entry.query}  [${scopeDisplayLabel(entry.scope)}]`,
+        onSelect: () => props.onSelectHistory?.(entry),
+      })),
+      ...(props.onClearHistory
+        ? [{ type: "separator" as const }, { label: "Clear search history", destructive: true, onSelect: () => props.onClearHistory?.() }]
+        : []),
     ];
     void Menu.popup(items);
   }
@@ -132,8 +152,8 @@ export function SearchHeader(props: {
       }}>
       <Icon name="search" size={token("icon-size")} color={token(isTab() ? "icon" : "search-icon")} />
       <Input ref={props.inputRef} testID="search-files-query"
-        accessibilityLabel="Search terminals, files, text and output"
-        value={props.query} autoFocus placeholder="Search everywhere" submitBehavior="submit"
+        accessibilityLabel="Search terminals, files, text, output and actions"
+        value={props.query} autoFocus placeholder={props.scope === "actions" ? "Search actions…" : "Search everywhere (type > for actions)"} submitBehavior="submit"
         onCompositionChange={({ composing }) => props.onCompositionChange?.(composing)}
         onChange={({ value }) => props.onQueryChange(value)}
         onSubmit={props.onSubmit}
@@ -142,6 +162,11 @@ export function SearchHeader(props: {
           "text-(length:--text-body)": isTab(),
           "text-(length:--text-title)": !isTab(),
         }} />
+      <If when={(props.historyEntries?.length ?? 0) > 0 && !!props.onSelectHistory}>
+        <IconButton icon="history" label="Search history (⌥↑ / ⌥↓)"
+          color={token(isTab() ? "icon" : "search-icon")}
+          testID="search-history-button" onPress={openHistoryMenu} />
+      </If>
       <If when={!isTab() && !!props.onOpenInTab}>
         <IconButton icon="maximize" label="Open in Search tab" color={token("search-icon")}
           testID="search-open-tab" onPress={() => props.onOpenInTab?.()} />
@@ -160,6 +185,7 @@ export function SearchHeader(props: {
         <If when={!!props.hasSymbolSearch}><ScopeTab value="symbols" label="Symbols" /></If>
         <ScopeTab value="text" label="Text" />
         <If when={props.hasOutput}><ScopeTab value="output" label="Output" /></If>
+        <If when={!!props.hasActions}><ScopeTab value="actions" label="Actions" /></If>
       </View>
       <View class="flex-1" />
       <If when={showDirScope() && !!props.activeDirScope}>

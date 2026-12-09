@@ -14,8 +14,11 @@ export interface SearchStatusInput {
   hasOutput: boolean;
   hasFileSearch: boolean;
   hasSymbolSearch?: boolean;
+  hasActions?: boolean;
+  actionPrefixActive?: boolean;
   groupSuffix: string;
   terminalCount: number;
+  actionCount?: number;
   pathResults: PathSearchResults | null;
   pathPending: boolean;
   pathError: string;
@@ -33,13 +36,21 @@ export interface SearchStatusInput {
 
 export function formatSearchStatus(input: SearchStatusInput): string {
   if (input.openError) return input.openError;
-  if (input.hostDisconnected) return `${input.hostLabel || "Remote host"} is disconnected.`;
+  if (input.hostDisconnected && input.scope !== "actions" && !input.actionPrefixActive) {
+    return `${input.hostLabel || "Remote host"} is disconnected.`;
+  }
   if (input.scope === "output" && !input.hasOutput) return "Terminal output is unavailable in preview.";
   const staleSuffix = input.daemonStale
     ? (input.hostIsLocal === false
       ? " · Older termleveld running (update termleveld on host)"
       : " · Older termleveld running (restart in Settings → Hosts)")
     : "";
+  if (input.scope === "actions" || (input.scope === "all" && input.actionPrefixActive && input.hasActions)) {
+    const count = input.actionCount ?? 0;
+    const term = input.query.trim().replace(/^>\s*/, "");
+    if (!term) return count > 0 ? `${count} ${count === 1 ? "action" : "actions"} · Search workspace commands` : "No actions available.";
+    return count > 0 ? `${count} ${count === 1 ? "action" : "actions"}` : "No matching actions.";
+  }
   if (!input.query.trim()) {
     if (input.scope === "output") return `Search the buffer of open terminals on this host.${staleSuffix}`;
     if (input.scope === "terminals") return `Search open terminals on this host.${staleSuffix}`;
@@ -68,6 +79,7 @@ export function formatSearchStatus(input: SearchStatusInput): string {
     parts.push(`${textCount} ${textCount === 1 ? "match" : "matches"} in ${input.textResults.files} ${input.textResults.files === 1 ? "file" : "files"}`);
   }
   if (input.outputCount) parts.push(`${input.outputCount} output ${input.outputCount === 1 ? "match" : "matches"}`);
+  if (input.actionCount) parts.push(`${input.actionCount} ${input.actionCount === 1 ? "action" : "actions"}`);
   if (input.pathPending) {
     parts.push(input.pathResults?.scanned
       ? `Scanning (${input.pathResults.scanned.toLocaleString()})…`
@@ -109,6 +121,7 @@ export function SearchFooter(props: {
   onStop: () => void;
   width: number;
   canOpenInTab: boolean;
+  hasHistory?: boolean;
 }) {
   const isTab = () => props.mode === "tab";
   return <View class="shrink-0 flex-row items-center gap-2.5 border-t border-border px-3"
@@ -135,6 +148,9 @@ export function SearchFooter(props: {
       <Shortcut keys="↵" label="Open" />
       <If when={props.canOpenInTab}>
         <Shortcut keys="⌘↵" label="Tab" />
+      </If>
+      <If when={!!props.hasHistory && props.width >= 580}>
+        <Shortcut keys="⌥↑↓" label="History" />
       </If>
       <Shortcut keys="Esc" label="Close" />
     </If>

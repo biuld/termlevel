@@ -7,8 +7,9 @@ import {
 } from "./panel-size";
 import { SearchWorkspace } from "./SearchWorkspace";
 import type {
-  OutputTransport, RecentFileHit, SearchDirectoryScope, SearchHandoffState,
-  SearchHostOption, SearchPreviewTransport, SearchTransport, TerminalHit, TerminalStatusInfo,
+  OutputTransport, RecentFileHit, SearchActionItem, SearchDirectoryScope,
+  SearchHandoffState, SearchHistoryStore, SearchHostOption, SearchPreviewTransport,
+  SearchTransport, TerminalHit, TerminalStatusInfo,
 } from "./types";
 
 type ResizeEdge = "e" | "w" | "s" | "n" | "se" | "sw";
@@ -40,6 +41,8 @@ export interface SearchPanelProps {
 
   describeTerminal: (id: string) => TerminalHit | undefined;
   terminalStatus?: (id: string) => TerminalStatusInfo | undefined;
+  actions?: () => readonly SearchActionItem[];
+  history?: SearchHistoryStore;
   windowHeight: number;
   windowWidth: number;
   close: () => void;
@@ -162,6 +165,8 @@ export function SearchPanel(props: SearchPanelProps) {
       searchTerminals={props.searchTerminalsForHost ?? ((_hid, q) => props.searchTerminals?.(q) ?? [])}
       describeTerminal={props.describeTerminal}
       terminalStatus={props.terminalStatus}
+      actions={props.actions}
+      history={props.history}
       indicator={props.indicator}
       containerWidth={panelWidth()}
       maxListHeight={maxListHeight()}

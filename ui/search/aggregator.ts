@@ -1,9 +1,15 @@
-import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchScopeTab, SymbolMatch, TerminalHit } from "./types";
+import { BEST_ACTION_SCORE } from "./actions";
+import type {
+  OutputMatch, PathMatch, RecentFileHit, SearchActionMatch, SearchHistoryEntry,
+  SearchMatch, SearchScopeTab, SymbolMatch, TerminalHit,
+} from "./types";
 import { groupBy, previewRows, type Row } from "./rows";
 
 const ALL_SECTION_LIMIT = 4;
 const EMPTY_RECENT_TERMINALS = 5;
 const EMPTY_RECENT_FILES = 5;
+const EMPTY_RECENT_SEARCHES = 4;
+const EMPTY_SCOPE_SEARCHES = 10;
 /** Basename exact/stem-exact (>= 960) or strong prefix (>= 820) qualifies as Best Match. */
 const BEST_PATH_SCORE = 820;
 /** Exact/near-exact symbol match qualifies as Best Match when no terminal/path promoted. */
@@ -19,9 +25,13 @@ export interface AggregateInput {
   hasPathSearch: boolean;
   hasSymbolSearch?: boolean;
   hasOutput: boolean;
+  hasActions?: boolean;
+  actionPrefixActive?: boolean;
   textSkippedShort: boolean;
   terminals: readonly TerminalHit[];
   recentFiles: readonly RecentFileHit[];
+  history?: readonly SearchHistoryEntry[];
+  actionHits?: readonly SearchActionMatch[];
   pathHits: readonly PathMatch[];
   pathPending: boolean;
   pathError: string;
@@ -66,12 +76,45 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
     note: string,
     actionScope?: Exclude<SearchScopeTab, "all">,
     actionLabel?: string,
+    headerAction?: "clear-history",
   ) => {
-    all.push({ kind: "header", id, label, note, actionScope, actionLabel });
+    all.push({ kind: "header", id, label, note, actionScope, actionLabel, headerAction });
   };
   const pushMore = (scope: Exclude<SearchScopeTab, "all">, label: string) => {
     all.push({ kind: "more", id: `more:${scope}`, scope, label });
   };
+
+  const actionHits = input.actionHits ?? [];
+  const history = input.history ?? [];
+
+  const pushHistorySection = (limit: number, preferScope?: SearchScopeTab) => {
+    if (history.length === 0) return;
+    const ordered = preferScope && preferScope !== "all"
+      ? [
+        ...history.filter((entry) => entry.scope === preferScope),
+        ...history.filter((entry) => entry.scope !== preferScope),
+      ]
+      : history;
+    const shown = ordered.slice(0, limit);
+    if (shown.length === 0) return;
+    pushHeader("history", "Recent searches", String(shown.length), undefined, "Clear", "clear-history");
+    for (let index = 0; index < shown.length; index++) {
+      const entry = shown[index];
+      all.push({ kind: "history", id: `history:${entry.scope}:${entry.query}`, entry, index });
+    }
+  };
+
+  // --- Dedicated `Actions` tab or `>` command palette shorthand ---
+  if (input.scope === "actions" || (input.scope === "all" && input.actionPrefixActive && input.hasActions)) {
+    if (actionHits.length > 0) {
+      pushHeader("actions", "Actions", String(actionHits.length));
+      for (let index = 0; index < actionHits.length; index++) {
+        const match = actionHits[index];
+        all.push({ kind: "action", id: `action:${match.action.id}`, match, index });
+      }
+    }
+    return { rows: all, bestMatchId: null };
+  }
 
   // --- Empty query state ---
   if (!typed) {
@@ -94,6 +137,7 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
         }
       }
     }
+    pushHistorySection(input.scope === "all" ? EMPTY_RECENT_SEARCHES : EMPTY_SCOPE_SEARCHES, input.scope);
     return { rows: all, bestMatchId: null };
   }
 
@@ -212,10 +256,12 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
   const qualifiedPaths = input.pathHits.filter((m) => m.score >= ALL_PATH_QUALITY_FLOOR);
   const topPath = qualifiedPaths[0];
   const topSymbol = symbolHits[0];
+  const topAction = typed.length >= 2 ? actionHits[0] : undefined;
 
   let promotedTerminalId: string | null = null;
   let promotedPathKey: string | null = null;
   let promotedSymbolId: string | null = null;
+  let promotedActionId: string | null = null;
 
   if (exactTerminal) {
     promotedTerminalId = exactTerminal.id;
@@ -232,6 +278,11 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
     bestMatchId = promotedSymbolId;
     pushHeader("best", "Best match", `Symbol · ${topSymbol.kind}`);
     all.push({ kind: "symbol", id: bestMatchId, match: topSymbol, index: 0, badge: "Best" });
+  } else if (topAction && topAction.score >= BEST_ACTION_SCORE) {
+    promotedActionId = topAction.action.id;
+    bestMatchId = `action:${topAction.action.id}`;
+    pushHeader("best", "Best match", `Action · ${topAction.action.category}`);
+    all.push({ kind: "action", id: bestMatchId, match: topAction, index: 0, badge: "Best" });
   }
 
   // Terminals section
@@ -323,6 +374,24 @@ export function buildSearchRows(input: AggregateInput): AggregateOutput {
       all.push({ kind: "output", id: `output:${hit.id}`, hit, terminal });
     }
     if (hasMore) pushMore("output", `Show all ${input.outputHits.length} output matches`);
+  }
+
+  // Actions section (2+ chars in `All`, or use `Actions` tab / `>` prefix for full browsing)
+  if (input.hasActions && typed.length >= 2) {
+    const remainingActions = promotedActionId
+      ? actionHits.filter((m) => m.action.id !== promotedActionId)
+      : actionHits;
+    const shown = remainingActions.slice(0, ALL_SECTION_LIMIT);
+    const hasMore = remainingActions.length > shown.length;
+    if (shown.length > 0) {
+      pushHeader("actions", "Actions", String(actionHits.length), hasMore ? "actions" : undefined, hasMore ? "View all" : undefined);
+      for (let i = 0; i < shown.length; i++) {
+        const match = shown[i];
+        const originalIndex = actionHits.indexOf(match);
+        all.push({ kind: "action", id: `action:${match.action.id}`, match, index: originalIndex >= 0 ? originalIndex : i });
+      }
+      if (hasMore) pushMore("actions", `Show all ${actionHits.length} actions`);
+    }
   }
 
   return { rows: all, bestMatchId };

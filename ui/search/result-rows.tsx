@@ -8,14 +8,19 @@ import { MaterialFileIcon } from "../shared/material-icons";
 import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../shared/TerminalStatusIcon";
 import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
-import type { OutputMatch, PathMatch, RecentFileHit, SearchMatch, SearchRange, SearchScopeTab, SymbolMatch, TerminalHit } from "./types";
+import { ActionResultRow, HistoryResultRow } from "./extra-rows";
+import { highlightRanges, ResultButton, ResultIconTile, RowTag } from "./row-chrome";
+import type { OutputMatch, PathMatch, RecentFileHit, SearchHistoryEntry, SearchMatch, SearchRange, SearchScopeTab, SymbolMatch, TerminalHit } from "./types";
 import type { Row } from "./rows";
+
+export { highlightRanges } from "./row-chrome";
 
 export function ResultSection(props: {
   label: string;
   note: string;
   filePath?: string;
   actionLabel?: string;
+  actionTestID?: string;
   onAction?: () => void;
 }) {
   return <View class="h-(--height-control) flex-row items-center gap-2 px-3">
@@ -28,62 +33,11 @@ export function ResultSection(props: {
       <Type role="caption" class="max-w-[55%] shrink-0" lines={1}>{props.note}</Type>
     </If>
     <If when={!!props.actionLabel && !!props.onAction}>
-      <Button onPress={() => props.onAction?.()}
+      <Button testID={props.actionTestID} onPress={() => props.onAction?.()}
         class="h-5 shrink-0 items-center justify-center rounded-(--radius-control) px-1.5 hover:bg-control-hover">
         <Type role="caption" tone="foreground">{props.actionLabel}</Type>
       </Button>
     </If>
-  </View>;
-}
-
-function ResultButton(props: {
-  testID: string; active: boolean; open: () => void; label?: string; tooltip?: JSX.Element;
-  mode?: "floating" | "tab"; children: JSX.Element;
-}) {
-  const isTab = () => props.mode === "tab";
-  return <Button testID={props.testID} onPress={props.open} accessibilityLabel={props.label}
-    selected={props.active}
-    tooltip={props.tooltip}
-    class="h-(--height-search-row) w-full flex-row items-center gap-2.5 rounded-(--radius-tab) border px-2.5 focus-visible:ring-1 ring-ring"
-    classList={{
-      "bg-control-selected border-search-selection-border": props.active && !isTab(),
-      "bg-tab-selected border-tab-selected-border": props.active && isTab(),
-      "border-transparent hover:bg-tab-hover": !props.active && isTab(),
-      "border-transparent hover:bg-control-hover": !props.active && !isTab(),
-    }}>
-    {props.children}
-    <View class="h-5 w-6 shrink-0 items-center justify-center rounded-(--radius-control)"
-      classList={{
-        "border border-search-icon-border bg-search-icon-tile": props.active && !isTab(),
-        "border border-border bg-sidebar": props.active && isTab(),
-      }}>
-      <If when={props.active}><Type role="caption" tone="foreground">↵</Type></If>
-    </View>
-  </Button>;
-}
-
-function ResultIconTile(props: { mode?: "floating" | "tab"; children: JSX.Element }) {
-  const isTab = () => props.mode === "tab";
-  return <View testID="search-result-icon"
-    class="h-(--height-tab) w-(--height-tab) shrink-0 items-center justify-center rounded-(--radius-tab) border"
-    classList={{
-      "border-border bg-editor-tab-bar": isTab(),
-      "border-search-icon-border bg-search-icon-tile": !isTab(),
-    }}>
-    {props.children}
-  </View>;
-}
-
-function RowTag(props: { label: string; accent?: boolean; mode?: "floating" | "tab" }) {
-  const isTab = () => props.mode === "tab";
-  return <View class="shrink-0 rounded-(--radius-control) border px-1.5 py-0.5"
-    classList={{
-      "border-search-selection-border bg-search-scope-selected": !!props.accent && !isTab(),
-      "border-tab-selected-border bg-tab-selected": !!props.accent && isTab(),
-      "border-border bg-search-icon-tile": !props.accent && !isTab(),
-      "border-border bg-editor-tab-bar": !props.accent && isTab(),
-    }}>
-    <Type role="caption" tone={props.accent ? "foreground" : "muted-foreground"}>{props.label}</Type>
   </View>;
 }
 
@@ -139,22 +93,6 @@ export function TerminalResultRow(props: {
       </If>
     </View>
   </ResultButton>;
-}
-
-export function highlightRanges(text: string, ranges: SearchRange[]) {
-  const parts: JSX.Element[] = [];
-  let at = 0;
-  for (const range of ranges) {
-    const start = Math.min(text.length, range.start);
-    const end = Math.min(text.length, range.end);
-    if (start > at) parts.push(<Text>{text.slice(at, start)}</Text>);
-    if (end > start) {
-      parts.push(<Text style={{ backgroundColor: token("search-match") }}>{text.slice(start, end)}</Text>);
-    }
-    at = Math.max(at, end);
-  }
-  if (at < text.length) parts.push(<Text>{text.slice(at)}</Text>);
-  return parts.length ? parts : text;
 }
 
 function markField(text: string, query: string) {
@@ -336,6 +274,8 @@ export function SearchRowView(props: {
   terminalStatus?: (id: string) => TerminalStatusInfo | undefined;
   onActivate: (id: string) => void;
   onChooseScope: (scope: SearchScopeTab) => void;
+  onClearHistory?: () => void;
+  onRemoveHistory?: (entry: SearchHistoryEntry) => void;
 }) {
   const isTab = () => props.mode === "tab";
   const active = () => props.selectedId() === props.item().id;
@@ -347,6 +287,8 @@ export function SearchRowView(props: {
   const symbolItem = () => { const r = props.item(); return r.kind === "symbol" ? r : undefined; };
   const fileItem = () => { const r = props.item(); return r.kind === "file" ? r : undefined; };
   const outputItem = () => { const r = props.item(); return r.kind === "output" ? r : undefined; };
+  const actionItem = () => { const r = props.item(); return r.kind === "action" ? r : undefined; };
+  const historyItem = () => { const r = props.item(); return r.kind === "history" ? r : undefined; };
   const more = () => { const r = props.item(); return r.kind === "more" ? r : undefined; };
   const hint = () => { const r = props.item(); return r.kind === "hint" ? r : undefined; };
   return <>
@@ -354,7 +296,14 @@ export function SearchRowView(props: {
       <ResultSection label={value().label} note={value().note}
         filePath={value().id.startsWith("path:") ? value().id.slice(5) : undefined}
         actionLabel={value().actionLabel}
-        onAction={value().actionScope ? () => props.onChooseScope(value().actionScope!) : undefined} />
+        actionTestID={value().headerAction === "clear-history" ? "search-history-clear" : undefined}
+        onAction={
+          value().headerAction === "clear-history" && props.onClearHistory
+            ? () => props.onClearHistory?.()
+            : value().actionScope
+              ? () => props.onChooseScope(value().actionScope!)
+              : undefined
+        } />
     }</If>
     <If when={terminal()}>{(value) =>
       <TerminalResultRow hit={value().hit} active={active()} query={props.query()} badge={value().badge}
@@ -374,6 +323,13 @@ export function SearchRowView(props: {
     }</If>
     <If when={outputItem()}>{(value) =>
       <OutputResultRow hit={value().hit} terminal={value().terminal} active={active()} mode={props.mode} open={activate} />
+    }</If>
+    <If when={actionItem()}>{(value) =>
+      <ActionResultRow match={value().match} index={value().index} badge={value().badge} active={active()} mode={props.mode} open={activate} />
+    }</If>
+    <If when={historyItem()}>{(value) =>
+      <HistoryResultRow entry={value().entry} index={value().index} active={active()} mode={props.mode} open={activate}
+        onRemove={props.onRemoveHistory ? () => props.onRemoveHistory?.(value().entry) : undefined} />
     }</If>
     <If when={more()}>{(value) =>
       <Button selected={active()} onPress={activate}

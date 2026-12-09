@@ -5,7 +5,7 @@ import { createHostTransportRegistry, resolveTabHostId } from "../../hosts";
 import type { FilesTransport } from "../../files/types";
 import type { NotificationCenter } from "../../notifications/notifications";
 import { NotificationPanel } from "../../notifications/NotificationPanel";
-import type { SearchTransport } from "../../search/types";
+import type { SearchActionItem, SearchHistoryStore, SearchTransport } from "../../search/types";
 import { SettingsDialog, type SettingsPage } from "../../settings/SettingsDialog";
 import type { SystemSettingsModel } from "../../settings/SystemSettings";
 import { Action, AppDialog, DialogActions, fieldClass } from "../../shared/controls";
@@ -50,6 +50,8 @@ export function WorkspaceDialogs(props: {
   pathError: Signal<string>;
   notifying: Signal<boolean>;
   searchOpen: Signal<boolean>;
+  searchActions?: () => readonly SearchActionItem[];
+  searchHistory?: SearchHistoryStore;
   settingsOpen: Signal<boolean>;
   settingsPage?: Signal<SettingsPage>;
   systemNotificationStatus: Signal<string>;
@@ -255,6 +257,7 @@ export function WorkspaceDialogs(props: {
       <WorkspaceSearch store={store} preview={props.preview} files={props.search}
         filesTransport={props.files} hostMonitor={props.hostMonitor}
         windowHeight={props.windowHeight()} windowWidth={props.windowWidth()} indicator={props.settings.workingIndicator()}
+        searchActions={props.searchActions} searchHistory={props.searchHistory}
         close={() => props.searchOpen.set(false)} report={notifications.report} />
     </If>
 

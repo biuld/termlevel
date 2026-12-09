@@ -450,3 +450,34 @@ Uncommitted changes on `master` at `75794af` (macOS arm64, NSH 0.8.1, `tree-sitt
 
 - Interactive macOS AppKit GUI acceptance of the `Symbols` tab layout and dual-pane preview in light and dark appearances.
 - Real remote SSH latency and `Unimplemented` fallback against an older remote `termleveld` binary.
+
+## 2026-12-10 · Search Everywhere action search and search history
+
+### State
+
+Uncommitted changes on `master` at `7915bb9` (macOS arm64, NSH 0.9.0).
+
+### Change
+
+- Added `ui/search/actions.ts` (`matchSearchActions` tiered exact/prefix/word-initial acronym/substring/multi-word scorer + `parseActionPrefix` `>` command palette shorthand) and `ui/app/WorkspaceApp/command-actions.ts` (live context-aware catalog of Terminal, Pane/Tiling, Workspace/Groups, Editor/Files, Git, Settings and Appearance actions).
+- Added `ui/search/history.ts` (`createSearchHistoryStore`, bounded 30-entry deduplicated `Storage["search-history"]` store isolated from preview and terminal `⌘F` find-in-scrollback, plus `createHistoryCursor` for `⌥↑` / `⌥↓` draft-preserving history stepping).
+- Wired the `Actions` tab, `>` command mode, `All` Best-match/section aggregation, empty-query `Recent searches` (with inline remove and `Clear`), header history dropdown button, preview pane cards, and extracted shared row primitives (`ui/search/row-chrome.tsx`, `ui/search/extra-rows.tsx`) so all source files stay within the 500-line limit.
+
+### Commands
+
+| Command | Result |
+|---|---|
+| `cargo test --test module_structure` | 5 passed, 0 failed |
+| `./scripts/nsh check` | passed |
+| `./scripts/nsh build` | passed (`App.tsx` bundled into `.nsh/out`) |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/workspace/SearchActionsHistory.test.tsx` | 4 passed, 0 failed |
+| `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/search-actions-history-headless.xml` | 697 tests: 696 passed, 0 failed, 1 skipped |
+| `git diff --check` | passed |
+
+### Failures during validation and fixes
+
+- Initial `action matcher` unit test failed with `expected 1020 to be 1000` because multi-word full-phrase bonus added `+20` above `1000`; clamped full-phrase scores with `Math.min(1000, full.score + 20)` and re-verified 4/4 passed.
+
+### Not covered
+
+- Native macOS AppKit automation (`./scripts/test-native search`) and manual GUI acceptance for `Actions` tab/dropdown layout, `⌥↑`/`⌥↓` feel under IME, and light/dark appearance rendering remain open.

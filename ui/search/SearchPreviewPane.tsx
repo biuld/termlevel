@@ -4,6 +4,7 @@ import type { TerminalStatusInfo } from "termlevel/native";
 import { Icon } from "../shared/icons";
 import { MaterialFileIcon } from "../shared/material-icons";
 import { Type } from "../shared/type";
+import { scopeDisplayLabel } from "./extra-rows";
 import { highlightRanges } from "./result-rows";
 import type { Row } from "./rows";
 import type { SearchPreviewDirEntry, SearchPreviewSnippet, SearchPreviewTransport } from "./types";
@@ -140,6 +141,8 @@ export function SearchPreviewPane(props: {
     if (row.kind === "recent-file") return { title: row.file.path, action: "Open in Editor", isDir: false, path: row.file.path };
     if (row.kind === "terminal") return { title: row.hit.title, action: "Switch to terminal", isDir: false, path: "" };
     if (row.kind === "output") return { title: row.terminal.title, action: "Reveal output", isDir: false, path: "" };
+    if (row.kind === "action") return { title: row.match.action.title, action: "Run action", isDir: false, path: "" };
+    if (row.kind === "history") return { title: row.entry.query, action: "Run search", isDir: false, path: "" };
     return null;
   };
 
@@ -162,7 +165,12 @@ export function SearchPreviewPane(props: {
           <MaterialFileIcon path={headerInfo()!.path} folder={headerInfo()!.isDir} size={14} />
         </If>
         <If when={!headerInfo()?.path}>
-          <Icon name={props.row?.kind === "output" ? "output" : "terminal"} size={14} color={token(isTab() ? "icon" : "search-icon")} />
+          <Icon name={
+            props.row?.kind === "output" ? "output"
+              : props.row?.kind === "action" ? (props.row.match.action.icon ?? "arrow")
+                : props.row?.kind === "history" ? "history"
+                  : "terminal"
+          } size={14} color={token(isTab() ? "icon" : "search-icon")} />
         </If>
         <Type role="label" class="min-w-0 flex-1" lines={1} overflow="ellipsis-middle">{headerInfo()!.title}</Type>
         <Button testID="search-preview-open" onPress={props.onActivate}
@@ -217,6 +225,41 @@ export function SearchPreviewPane(props: {
           </View>
         </View>
       </Scroll>
+    </If>
+
+    <If when={props.row?.kind === "action"}>
+      <View class="flex-1 gap-2 p-4">
+        <Type role="body" class="font-semibold">{props.row?.kind === "action" ? props.row.match.action.title : ""}</Type>
+        <Type role="caption" tone="muted-foreground">
+          {props.row?.kind === "action"
+            ? [props.row.match.action.category, props.row.match.action.stateLabel, props.row.match.action.shortcut].filter(Boolean).join(" · ")
+            : ""}
+        </Type>
+        <If when={props.row?.kind === "action" && !!props.row.match.action.detail}>
+          <View class="rounded-(--radius-tab) border border-border p-2.5"
+            classList={{ "bg-sidebar": isTab(), "bg-search-field": !isTab() }}>
+            <Type role="caption" tone="foreground">
+              {props.row?.kind === "action" ? (props.row.match.action.detail ?? "") : ""}
+            </Type>
+          </View>
+        </If>
+      </View>
+    </If>
+
+    <If when={props.row?.kind === "history"}>
+      <View class="flex-1 gap-2 p-4">
+        <Type role="body" class="font-semibold">{props.row?.kind === "history" ? props.row.entry.query : ""}</Type>
+        <Type role="caption" tone="muted-foreground">
+          {props.row?.kind === "history"
+            ? [
+              `Scope: ${scopeDisplayLabel(props.row.entry.scope)}`,
+              props.row.entry.caseSensitive ? "Match case" : "",
+              props.row.entry.regex ? "Regex" : "",
+              props.row.entry.wholeWord ? "Whole word" : "",
+            ].filter(Boolean).join(" · ")
+            : ""}
+        </Type>
+      </View>
     </If>
 
     <If when={props.row?.kind === "file" || props.row?.kind === "symbol" || props.row?.kind === "path" || props.row?.kind === "recent-file"}>

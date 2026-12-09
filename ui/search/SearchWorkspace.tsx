@@ -4,7 +4,9 @@ import { errorMessage } from "../shared/format";
 import { Icon } from "../shared/icons";
 import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import { matchSearchActions, parseActionPrefix } from "./actions";
 import { buildSearchRows } from "./aggregator";
+import { createHistoryCursor, resolveHistoryScope } from "./history";
 import { mergeOpenFilePathHits, preferPrefixesForScope } from "./open-files";
 import { PREVIEW_WIDTH_THRESHOLD } from "./panel-size";
 import { SearchRowView } from "./result-rows";
@@ -14,9 +16,10 @@ import { SearchFooter, formatSearchStatus } from "./SearchFooter";
 import { SearchHeader } from "./SearchHeader";
 import { SearchPreviewPane } from "./SearchPreviewPane";
 import type {
-  OutputTransport, RecentFileHit, SearchDirectoryScope, SearchHandoffState,
-  SearchHostOption, SearchOptions, SearchPreviewTransport, SearchScopeTab,
-  SearchTransport, TerminalHit, TerminalStatusInfo,
+  OutputTransport, RecentFileHit, SearchActionItem, SearchDirectoryScope,
+  SearchHandoffState, SearchHistoryEntry, SearchHistoryStore, SearchHostOption,
+  SearchOptions, SearchPreviewTransport, SearchScopeTab, SearchTransport,
+  TerminalHit, TerminalStatusInfo,
 } from "./types";
 
 export interface SearchWorkspaceProps {
@@ -32,6 +35,8 @@ export interface SearchWorkspaceProps {
   searchTerminals: (hostId: string, query: string) => TerminalHit[];
   describeTerminal: (id: string) => TerminalHit | undefined;
   terminalStatus?: (id: string) => TerminalStatusInfo | undefined;
+  actions?: () => readonly SearchActionItem[];
+  history?: SearchHistoryStore;
   indicator: WorkingIndicatorKind;
   containerWidth?: number;
   maxListHeight?: number;
@@ -110,10 +115,25 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   const hasPathSearch = computed(() => hasFileSearch()
     && (!!activeTransport()?.queryPathsStream || !!activeTransport()?.queryPathsCancelable || !!activeTransport()?.queryPaths));
   const hasSymbolSearch = computed(() => hasFileSearch() && !!activeTransport()?.querySymbolsStream);
+  const allActions = computed(() => props.actions ? props.actions() : []);
+  const hasActions = computed(() => allActions().length > 0);
+  const actionPrefix = computed(() =>
+    scope() === "all" && hasActions() ? parseActionPrefix(query()) : { active: false, term: query().trim() },
+  );
+  const actionsModeActive = computed(() => scope() === "actions" || actionPrefix().active);
+  const actionHits = computed(() => {
+    if (!hasActions()) return [];
+    const prefix = actionPrefix();
+    if (scope() === "actions") return matchSearchActions(allActions(), parseActionPrefix(query()).term);
+    if (prefix.active) return matchSearchActions(allActions(), prefix.term);
+    return scope() === "all" && query().trim().length >= 2 ? matchSearchActions(allActions(), query()) : [];
+  });
+  const historyEntries = computed(() => props.history?.entries() ?? []);
+  const historyCursor = createHistoryCursor(historyEntries, query, (next) => { query.set(next); resetSelection(); });
 
   const textSkippedShort = computed(() => {
     const trimmed = query().trim();
-    return scope() === "all" && !options().regex && trimmed.length > 0 && trimmed.length < 2;
+    return scope() === "all" && !actionPrefix().active && !options().regex && trimmed.length > 0 && trimmed.length < 2;
   });
 
   // Persist live state into parent Search Tab when mounted as a tab.
@@ -155,6 +175,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     hasPathSearch,
     hasSymbolSearch,
     textSkippedShort,
+    pauseFileAndOutputLanes: actionsModeActive,
     searchTerminals: props.searchTerminals,
     describeTerminal: props.describeTerminal,
   });
@@ -174,9 +195,13 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     hasPathSearch: hasPathSearch(),
     hasSymbolSearch: hasSymbolSearch(),
     hasOutput: !!activeOutput(),
+    hasActions: hasActions(),
+    actionPrefixActive: actionPrefix().active,
     textSkippedShort: textSkippedShort(),
     terminals: terminals(),
     recentFiles: recentFiles(),
+    history: historyEntries(),
+    actionHits: actionHits(),
     pathHits: mergedPathHits(),
     pathPending: pathLane.pending(),
     pathError: pathLane.error(),
@@ -241,20 +266,64 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     list?.scrollToIndex({ index, viewPosition: 0.5 });
   }
 
+  function recordSearchQuery() {
+    const prefix = actionPrefix();
+    props.history?.record({
+      query: prefix.active ? prefix.term : query(),
+      scope: prefix.active ? "actions" : scope(),
+      options: options(),
+    });
+  }
+
+  function applyHistoryEntry(entry: SearchHistoryEntry) {
+    historyCursor.reset();
+    const targetScope = resolveHistoryScope(entry.scope, {
+      output: !!activeOutput(),
+      symbols: hasSymbolSearch(),
+      actions: hasActions(),
+    });
+    scope.set(targetScope);
+    if (targetScope === "text") {
+      options.update((prev) => ({
+        ...prev,
+        caseSensitive: !!entry.caseSensitive,
+        regex: !!entry.regex,
+        wholeWord: !!entry.wholeWord,
+      }));
+    }
+    query.set(entry.query);
+    resetSelection();
+    input?.focus();
+  }
+
   function activateRow(id = selected()) {
     const row = rows().find((item) => item.id === id);
-    if (!row || row.kind === "header" || row.kind === "hint" || opening()) return;
+    if (!row || row.kind === "header" || row.kind === "hint" || opening()) {
+      if (query().trim()) recordSearchQuery();
+      return;
+    }
     openError.set("");
+    if (row.kind === "history") {
+      applyHistoryEntry(row.entry);
+      return;
+    }
+    if (row.kind === "more") {
+      chooseScope(row.scope);
+      return;
+    }
+    if (query().trim()) recordSearchQuery();
     const hid = activeHostId();
     const dir = activeDirScope();
-    if (row.kind === "terminal") props.onOpenTerminal(row.hit.id);
+    if (row.kind === "action") {
+      if (props.mode === "floating") props.onClose?.();
+      row.match.action.run();
+    } else if (row.kind === "terminal") props.onOpenTerminal(row.hit.id);
     else if (row.kind === "recent-file") props.onOpenFile(hid, dir, row.file.path, 1, 1);
     else if (row.kind === "path") {
       if (row.match.isDir && props.onOpenDir) props.onOpenDir(hid, dir, row.match.path);
       else props.onOpenFile(hid, dir, row.match.path, 1, 1);
     } else if (row.kind === "symbol") props.onOpenFile(hid, dir, row.match.path, row.match.line, row.match.column);
     else if (row.kind === "file") props.onOpenFile(hid, dir, row.match.path, row.match.line, row.match.column);
-    else if (row.kind === "more") chooseScope(row.scope);
     else if (row.kind === "output" && activeOutput()) {
       opening.set(true);
       void activeOutput()!.open(row.hit).then(() => {
@@ -267,6 +336,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
 
   function triggerOpenInTab() {
     if (!props.onOpenInTab) return;
+    if (query().trim()) recordSearchQuery();
     props.onOpenInTab({
       hostId: activeHostId(),
       scopeId: activeDirScope()?.id,
@@ -281,6 +351,8 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   const unbind = [
     keymap.bind("up", () => { if (!composing()) move(-1); }, { when: "always" }),
     keymap.bind("down", () => { if (!composing()) move(1); }, { when: "always" }),
+    keymap.bind("alt+up", () => { if (!composing()) historyCursor.step(-1); }, { when: "always" }),
+    keymap.bind("alt+down", () => { if (!composing()) historyCursor.step(1); }, { when: "always" }),
     keymap.bind("pageup", () => { if (!composing()) move(-10); }, { when: "always" }),
     keymap.bind("pagedown", () => { if (!composing()) move(10); }, { when: "always" }),
     ...(props.mode === "floating" && props.onOpenInTab
@@ -302,8 +374,11 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     hasOutput: !!activeOutput(),
     hasFileSearch: hasFileSearch(),
     hasSymbolSearch: hasSymbolSearch(),
+    hasActions: hasActions(),
+    actionPrefixActive: actionPrefix().active,
     groupSuffix: groupSuffix(),
     terminalCount: terminals().length,
+    actionCount: actionHits().length,
     pathResults: pathLane.result() ? { ...pathLane.result()!, matches: mergedPathHits() } : (mergedPathHits().length ? { matches: mergedPathHits(), scanned: 0, truncated: false, timedOut: false } : null),
     pathPending: pathLane.pending(),
     pathError: pathLane.error(),
@@ -327,27 +402,30 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     indicator={props.indicator}
     terminalStatus={props.terminalStatus}
     onActivate={(id) => { selected.set(id); activateRow(id); }}
-    onChooseScope={chooseScope} />;
+    onChooseScope={chooseScope}
+    onClearHistory={props.history ? () => props.history?.clear() : undefined}
+    onRemoveHistory={props.history ? (entry) => props.history?.remove(entry.query, entry.scope) : undefined} />;
 
   const rowHeight = token("height-search-row");
   const sectionHeight = token("height-control");
   const contentHeight = () => rows().reduce(
     (sum, row) => sum + (row.kind === "header" || row.kind === "more" || row.kind === "hint" ? sectionHeight : rowHeight), 0,
   ) + 12;
-  const floatingListHeight = () => {
-    const cap = props.maxListHeight ?? props.listHeightCap ?? token("height-search-results-max");
-    return Math.min(cap, Math.max(rowHeight, contentHeight()));
-  };
+  const floatingListHeight = () => Math.min(props.maxListHeight ?? props.listHeightCap ?? token("height-search-results-max"), Math.max(rowHeight, contentHeight()));
 
   return <View class="min-h-0 min-w-0 flex-1 flex-col"
     onLayout={({ bounds }) => { if (measuredWidth() !== bounds.size.width) measuredWidth.set(bounds.size.width); }}>
     <SearchHeader mode={props.mode} hosts={props.hosts} activeHostId={activeHostId()}
       onSelectHost={(hid) => { activeHostId.set(hid); resetSelection(); input?.focus(); }}
-      query={query()} onQueryChange={(value) => { query.set(value); resetSelection(); }}
+      query={query()} onQueryChange={(value) => { historyCursor.reset(); query.set(value); resetSelection(); }}
       onCompositionChange={(active) => { composing.set(active); props.onCompositionChange?.(active); }}
       onSubmit={() => { if (!composing()) activateRow(); }} inputRef={(node) => { input = node; }}
       scope={scope()} onSelectScope={chooseScope}
       hasOutput={!!activeOutput()} hasFileSearch={hasFileSearch()} hasSymbolSearch={hasSymbolSearch()}
+      hasActions={hasActions()}
+      historyEntries={historyEntries()}
+      onSelectHistory={props.history ? applyHistoryEntry : undefined}
+      onClearHistory={props.history ? () => props.history?.clear() : undefined}
       dirScopes={dirScopes()} activeDirScope={activeDirScope()}
       onSelectDirScope={(scopeId) => {
         selectedScopeByHost.update((prev) => ({ ...prev, [activeHostId()]: scopeId }));
@@ -361,7 +439,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
       onOpenInTab={props.onOpenInTab ? triggerOpenInTab : undefined}
       onClose={props.onClose} />
 
-    <If when={hostDisconnected()}>
+    <If when={hostDisconnected() && !actionsModeActive()}>
       <View testID="search-host-disconnected" class="flex-1 items-center justify-center gap-3 px-6 py-8">
         <Icon name="plug" size={22} color={token("search-icon")} />
         <Type role="body" class="font-semibold">{`${activeHost()?.label ?? "Remote host"} is disconnected`}</Type>
@@ -372,7 +450,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
       </View>
     </If>
 
-    <If when={!hostDisconnected()}>
+    <If when={!hostDisconnected() || actionsModeActive()}>
       <View class="min-h-0 flex-1 flex-row"
         style={props.mode === "floating" && props.maxListHeight != null ? { height: props.maxListHeight } : undefined}>
         <View class="min-h-0 min-w-0 flex-1 flex-col">
@@ -410,9 +488,9 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
       </View>
     </If>
 
-    <SearchFooter mode={props.mode} status={status()} showStatus={rows().length > 0 || hostDisconnected()}
+    <SearchFooter mode={props.mode} status={status()} showStatus={rows().length > 0 || (hostDisconnected() && !actionsModeActive())}
       isError={!!openError()} streaming={pathLane.pending() || symbolLane.pending() || textLane.pending()}
       onStop={() => { pathLane.stop(); symbolLane.stop(); textLane.stop(); }}
-      width={effectiveWidth()} canOpenInTab={!!props.onOpenInTab} />
+      width={effectiveWidth()} canOpenInTab={!!props.onOpenInTab} hasHistory={historyEntries().length > 0} />
   </View>;
 }

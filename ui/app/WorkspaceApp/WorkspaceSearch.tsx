@@ -6,8 +6,8 @@ import { createNativeSearch, createSearchPreviewTransport, nativeSearch } from "
 import { SearchPanel } from "../../search/SearchPanel";
 import { SearchWorkspace } from "../../search/SearchWorkspace";
 import type {
-  OutputTransport, RecentFileHit, SearchDirectoryScope, SearchHandoffState,
-  SearchHostOption, SearchPreviewTransport, SearchTransport, TerminalHit,
+  OutputTransport, RecentFileHit, SearchActionItem, SearchDirectoryScope, SearchHandoffState,
+  SearchHistoryStore, SearchHostOption, SearchPreviewTransport, SearchTransport, TerminalHit,
 } from "../../search/types";
 import { pathBasename } from "../../shared/format";
 import { hostIconName, LOCAL_HOST_ICON, resolveHostIconId } from "../../shared/host-icons";
@@ -332,6 +332,8 @@ export function WorkspaceSearch(props: {
   windowHeight: number;
   windowWidth: number;
   indicator: WorkingIndicatorKind;
+  searchActions?: () => readonly SearchActionItem[];
+  searchHistory?: SearchHistoryStore;
   close: () => void;
   report: (title: string, message: string) => void;
 }) {
@@ -362,6 +364,8 @@ export function WorkspaceSearch(props: {
     searchTerminalsForHost={bindings.searchTerminalsForHost}
     describeTerminal={bindings.describeTerminal}
     terminalStatus={bindings.terminalStatus}
+    actions={props.searchActions}
+    history={props.searchHistory}
     windowHeight={props.windowHeight}
     windowWidth={props.windowWidth}
     indicator={props.indicator}
@@ -382,6 +386,8 @@ export function WorkspaceSearchTab(props: {
   files?: FilesTransport;
   hostMonitor?: HostStatusMonitor;
   indicator: WorkingIndicatorKind;
+  searchActions?: () => readonly SearchActionItem[];
+  searchHistory?: SearchHistoryStore;
   report: (title: string, message: string) => void;
 }) {
   const bindings = buildBindings({
@@ -407,6 +413,8 @@ export function WorkspaceSearchTab(props: {
     searchTerminals={bindings.searchTerminalsForHost}
     describeTerminal={bindings.describeTerminal}
     terminalStatus={bindings.terminalStatus}
+    actions={props.searchActions}
+    history={props.searchHistory}
     indicator={props.indicator}
     onConnectHost={bindings.onConnectHost}
     onOpenTerminal={bindings.onOpenTerminal}

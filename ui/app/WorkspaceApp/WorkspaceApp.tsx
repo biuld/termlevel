@@ -8,6 +8,7 @@ import type { GitTransport } from "../../git/git-types";
 import { nativeGit } from "../../git/native-git";
 import { homeWorkspaceHostId, isHomeWorkspaceKey, sessionHostId, splitHostKey, workspaceGroupId } from "../../hosts";
 import { createNotificationCenter } from "../../notifications/notifications";
+import { createSearchHistoryStore } from "../../search/history";
 import type { SearchTransport } from "../../search/types";
 import type { SettingsPage } from "../../settings/SettingsDialog";
 import { IconButton, resizeHandleClass } from "../../shared/controls";
@@ -29,6 +30,7 @@ import { installMenusAndKeys } from "../menus-and-keys";
 import { installPersistenceSync } from "../persistence-sync";
 import { createSystemIntegration } from "../system-integration";
 import { rootViewBackdrop, windowBackdropAttributes, windowFloorColor } from "../window-backdrop";
+import { buildWorkspaceActions } from "./command-actions";
 import { WorkspaceDialogs, type NameEditor } from "./WorkspaceDialogs";
 import { WorkspaceSearchTab } from "./WorkspaceSearch";
 
@@ -146,6 +148,7 @@ export function WorkspaceApp(props: {
   const finding = signal(false);
   const findQuery = signal("");
   const searchOpen = signal(false);
+  const searchHistory = createSearchHistoryStore({ persist: !!props.persist && !preview });
   effect(() => { setColorScheme(settings.appearance()); });
   effect(() => { applyFonts(); });
 
@@ -350,16 +353,13 @@ export function WorkspaceApp(props: {
     }
   }
 
-  installMenusAndKeys({
-    store,
-    actions,
-    system,
-    openCurrentFiles,
-    toggleCurrentEditor,
-    openSearch,
-    openFindInTerminal,
-    refreshWorkspace: triggerGlobalRefresh,
+  const searchActions = () => buildWorkspaceActions({
+    store, settings, actions, settingsOpen, settingsPage, openCurrentFiles, toggleCurrentEditor,
+    openFindInTerminal, refreshWorkspace: triggerGlobalRefresh,
+    openNotifications: () => { notifying.set(true); notifications.read(); },
   });
+
+  installMenusAndKeys({ store, actions, system, openCurrentFiles, toggleCurrentEditor, openSearch, openFindInTerminal, refreshWorkspace: triggerGlobalRefresh });
 
   function SidebarToggle() {
     return <IconButton circle icon={sidebarOnRight() ? "sidebarRight" : "sidebar"} tooltipPlacement="bottom"
@@ -420,7 +420,7 @@ export function WorkspaceApp(props: {
           }}>
             <TilingCanvas workspace={store} preview={preview} rename={actions.renameTab} newGroup={actions.newGroup}
               git={git} files={files} hostMonitor={hostMonitor} previewSurface={props.previewSurface} notify={notifications.publish} finding={finding} findQuery={findQuery}
-              renderSearchTab={(groupKey) => <WorkspaceSearchTab store={store} groupKey={groupKey} preview={preview} search={props.search} files={files} hostMonitor={hostMonitor} indicator={settings.workingIndicator()} report={notifications.report} />} />
+              renderSearchTab={(groupKey) => <WorkspaceSearchTab store={store} groupKey={groupKey} preview={preview} search={props.search} files={files} hostMonitor={hostMonitor} indicator={settings.workingIndicator()} searchActions={searchActions} searchHistory={searchHistory} report={notifications.report} />} />
           </View>
         </ResizablePanel>
       </ResizablePanelGroup>
@@ -481,15 +481,13 @@ export function WorkspaceApp(props: {
     <WorkspaceDialogs store={store} settings={settings} preview={preview} version={version} search={props.search}
       files={files} hostMonitor={hostMonitor} selectedHostId={selectedHostId}
       notifications={notifications} notificationAnchor={() => notificationAnchor}
-      windowHeight={windowHeight} windowWidth={windowWidth}
-      editor={editor} draft={draft} saveEditor={saveEditor}
+      windowHeight={windowHeight} windowWidth={windowWidth} editor={editor} draft={draft} saveEditor={saveEditor}
       searching={searching} query={query} closingGroup={closingGroup} closeGuard={closeGuard}
       choosingPath={choosingPath} pathError={pathError} notifying={notifying}
-      searchOpen={searchOpen} settingsOpen={settingsOpen} settingsPage={settingsPage}
-      systemNotificationStatus={systemNotificationStatus}
+      searchOpen={searchOpen} searchActions={searchActions} searchHistory={searchHistory}
+      settingsOpen={settingsOpen} settingsPage={settingsPage} systemNotificationStatus={systemNotificationStatus}
       toggleSystemNotifications={toggleSystemNotifications} system={system}
-      onHostChanged={() => hostMonitor.refreshStatuses()}
-      onPetsChanged={() => petRefreshTick.update((n) => n + 1)} />
+      onHostChanged={() => hostMonitor.refreshStatuses()} onPetsChanged={() => petRefreshTick.update((n) => n + 1)} />
 
     <ModifierGestures modifier="shift" active={!preview && settings.doubleShiftSearch()}
       onDoubleTap={({ modifier }) => { if (modifier === "shift") openSearch(); }} />

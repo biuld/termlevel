@@ -22,20 +22,22 @@ export interface SearchLanesConfig {
   hasPathSearch: () => boolean;
   hasSymbolSearch: () => boolean;
   textSkippedShort: () => boolean;
+  pauseFileAndOutputLanes?: () => boolean;
   searchTerminals: (hostId: string, query: string) => TerminalHit[];
   describeTerminal: (id: string) => TerminalHit | undefined;
 }
 
 /** Wires the five single-flight Search Everywhere lanes (Terminals, Files, Symbols, Text, Output). */
 export function createSearchLanes(cfg: SearchLanesConfig) {
-  const filesTabActive = computed(() => cfg.scope() === "all" || cfg.scope() === "files");
-  const symbolsTabActive = computed(() => cfg.scope() === "all" || cfg.scope() === "symbols");
-  const textTabActive = computed(() => cfg.scope() === "all" || cfg.scope() === "text");
-  const outputTabActive = computed(() => cfg.scope() === "all" || cfg.scope() === "output");
+  const paused = () => cfg.pauseFileAndOutputLanes?.() === true;
+  const filesTabActive = computed(() => !paused() && (cfg.scope() === "all" || cfg.scope() === "files"));
+  const symbolsTabActive = computed(() => !paused() && (cfg.scope() === "all" || cfg.scope() === "symbols"));
+  const textTabActive = computed(() => !paused() && (cfg.scope() === "all" || cfg.scope() === "text"));
+  const outputTabActive = computed(() => !paused() && (cfg.scope() === "all" || cfg.scope() === "output"));
 
   // Lane 1: Terminals (0ms synchronous, scoped to active host).
   const terminals = computed(() =>
-    cfg.scope() === "all" || cfg.scope() === "terminals"
+    !paused() && (cfg.scope() === "all" || cfg.scope() === "terminals")
       ? cfg.searchTerminals(cfg.activeHostId(), cfg.query())
       : [],
   { equals: sameTerminalHits });

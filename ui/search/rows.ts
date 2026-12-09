@@ -1,18 +1,28 @@
 import type {
-  OutputMatch, PathMatch, RecentFileHit, SearchDirectoryScope, SearchHostOption,
-  SearchMatch, SearchScopeTab, SymbolMatch, TerminalHit,
+  OutputMatch, PathMatch, RecentFileHit, SearchActionMatch, SearchDirectoryScope,
+  SearchHistoryEntry, SearchHostOption, SearchMatch, SearchScopeTab, SymbolMatch, TerminalHit,
 } from "./types";
 
 export type Scope = SearchScopeTab;
 
 export type Row =
-  | { kind: "header"; id: string; label: string; note: string; actionScope?: Exclude<Scope, "all">; actionLabel?: string }
+  | {
+    kind: "header";
+    id: string;
+    label: string;
+    note: string;
+    actionScope?: Exclude<Scope, "all">;
+    actionLabel?: string;
+    headerAction?: "clear-history";
+  }
   | { kind: "terminal"; id: string; hit: TerminalHit; badge?: string }
   | { kind: "recent-file"; id: string; file: RecentFileHit; index: number }
   | { kind: "path"; id: string; match: PathMatch; index: number; badge?: string }
   | { kind: "symbol"; id: string; match: SymbolMatch; index: number; badge?: string }
   | { kind: "file"; id: string; match: SearchMatch; index: number; grouped: boolean }
   | { kind: "output"; id: string; hit: OutputMatch; terminal: TerminalHit }
+  | { kind: "action"; id: string; match: SearchActionMatch; index: number; badge?: string }
+  | { kind: "history"; id: string; entry: SearchHistoryEntry; index: number }
   | { kind: "more"; id: string; scope: Exclude<Scope, "all">; label: string }
   | { kind: "hint"; id: string; text: string };
 

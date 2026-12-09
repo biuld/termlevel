@@ -12,7 +12,10 @@ export type {
   SymbolMatch, SymbolSearchOptions, SymbolSearchStreamChunk, TerminalStatusInfo,
 } from "termlevel/native";
 
-export type SearchScopeTab = "all" | "terminals" | "files" | "symbols" | "text" | "output";
+export type SearchScopeTab = "all" | "terminals" | "files" | "symbols" | "text" | "output" | "actions";
+
+export type { SearchActionItem, SearchActionMatch } from "./actions";
+export type { SearchHistoryEntry, SearchHistoryStore } from "./history";
 
 export interface SymbolSearchResults {
   matches: SymbolMatch[];
