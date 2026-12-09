@@ -66,7 +66,7 @@ export function CommitDetailPane(props: {
   layout: () => DiffLayout;
   ignoreWhitespace?: () => boolean;
   onToggleIgnoreWhitespace?: () => void;
-  onOpenFile?: () => void;
+  onOpenFile?: (line?: number) => void;
   canExport?: () => boolean;
   onExport?: () => void;
   getScrollY?: () => number;
@@ -174,7 +174,7 @@ export function CommitDetailPane(props: {
         <View class="h-3.5 w-px bg-border/80" />
         <If when={!!props.path && !!props.onOpenFile}>
           <IconButton compact icon="file" label="Open source file" testID="commit-open-file" tooltipPlacement="bottom"
-            onPress={props.onOpenFile!} />
+            onPress={() => props.onOpenFile?.()} />
         </If>
         <If when={!!props.onExport}>
           <IconButton compact icon="export" label="Export commit patch" testID="commit-tab-export" tooltipPlacement="bottom"
@@ -198,6 +198,7 @@ export function CommitDetailPane(props: {
                 patch={patch()} layout={props.layout()}
                 ignoreWhitespace={props.ignoreWhitespace?.() ?? false}
                 softWrap contextLines={3}
+                onLineNumberPress={props.onOpenFile ? ({ line }) => { if (line.number > 0) props.onOpenFile?.(line.number); } : undefined}
                 onScroll={scroll.onScroll}
                 fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
                 class="min-h-0 flex-1" />

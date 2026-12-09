@@ -35,13 +35,6 @@ export function createSystemIntegration(options: {
   const { showInMenuBar, showSessionCountInMenuBar, keepSessionsOnQuit } = preferences;
 
   const isMac = platform.os === "macos";
-  const runtimeMenuApi = Runtime as unknown as {
-    watchMenuTracking?: () => Promise<void>;
-    trayMenuBusy?: () => boolean;
-  };
-  if (isMac && !preview) {
-    void runtimeMenuApi.watchMenuTracking?.();
-  }
   const launchAtLogin = signal(false);
   const launchAtLoginStatus = signal("");
 
@@ -148,10 +141,6 @@ export function createSystemIntegration(options: {
       quitAndCloseAllSessions: () => { void quitAndCloseAllSessions(); },
     },
     setTray: (tray) => Tray.set(tray),
-    isMenuBusy: () => {
-      if (!isMac || preview) return false;
-      return runtimeMenuApi.trayMenuBusy?.() === true;
-    },
   });
 
   // Reactive macOS menu bar icon and dropdown menu (active while foreground UI runs).

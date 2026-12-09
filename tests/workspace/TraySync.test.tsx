@@ -27,9 +27,7 @@ test("tray sync ignores non-tray terminal runtime telemetry updates", () => {
     icon: "asset:/tray.svg",
     actions: makeActions(),
     setTray: (tray) => calls.push(tray),
-    isMenuBusy: () => false,
     titleDebounceMs: 40,
-    busyRetryMs: 20,
   });
 
   const syncNow = () => controller.sync(readTraySnapshot({
@@ -83,9 +81,7 @@ test("tray sync coalesces rapid title-only spinner updates into one Tray.set", a
     icon: "asset:/tray.svg",
     actions: makeActions(),
     setTray: (tray) => calls.push(tray),
-    isMenuBusy: () => false,
     titleDebounceMs: 60,
-    busyRetryMs: 20,
   });
 
   const syncNow = () => controller.sync(readTraySnapshot({
@@ -115,60 +111,16 @@ test("tray sync coalesces rapid title-only spinner updates into one Tray.set", a
   controller.dispose(false);
 });
 
-test("tray sync defers updates while macOS menu tracking is busy and flushes after close", async () => {
-  const store = createWorkspace();
-  store.addTab();
-  let busy = false;
-  const calls: Array<TrayOptions | null> = [];
-  const controller = createTraySyncController({
-    icon: "asset:/tray.svg",
-    actions: makeActions(),
-    setTray: (tray) => calls.push(tray),
-    isMenuBusy: () => busy,
-    titleDebounceMs: 40,
-    busyRetryMs: 25,
-  });
-
-  const syncNow = () => controller.sync(readTraySnapshot({
-    visible: true,
-    showSessionCountInMenuBar: true,
-    keepSessionsOnQuit: true,
-    store,
-  }));
-
-  const initialCount = store.tabs().length;
-  syncNow();
-  expect(calls.length).toBe(1);
-
-  // User opens the status bar dropdown menu.
-  busy = true;
-  store.addTab();
-  syncNow();
-  await sleep(70);
-  expect(calls.length).toBe(1);
-
-  // Menu closes and grace window finishes: deferred update flushes once.
-  busy = false;
-  await sleep(60);
-  expect(calls.length).toBe(2);
-  expect(calls[1]?.tooltip).toBe(`Termlevel — ${initialCount + 1} active sessions`);
-
-  controller.dispose(false);
-});
-
-test("tray sync skips flush when state reverts to already-applied snapshot while busy", async () => {
+test("tray sync skips flush when a debounced title change reverts to the applied snapshot", async () => {
   const store = createWorkspace();
   const id = store.addTab();
   const originalTitle = store.tabStructural(id)!.title;
-  let busy = false;
   const calls: Array<TrayOptions | null> = [];
   const controller = createTraySyncController({
     icon: "asset:/tray.svg",
     actions: makeActions(),
     setTray: (tray) => calls.push(tray),
-    isMenuBusy: () => busy,
-    titleDebounceMs: 40,
-    busyRetryMs: 25,
+    titleDebounceMs: 50,
   });
 
   const syncNow = () => controller.sync(readTraySnapshot({
@@ -181,13 +133,11 @@ test("tray sync skips flush when state reverts to already-applied snapshot while
   syncNow();
   expect(calls.length).toBe(1);
 
-  busy = true;
   store.patchTab(id, { title: "Transient Spinner" });
   syncNow();
   store.patchTab(id, { title: originalTitle });
   syncNow();
-  busy = false;
-  await sleep(70);
+  await sleep(75);
   expect(calls.length).toBe(1);
 
   controller.dispose(false);

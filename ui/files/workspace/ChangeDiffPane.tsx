@@ -17,7 +17,7 @@ export function ChangeDiffPane(props: {
   layout: () => DiffLayout;
   ignoreWhitespace?: () => boolean;
   onToggleIgnoreWhitespace?: () => void;
-  onOpenSource?: () => void;
+  onOpenSource?: (line?: number) => void;
   getScrollY?: () => number;
   onScrollChange?: (y: number) => void;
   diffRef?: (ref: DiffViewRef) => void;
@@ -108,7 +108,7 @@ export function ChangeDiffPane(props: {
       <If when={!!props.onOpenSource}>
         <View class="h-3.5 w-px bg-border/80" />
         <IconButton compact icon="file" label="Open source file" testID="changes-open-file" tooltipPlacement="bottom"
-          onPress={props.onOpenSource!} />
+          onPress={() => props.onOpenSource?.()} />
       </If>
     </View>
     <If when={!!error()}>
@@ -138,6 +138,7 @@ export function ChangeDiffPane(props: {
             patch={patch()} layout={props.layout()}
             ignoreWhitespace={props.ignoreWhitespace?.() ?? false}
             softWrap contextLines={3}
+            onLineNumberPress={props.onOpenSource ? ({ line }) => { if (line.number > 0) props.onOpenSource?.(line.number); } : undefined}
             onScroll={scroll.onScroll}
             fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}
             class="min-h-0 flex-1" />

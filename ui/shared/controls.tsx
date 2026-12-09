@@ -202,10 +202,13 @@ export function AppDialog(props: {
   closeLabel?: string;
   /** When false, children sit edge to edge under the title bar. */
   padded?: boolean;
+  /** When false, opening the dialog does not auto-focus its first control. */
+  autoFocus?: boolean;
   children?: JSX.Element;
 }) {
   const alert = props.role === "alertdialog" || props.description != null;
   return <Dialog testID={props.testID} open={props.open} animation="fade" role={props.role ?? "dialog"}
+    autoFocus={props.autoFocus}
     accessibilityLabel={props.label} accessibilityDescription={props.description}
     onOpenChange={({ open }) => { if (!open) props.dismiss(); }}
     class={`m-auto overflow-hidden rounded-(--radius-panel) border border-sidebar-border bg-chrome ${props.frame}`}

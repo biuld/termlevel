@@ -22,7 +22,7 @@ test("macOS status bar dropdown clicks still work after terminal churn while men
     await app.waitFor("id:appearance-dark");
     await app.press("label:Close settings");
 
-    // Once the post-close grace window finishes, the deferred tray update flushes.
+    // Once the title debounce window finishes, the coalesced tray update flushes.
     await new Promise((resolve) => setTimeout(resolve, 550));
     await app.press("id:tray-list");
     await app.waitUntil(() => app.texts().some((t) => t.startsWith("list:")));

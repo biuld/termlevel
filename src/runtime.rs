@@ -1,5 +1,3 @@
-mod menu_tracking;
-
 use nsh_core::prelude::*;
 
 /// Build information and the application environment.
@@ -148,18 +146,6 @@ impl Runtime {
             })
             .await;
         }
-    }
-
-    /// Installs the macOS AppKit `NSMenu` tracking observer once so menu state is
-    /// already tracked before the user first opens the status bar dropdown.
-    pub async fn watch_menu_tracking() {
-        menu_tracking::install().await;
-    }
-
-    /// True while a macOS `NSMenu` is open or within the short post-close
-    /// window while its chosen action event is still reaching JS.
-    pub fn tray_menu_busy() -> bool {
-        menu_tracking::is_busy()
     }
 }
 

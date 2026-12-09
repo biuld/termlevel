@@ -252,7 +252,7 @@ impl Display {
             return;
         }
         if let Some(text) = self.session.selection_text() {
-            drop(set_clipboard(text));
+            drop(set_clipboard_text(text));
         }
     }
     pub(super) fn bind_keys(&self, cx: Scope<super::SessionTerminalEvent>) {

@@ -3,7 +3,6 @@ import type { Workspace } from "../workspace/state";
 
 export const MAX_TRAY_SESSIONS = 12;
 export const TRAY_TITLE_DEBOUNCE_MS = 500;
-export const TRAY_BUSY_RETRY_MS = 100;
 
 export type TrayStatusTag = "" | "exited" | "error" | "blocked";
 
@@ -163,20 +162,17 @@ function structuralSnapshotKey(snapshot: TraySnapshot): string {
 }
 
 /**
- * Coordinates macOS `Tray.set` updates so high-frequency terminal telemetry or
- * animated title spinners never wipe active tray menu callbacks while a menu
- * dropdown is open or its chosen action is still in flight.
+ * Coordinates macOS `Tray.set` updates so non-tray terminal runtime telemetry
+ * is skipped and rapid title-only spinner churn is coalesced into a single
+ * update without overwhelming NSH's retired tray callback generation.
  */
 export function createTraySyncController(options: {
   icon: TrayOptions["icon"];
   actions: TrayActions;
   setTray: (tray: TrayOptions | null) => void;
-  isMenuBusy: () => boolean;
   titleDebounceMs?: number;
-  busyRetryMs?: number;
 }) {
   const titleDebounceMs = options.titleDebounceMs ?? TRAY_TITLE_DEBOUNCE_MS;
-  const busyRetryMs = options.busyRetryMs ?? TRAY_BUSY_RETRY_MS;
 
   let appliedFullKey: string | null = null;
   let appliedStructuralKey: string | null = null;
@@ -215,10 +211,6 @@ export function createTraySyncController(options: {
       pending = null;
       return;
     }
-    if (options.isMenuBusy()) {
-      scheduleFlush(busyRetryMs);
-      return;
-    }
     applyNow(next, nextFull, structuralSnapshotKey(next));
   }
 
@@ -232,11 +224,6 @@ export function createTraySyncController(options: {
     }
     const nextStructural = structuralSnapshotKey(snapshot);
     const labelOnlyChange = appliedFullKey !== null && nextStructural === appliedStructuralKey;
-    if (options.isMenuBusy()) {
-      pending = snapshot;
-      scheduleFlush(busyRetryMs);
-      return;
-    }
     if (labelOnlyChange && titleDebounceMs > 0) {
       pending = snapshot;
       scheduleFlush(titleDebounceMs);

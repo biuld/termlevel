@@ -95,7 +95,7 @@ Paste the printed `termlevel:v1:…` pairing ticket into **Termlevel → Setting
 - **macOS 14+** (arm64 or x86_64)
 - **Xcode Command Line Tools**
 - **Rust 1.97+**
-- **[NSH](https://github.com/longbridge/nsh) 0.8.1** (installed and checksum-verified by `./scripts/bootstrap`)
+- **[NSH](https://github.com/longbridge/nsh) 0.9.0** (installed and checksum-verified by `./scripts/bootstrap`)
 - **Git 2.20+** (optional; required only for Git views)
 
 ### Run from source

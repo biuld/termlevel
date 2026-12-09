@@ -179,7 +179,7 @@ impl Display {
         match &target {
             link::Target::Url(_) => {
                 items.push(MenuItem::new("Copy Link Address").on_select(move || {
-                    drop(set_clipboard(copy_text.clone()));
+                    drop(set_clipboard_text(copy_text.clone()));
                 }));
             }
             link::Target::File { path, is_dir, .. } => {
@@ -201,7 +201,7 @@ impl Display {
                     items.push(MenuItem::separator());
                 }
                 items.push(MenuItem::new("Copy Link Address").on_select(move || {
-                    drop(set_clipboard(copy_text.clone()));
+                    drop(set_clipboard_text(copy_text.clone()));
                 }));
                 if caps.can_reveal_in_finder {
                     let reveal = path.clone();

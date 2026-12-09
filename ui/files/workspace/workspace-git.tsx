@@ -264,7 +264,7 @@ export function createWorkspaceGitBridge(input: {
           layout={diffLayout}
           ignoreWhitespace={diffIgnoreWhitespace}
           onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
-          onOpenSource={() => { openRepoFileInFiles(input.workspace, diff.path, diff.repoRoot); }}
+          onOpenSource={(line) => { openRepoFileInFiles(input.workspace, diff.path, diff.repoRoot, line); }}
           getScrollY={() => session.diffScrollFor(input.scope(), id)}
           onScrollChange={(y) => session.setDiffScroll(input.scope(), id, y)}
           mode={() => session.pinnedDiffMode(input.scope(), id)}
@@ -281,7 +281,7 @@ export function createWorkspaceGitBridge(input: {
           layout={diffLayout}
           ignoreWhitespace={diffIgnoreWhitespace}
           onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
-          onOpenFile={commit.path ? () => { openRepoFileInFiles(input.workspace, commit.path!, commit.repoRoot); } : undefined}
+          onOpenFile={commit.path ? (line) => { openRepoFileInFiles(input.workspace, commit.path!, commit.repoRoot, line); } : undefined}
           canExport={() => !input.preview && !h()?.state.exporting() && !!input.git?.exportPatch}
           onExport={() => { void h()?.actions.exportSelectedPatch([commit.oid]); }}
           getScrollY={() => session.diffScrollFor(input.scope(), id)}
