@@ -42,7 +42,12 @@ fn digest(path: &Path) -> io::Result<String> {
         }
         hash.update(&buf[..n]);
     }
-    Ok(format!("{:x}", hash.finalize()))
+    let mut hex = String::with_capacity(64);
+    for byte in hash.finalize() {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{byte:02x}");
+    }
+    Ok(hex)
 }
 
 fn is_offline() -> bool {

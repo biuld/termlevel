@@ -62,12 +62,12 @@ fn expand_to_rgba(source: &[u8], channels: usize, expected_rgba_len: usize) -> O
     match channels {
         4 => rgba.extend_from_slice(source),
         3 => {
-            for p in source.chunks_exact(3) {
+            for p in source.as_chunks::<3>().0 {
                 rgba.extend_from_slice(&[p[0], p[1], p[2], 255]);
             }
         }
         2 => {
-            for p in source.chunks_exact(2) {
+            for p in source.as_chunks::<2>().0 {
                 rgba.extend_from_slice(&[p[0], p[0], p[0], p[1]]);
             }
         }

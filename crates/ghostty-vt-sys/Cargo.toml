@@ -2,13 +2,13 @@
 name = "termlevel-ghostty-vt-sys"
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version.workspace = true
 license = "MIT"
 description = "Pinned libghostty-vt 1.0.2 C bindings with verified macOS prebuilt and Linux source builds"
 links = "ghostty-vt"
 
 [build-dependencies]
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

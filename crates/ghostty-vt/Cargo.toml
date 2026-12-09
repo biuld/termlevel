@@ -2,7 +2,7 @@
 name = "termlevel-ghostty-vt"
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version.workspace = true
 license = "MIT"
 description = "Safe, session-independent Rust wrapper for libghostty-vt 1.0.2"
 
@@ -14,4 +14,4 @@ png = "0.18.1"
 unsafe_op_in_unsafe_fn = "deny"
 
 [dev-dependencies]
-base64 = "0.22.1"
+base64 = "0.23.1"

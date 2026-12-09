@@ -160,3 +160,24 @@ Uncommitted changes on `81daf14` (macOS arm64, `nsh 0.8.1 (98b97b1)`). `Cargo.to
 ### Not covered
 
 Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual GUI acceptance were not run for this upgrade.
+
+## 2026-12-09 · NSH 0.9.0 upgrade, per-host home isolation, and Rust dependency upgrades
+
+Uncommitted changes on `9d27961` (`6cdf5f3..9d27961` plus working tree changes; macOS arm64, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `nsh 0.9.0 (24aaed6)`). Scope covered by this regression run:
+
+- `6cdf5f3`: upgraded NSH CLI and all six `nsh-*` crates from `0.8.1` to `0.9.0`, adapted `set_clipboard` to `set_clipboard_text`, removed upstream-fixed `#4655` (`EditorDock.tsx` epoch remount) and `#4667` (`menu_tracking` / tray busy retry) workarounds, adopted `DiffView.onLineNumberPress` (1-based `DiffLine.number`) source jump and `AppDialog.autoFocus`, and updated documentation version pins.
+- `9d27961`: isolated per-host ungrouped home workspaces (`""` for local home, `"home::<hostId>"` for remote host home) so clicking local `~` does not switch to a remote host, with unit coverage in `tests/workspace/Hosts.test.ts`.
+- Uncommitted working tree: unified workspace `rust-version = "1.97"` (`[workspace.package]` inherited by all workspace crates so `resolver = "3"` no longer downgrades crates to Rust 1.85), upgraded `tonic` / `prost` / `tonic-prost` / `tonic-prost-build` to `0.14`, `merman` to `0.12.3`, `base64` to `0.23.1`, `sha2` to `0.11.3`, Linux/Windows `notify` to `8.2.2`, refreshed compatible crates in `Cargo.lock`, adapted `crates/ghostty-vt-sys/build.rs` and `crates/ghostty-vt/src/graphics.rs`, and moved `opened-diff-state` onto its own row in `tests/files/fixtures/ChangedFilesFixture.tsx`.
+
+### Commands and tests
+
+- `./scripts/verify-versions` reported `OK: app/crate version=0.2.0, pinned NSH=0.9.0`.
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `./scripts/nsh build`, and `./scripts/nsh check` all exited 0.
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace` passed **317/318** (317 passed, 0 failed, 1 ignored: `live_iroh_p2p_pair_authorize_and_stream_grpc_pty` in `tests/iroh_p2p.rs`), including `tests/module_structure/`.
+- Initial `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/nsh-0.9.0-regression-headless.xml` reported **673 tests: 671 passed, 1 failed, 1 skipped** in 7 minutes 34 seconds (the skipped case is the `#[ignore]` Rust test `live_iroh_p2p_pair_authorize_and_stream_grpc_pty`; JUnit `artifacts/nsh-0.9.0-regression-headless.xml`). The sole failure was `tests/files/ChangedFilesView.test.tsx` timing out waiting 5000 ms for `text:restored:list` because the fixture header placed a 72-character `diff:src/main/java/...` label ahead of `roundtrip-state` on one 640px `flex-row`, pushing `roundtrip-state` off-screen under NSH 0.9.0 visibility filtering.
+- After placing `opened-diff-state` on its own row in `tests/files/fixtures/ChangedFilesFixture.tsx` (without changing any assertion in `tests/files/ChangedFilesView.test.tsx`), `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/ChangedFilesView.test.tsx` passed **1/1** in 1.8s.
+- Final `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/nsh-0.9.0-regression-headless-rerun.xml` passed **673 tests: 672 passed, 0 failed, 1 skipped** in 1 minute 0 seconds (317/317 non-ignored Rust tests + 355/355 headless UI tests, including `MultiTab.test.tsx`, `TraySync.test.tsx`, `Hosts.test.ts`, `DiffView.test.tsx`, `Tiling.test.tsx`, `ShutdownPersistence.test.tsx`, `RemoteHosts.test.tsx`, `RemoteReconnect.test.tsx`, and `ChangedFilesView.test.tsx`; JUnit `artifacts/nsh-0.9.0-regression-headless-rerun.xml`). The pre-existing `a call into Rust failed: termlevel_native::session_view::SessionTerminal has no ref of this method's type` warning still appears in passing shutdown-persistence cases.
+
+### Not covered
+
+Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), Linux CI compilation/runtime check for `notify 8.2.2`, and manual GUI acceptance (tray menu interaction after removing `#4667` workaround, `EditorDock` tab remount after removing `#4655` workaround, `DiffView` line-number jump, `AppDialog.autoFocus`, and multi-host `~` home switching) were not run.

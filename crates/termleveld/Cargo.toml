@@ -2,6 +2,7 @@
 name = "termleveld"
 version = "0.2.0"
 edition = "2024"
+rust-version.workspace = true
 license = "Apache-2.0"
 publish = false
 
@@ -20,7 +21,7 @@ libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "process", "signal", "io-std", "io-util", "time", "macros"] }
-tonic = { version = "0.13", default-features = false, features = ["codegen", "prost", "transport", "zstd"] }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "zstd"] }
 tower = "0.5"
 
 [dev-dependencies]

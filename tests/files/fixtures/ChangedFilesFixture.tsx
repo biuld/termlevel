@@ -63,8 +63,10 @@ mount(() => {
         mounted.set(true);
       }}>Remount</Button>
       <Type testID="view-mode-state" role="caption">{`mode:${settings.changedFilesView()}`}</Type>
-      <Type testID="opened-diff-state" role="caption">{`diff:${openedDiff()}`}</Type>
       <Type testID="roundtrip-state" role="caption">{`restored:${roundTripped()}`}</Type>
+    </View>
+    <View class="shrink-0 flex-row items-center border-b border-border px-2 py-1">
+      <Type testID="opened-diff-state" role="caption">{`diff:${openedDiff()}`}</Type>
     </View>
     <View class="min-h-0 w-[300px] flex-1">
       <If when={mounted()}>

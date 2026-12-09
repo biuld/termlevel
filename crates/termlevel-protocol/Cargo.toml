@@ -2,16 +2,18 @@
 name = "termlevel-protocol"
 version = "0.2.0"
 edition = "2024"
+rust-version.workspace = true
 license = "Apache-2.0"
 publish = false
 
 [dependencies]
-base64 = "=0.22.1"
-prost = "0.13"
+base64 = "=0.23.1"
+prost = "0.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tonic = { version = "0.13", default-features = false, features = ["codegen", "prost", "transport", "zstd"] }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "zstd"] }
+tonic-prost = "0.14"
 
 [build-dependencies]
 protoc-bin-vendored = "3"
-tonic-build = { version = "0.13", default-features = false, features = ["prost", "transport"] }
+tonic-prost-build = { version = "0.14", default-features = false, features = ["transport"] }
