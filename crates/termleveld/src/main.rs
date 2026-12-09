@@ -250,6 +250,7 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
                 shell,
                 identity,
                 group_id: None,
+                shell_integration: None,
             })
             .await
             .map(|r| r.into_inner())

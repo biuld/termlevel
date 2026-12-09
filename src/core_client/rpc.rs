@@ -67,6 +67,7 @@ impl CoreClient {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn open_session(
         &self,
         cwd: String,
@@ -75,6 +76,7 @@ impl CoreClient {
         shell: Option<String>,
         identity: Option<String>,
         group_id: Option<String>,
+        shell_integration: Option<bool>,
     ) -> Result<SessionInfo, String> {
         let ch = self.channel()?;
         self.flush_control();
@@ -89,6 +91,7 @@ impl CoreClient {
                         shell,
                         identity,
                         group_id,
+                        shell_integration,
                     })
                     .await
                     .map(|r| r.into_inner().into())

@@ -415,3 +415,10 @@ test("mono font preset resolution migrates legacy bundled and system font chains
   expect(resolveMonoFont("Unknown Font")).toBe(null);
   expect(resolveMonoFont(null)).toBe(null);
 });
+
+test("shellIntegration defaults to true and round-trips", () => {
+  expect(parseSettingsSnapshot('{"version":1}')!.shellIntegration).toBe(true);
+  const disabled = parseSettingsSnapshot('{"version":1,"shellIntegration":false}')!;
+  expect(disabled.shellIntegration).toBe(false);
+  expect(parseSettingsSnapshot(serializeSettingsSnapshot(disabled))!.shellIntegration).toBe(false);
+});

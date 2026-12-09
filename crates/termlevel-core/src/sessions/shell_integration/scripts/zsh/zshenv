@@ -1,0 +1,34 @@
+# Termlevel Zsh bootstrap (.zshenv)
+# Restores the user's ZDOTDIR while sourcing their .zshenv, then keeps
+# ZDOTDIR pointed at Termlevel's shim dir until .zshrc finishes (unless
+# the user's .zshenv explicitly redirected ZDOTDIR elsewhere).
+if [[ -n "${TERMLEVEL_ZSH_SHIM_DIR:-}" ]]; then
+  typeset -g __termlevel_shim_dir="$TERMLEVEL_ZSH_SHIM_DIR"
+  typeset -g __termlevel_had_zdotdir="${TERMLEVEL_ZSH_HAD_ZDOTDIR:-0}"
+  typeset -g __termlevel_orig_zdotdir="${TERMLEVEL_ZSH_ORIG_ZDOTDIR:-}"
+  if [[ "$__termlevel_had_zdotdir" == "1" ]]; then
+    export ZDOTDIR="$__termlevel_orig_zdotdir"
+  else
+    unset ZDOTDIR
+  fi
+  typeset -g __termlevel_user_dir="${ZDOTDIR:-$HOME}"
+  if [[ -r "$__termlevel_user_dir/.zshenv" ]]; then
+    builtin source "$__termlevel_user_dir/.zshenv"
+  fi
+  # Re-arm shim only if the user's .zshenv did not choose a new ZDOTDIR.
+  if [[ "$__termlevel_had_zdotdir" == "1" ]]; then
+    if [[ "${ZDOTDIR:-}" == "$__termlevel_orig_zdotdir" ]]; then
+      export ZDOTDIR="$__termlevel_shim_dir"
+    else
+      unset TERMLEVEL_ZSH_SHIM_DIR TERMLEVEL_ZSH_HAD_ZDOTDIR TERMLEVEL_ZSH_ORIG_ZDOTDIR
+      unset __termlevel_shim_dir __termlevel_had_zdotdir __termlevel_orig_zdotdir __termlevel_user_dir
+    fi
+  else
+    if [[ -z "${ZDOTDIR+x}" ]]; then
+      export ZDOTDIR="$__termlevel_shim_dir"
+    else
+      unset TERMLEVEL_ZSH_SHIM_DIR TERMLEVEL_ZSH_HAD_ZDOTDIR TERMLEVEL_ZSH_ORIG_ZDOTDIR
+      unset __termlevel_shim_dir __termlevel_had_zdotdir __termlevel_orig_zdotdir __termlevel_user_dir
+    fi
+  fi
+fi

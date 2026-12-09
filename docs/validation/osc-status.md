@@ -10,6 +10,7 @@
 | 2026-11-18 | OSC 7501 idle agent icons |
 | 2026-11-18 | OSC 7501 agent identity across status updates |
 | 2026-11-27 | OSC 7501 idle agent icon for Antigravity |
+| 2026-12-10 | Bundled shell integration (zsh, bash, fish) |
 
 ## 2026-11-15 · Sidebar terminal status and progress (OSC 7501 / OSC 9;4)
 
@@ -309,3 +310,25 @@ Uncommitted changes on top of `829c4ed` (headless and Rust checks ran on `591d60
 ### Unverified
 
 Signed-in interactive `agy` sessions (`idle`, `working`, `done`, `clear` and exit) inside a live Termlevel GUI window, light theme rendering, pinned/grouped tabs, and manual VoiceOver / GUI acceptance remain unverified.
+
+## 2026-12-10 · Bundled shell integration (zsh, bash, fish)
+
+Uncommitted changes on top of `8a4d33d`. Added embedded zero-config shell integration in `crates/termlevel-core/src/sessions/shell_integration/` (`zsh` via `ZDOTDIR` shim preserving user `ZDOTDIR`/rc files, `bash` via `--rcfile` login/interactive bootstrap preserving string/array `PROMPT_COMMAND` and `DEBUG` traps for Bash 3.2+ and 4/5, and `fish` via `XDG_DATA_DIRS` `vendor_conf.d` emitting OSC 7 on all versions and OSC 133 on Fish `< 4.0`), wired `optional bool shell_integration` through `SessionOpenRequest` / `SessionRetryRequest`, exposed Settings → Terminal → `Shell integration` (default on; `TERMLEVEL_SHELL_INTEGRATION=0` daemon opt-out), updated `decode_pwd` to accept local hostnames (`gethostname()`, normalizing to `localhost` before `to_file_path()`), and aligned `work_check.rs` / `close-guard.ts` `shell_phase` checks with `"output"`.
+
+### Commands and tests
+
+- `cargo test -p termlevel-core shell_integration -- --nocapture`: passed 5/5 real-shell PTY and unit tests (`/bin/zsh` 5.9, `/bin/bash` 3.2.57, `/opt/homebrew/bin/fish` 4.9.3), covering OSC 133 `A`/`B`/`C;cmdline_url`/`D;<exit>`, OSC 7 paths with spaces, user rc/config preservation, `zsh` opt-out (`shell_integration = false`), shell detection, and `decode_pwd` local vs remote host validation.
+- `./scripts/nsh build`: passed (regenerated `.nsh/types` with `shellIntegration`).
+- `./scripts/nsh check`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `git diff --check`: all passed (exit 0).
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: passed 333 passed, 0 failed, 1 ignored (`live_iroh_p2p_pair_authorize_and_stream_grpc_pty`), including `module_structure` (5/5) and `termlevel-core` (25/25).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/shell-integration-headless.xml`: passed 692/693 (0 failed, 1 skipped), including `Snapshot.test.tsx` `shellIntegration defaults to true and round-trips` and existing `Osc.test.tsx` / `Status.test.tsx` suites.
+
+### Failures during validation and fixes
+
+- Initial `fish_integration_emits_osc133_osc7_and_preserves_user_config` failed with `current_cwd: None` because Fish 4.9.3 natively emits `file://<local-hostname>/...` and `url::Url::set_host(None)` on `file:` URLs in `url 2.5.9` leaves `HostInternal::Domain` set so `to_file_path()` returned `Err(())`; normalizing verified local hostnames with `url.set_host(Some("localhost"))` resolved the failure.
+- Initial `cargo clippy` / `./scripts/nsh check` failed on 4 existing `open_session` test call sites in `src/core_client/tests.rs` and `src/core_client/watch/tests.rs` missing the new `shell_integration` argument; updated all 4 sites and re-verified cleanly.
+
+### Unverified
+
+- Native GUI automation (`./scripts/test-native`) was not rerun for this change.
+- Manual GUI acceptance with real user shell frameworks (Oh My Zsh, Powerlevel10k, Starship, custom `ZDOTDIR`, Bash `ble.sh`, Fish 3.x) and Linux Bash 5 / remote `termleveld` sessions remains open.

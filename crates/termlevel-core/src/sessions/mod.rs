@@ -39,6 +39,7 @@ pub mod manager;
 mod osc;
 mod program_status;
 mod pty;
+pub(crate) mod shell_integration;
 mod status;
 mod work_check;
 

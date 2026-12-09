@@ -263,6 +263,12 @@ export function SettingsDialog(props: {
                 <Type role="caption">Compatibility mode changes the reported identity. Available terminal features are provided by Termlevel.</Type>
               </View>
               <SwitchRow
+                label="Shell integration"
+                detail="Automatically inject OSC 133 prompt, command and exit-code hooks plus OSC 7 working-directory tracking into new zsh, bash and fish sessions without editing your shell config files."
+                testID="shell-integration"
+                checked={s.shellIntegration()}
+                onChange={(checked) => s.shellIntegration.set(checked)} />
+              <SwitchRow
                 label="Double Shift to search everywhere"
                 detail="Tap Shift twice to open Search Everywhere. Turn this off if your input method uses Shift to switch languages."
                 testID="double-shift-search"

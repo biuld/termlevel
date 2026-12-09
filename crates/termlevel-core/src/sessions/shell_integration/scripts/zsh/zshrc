@@ -1,0 +1,19 @@
+# Termlevel Zsh bootstrap (.zshrc)
+if [[ -n "${__termlevel_shim_dir:-}" ]]; then
+  typeset -g __termlevel_script_dir="$__termlevel_shim_dir"
+  typeset -g __termlevel_rc_dir="${__termlevel_user_dir:-$HOME}"
+  if [[ "${__termlevel_had_zdotdir:-0}" == "1" ]]; then
+    export ZDOTDIR="$__termlevel_orig_zdotdir"
+  else
+    unset ZDOTDIR
+  fi
+  unset TERMLEVEL_ZSH_SHIM_DIR TERMLEVEL_ZSH_HAD_ZDOTDIR TERMLEVEL_ZSH_ORIG_ZDOTDIR
+  unset __termlevel_shim_dir __termlevel_had_zdotdir __termlevel_orig_zdotdir __termlevel_user_dir
+  if [[ -r "$__termlevel_rc_dir/.zshrc" ]]; then
+    builtin source "$__termlevel_rc_dir/.zshrc"
+  fi
+  if [[ -r "$__termlevel_script_dir/termlevel.zsh" ]]; then
+    builtin source "$__termlevel_script_dir/termlevel.zsh"
+  fi
+  unset __termlevel_script_dir __termlevel_rc_dir
+fi

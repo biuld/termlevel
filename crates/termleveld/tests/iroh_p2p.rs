@@ -397,6 +397,7 @@ async fn live_iroh_p2p_pair_authorize_and_stream_grpc_pty() {
             shell: Some("/bin/sh".into()),
             identity: None,
             group_id: None,
+            shell_integration: None,
         })
         .await
         .unwrap()

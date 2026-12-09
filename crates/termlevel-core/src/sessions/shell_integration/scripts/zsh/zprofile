@@ -1,0 +1,16 @@
+# Termlevel Zsh bootstrap (.zprofile)
+if [[ -n "${__termlevel_shim_dir:-}" ]]; then
+  if [[ "${__termlevel_had_zdotdir:-0}" == "1" ]]; then
+    export ZDOTDIR="$__termlevel_orig_zdotdir"
+  else
+    unset ZDOTDIR
+  fi
+  if [[ -r "${__termlevel_user_dir:-$HOME}/.zprofile" ]]; then
+    builtin source "${__termlevel_user_dir:-$HOME}/.zprofile"
+  fi
+  if [[ "${__termlevel_had_zdotdir:-0}" == "1" ]]; then
+    [[ "${ZDOTDIR:-}" == "$__termlevel_orig_zdotdir" ]] && export ZDOTDIR="$__termlevel_shim_dir"
+  else
+    [[ -z "${ZDOTDIR+x}" ]] && export ZDOTDIR="$__termlevel_shim_dir"
+  fi
+fi

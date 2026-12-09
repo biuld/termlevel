@@ -16,7 +16,7 @@ impl Session {
             let status_info = info.status.as_ref();
             let status_state = status_info.map(|s| s.state.as_str()).unwrap_or("");
             let osc_active =
-                matches!(status_state, "working" | "blocked") || info.shell_phase == "running";
+                matches!(status_state, "working" | "blocked") || info.shell_phase == "output";
             let osc_label = if osc_active {
                 status_info
                     .and_then(|s| {
@@ -64,7 +64,7 @@ impl Session {
             Default::default()
         };
 
-        let has_foreground = work.has_foreground || osc_active || shell_phase == "running";
+        let has_foreground = work.has_foreground || osc_active || shell_phase == "output";
         let has_background = work.has_background;
         if !has_foreground && !has_background {
             return None;

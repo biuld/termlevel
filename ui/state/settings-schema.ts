@@ -77,6 +77,8 @@ export interface SettingsSnapshot {
   fontSize: number | null;
   scrollback: number | null;
   terminalIdentity: TerminalIdentity;
+  /** Inject bundled OSC 133 and OSC 7 hooks into new zsh, bash, and fish shells. */
+  shellIntegration: boolean;
   cursorStyle: TerminalCursorStyle;
   /** Open Search Everywhere when tapping Shift twice. */
   doubleShiftSearch: boolean;
@@ -262,6 +264,7 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     fontSize: finite(document.fontSize),
     scrollback: finite(document.scrollback),
     terminalIdentity: document.terminalIdentity === "ghostty" ? "ghostty" : "termlevel",
+    shellIntegration: document.shellIntegration !== false,
     cursorStyle: typeof document.cursorStyle === "string" && cursorStyles.includes(document.cursorStyle)
       ? document.cursorStyle as TerminalCursorStyle
       : "block",

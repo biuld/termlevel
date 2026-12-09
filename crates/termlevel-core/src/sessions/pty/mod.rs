@@ -145,6 +145,7 @@ impl Session {
                 background: colors.1.map(str::to_owned),
                 identity: identity.map(str::to_owned),
                 group_id: None,
+                shell_integration: true,
             }),
             status: Mutex::new(StatusState::default()),
             control: Mutex::new(Control {

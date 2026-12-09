@@ -199,6 +199,7 @@ message SessionOpenRequest {
   optional string shell = 4;
   optional string identity = 5;
   optional string group_id = 6;
+  optional bool shell_integration = 7;
 }
 
 message SessionRetryRequest {
@@ -209,6 +210,7 @@ message SessionRetryRequest {
   optional string shell = 5;
   optional string identity = 6;
   optional string group_id = 7;
+  optional bool shell_integration = 8;
 }
 
 message CheckRunningWorkRequest {

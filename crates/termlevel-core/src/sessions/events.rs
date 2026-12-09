@@ -332,21 +332,68 @@ impl Session {
     }
 }
 
+fn local_hostname() -> Option<&'static str> {
+    static HOST: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    HOST.get_or_init(|| {
+        #[cfg(unix)]
+        {
+            let mut buf = [0u8; 256];
+            let rc =
+                unsafe { libc::gethostname(buf.as_mut_ptr().cast::<libc::c_char>(), buf.len()) };
+            if rc != 0 {
+                return None;
+            }
+            let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+            let name = String::from_utf8_lossy(&buf[..end]).trim().to_owned();
+            (!name.is_empty()).then_some(name)
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
+    })
+    .as_deref()
+}
+
+fn host_matches_local(host: &str) -> bool {
+    let trimmed = host.trim_end_matches('.');
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let Some(local) = local_hostname() else {
+        return false;
+    };
+    let local_trimmed = local.trim_end_matches('.');
+    trimmed.eq_ignore_ascii_case(local_trimmed)
+        || trimmed
+            .strip_suffix(".local")
+            .is_some_and(|s| s.eq_ignore_ascii_case(local_trimmed))
+        || local_trimmed
+            .strip_suffix(".local")
+            .is_some_and(|s| s.eq_ignore_ascii_case(trimmed))
+}
+
 pub(crate) fn decode_pwd(raw: &str) -> Option<String> {
     if raw.is_empty() || raw.len() > 4096 {
         return None;
     }
     let path = if raw.starts_with("file:") {
-        let url = url::Url::parse(raw).ok()?;
+        let mut url = url::Url::parse(raw).ok()?;
         if url.scheme() != "file" {
             return None;
         }
         let host = url.host_str().unwrap_or("");
-        if !host.is_empty() && host != "localhost" {
+        if !host_matches_local(host) {
             return None;
         }
         if url.query().is_some() || url.fragment().is_some() {
             return None;
+        }
+        // `url::Url::to_file_path()` only accepts an empty host or `"localhost"`,
+        // and `set_host(None)` on `file:` URLs leaves `HostInternal::Domain` set
+        // in `url` 2.5, so normalize verified local hostnames to `"localhost"`.
+        if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+            url.set_host(Some("localhost")).ok()?;
         }
         url.to_file_path().ok()?.to_str()?.to_owned()
     } else {

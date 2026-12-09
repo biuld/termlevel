@@ -68,7 +68,7 @@ Only explicit session operations may create or close processes; a view remount, 
 - [ ] Session configuration for starting new shells and terminals.
 - [ ] Search history, distinct from the existing find-in-scrollback behavior.
 - [ ] Search by action in Search Everywhere (fuzzy file-name and tree-sitter symbol search are implemented).
-- [ ] Bundled shell integration scripts so zsh, bash and fish emit OSC 133 without manual setup.
+- [ ] Bundled shell integration scripts for zsh, bash and fish: manual GUI acceptance across user shell frameworks (Oh My Zsh, Starship, Powerlevel10k, Fish 3.x and Linux Bash 5; embedded daemon materialization, `ZDOTDIR`/`--rcfile`/`XDG_DATA_DIRS` injection, Settings → Terminal toggle, and automated real-shell `zsh`/`bash`/`fish` PTY tests are in place).
 
 ## Git acceptance and boundaries
 

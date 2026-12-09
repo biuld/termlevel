@@ -86,7 +86,7 @@ export async function inspectRunningWork(
     const oscActive =
       rt.status?.state === "working"
       || rt.status?.state === "blocked"
-      || rt.shellPhase === "running";
+      || rt.shellPhase === "output";
     const hasForeground = Boolean(daemon?.hasForeground) || oscActive;
     const hasBackground = Boolean(daemon?.hasBackground);
     if (!hasForeground && !hasBackground) continue;

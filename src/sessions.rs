@@ -128,6 +128,7 @@ pub struct SessionOpenOptions {
     pub identity: Option<String>,
     pub host_id: Option<String>,
     pub group_id: Option<String>,
+    pub shell_integration: Option<bool>,
 }
 
 /// Structured options for retrying a failed or exited session under the same ID.
@@ -140,6 +141,7 @@ pub struct SessionRetryOptions {
     pub shell: Option<String>,
     pub identity: Option<String>,
     pub group_id: Option<String>,
+    pub shell_integration: Option<bool>,
 }
 
 /// Active foreground or background work detected inside a running terminal session.
@@ -240,6 +242,7 @@ impl Sessions {
             options.shell,
             options.identity,
             options.group_id,
+            options.shell_integration,
         ) {
             Ok(info) => info,
             Err(error) => error_session_info(options.host_id.as_deref(), options.cwd, error),
@@ -267,6 +270,7 @@ impl Sessions {
                 options.shell,
                 options.identity,
                 options.group_id,
+                options.shell_integration,
             ) {
                 Ok(info) => info,
                 Err(error) => error_session_info_with_id(session_id, fallback_cwd, error),

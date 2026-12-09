@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaunchConfig {
     pub cwd: String,
     pub shell: Option<String>,
@@ -8,6 +8,21 @@ pub struct LaunchConfig {
     pub background: Option<String>,
     pub identity: Option<String>,
     pub group_id: Option<String>,
+    pub shell_integration: bool,
+}
+
+impl Default for LaunchConfig {
+    fn default() -> Self {
+        Self {
+            cwd: String::new(),
+            shell: None,
+            foreground: None,
+            background: None,
+            identity: None,
+            group_id: None,
+            shell_integration: true,
+        }
+    }
 }
 
 pub struct FailedEntry {
@@ -402,6 +417,7 @@ pub fn start_entry(
                 background: colors.1.map(str::to_owned),
                 identity: identity.map(str::to_owned),
                 group_id: None,
+                shell_integration: true,
             };
             Entry::Failed(Box::new(FailedEntry { info, launch }))
         }

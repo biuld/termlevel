@@ -2,6 +2,7 @@ use super::CoreHost;
 use crate::sessions::{
     default_shell,
     manager::{self, LaunchConfig},
+    shell_integration,
 };
 use portable_pty::CommandBuilder;
 use std::{path::PathBuf, sync::Arc};
@@ -13,7 +14,7 @@ fn normalized_opt(value: Option<String>) -> Option<String> {
     value.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
-fn build_shell_command(shell: Option<&str>) -> Result<CommandBuilder, String> {
+fn build_shell_command(shell: Option<&str>, integrate: bool) -> Result<CommandBuilder, String> {
     let program = match shell {
         Some(custom) => {
             let expanded = manager::expand_home(custom);
@@ -29,13 +30,9 @@ fn build_shell_command(shell: Option<&str>) -> Result<CommandBuilder, String> {
         }
         None => default_shell(),
     };
-    let mut command = CommandBuilder::new(program);
-    #[cfg(unix)]
-    {
-        command.arg("-l");
-        command.arg("-i");
-    }
-    Ok(command)
+    Ok(shell_integration::build_integrated_command(
+        program, integrate,
+    ))
 }
 
 fn start_with_config(host: &Arc<CoreHost>, id: String, config: LaunchConfig) -> SessionInfo {
@@ -48,43 +45,44 @@ fn start_with_config(host: &Arc<CoreHost>, id: String, config: LaunchConfig) -> 
             mgr.events_tx(),
         )
     };
-    let (mut entry, mut info) = match build_shell_command(config.shell.as_deref()) {
-        Ok(command) => manager::start_entry(
-            id.clone(),
-            config.cwd.clone(),
-            command,
-            (config.foreground.as_deref(), config.background.as_deref()),
-            scrollback,
-            config.identity.as_deref(),
-            notifications.clone(),
-            clipboard,
-            events_tx.clone(),
-        ),
-        Err(error) => {
-            let mut info = SessionInfo {
-                id: id.clone(),
-                cwd: config.cwd.clone(),
-                state: "error".into(),
-                error: Some(error.clone()),
-                mouse_shape: "text".into(),
-                shell_phase: "unknown".into(),
-                group_id: config.group_id.clone(),
-                status: Some(termlevel_protocol::pb::TerminalStatusInfo {
-                    state: "hostError".into(),
-                    label: "Terminal error".into(),
-                    detail: Some(error),
+    let (mut entry, mut info) =
+        match build_shell_command(config.shell.as_deref(), config.shell_integration) {
+            Ok(command) => manager::start_entry(
+                id.clone(),
+                config.cwd.clone(),
+                command,
+                (config.foreground.as_deref(), config.background.as_deref()),
+                scrollback,
+                config.identity.as_deref(),
+                notifications.clone(),
+                clipboard,
+                events_tx.clone(),
+            ),
+            Err(error) => {
+                let mut info = SessionInfo {
+                    id: id.clone(),
+                    cwd: config.cwd.clone(),
+                    state: "error".into(),
+                    error: Some(error.clone()),
+                    mouse_shape: "text".into(),
+                    shell_phase: "unknown".into(),
+                    group_id: config.group_id.clone(),
+                    status: Some(termlevel_protocol::pb::TerminalStatusInfo {
+                        state: "hostError".into(),
+                        label: "Terminal error".into(),
+                        detail: Some(error),
+                        ..Default::default()
+                    }),
                     ..Default::default()
-                }),
-                ..Default::default()
-            };
-            let entry = manager::Entry::Failed(Box::new(manager::FailedEntry {
-                info: info.clone(),
-                launch: config.clone(),
-            }));
-            info.group_id = config.group_id.clone();
-            (entry, info)
-        }
-    };
+                };
+                let entry = manager::Entry::Failed(Box::new(manager::FailedEntry {
+                    info: info.clone(),
+                    launch: config.clone(),
+                }));
+                info.group_id = config.group_id.clone();
+                (entry, info)
+            }
+        };
     match &mut entry {
         manager::Entry::Session(session) => {
             session.set_launch_config(config.clone());
@@ -147,6 +145,7 @@ pub(super) fn open_session_blocking(
         background: params.background,
         identity: params.identity,
         group_id: normalized_opt(params.group_id),
+        shell_integration: params.shell_integration.unwrap_or(true),
     };
     start_with_config(&host, id, config)
 }
@@ -186,6 +185,7 @@ pub(super) fn retry_session_blocking(
         background: params.background.or(prior.background),
         identity: params.identity.or(prior.identity),
         group_id: normalized_opt(params.group_id).or(prior.group_id),
+        shell_integration: params.shell_integration.unwrap_or(prior.shell_integration),
     };
     let _ = PathBuf::from(&config.cwd);
     Ok(start_with_config(&host, id, config))

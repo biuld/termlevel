@@ -114,6 +114,7 @@ fn daemon_watch_pushes_cross_client_group_session_and_remote_notification_events
             Some("/bin/sh".into()),
             None,
             Some("rg-sync".into()),
+            None,
         )
         .expect("open session on client A");
     let (_, raw_id) = split_session_id(&opened.id);

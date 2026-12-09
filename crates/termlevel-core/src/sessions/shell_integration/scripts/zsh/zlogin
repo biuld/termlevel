@@ -1,0 +1,15 @@
+# Termlevel Zsh bootstrap (.zlogin)
+if [[ -n "${__termlevel_shim_dir:-}" ]]; then
+  if [[ "${__termlevel_had_zdotdir:-0}" == "1" ]]; then
+    export ZDOTDIR="$__termlevel_orig_zdotdir"
+  else
+    unset ZDOTDIR
+  fi
+  typeset -g __termlevel_login_dir="${__termlevel_user_dir:-$HOME}"
+  unset TERMLEVEL_ZSH_SHIM_DIR TERMLEVEL_ZSH_HAD_ZDOTDIR TERMLEVEL_ZSH_ORIG_ZDOTDIR
+  unset __termlevel_shim_dir __termlevel_had_zdotdir __termlevel_orig_zdotdir __termlevel_user_dir
+  if [[ -r "$__termlevel_login_dir/.zlogin" ]]; then
+    builtin source "$__termlevel_login_dir/.zlogin"
+  fi
+  unset __termlevel_login_dir
+fi

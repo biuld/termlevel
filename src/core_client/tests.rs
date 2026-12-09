@@ -138,6 +138,7 @@ fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
             Some("/bin/sh".into()),
             None,
             Some("remote-g1".into()),
+            None,
         )
         .expect("open remote session");
     assert_eq!(opened.group_id.as_deref(), Some("remote-g1"));
@@ -320,6 +321,7 @@ fn remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect()
             Some("/bin/sh".into()),
             None,
             None,
+            None,
         )
         .expect("open remote session");
     let (_, raw_id) = split_session_id(&opened.id);
@@ -437,6 +439,7 @@ fn closing_session_from_one_client_marks_other_clients_mounted_handle_closed() {
             None,
             None,
             Some("/bin/sh".into()),
+            None,
             None,
             None,
         )

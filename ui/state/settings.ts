@@ -49,6 +49,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       : SIDEBAR_PET_HEIGHT_DEFAULT,
   );
   const terminalIdentity = signal<TerminalIdentity>(initial?.terminalIdentity ?? "termlevel");
+  const shellIntegration = signal(initial?.shellIntegration !== false);
   const cursorStyle = signal<TerminalCursorStyle>(initial?.cursorStyle ?? "block");
   const doubleShiftSearch = signal(initial?.doubleShiftSearch !== false);
   const tabDropAction = signal<TabDropAction>(initial?.tabDropAction ?? "group");
@@ -158,6 +159,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       fontSize: fontSize(),
       scrollback: scrollback(),
       terminalIdentity: terminalIdentity(),
+      shellIntegration: shellIntegration(),
       cursorStyle: cursorStyle(),
       doubleShiftSearch: doubleShiftSearch(),
       workingIndicator: workingIndicator(),
@@ -210,6 +212,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     fontSize,
     scrollback,
     terminalIdentity,
+    shellIntegration,
     cursorStyle,
     doubleShiftSearch,
     tabDropAction,

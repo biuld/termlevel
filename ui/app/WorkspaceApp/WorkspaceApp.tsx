@@ -64,11 +64,12 @@ export function WorkspaceApp(props: {
       identity: settings.terminalIdentity(),
       hostId: hostId ?? null,
       groupId: groupId ?? null,
+      shellIntegration: settings.shellIntegration(),
     }),
     retry: (opts) => Sessions.retry({
       sessionId: opts.sessionId, cwd: opts.cwd ?? null, foreground: token("terminal-foreground"),
       background: token("terminal-background"), shell: opts.shell ?? props.shell ?? null,
-      identity: settings.terminalIdentity(), groupId: opts.groupId ?? null,
+      identity: settings.terminalIdentity(), groupId: opts.groupId ?? null, shellIntegration: settings.shellIntegration(),
     }),
     close: Sessions.close,
     detach: (id) => (Sessions as { detach?: (sessionId: string) => void }).detach?.(id),

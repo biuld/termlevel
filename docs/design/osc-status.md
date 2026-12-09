@@ -57,7 +57,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 ### PWD
 
 - `crates/ghostty-vt` already emits `Event::WorkingDirectoryChanged`; the application layer previously discarded it.
-- The application decodes `file://` URIs and ConEmu / iTerm2 bare paths. It accepts only absolute local paths and rejects control characters, query/fragment parts and remote hosts; the limit is 4096 bytes.
+- The application decodes `file://` URIs and ConEmu / iTerm2 bare paths. It accepts only absolute local paths (empty host, `localhost`, or the daemon's own local hostname) and rejects control characters, query/fragment parts and remote hosts; the limit is 4096 bytes.
 - `SessionInfo.cwd` remains the startup directory; the new `currentCwd` holds the live value.
 - The UI adds a runtime `Tab.liveCwd`. The toolbar path, Cmd-K search, group path suggestions and new terminals from that tab use `liveCwd ?? cwd`. Saving the document writes `liveCwd ?? cwd`, so the next launch starts new sessions in the last directory; the group's own `cwd` is unchanged.
 - Reset clears the live value; process exit keeps the last value for recovery and saving.
@@ -74,7 +74,7 @@ libghostty's independent OSC parser exposes only two data classes: title strings
 - The safe wrapper registers `SEMANTIC_PROMPT`, copies kind, prompt kind, exit code, command and error, and reads `CURSOR_AT_PROMPT` inside the callback.
 - `PROMPT_START` clears 7501 `working` / `blocked` records; `done` / `error` keep their original records and stop participating in sidebar aggregation once acknowledged. `atPrompt` updates from the callback and `CURSOR_AT_PROMPT`; `shellPhase` distinguishes unknown, prompt, input, output and commandEnd. A new prompt also clears the previous round's 9;4 progress.
 - `SessionInfo.atPrompt` is runtime metadata and adds no visible UI; the sidebar still prioritizes `blocked` / `error`.
-- OSC 133 requires shell integration. Receiving no event is not an error.
+- Bundled zero-config shell integration for `zsh`, `bash`, and `fish` is enabled by default for new sessions (configurable in Settings → Terminal → `Shell integration`, or disabled via `TERMLEVEL_SHELL_INTEGRATION=0`), emitting OSC 133 (`A`/`B`/`C`/`D`) and OSC 7 without modifying user startup files; receiving no OSC 133 event (for unsupported shells or when disabled) is still not an error.
 
 ## Security boundary
 
