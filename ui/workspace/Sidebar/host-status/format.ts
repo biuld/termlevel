@@ -4,6 +4,8 @@ import type { IconName } from "../../../shared/icons";
 
 export { hostStatusIconColor, type HostVisualState };
 
+export type HostTransportMode = "direct" | "relay";
+
 export interface HostRowItem {
   id: string;
   label: string;
@@ -21,6 +23,50 @@ export interface HostRowItem {
   reconnecting?: boolean;
   reconnectAttempt?: number;
   reconnectMaxAttempts?: number;
+  transportMode?: HostTransportMode | null;
+  transportAddr?: string | null;
+  rttMs?: number | null;
+}
+
+export function normalizeTransportMode(raw: string | null | undefined): HostTransportMode | null {
+  if (raw === "direct" || raw === "relay") return raw;
+  return null;
+}
+
+export function formatTransportAddr(addr: string | null | undefined): string | null {
+  const trimmed = addr?.trim();
+  if (!trimmed) return null;
+  return trimmed.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+}
+
+export function hostRouteLabel(mode: HostTransportMode | null | undefined): string | null {
+  if (mode === "direct") return "Direct";
+  if (mode === "relay") return "Relay";
+  return null;
+}
+
+export function hostTooltipMeta(item: HostRowItem): string {
+  const base = hostStateLabel(
+    item.state,
+    item.connectStage,
+    item.reconnecting,
+    item.reconnectAttempt,
+    item.reconnectMaxAttempts,
+  );
+  if (item.state !== "connected" || item.kind === "local") return base;
+  const route = hostRouteLabel(item.transportMode);
+  if (!route) return base;
+  return item.rttMs != null && item.rttMs > 0
+    ? `${base} · ${route} · ${item.rttMs} ms`
+    : `${base} · ${route}`;
+}
+
+export function hostTooltipPath(item: HostRowItem): string {
+  if (item.state === "connected" && item.kind !== "local") {
+    const addr = formatTransportAddr(item.transportAddr);
+    if (addr) return addr;
+  }
+  return item.target;
 }
 
 export function hostStateLabel(
@@ -58,9 +104,12 @@ export function hostDetail(item: HostRowItem, preview: boolean): string | undefi
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
-export function hostMetaStyle(state: HostVisualState) {
+export function hostMetaStyle(state: HostVisualState, transportMode?: HostTransportMode | null) {
   switch (state) {
     case "connected":
+      if (transportMode === "relay") {
+        return { tone: "git-modified" as const, dot: token("notification-warning"), hollow: false };
+      }
       return { tone: "git-added" as const, dot: token("notification-success"), hollow: false };
     case "connecting":
       return { tone: "git-modified" as const, dot: token("git-modified"), hollow: false };

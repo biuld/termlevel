@@ -226,9 +226,38 @@ export function toHostSpec(
   };
 }
 
+export type HostRouteMode = "direct" | "relay";
+
+export function normalizeHostRoute(raw: string | null | undefined): HostRouteMode | null {
+  if (raw === "direct" || raw === "relay") return raw;
+  return null;
+}
+
+export function formatEndpointDisplay(addr: string | null | undefined): string | null {
+  const trimmed = addr?.trim();
+  if (!trimmed) return null;
+  return trimmed.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+}
+
 export function formatHostTargetSummary(hostId: string, relayUrl?: string | null): string {
   const short = hostId.length > 16 ? `${hostId.slice(0, 12)}…` : hostId;
   return relayUrl ? `${short} · custom relay` : short;
+}
+
+export function formatProbeSuccess(result: HostStatusInfo): string {
+  const ver = result.daemonVersion ? `termleveld v${result.daemonVersion}` : "termleveld";
+  const route = normalizeHostRoute(result.transportMode);
+  const routeText = route === "direct"
+    ? "Direct P2P"
+    : route === "relay"
+      ? "Via Relay"
+      : null;
+  const rttText = result.rttMs != null && result.rttMs > 0 ? `${result.rttMs} ms` : null;
+  const routePart = routeText
+    ? rttText ? `${routeText} (${rttText})` : routeText
+    : null;
+  const parts = [ver, routePart, `${result.sessionCount} sessions`].filter(Boolean);
+  return `Connected (${parts.join(", ")}).`;
 }
 
 export function hostStageText(stage: string | null | undefined): string {

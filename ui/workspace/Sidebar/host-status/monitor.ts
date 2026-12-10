@@ -10,7 +10,7 @@ import {
 } from "../../../shared/host-icons";
 import { resolveHostAutoConnect } from "../../../state";
 import type { DaemonGroupMeta, SessionListItem, Workspace } from "../../state";
-import type { HostRowItem } from "./format";
+import { normalizeTransportMode, type HostRowItem } from "./format";
 import { createHostReconnectManager } from "./reconnect";
 
 const HOST_POLL_MS = 3000;
@@ -373,6 +373,9 @@ export function createHostStatusMonitor(options: {
         reconnecting: state !== "connected" && (rc.scheduled || (isBusy && rc.connectionLost)),
         reconnectAttempt: rc.attempt,
         reconnectMaxAttempts: rc.maxAttempts,
+        transportMode: state === "connected" ? normalizeTransportMode(info?.transportMode) : null,
+        transportAddr: state === "connected" ? (info?.transportAddr ?? null) : null,
+        rttMs: state === "connected" ? (info?.rttMs ?? null) : null,
       });
     }
 

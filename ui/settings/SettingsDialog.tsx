@@ -119,6 +119,7 @@ export function SettingsDialog(props: {
   scrollbackMax: number;
   scrollbackStep: number;
   usedHostIds?: () => ReadonlySet<string>;
+  hostRefreshTick?: () => number;
   onHostChanged?: () => void;
   onRemoveHostWorkspace?: (hostId: string) => void;
   onPetsChanged?: () => void;
@@ -298,6 +299,7 @@ export function SettingsDialog(props: {
           </If>
           <If when={page() === "hosts"}>
             <HostsSettings hosts={s.hosts} preview={props.preview} usedHostIds={props.usedHostIds}
+              refreshTick={props.hostRefreshTick}
               onHostChanged={props.onHostChanged} onRemoveHostWorkspace={props.onRemoveHostWorkspace} />
           </If>
           <If when={page() === "system"}>

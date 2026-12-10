@@ -58,6 +58,12 @@ pub struct HostStatusInfo {
     pub connect_stage: Option<String>,
     /// Whether the most recent disconnect was an unexpected drop/crash rather than user-initiated.
     pub connection_lost: Option<bool>,
+    /// Active remote QUIC route (`"direct"` or `"relay"`), `null` when local or disconnected.
+    pub transport_mode: Option<String>,
+    /// Active remote transport endpoint (`ip:port` for direct, relay URL for relay).
+    pub transport_addr: Option<String>,
+    /// Live round-trip latency of the selected remote path in milliseconds.
+    pub rtt_ms: Option<u32>,
 }
 
 impl From<HostStatusSnapshot> for HostStatusInfo {
@@ -79,6 +85,9 @@ impl From<HostStatusSnapshot> for HostStatusInfo {
             error_detail: s.error_detail,
             connect_stage: s.connect_stage,
             connection_lost: Some(s.connection_lost),
+            transport_mode: s.transport_mode,
+            transport_addr: s.transport_addr,
+            rtt_ms: s.rtt_ms,
         }
     }
 }

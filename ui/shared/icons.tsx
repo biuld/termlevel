@@ -71,6 +71,8 @@ const paths = {
   plug: "M12 21V16 M9 3V8 M15 3V8 M7 8H17V11A5 5 0 0 1 12 16A5 5 0 0 1 7 11Z",
   power: "M12 3V11 M6.5 6.8A7.5 7.5 0 1 0 17.5 6.8",
   detach: "M9 4H5V20H9 M16 16L20 12L16 8 M20 12H9",
+  routeDirect: "M13 3L5 14H12L11 21L19 10H12Z",
+  routeRelay: "M4 18A1.8 1.8 0 1 0 4 14.4A1.8 1.8 0 1 0 4 18 M20 18A1.8 1.8 0 1 0 20 14.4A1.8 1.8 0 1 0 20 18 M12 8.2A1.8 1.8 0 1 0 12 4.6A1.8 1.8 0 1 0 12 8.2 M5.3 14.7L10.5 7.7 M18.7 14.7L13.5 7.7",
 } as const;
 
 export type IconName = keyof typeof paths;

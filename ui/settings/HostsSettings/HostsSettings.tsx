@@ -1,9 +1,8 @@
-import { cleanup, effect, signal, token, View, type Signal } from "nsh";
-import { Switch } from "nsh/base";
+import { cleanup, computed, effect, signal, token, View, type Signal } from "nsh";
 import { Hosts, type HostStatusInfo } from "termlevel/native";
 import { Action } from "../../shared/controls";
 import { errorMessage } from "../../shared/format";
-import { hostIconName, nextDefaultHostIcon, resolveHostIconId, type HostIconId } from "../../shared/host-icons";
+import { nextDefaultHostIcon, resolveHostIconId, type HostIconId } from "../../shared/host-icons";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import {
@@ -11,17 +10,17 @@ import {
   resolveHostAutoConnect,
   type RemoteHostConfig,
 } from "../../state";
-import { HostErrorCard } from "./HostErrorCard";
 import { HostForm, type HostProbeFailure } from "./HostForm";
 import {
-  formatHostTargetSummary,
+  formatProbeSuccess,
   loadLocalClientIdSafe,
   makeHostId,
+  normalizeHostRoute,
   parseRemoteHostInput,
-  statusHeadline,
   toHostSpec,
 } from "./helpers";
 import { LocalHostCard } from "./LocalHostCard";
+import { RemoteHostCard } from "./RemoteHostCard";
 
 interface DraftBuildResult {
   host: RemoteHostConfig;
@@ -31,12 +30,13 @@ interface DraftBuildResult {
 
 /**
  * Settings -> Hosts page: shows the local daemon plus configured remote
- * `termleveld` hosts with add/edit/remove, pairing tickets, test connection,
- * and manual connect/disconnect.
+ * `termleveld` hosts with live Direct vs. Relay routing status, pairing tickets,
+ * test connection, and manual connect/disconnect.
  */
 export function HostsSettings(props: {
   hosts: Signal<RemoteHostConfig[]>;
   usedHostIds?: () => ReadonlySet<string>;
+  refreshTick?: () => number;
   preview: boolean;
   onHostChanged?: () => void;
   onRemoveHostWorkspace?: (hostId: string) => void;
@@ -91,16 +91,38 @@ export function HostsSettings(props: {
 
   effect(() => {
     const configured = props.hosts();
+    props.refreshTick?.();
     refreshStatuses();
     if (configured.length > 0) ensureLocalClientId();
   });
 
-  // Poll live connection stage while a remote connect is in flight.
+  // Poll rapidly while a connect is in flight, and gently while remote hosts are
+  // connected so Relay -> Direct upgrades and live RTT stay up to date.
   effect(() => {
+    if (props.preview) return;
     const active = busyId();
-    if (!active || props.preview) return;
-    const timer = setInterval(refreshStatuses, 250);
+    const hasConnectedRemote = props.hosts().some((h) => statuses().get(h.id)?.state === "connected");
+    if (!active && !hasConnectedRemote) return;
+    const timer = setInterval(refreshStatuses, active ? 250 : 2000);
     cleanup(() => clearInterval(timer));
+  });
+
+  const remoteSummary = computed(() => {
+    const configured = props.hosts();
+    const map = statuses();
+    let online = 0;
+    let direct = 0;
+    let relay = 0;
+    for (const host of configured) {
+      const info = map.get(host.id);
+      if (info?.state === "connected") {
+        online++;
+        const mode = normalizeHostRoute(info.transportMode);
+        if (mode === "direct") direct++;
+        else if (mode === "relay") relay++;
+      }
+    }
+    return { total: configured.length, online, direct, relay };
   });
 
   function openAdd() {
@@ -230,8 +252,7 @@ export function HostsSettings(props: {
       if (typeof probeFn === "function") {
         const result = await probeFn(spec);
         if (result.state === "connected") {
-          const ver = result.daemonVersion ? `termleveld v${result.daemonVersion}` : "termleveld";
-          formNotice.set(`Connected (${ver}, ${result.sessionCount} sessions).`);
+          formNotice.set(formatProbeSuccess(result));
         } else {
           formProbeFailure.set({
             code: result.errorCode ?? null,
@@ -241,8 +262,7 @@ export function HostsSettings(props: {
         }
       } else {
         const result = await Hosts.test(spec);
-        const ver = result.daemonVersion ? `termleveld v${result.daemonVersion}` : "termleveld";
-        formNotice.set(`Connected (${ver}, ${result.sessionCount} sessions).`);
+        formNotice.set(formatProbeSuccess(result));
       }
     } catch (error) {
       formProbeFailure.set({
@@ -322,130 +342,114 @@ export function HostsSettings(props: {
     return Array.from(used).filter((id) => id !== "local" && !configured.has(id));
   };
 
-  return <View testID="hosts-settings" class="gap-3">
+  return <View testID="hosts-settings" class="gap-3.5">
     <View class="flex-row items-start justify-between gap-3">
       <Type role="caption" tone="muted-foreground" class="min-w-0 flex-1">
-        This Mac uses the built-in termleveld automatically. To add a remote Linux or macOS host, run termleveld service install there and paste the pairing ticket.
+        This Mac runs local termleveld automatically. Remote machines connect peer-to-peer when possible and fall back to an encrypted relay across NATs.
       </Type>
       <View class="shrink-0">
         <Action testID="add-host" primary onPress={openAdd}>Add host</Action>
       </View>
     </View>
 
-    <LocalHostCard
-      info={statuses().get("local")}
-      preview={props.preview}
-      onRestarted={() => {
-        refreshStatuses();
-        props.onHostChanged?.();
-      }}
-    />
-
-    <If when={props.hosts().length === 0 && orphanedHostIds().length === 0 && editing() === null}>
-      <View class="rounded-(--radius-tab) border border-border bg-chrome px-3 py-3">
-        <Type role="caption" tone="muted-foreground">
-          No remote hosts configured yet. Click Add host to pair a remote machine.
-        </Type>
-      </View>
-    </If>
-
-    <If when={orphanedHostIds().length > 0}>
-      <View class="gap-2">
-        <Each of={orphanedHostIds()}>{(item) => {
-          const orphanId = item();
-          return <View testID={`host-row-orphan-${orphanId}`} class="flex-row items-center justify-between gap-2 rounded-(--radius-tab) bg-chrome px-3 py-2.5">
-            <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-              <View class="h-7 w-7 shrink-0 items-center justify-center rounded-(--radius-control) border border-border bg-sidebar">
-                <Icon name="hostServer" size={14} color={token("subtle-foreground")} />
-              </View>
-              <View class="min-w-0 flex-1 gap-0.5">
-                <Type role="body" class="font-medium" lines={1}>{orphanId}</Type>
-                <Type role="caption" tone="muted-foreground" lines={1}>
-                  Unconfigured host · leftover tabs/groups in workspace
-                </Type>
-              </View>
-            </View>
-            <View class="shrink-0">
-              <Action testID={`host-remove-orphan-${orphanId}`} destructive onPress={() => removeOrphanHost(orphanId)}>
-                Remove
-              </Action>
-            </View>
-          </View>;
-        }}</Each>
-      </View>
-    </If>
+    <View class="gap-1.5">
+      <Type role="label" tone="muted-foreground">THIS MACHINE</Type>
+      <LocalHostCard
+        info={statuses().get("local")}
+        preview={props.preview}
+        onRestarted={() => {
+          refreshStatuses();
+          props.onHostChanged?.();
+        }}
+      />
+    </View>
 
     <View class="gap-2">
-      <Each of={props.hosts()}>{(item) => {
-        const host = item();
-        const info = () => statuses().get(host.id);
-        const busy = () => busyId() === host.id || info()?.state === "connecting";
-        const connected = () => info()?.state === "connected";
-        const isError = () => !props.preview && !busy() && info()?.state === "error";
-        const status = () => statusHeadline(info(), props.preview, busy());
-        const note = () => feedback()?.id === host.id ? feedback() : null;
-        const iconColor = () => connected()
-          ? token("notification-success")
-          : busy()
-            ? token("primary")
-            : isError()
-              ? token("destructive")
-              : token("subtle-foreground");
-        const targetSummary = formatHostTargetSummary(host.target, host.relayUrl);
-        return <View testID={`host-row-${host.id}`} class="gap-2 rounded-(--radius-tab) bg-chrome px-3 py-2.5">
-          <View class="flex-row items-center justify-between gap-2">
-            <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-              <View class="h-7 w-7 shrink-0 items-center justify-center rounded-(--radius-control) border border-border bg-sidebar">
-                <Icon name={hostIconName(resolveHostIconId(host, props.hosts()))} size={14} color={iconColor()} />
+      <View class="flex-row items-center justify-between gap-2">
+        <Type role="label" tone="muted-foreground">REMOTE HOSTS</Type>
+        <If when={remoteSummary().total > 0}>
+          <View testID="hosts-route-summary" class="flex-row items-center gap-2">
+            <Type role="caption" tone="subtle-foreground" class="tabular-nums">
+              {`${remoteSummary().online}/${remoteSummary().total} online`}
+            </Type>
+            <If when={remoteSummary().direct > 0}>
+              <View class="flex-row items-center gap-0.5">
+                <Icon name="routeDirect" size={10} color={token("notification-success")} />
+                <Type role="caption" tone="git-added" class="tabular-nums">
+                  {`${remoteSummary().direct} direct`}
+                </Type>
               </View>
-              <View class="min-w-0 flex-1 gap-0.5">
-                <Type role="body" class="font-medium" lines={1}>{host.label}</Type>
-                <Type role="mono" tone="muted-foreground" lines={1}>{targetSummary}</Type>
+            </If>
+            <If when={remoteSummary().relay > 0}>
+              <View class="flex-row items-center gap-0.5">
+                <Icon name="routeRelay" size={10} color={token("notification-warning")} />
+                <Type role="caption" tone="git-modified" class="tabular-nums">
+                  {`${remoteSummary().relay} relay`}
+                </Type>
               </View>
-            </View>
-            <View class="shrink-0 flex-row items-center gap-1">
-              <If when={!props.preview && !connected()}>
-                <Action testID={`host-connect-${host.id}`} disabled={busy()} onPress={() => { void connectHost(host.id); }}>
-                  {busy() ? "Connecting…" : isError() ? "Reconnect" : "Connect"}
+            </If>
+          </View>
+        </If>
+      </View>
+
+      <If when={props.hosts().length === 0 && orphanedHostIds().length === 0 && editing() === null}>
+        <View class="gap-1 rounded-(--radius-tab) border border-border bg-chrome px-3.5 py-3">
+          <Type role="body" class="font-medium">No remote hosts yet</Type>
+          <Type role="caption" tone="muted-foreground">
+            Run termleveld service install on a Linux or macOS machine, then click Add host to paste its pairing ticket.
+          </Type>
+        </View>
+      </If>
+
+      <If when={orphanedHostIds().length > 0}>
+        <View class="gap-2">
+          <Each of={orphanedHostIds()}>{(item) => {
+            const orphanId = item();
+            return <View testID={`host-row-orphan-${orphanId}`} class="flex-row items-center justify-between gap-2 rounded-(--radius-tab) border border-border bg-chrome px-3 py-2.5">
+              <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                <View class="h-8 w-8 shrink-0 items-center justify-center rounded-(--radius-control) border border-border bg-sidebar">
+                  <Icon name="hostServer" size={14} color={token("subtle-foreground")} />
+                </View>
+                <View class="min-w-0 flex-1 gap-0.5">
+                  <Type role="body" class="font-medium" lines={1}>{orphanId}</Type>
+                  <Type role="caption" tone="muted-foreground" lines={1}>
+                    Unconfigured host · leftover tabs/groups in workspace
+                  </Type>
+                </View>
+              </View>
+              <View class="shrink-0">
+                <Action testID={`host-remove-orphan-${orphanId}`} destructive onPress={() => removeOrphanHost(orphanId)}>
+                  Remove
                 </Action>
-              </If>
-              <If when={!props.preview && connected()}>
-                <Action testID={`host-disconnect-${host.id}`} onPress={() => disconnectHost(host.id)}>Disconnect</Action>
-              </If>
-              <Action testID={`host-edit-${host.id}`} onPress={() => openEdit(host)}>Edit</Action>
-              <Action testID={`host-remove-${host.id}`} destructive onPress={() => removeHost(host.id)}>Remove</Action>
-            </View>
-          </View>
-          <If when={!isError()}>
-            <Type role="caption" tone={status().tone}>{status().text}</Type>
-          </If>
-          <If when={isError()}>
-            <HostErrorCard
-              testID={`host-error-${host.id}`}
-              code={info()?.errorCode}
-              summary={info()?.error || "Connection failed"}
-              detail={info()?.errorDetail}
-              localClientId={localClientId()}
-              onRetry={() => { void connectHost(host.id); }}
-            />
-          </If>
-          <If when={!isError() && !!note()}>
-            <Type role="caption" tone={note()!.ok ? "git-added" : "destructive"}>{note()!.text}</Type>
-          </If>
-          <View class="flex-row items-center justify-between gap-2 border-t border-sidebar-border pt-2">
-            <Type role="caption" tone="muted-foreground">Auto-connect on startup</Type>
-            <Switch
-              testID={`host-auto-connect-${host.id}`}
-              accessibilityLabel={`Auto-connect ${host.label} on startup`}
-              checked={resolveHostAutoConnect(host, props.usedHostIds?.())}
-              onChange={({ checked }) => setHostAutoConnect(host.id, checked)}
-              class="shrink-0"
-              trackClass="h-5 w-8 rounded-full bg-muted p-0.5 checked:bg-primary transition-colors"
-              thumbClass="h-4 w-4 rounded-full bg-background checked:translate-x-3 transition-transform"
-            />
-          </View>
-        </View>;
-      }}</Each>
+              </View>
+            </View>;
+          }}</Each>
+        </View>
+      </If>
+
+      <View class="gap-2">
+        <Each of={props.hosts()}>{(item) => {
+          const host = item();
+          const info = () => statuses().get(host.id);
+          const busy = () => busyId() === host.id || info()?.state === "connecting";
+          const note = () => feedback()?.id === host.id ? feedback() : null;
+          return <RemoteHostCard
+            host={host}
+            allHosts={props.hosts()}
+            info={info}
+            busy={busy}
+            preview={props.preview}
+            autoConnect={resolveHostAutoConnect(host, props.usedHostIds?.())}
+            localClientId={localClientId}
+            note={note}
+            onConnect={() => { void connectHost(host.id); }}
+            onDisconnect={() => disconnectHost(host.id)}
+            onEdit={() => openEdit(host)}
+            onRemove={() => removeHost(host.id)}
+            onAutoConnectChange={(checked) => setHostAutoConnect(host.id, checked)}
+          />;
+        }}</Each>
+      </View>
     </View>
 
     <If when={editing() !== null}>

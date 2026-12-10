@@ -4,6 +4,10 @@
 //! performs a one-line JSON authorization/pairing handshake on the QUIC bi-stream, and
 //! hands the authenticated byte stream directly to `tonic` HTTP/2 gRPC (+ zstd).
 
+mod path;
+
+pub(crate) use path::IrohPathSnapshot;
+
 use super::{host_error::RemoteFailure, registry::shared_runtime};
 use hyper_util::rt::TokioIo;
 use iroh::{
@@ -30,7 +34,10 @@ use termlevel_protocol::{
         normalize_relay_url,
     },
 };
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::{
+    io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf},
+    task::JoinHandle,
+};
 use tonic::transport::{Channel, Endpoint as TonicEndpoint, Uri};
 use tower::service_fn;
 
@@ -57,6 +64,18 @@ impl IrohGuard {
             .await
             .map_err(|e| e.summary)?;
         Ok(channel)
+    }
+
+    /// Inspects Iroh's live selected QUIC path to report direct vs. relay routing.
+    pub(crate) fn path_snapshot(&self) -> Option<IrohPathSnapshot> {
+        path::snapshot_connection_path(self.conn.as_ref()?)
+    }
+
+    /// Watches live Iroh path transitions (e.g. relay -> direct holepunch upgrade)
+    /// and emits `hosts_changed` so UI badges update without polling.
+    pub(crate) fn spawn_path_watcher(&self, host_id: String) -> Option<JoinHandle<()>> {
+        let conn = self.conn.clone()?;
+        Some(path::spawn_connection_path_watcher(conn, host_id))
     }
 }
 

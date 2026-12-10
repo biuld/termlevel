@@ -348,6 +348,12 @@ impl CoreClient {
             if let Some(task) = t_ws_lifecycle {
                 tasks.push(task);
             }
+            if let Some(task) = transport_guard
+                .as_ref()
+                .and_then(|guard| guard.spawn_path_watcher(host_id.clone()))
+            {
+                tasks.push(task);
+            }
 
             Ok::<_, RemoteFailure>((
                 Arc::new(Connection {

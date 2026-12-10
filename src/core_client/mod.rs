@@ -222,7 +222,18 @@ impl CoreClient {
     }
 
     pub(crate) fn status_snapshot(&self, spec: &registry::HostSpecRecord) -> HostStatusSnapshot {
-        let connected = self.is_connected();
+        let (connected, path_info) = {
+            let guard = self.conn.lock().unwrap();
+            match guard.as_ref().filter(|c| !c.is_closed()) {
+                Some(conn) => (
+                    true,
+                    conn.transport_guard
+                        .as_ref()
+                        .and_then(iroh::IrohGuard::path_snapshot),
+                ),
+                None => (false, None),
+            }
+        };
         let meta = self.meta.lock().unwrap().clone();
         let connect_stage = if connected {
             None
@@ -252,6 +263,10 @@ impl CoreClient {
         } else {
             0
         };
+        let (transport_mode, transport_addr, rtt_ms) = match path_info {
+            Some(info) => (Some(info.route.to_owned()), info.remote_addr, info.rtt_ms),
+            None => (None, None, None),
+        };
         HostStatusSnapshot {
             id: spec.id.clone(),
             label: spec.label.clone(),
@@ -269,6 +284,9 @@ impl CoreClient {
             error_detail: failure.and_then(|f| f.detail),
             connect_stage,
             connection_lost: !connected && self.connection_lost.load(Ordering::Acquire),
+            transport_mode,
+            transport_addr,
+            rtt_ms,
         }
     }
 

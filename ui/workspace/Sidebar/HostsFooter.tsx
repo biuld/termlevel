@@ -7,8 +7,11 @@ import { Type } from "../../shared/type";
 import {
   hostDetail,
   hostMetaStyle,
+  hostRouteLabel,
   hostStateLabel,
   hostStatusIconColor,
+  hostTooltipMeta,
+  hostTooltipPath,
   type HostRowItem,
   type HostStatusMonitor,
 } from "./host-status";
@@ -76,14 +79,14 @@ export function HostsFooter(props: {
   }
 
   function hostTooltip(item: HostRowItem) {
-    const metaStyle = hostMetaStyle(item.state);
+    const metaStyle = hostMetaStyle(item.state, item.transportMode);
     return <DetailHint
       title={item.label}
-      meta={hostStateLabel(item.state, item.connectStage, item.reconnecting, item.reconnectAttempt, item.reconnectMaxAttempts)}
+      meta={hostTooltipMeta(item)}
       metaTone={metaStyle.tone}
       metaDot={metaStyle.dot}
       metaDotHollow={metaStyle.hollow}
-      path={item.target}
+      path={hostTooltipPath(item)}
       detail={hostDetail(item, props.preview)}
       detailTone={item.state === "error" ? "destructive" : undefined}
       detailLines={item.state === "error" ? 3 : 1}
@@ -94,6 +97,7 @@ export function HostsFooter(props: {
     const item = rowProps.item;
     const isSelected = () => props.selectedHostId() === item().id;
     const isRemote = () => item().kind !== "local";
+    const routeMode = () => isRemote() && item().state === "connected" ? item().transportMode ?? null : null;
     const canToggle = () => isRemote() && !props.preview && item().state !== "connecting";
     const nameTone = () => item().state === "error"
       ? "destructive"
@@ -111,6 +115,11 @@ export function HostsFooter(props: {
         ? "Reconnect"
         : "Connect";
     const pulsing = () => item().state === "connecting" && !reduceMotion();
+    const rowA11yLabel = () => {
+      const route = hostRouteLabel(routeMode());
+      const state = hostStateLabel(item().state, item().connectStage, item().reconnecting, item().reconnectAttempt, item().reconnectMaxAttempts);
+      return route ? `${item().label}, ${state}, ${route}` : `${item().label}, ${state}`;
+    };
 
     return <View
       testID={`sidebar-host-${item().id}`}
@@ -123,9 +132,9 @@ export function HostsFooter(props: {
         testID={`sidebar-host-select-${item().id}`}
         role="tab"
         selected={isSelected()}
-        accessibilityLabel={`${item().label}, ${hostStateLabel(item().state, item().connectStage, item().reconnecting, item().reconnectAttempt, item().reconnectMaxAttempts)}`}
+        accessibilityLabel={rowA11yLabel()}
         onPress={() => props.onSelectHost(item().id)}
-        class="h-full min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
+        class="h-full min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
       >
         <View
           testID={`sidebar-host-icon-${item().id}`}
@@ -142,6 +151,29 @@ export function HostsFooter(props: {
           class={isSelected() ? "min-w-0 flex-1 font-medium" : "min-w-0 flex-1"}>
           {item().label}
         </Type>
+        <If when={routeMode() !== null}>
+          <View
+            testID={`sidebar-host-route-${item().id}`}
+            class={routeMode() === "direct"
+              ? "h-4 shrink-0 flex-row items-center gap-0.5 rounded-(--radius-control) border border-notification-success/30 bg-notification-success/10 px-1"
+              : "h-4 shrink-0 flex-row items-center gap-0.5 rounded-(--radius-control) border border-notification-warning/35 bg-notification-warning/10 px-1"}
+            style={{ pointerEvents: "none" }}
+          >
+            <Icon
+              name={routeMode() === "direct" ? "routeDirect" : "routeRelay"}
+              size={9}
+              color={token(routeMode() === "direct" ? "notification-success" : "notification-warning")}
+            />
+            <Type
+              role="caption"
+              tone={routeMode() === "direct" ? "git-added" : "git-modified"}
+              class="font-medium"
+              lines={1}
+            >
+              {routeMode() === "direct" ? "Direct" : "Relay"}
+            </Type>
+          </View>
+        </If>
       </Button>
       <If when={!isRemote()}>
         <View class="h-5 min-w-5 shrink-0 items-center justify-center">
@@ -223,15 +255,16 @@ export function HostsFooter(props: {
     const item = rowProps.item;
     const isSelected = () => props.selectedHostId() === item().id;
     const pulsing = () => item().state === "connecting" && !reduceMotion();
+    const routeMode = () => item().kind !== "local" && item().state === "connected" ? item().transportMode ?? null : null;
     return <Button
       testID={`sidebar-host-collapsed-${item().id}`}
       role="tab"
       selected={isSelected()}
-      accessibilityLabel={`${item().label}, ${hostStateLabel(item().state, item().connectStage)}`}
+      accessibilityLabel={`${item().label}, ${hostTooltipMeta(item())}`}
       onPress={() => props.onSelectHost(item().id)}
       onContextMenu={(event) => openHostMenu(item(), event.pagePosition)}
       tooltip={hostTooltip(item())}
-      class="my-0.5 h-(--height-tab) w-(--height-tab) items-center justify-center rounded-(--radius-tab) hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring"
+      class="relative my-0.5 h-(--height-tab) w-(--height-tab) items-center justify-center rounded-(--radius-tab) hover:bg-tab-hover focus-visible:ring-2 ring-sidebar-ring"
       classList={{ "bg-tab-selected hover:bg-tab-selected": isSelected() }}
     >
       <View
@@ -243,6 +276,15 @@ export function HostsFooter(props: {
       >
         <Icon name={item().icon} size={15} color={hostStatusIconColor(item().state)} />
       </View>
+      <If when={routeMode() !== null}>
+        <View
+          testID={`sidebar-host-collapsed-route-${item().id}`}
+          class={routeMode() === "direct"
+            ? "absolute rounded-full bg-notification-success"
+            : "absolute rounded-full bg-notification-warning"}
+          style={{ width: 5, height: 5, right: 4, bottom: 4, pointerEvents: "none" }}
+        />
+      </If>
     </Button>;
   }
 

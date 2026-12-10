@@ -61,6 +61,11 @@ export function WorkspaceDialogs(props: {
   onPetsChanged?: () => void;
 }) {
   const { store, notifications } = props;
+  const hostStatusTick = signal(0);
+  effect(() => {
+    props.hostMonitor?.rows();
+    hostStatusTick.update((n) => n + 1);
+  });
   const transferStore = createTransferStore(props.preview);
   const searchResults = () => {
     const needle = props.query().toLowerCase();
@@ -269,6 +274,7 @@ export function WorkspaceDialogs(props: {
       setSystemNotifications={props.toggleSystemNotifications}
       system={props.system}
       usedHostIds={usedRemoteHostIds}
+      hostRefreshTick={hostStatusTick}
       onHostChanged={props.onHostChanged}
       onRemoveHostWorkspace={(hostId) => {
         store.purgeHost(hostId);
