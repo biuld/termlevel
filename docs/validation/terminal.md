@@ -945,3 +945,20 @@ Uncommitted changes on top of `7a340e7` (macOS arm64, NSH 0.9.0). Implemented en
 ### Unverified
 
 - Foreground native AppKit automation (`./scripts/test-native ...`) and manual GUI acceptance (spawning custom local shells such as Homebrew fish/zsh with arguments, non-login startup behavior, custom starting directory, and env injection across both local and remote hosts in a live macOS window) remain unverified.
+
+## 2026-12-10 · Interactive CLI client (`termleveld attach`)
+
+Uncommitted changes on top of `2826d4d` (macOS arm64, NSH 0.9.0). Implemented the interactive `termleveld attach [<session-id>]` TUI client in `crates/termleveld/src/attach/` (`mod.rs`, `resolve.rs`, `detach.rs`, `tty.rs`, `render.rs`), extended `CliClient` with `ViewportServiceClient` in `crates/termleveld/src/client.rs`, and added `attach` dispatch and help text in `crates/termleveld/src/main.rs`.
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: passed, including:
+  - `termleveld` unit tests **11/11** (detach sequence parsing/filtering, differential ANSI rendering + `Arc::ptr_eq` row skip + `render_held`, CLI arg parsing, exact/prefix/substring/single-session resolution).
+  - `termleveld --test attach` **1/1** (`attach_streams_io_detaches_without_killing_and_exits_when_session_ends`): real host PTY test verifying non-TTY rejection, sole-session auto-attach, alternate screen enter/exit, interactive command I/O, `Ctrl+] d` detach keeping the daemon session running, unique-prefix reattach repainting prior screen output, and automatic exit when the attached shell exits.
+  - `tests/module_structure/` **5/5** (all source files <= 500 lines and directory module structure verified).
+
+### Unverified
+
+- Manual daily-use acceptance of `termleveld attach` with full-screen TUI applications (Neovim, tmux, top, coding-agent CLIs), sustained live resize (`SIGWINCH`), concurrent GUI + CLI attachment to the same session, and Linux terminal emulators remains unverified.

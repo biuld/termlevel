@@ -5,6 +5,7 @@ use hyper_util::rt::TokioIo;
 use std::path::Path;
 use termlevel_protocol::pb::{
     daemon_service_client::DaemonServiceClient, session_service_client::SessionServiceClient,
+    viewport_service_client::ViewportServiceClient,
     workspace_lifecycle_service_client::WorkspaceLifecycleServiceClient,
 };
 use tokio::net::UnixStream;
@@ -17,6 +18,7 @@ use tower::service_fn;
 pub struct CliClient {
     pub daemon: DaemonServiceClient<Channel>,
     pub sessions: SessionServiceClient<Channel>,
+    pub viewport: ViewportServiceClient<Channel>,
     pub workspace: WorkspaceLifecycleServiceClient<Channel>,
 }
 
@@ -41,6 +43,9 @@ fn from_channel(channel: Channel) -> CliClient {
             .send_compressed(CompressionEncoding::Zstd)
             .accept_compressed(CompressionEncoding::Zstd),
         sessions: SessionServiceClient::new(channel.clone())
+            .send_compressed(CompressionEncoding::Zstd)
+            .accept_compressed(CompressionEncoding::Zstd),
+        viewport: ViewportServiceClient::new(channel.clone())
             .send_compressed(CompressionEncoding::Zstd)
             .accept_compressed(CompressionEncoding::Zstd),
         workspace: WorkspaceLifecycleServiceClient::new(channel)

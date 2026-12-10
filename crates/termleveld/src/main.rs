@@ -1,5 +1,6 @@
 //! `termleveld` CLI: gRPC terminal multiplexer daemon, background service, and session management.
 
+mod attach;
 mod client;
 mod daemon;
 mod iroh;
@@ -26,6 +27,8 @@ Commands:
       [--env KEY=VALUE]... [--identity <id>] [--no-shell-integration]
       [--json] [--socket <path>] [-- <args...>]
       Open a new terminal session in the daemon.
+  attach [<session-id>] [--detach-key <spec>] [--no-resize] [--socket <path>]
+      Attach interactively to a running daemon session (default detach: Ctrl+] then d).
   kill <session-id> [--socket <path>]
       Close a terminal session and terminate its process group.
   status [--json] [--socket <path>]
@@ -66,6 +69,7 @@ fn run(raw_args: Vec<String>) -> Result<(), String> {
         "service" => service::cmd_service(&rest),
         "ls" | "list" => cmd_ls(&rest),
         "new" | "open" => cmd_new(&rest),
+        "attach" => attach::cmd_attach(&rest),
         "kill" | "close" => cmd_kill(&rest),
         "status" => cmd_status(&rest),
         "shutdown" => cmd_shutdown(&rest),

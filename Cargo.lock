@@ -5345,6 +5345,7 @@ dependencies = [
  "iroh",
  "iroh-mdns-address-lookup",
  "libc",
+ "portable-pty",
  "serde",
  "serde_json",
  "termlevel-core",
