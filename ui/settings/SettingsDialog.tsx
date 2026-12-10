@@ -8,6 +8,7 @@ import { EditorSettings } from "./EditorSettings";
 import { HostsSettings } from "./HostsSettings";
 import { LinksSettings } from "./LinksSettings";
 import { PetSettings } from "./PetSettings";
+import { SessionSettings } from "./SessionSettings";
 import { SystemSettings, type SystemSettingsModel } from "./SystemSettings";
 
 import type { Appearance, SettingsStore, SidebarPosition, TabDropAction, TerminalCursorStyle, TerminalIdentity, WindowTranslucency } from "../state";
@@ -269,6 +270,7 @@ export function SettingsDialog(props: {
                 testID="shell-integration"
                 checked={s.shellIntegration()}
                 onChange={(checked) => s.shellIntegration.set(checked)} />
+              <SessionSettings settings={s} />
               <SwitchRow
                 label="Double Shift to search everywhere"
                 detail="Tap Shift twice to open Search Everywhere. Turn this off if your input method uses Shift to switch languages."

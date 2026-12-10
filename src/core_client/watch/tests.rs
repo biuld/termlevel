@@ -107,15 +107,12 @@ fn daemon_watch_pushes_cross_client_group_session_and_remote_notification_events
 
     // 2. Client A opens a session in rg-sync -> watch emits sessions_upserted for client B.
     let opened = cli_a
-        .open_session(
-            tmp_dir,
-            None,
-            None,
-            Some("/bin/sh".into()),
-            None,
-            Some("rg-sync".into()),
-            None,
-        )
+        .open_session(termlevel_protocol::pb::SessionOpenRequest {
+            cwd: tmp_dir,
+            shell: Some("/bin/sh".into()),
+            group_id: Some("rg-sync".into()),
+            ..Default::default()
+        })
         .expect("open session on client A");
     let (_, raw_id) = split_session_id(&opened.id);
     let qualified_b = qualify_session_id(&host_b, raw_id);

@@ -4,7 +4,7 @@ import { geometry, minimum, panes, updateNode, type Pane, type Rect, type Size, 
 import type { EditorPanelMode, GitView, WorkspaceSnapshot } from "../workspace-snapshot";
 import { createRepositoryPreferences } from "../repository-preferences";
 import { groupHostId, homeWorkspaceHostId, homeWorkspaceKey, isHomeWorkspaceKey, normalizeHostId, resolveTabHostId, sessionHostId } from "../../hosts";
-import { createSessionStore, createSettingsStore, parseSettingsRecord } from "../../state";
+import { createSessionStore, createSettingsStore, parseSettingsRecord, resolveNewTabCwd } from "../../state";
 import { swapTerminal } from "./swap-terminal";
 import { createFiles } from "./files";
 import { createSearchTabs } from "./search-tabs";
@@ -286,14 +286,16 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     sequence++;
     const destination = groupId ? group(groupId) : undefined;
     const targetHostId = destination?.hostId ?? hostId;
-    // With no active terminal, a new one starts in the home folder.
     const active = activeId() ? tabStructural(activeId()!) : undefined;
-    const cwd = directory || destination?.cwd || (targetHostId && targetHostId !== "local" ? "~" : active?.liveCwd || active?.cwd || "~");
-    const session = transport?.open(cwd, targetHostId, destination ? daemonGroupId(destination) : undefined);
-    const fullTab = tabFromSession(session, {
-      id: `tab-${sequence}`, title: `Terminal ${sequence}`, groupId: destination ? groupId : null, cwd,
+    const cwd = resolveNewTabCwd({
+      explicitDirectory: directory, groupCwd: destination?.cwd, targetHostId,
+      activeTabCwd: active?.liveCwd || active?.cwd, activeTabHostId: active ? resolveTabHostId(active.id, active.groupId ? group(active.groupId) : undefined) : undefined,
+      newTabDirectory: settings.newTabDirectory(), defaultWorkingDirectory: settings.defaultWorkingDirectory(),
     });
-    const { structural, runtime: rt } = extractRuntime(fullTab);
+    const session = transport?.open(cwd, targetHostId, destination ? daemonGroupId(destination) : undefined);
+    const { structural, runtime: rt } = extractRuntime(tabFromSession(session, {
+      id: `tab-${sequence}`, title: `Terminal ${sequence}`, groupId: destination ? groupId : null, cwd,
+    }));
     batch(() => {
       runtime.seed(structural.id, rt);
       tabs.update((all) => [...all, structural]);

@@ -65,7 +65,7 @@ Only explicit session operations may create or close processes; a view remount, 
 
 ## Session configuration, search history, shell integration and links
 
-- [ ] Session configuration for starting new shells and terminals.
+- [ ] Session configuration for starting new shells and terminals: manual GUI acceptance (Settings → Terminal `NEW SESSIONS` controls for default local shell, POSIX-quoted shell arguments, login shell toggle, ungrouped starting directory policy, and validated custom environment variables, local-vs-remote isolation, `SessionOpenRequest`/`SessionRetryRequest` proto support, `termleveld new` CLI flags, Search Everywhere `Toggle Login Shell`, and Rust/daemon/headless tests are in place).
 - [ ] Search history in Search Everywhere: manual GUI acceptance (bounded 30-entry `Storage["search-history"]` store isolated from preview and terminal `⌘F`, empty-query `Recent searches` with remove/clear, header history menu, `⌥↑`/`⌥↓` draft-preserving cycling, and headless tests are in place).
 - [ ] Search by action in Search Everywhere: manual GUI acceptance (`Actions` tab, `>` command palette shorthand, `All` Best-match/section integration, live context-aware workspace action catalog, preview pane card, and headless tests are in place alongside fuzzy file-name and tree-sitter symbol search).
 - [ ] Bundled shell integration scripts for zsh, bash and fish: manual GUI acceptance across user shell frameworks (Oh My Zsh, Starship, Powerlevel10k, Fish 3.x and Linux Bash 5; embedded daemon materialization, `ZDOTDIR`/`--rcfile`/`XDG_DATA_DIRS` injection, Settings → Terminal toggle, and automated real-shell `zsh`/`bash`/`fish` PTY tests are in place).

@@ -398,6 +398,9 @@ async fn live_iroh_p2p_pair_authorize_and_stream_grpc_pty() {
             identity: None,
             group_id: None,
             shell_integration: None,
+            args: Vec::new(),
+            login_shell: None,
+            env: Vec::new(),
         })
         .await
         .unwrap()

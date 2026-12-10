@@ -4,6 +4,9 @@ use super::*;
 pub struct LaunchConfig {
     pub cwd: String,
     pub shell: Option<String>,
+    pub args: Vec<String>,
+    pub login_shell: bool,
+    pub env: Vec<(String, String)>,
     pub foreground: Option<String>,
     pub background: Option<String>,
     pub identity: Option<String>,
@@ -16,6 +19,9 @@ impl Default for LaunchConfig {
         Self {
             cwd: String::new(),
             shell: None,
+            args: Vec::new(),
+            login_shell: true,
+            env: Vec::new(),
             foreground: None,
             background: None,
             identity: None,
@@ -181,6 +187,8 @@ impl SessionManager {
             id.clone(),
             cwd,
             command,
+            &[],
+            None,
             colors,
             self.scrollback,
             identity,
@@ -382,10 +390,12 @@ pub fn next_session_id() -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn start_entry(
+pub(crate) fn start_entry(
     id: String,
     cwd: String,
     command: CommandBuilder,
+    user_env: &[(String, String)],
+    integration_env: Option<&shell_integration::IntegrationEnvPlan>,
     colors: (Option<&str>, Option<&str>),
     scrollback: usize,
     identity: Option<&str>,
@@ -394,10 +404,12 @@ pub fn start_entry(
     events_tx: broadcast::Sender<SessionEvent>,
 ) -> (Entry, SessionInfo) {
     let entry = match resolve_cwd(&cwd).and_then(|cwd| {
-        Session::start(
+        Session::start_with_env(
             id.clone(),
             cwd,
             command,
+            user_env,
+            integration_env,
             colors,
             scrollback,
             identity,
@@ -412,12 +424,10 @@ pub fn start_entry(
             info.error = Some(error);
             let launch = LaunchConfig {
                 cwd,
-                shell: None,
                 foreground: colors.0.map(str::to_owned),
                 background: colors.1.map(str::to_owned),
                 identity: identity.map(str::to_owned),
-                group_id: None,
-                shell_integration: true,
+                ..LaunchConfig::default()
             };
             Entry::Failed(Box::new(FailedEntry { info, launch }))
         }

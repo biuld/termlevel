@@ -51,6 +51,20 @@ export {
   type TabOrderState,
 } from "./session";
 export {
+  buildSessionOpenOptions,
+  buildSessionRetryOptions,
+  isValidEnvVarName,
+  MAX_SESSION_ENV_VARS,
+  newTabDirectories,
+  parseShellArgs,
+  resolveNewTabCwd,
+  sanitizeSessionEnv,
+  type NewTabDirectory,
+  type ParsedShellArgs,
+  type SessionEnvVar,
+  type SessionLaunchSettings,
+} from "./session-config";
+export {
   createSettingsStore,
   type SettingsStore,
 } from "./settings";

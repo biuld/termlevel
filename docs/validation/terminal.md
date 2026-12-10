@@ -926,3 +926,22 @@ Uncommitted changes on top of `bc1ee63` (macOS arm64, NSH 0.9.0, Rust 1.100.1). 
 ### Unverified
 
 - Foreground native AppKit automation (`./scripts/test-native ...`), packaged `.app` verification (`./scripts/nsh package --target macos`), Linux CI test execution for `/proc` process inspection, and manual GUI acceptance (killing a live local `termleveld` while active shells are open, real `⌘W` / group delete / `⌘⌥Q` prompts with live foreground/background jobs, and real directory/shell failure retry in a live macOS window) remain unverified.
+
+## 2026-12-10 · Session launch configuration for new shells and terminals
+
+Uncommitted changes on top of `7a340e7` (macOS arm64, NSH 0.9.0). Implemented end-to-end session launch configuration across `termlevel-protocol`, `termlevel-core`, `termleveld`, `termlevel-native`, and TSX:
+
+- **Protocol & daemon (`termlevel.proto`, `crates/termlevel-core`, `crates/termleveld`):** Added `EnvVar` plus `args`, `login_shell`, and `env` to `SessionOpenRequest`, and `args`, `login_shell`, `env`, `replace_args`, and `replace_env` to `SessionRetryRequest`. Updated `shell_integration` and `Session::start_with_env` to apply validated user environment variables after baseline terminal/locale env and merge `ZDOTDIR`/`XDG_DATA_DIRS` cleanly with bundled shell integration, honor `login_shell` (skipping login profiles when false), and bypass shell-integration injection for non-interactive `-c`/`--command` or explicit bash rc overrides. Extended `termleveld new` with `--arg`, `--login`/`--no-login`, `--env KEY=VALUE`, `--no-shell-integration`, and `-- <args...>`.
+- **Native bridge & UI (`src/sessions.rs`, `src/core_client/`, `ui/state/session-config.ts`, `ui/settings/SessionSettings.tsx`, `ui/settings/SettingsDialog.tsx`, `ui/workspace/state/index.ts`, `ui/app/WorkspaceApp/`):** Persisted `defaultShell`, `defaultShellArgs`, `loginShell`, `newTabDirectory` (`inherit` / `home` / `custom`), `defaultWorkingDirectory`, and `sessionEnv` in `Storage["settings"]`; isolated local shell paths/args/custom paths from remote hosts; added inline syntax/name validation and stable-keyed env variable rows in Settings → Terminal; wired `buildSessionOpenOptions` / `buildSessionRetryOptions` / `resolveNewTabCwd` and a `Toggle Login Shell` Search Everywhere action.
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: passed (`termlevel-core` **29/29** including real non-login bash PTY + custom env test `bash_non_login_shell_skips_profile_and_injects_user_env`, `termlevel-native` **136/136**, `termlevel-workspace` **111/111**, `termlevel-protocol` **7/7**, `termlevel-ghostty-vt` **3 + 17 + 13 + 3 doctests**, `termlevel-ghostty-vt-sys` **1/1**, `termleveld` **4 unit + daemon 3/3 + session_config 1/1 + service 3/3 + iroh_p2p 1/1 (1 ignored) + symbols 1/1 + transfer 1/1 + workspace 1/1**, and `tests/module_structure/` **5/5**).
+- `./scripts/nsh check && ./scripts/nsh build`: passed.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test`: **712 tests: 711 passed, 0 failed, 1 skipped** (1m 34s; skipped test is the `#[ignore]` live Iroh P2P test; includes new `tests/workspace/SessionConfig.test.tsx` **4/4** covering POSIX arg parsing, env validation, local/remote isolation, snapshot persistence, and Settings → Terminal interactive editing).
+
+### Unverified
+
+- Foreground native AppKit automation (`./scripts/test-native ...`) and manual GUI acceptance (spawning custom local shells such as Homebrew fish/zsh with arguments, non-login startup behavior, custom starting directory, and env injection across both local and remote hosts in a live macOS window) remain unverified.

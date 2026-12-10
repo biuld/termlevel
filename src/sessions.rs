@@ -118,6 +118,13 @@ pub struct SessionInfo {
     pub group_id: Option<String>,
 }
 
+/// One custom environment variable passed when starting a PTY session.
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct EnvVarEntry {
+    pub name: String,
+    pub value: String,
+}
+
 /// Structured options for opening a new PTY session in a target host's daemon.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
 pub struct SessionOpenOptions {
@@ -125,6 +132,9 @@ pub struct SessionOpenOptions {
     pub foreground: Option<String>,
     pub background: Option<String>,
     pub shell: Option<String>,
+    pub args: Option<Vec<String>>,
+    pub login_shell: Option<bool>,
+    pub env: Option<Vec<EnvVarEntry>>,
     pub identity: Option<String>,
     pub host_id: Option<String>,
     pub group_id: Option<String>,
@@ -139,6 +149,11 @@ pub struct SessionRetryOptions {
     pub foreground: Option<String>,
     pub background: Option<String>,
     pub shell: Option<String>,
+    pub args: Option<Vec<String>>,
+    pub login_shell: Option<bool>,
+    pub env: Option<Vec<EnvVarEntry>>,
+    pub replace_args: Option<bool>,
+    pub replace_env: Option<bool>,
     pub identity: Option<String>,
     pub group_id: Option<String>,
     pub shell_integration: Option<bool>,
@@ -227,7 +242,7 @@ pub struct Sessions;
 
 #[module]
 impl Sessions {
-    /// Opens a real PTY in the target host's daemon using the user's login shell.
+    /// Opens a real PTY in the target host's daemon using the configured shell options.
     pub fn open(options: SessionOpenOptions) -> SessionInfo {
         let cli = match host_client(options.host_id.as_deref()) {
             Ok(cli) => cli,
@@ -235,15 +250,28 @@ impl Sessions {
                 return error_session_info(options.host_id.as_deref(), options.cwd, error);
             }
         };
-        match cli.open_session(
-            options.cwd.clone(),
-            options.foreground,
-            options.background,
-            options.shell,
-            options.identity,
-            options.group_id,
-            options.shell_integration,
-        ) {
+        let env = options
+            .env
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| termlevel_protocol::pb::EnvVar {
+                name: e.name,
+                value: e.value,
+            })
+            .collect();
+        let req = termlevel_protocol::pb::SessionOpenRequest {
+            cwd: options.cwd.clone(),
+            foreground: options.foreground,
+            background: options.background,
+            shell: options.shell,
+            identity: options.identity,
+            group_id: options.group_id,
+            shell_integration: options.shell_integration,
+            args: options.args.unwrap_or_default(),
+            login_shell: options.login_shell,
+            env,
+        };
+        match cli.open_session(req) {
             Ok(info) => info,
             Err(error) => error_session_info(options.host_id.as_deref(), options.cwd, error),
         }
@@ -262,16 +290,31 @@ impl Sessions {
         let session_id = options.session_id.clone();
         let (tx, rx) = tokio::sync::oneshot::channel();
         shared_runtime().spawn_blocking(move || {
-            let info = match cli.retry_session(
-                raw_id,
-                options.cwd,
-                options.foreground,
-                options.background,
-                options.shell,
-                options.identity,
-                options.group_id,
-                options.shell_integration,
-            ) {
+            let env = options
+                .env
+                .unwrap_or_default()
+                .into_iter()
+                .map(|e| termlevel_protocol::pb::EnvVar {
+                    name: e.name,
+                    value: e.value,
+                })
+                .collect();
+            let req = termlevel_protocol::pb::SessionRetryRequest {
+                session_id: raw_id,
+                cwd: options.cwd,
+                foreground: options.foreground,
+                background: options.background,
+                shell: options.shell,
+                identity: options.identity,
+                group_id: options.group_id,
+                shell_integration: options.shell_integration,
+                args: options.args.unwrap_or_default(),
+                login_shell: options.login_shell,
+                env,
+                replace_args: options.replace_args,
+                replace_env: options.replace_env,
+            };
+            let info = match cli.retry_session(req) {
                 Ok(info) => info,
                 Err(error) => error_session_info_with_id(session_id, fallback_cwd, error),
             };

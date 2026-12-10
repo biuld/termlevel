@@ -342,6 +342,7 @@ export function buildWorkspaceActions(ctx: WorkspaceActionContext): SearchAction
   const appearance = settings.appearance();
   const sidebarSide = settings.sidebarPosition();
   const shellIntegration = settings.shellIntegration();
+  const loginShell = settings.loginShell();
   items.push(
     {
       id: "open-settings",
@@ -434,6 +435,16 @@ export function buildWorkspaceActions(ctx: WorkspaceActionContext): SearchAction
       icon: "terminal",
       stateLabel: shellIntegration ? "On" : "Off",
       run: () => settings.shellIntegration.set(!shellIntegration),
+    },
+    {
+      id: "toggle-login-shell",
+      title: "Toggle Login Shell",
+      category: "Settings",
+      detail: "Start new interactive shells as login shells (-l)",
+      keywords: ["shell", "login", "profile", "session", "startup"],
+      icon: "terminal",
+      stateLabel: loginShell ? "On" : "Off",
+      run: () => settings.loginShell.set(!loginShell),
     },
   );
 

@@ -131,15 +131,12 @@ fn multi_host_stdio_proxy_roundtrip_and_remote_preview_cache() {
     assert_eq!(cli.cached_groups(), groups);
 
     let opened = cli
-        .open_session(
-            root_str.clone(),
-            None,
-            None,
-            Some("/bin/sh".into()),
-            None,
-            Some("remote-g1".into()),
-            None,
-        )
+        .open_session(termlevel_protocol::pb::SessionOpenRequest {
+            cwd: root_str.clone(),
+            shell: Some("/bin/sh".into()),
+            group_id: Some("remote-g1".into()),
+            ..Default::default()
+        })
         .expect("open remote session");
     assert_eq!(opened.group_id.as_deref(), Some("remote-g1"));
     let (parsed_host, parsed_raw) = split_session_id(&opened.id);
@@ -314,15 +311,11 @@ fn remote_session_handle_and_viewport_reattach_across_disconnect_and_reconnect()
     );
     let epoch_before = cli.connect_epoch();
     let opened = cli
-        .open_session(
-            daemon.tmp().to_string_lossy().into_owned(),
-            None,
-            None,
-            Some("/bin/sh".into()),
-            None,
-            None,
-            None,
-        )
+        .open_session(termlevel_protocol::pb::SessionOpenRequest {
+            cwd: daemon.tmp().to_string_lossy().into_owned(),
+            shell: Some("/bin/sh".into()),
+            ..Default::default()
+        })
         .expect("open remote session");
     let (_, raw_id) = split_session_id(&opened.id);
     let handle = cli.get_handle(raw_id).expect("get handle");
@@ -434,15 +427,11 @@ fn closing_session_from_one_client_marks_other_clients_mounted_handle_closed() {
     let cli_b = registry::host_client(Some(&host_b)).expect("client B");
 
     let opened = cli_a
-        .open_session(
-            daemon.tmp().to_string_lossy().into_owned(),
-            None,
-            None,
-            Some("/bin/sh".into()),
-            None,
-            None,
-            None,
-        )
+        .open_session(termlevel_protocol::pb::SessionOpenRequest {
+            cwd: daemon.tmp().to_string_lossy().into_owned(),
+            shell: Some("/bin/sh".into()),
+            ..Default::default()
+        })
         .expect("open session on client A");
     let (_, raw_id) = split_session_id(&opened.id);
 

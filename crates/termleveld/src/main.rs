@@ -8,7 +8,7 @@ mod service;
 use std::{env, path::PathBuf, process::ExitCode};
 use termlevel_protocol::{
     iroh::normalize_relay_url,
-    pb::{Empty, SessionId, SessionOpenRequest},
+    pb::{Empty, EnvVar, SessionId, SessionOpenRequest},
 };
 
 fn usage() -> &'static str {
@@ -22,7 +22,9 @@ Commands:
       Install, control, and pair the OS background service (systemd / launchd).
   ls [--json] [--socket <path>]
       List active and retained sessions in the daemon.
-  new [--cwd <dir>] [--shell <path>] [--identity <id>] [--json] [--socket <path>]
+  new [--cwd <dir>] [--shell <path>] [--arg <arg>]... [--login|--no-login]
+      [--env KEY=VALUE]... [--identity <id>] [--no-shell-integration]
+      [--json] [--socket <path>] [-- <args...>]
       Open a new terminal session in the daemon.
   kill <session-id> [--socket <path>]
       Close a terminal session and terminate its process group.
@@ -206,11 +208,19 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
     let mut socket: Option<PathBuf> = None;
     let mut cwd: Option<String> = None;
     let mut shell: Option<String> = None;
+    let mut shell_args: Vec<String> = Vec::new();
+    let mut login_shell: Option<bool> = None;
+    let mut env_vars: Vec<EnvVar> = Vec::new();
     let mut identity: Option<String> = None;
+    let mut shell_integration: Option<bool> = None;
     let mut json = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--" => {
+                shell_args.extend(args[i + 1..].iter().cloned());
+                break;
+            }
             "--socket" => {
                 i += 1;
                 socket = Some(PathBuf::from(
@@ -225,10 +235,32 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
                 i += 1;
                 shell = Some(args.get(i).ok_or("--shell requires a path")?.clone());
             }
+            "--arg" => {
+                i += 1;
+                shell_args.push(args.get(i).ok_or("--arg requires a value")?.clone());
+            }
+            "--login" => login_shell = Some(true),
+            "--no-login" => login_shell = Some(false),
+            "--env" => {
+                i += 1;
+                let pair = args.get(i).ok_or("--env requires KEY=VALUE")?;
+                let (name, value) = pair
+                    .split_once('=')
+                    .ok_or("--env requires KEY=VALUE format")?;
+                let name = name.trim();
+                if name.is_empty() {
+                    return Err("--env variable name must not be empty".into());
+                }
+                env_vars.push(EnvVar {
+                    name: name.to_owned(),
+                    value: value.to_owned(),
+                });
+            }
             "--identity" => {
                 i += 1;
                 identity = Some(args.get(i).ok_or("--identity requires a value")?.clone());
             }
+            "--no-shell-integration" => shell_integration = Some(false),
             "--json" => json = true,
             other => return Err(format!("unknown argument '{other}'")),
         }
@@ -250,7 +282,10 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
                 shell,
                 identity,
                 group_id: None,
-                shell_integration: None,
+                shell_integration,
+                args: shell_args,
+                login_shell,
+                env: env_vars,
             })
             .await
             .map(|r| r.into_inner())

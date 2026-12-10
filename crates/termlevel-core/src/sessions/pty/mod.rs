@@ -72,10 +72,40 @@ impl Control {
 
 impl Session {
     #[allow(clippy::too_many_arguments)]
+    #[cfg(test)]
     pub(super) fn start(
         id: String,
         cwd: String,
+        command: CommandBuilder,
+        colors: (Option<&str>, Option<&str>),
+        scrollback: usize,
+        identity: Option<&str>,
+        notifications: Arc<NotificationStore>,
+        clipboard: Arc<ClipboardRouter>,
+        events_tx: broadcast::Sender<SessionEvent>,
+    ) -> Result<Arc<Self>, String> {
+        Self::start_with_env(
+            id,
+            cwd,
+            command,
+            &[],
+            None,
+            colors,
+            scrollback,
+            identity,
+            notifications,
+            clipboard,
+            events_tx,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn start_with_env(
+        id: String,
+        cwd: String,
         mut command: CommandBuilder,
+        user_env: &[(String, String)],
+        integration_env: Option<&shell_integration::IntegrationEnvPlan>,
         colors: (Option<&str>, Option<&str>),
         scrollback: usize,
         identity: Option<&str>,
@@ -99,6 +129,10 @@ impl Session {
         } else {
             command.env("TERM_PROGRAM", "termlevel");
             command.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
+        }
+        shell_integration::apply_user_env(&mut command, user_env);
+        if let Some(plan) = integration_env {
+            plan.apply(&mut command, user_env);
         }
         let emulator = GhosttyEmulator::try_new(TerminalSize::default(), scrollback, clipboard)?;
         let pair = native_pty_system()
@@ -140,12 +174,11 @@ impl Session {
             info: Mutex::new(status::new_session_info(id, cwd.clone(), "running", pid)),
             launch: Mutex::new(manager::LaunchConfig {
                 cwd,
-                shell: None,
+                env: user_env.to_vec(),
                 foreground: colors.0.map(str::to_owned),
                 background: colors.1.map(str::to_owned),
                 identity: identity.map(str::to_owned),
-                group_id: None,
-                shell_integration: true,
+                ..manager::LaunchConfig::default()
             }),
             status: Mutex::new(StatusState::default()),
             control: Mutex::new(Control {

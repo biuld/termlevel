@@ -11,37 +11,19 @@ use termlevel_protocol::pb::{CheckRunningWorkRequest, SessionRetryRequest};
 impl CoreClient {
     /// Retries starting a failed or exited session in place under the exact same
     /// daemon session ID without creating a replacement session.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn retry_session(
         &self,
-        raw_id: String,
-        cwd: Option<String>,
-        foreground: Option<String>,
-        background: Option<String>,
-        shell: Option<String>,
-        identity: Option<String>,
-        group_id: Option<String>,
-        shell_integration: Option<bool>,
+        request: SessionRetryRequest,
     ) -> Result<SessionInfo, String> {
         let ch = self.channel()?;
         self.flush_control();
         let host_id = self.host_id().to_owned();
-        let req_id = raw_id.clone();
         let mut info: SessionInfo = block_on_result(
             self.runtime(),
             CONTROL_RPC_TIMEOUT,
             async move {
                 session_client(ch)
-                    .retry(SessionRetryRequest {
-                        session_id: req_id,
-                        cwd,
-                        foreground,
-                        background,
-                        shell,
-                        identity,
-                        group_id,
-                        shell_integration,
-                    })
+                    .retry(request)
                     .await
                     .map(|r| r.into_inner().into())
                     .map_err(|e| {

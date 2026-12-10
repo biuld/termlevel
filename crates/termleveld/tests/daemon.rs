@@ -271,6 +271,9 @@ async fn grpc_retry_reuses_session_id_and_check_running_work_detects_active_chil
             identity: None,
             group_id: Some("grp-retry".into()),
             shell_integration: None,
+            args: Vec::new(),
+            login_shell: None,
+            env: Vec::new(),
         })
         .await
         .expect("open RPC returns failed SessionInfo")
@@ -291,6 +294,11 @@ async fn grpc_retry_reuses_session_id_and_check_running_work_detects_active_chil
             identity: None,
             group_id: None,
             shell_integration: None,
+            args: Vec::new(),
+            login_shell: None,
+            env: Vec::new(),
+            replace_args: None,
+            replace_env: None,
         })
         .await
         .expect("retry RPC with bad shell")
@@ -317,6 +325,11 @@ async fn grpc_retry_reuses_session_id_and_check_running_work_detects_active_chil
             identity: None,
             group_id: None,
             shell_integration: None,
+            args: Vec::new(),
+            login_shell: None,
+            env: Vec::new(),
+            replace_args: None,
+            replace_env: None,
         })
         .await
         .expect("retry RPC with valid config")
@@ -341,6 +354,11 @@ async fn grpc_retry_reuses_session_id_and_check_running_work_detects_active_chil
             identity: None,
             group_id: None,
             shell_integration: None,
+            args: Vec::new(),
+            login_shell: None,
+            env: Vec::new(),
+            replace_args: None,
+            replace_env: None,
         })
         .await;
     assert!(

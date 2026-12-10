@@ -308,3 +308,98 @@ fn fish_integration_emits_osc133_osc7_and_preserves_user_config() {
     assert_eq!(marker.trim(), "fish=yes|loaded=1");
     session.close();
 }
+
+#[test]
+fn env_name_validation_accepts_posix_and_rejects_invalid() {
+    assert!(is_valid_env_name("FOO"));
+    assert!(is_valid_env_name("_BAR_123"));
+    assert!(is_valid_env_name("a"));
+    assert!(!is_valid_env_name(""));
+    assert!(!is_valid_env_name("1ABC"));
+    assert!(!is_valid_env_name("FOO=BAR"));
+    assert!(!is_valid_env_name("FOO BAR"));
+    assert!(!is_valid_env_name("FOO-BAR"));
+}
+
+#[test]
+fn non_interactive_command_args_skip_shell_integration() {
+    let args = vec!["-c".into(), "echo hi".into()];
+    let (cmd, plan) = build_command_with_options(PathBuf::from("/bin/bash"), &args, true, true);
+    assert!(plan.is_none());
+    let argv: Vec<String> = cmd
+        .get_argv()
+        .iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(argv, vec!["/bin/bash", "-c", "echo hi"]);
+}
+
+#[test]
+fn bash_rc_override_skips_bash_rcfile_injection() {
+    let args = vec!["--norc".into()];
+    let (cmd, plan) = build_command_with_options(PathBuf::from("/bin/bash"), &args, false, true);
+    assert!(plan.is_none());
+    let argv: Vec<String> = cmd
+        .get_argv()
+        .iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(argv, vec!["/bin/bash", "-i", "--norc"]);
+}
+
+#[test]
+fn bash_non_login_shell_skips_profile_and_injects_user_env() {
+    let Some(bash) = find_shell(&["/bin/bash", "/usr/bin/bash", "/opt/homebrew/bin/bash"]) else {
+        return;
+    };
+    let home = TempDir::new("bash-non-login");
+    fs::write(
+        home.path().join(".bash_profile"),
+        "export LOGIN_PROFILE_RAN=yes\n",
+    )
+    .unwrap();
+    fs::write(home.path().join(".bashrc"), "export BASHRC_RAN=yes\n").unwrap();
+
+    let (tx, _rx) = broadcast::channel(64);
+    let user_env = vec![
+        ("HOME".into(), home.path().to_string_lossy().into_owned()),
+        ("TERMLEVEL_TEST_CUSTOM".into(), "cfg_value".into()),
+        ("BAD=NAME".into(), "ignored".into()),
+    ];
+    let (cmd, plan) = build_command_with_options(bash, &[], false, true);
+    let session = Session::start_with_env(
+        "si-bash-non-login".into(),
+        home.path().to_string_lossy().into_owned(),
+        cmd,
+        &user_env,
+        plan.as_ref(),
+        (None, None),
+        200,
+        None,
+        Arc::new(NotificationStore::default()),
+        Arc::new(ClipboardRouter::default()),
+        tx,
+    )
+    .expect("start non-login bash session");
+
+    assert!(
+        wait_until(Duration::from_secs(5), || session.info().at_prompt),
+        "non-login bash never reached OSC 133 prompt: {:?}",
+        session.info()
+    );
+
+    let marker_file = home.path().join("bash-non-login.txt");
+    let script = format!(
+        "printf 'login=%s|rc=%s|custom=%s\\n' \"${{LOGIN_PROFILE_RAN:-no}}\" \"${{BASHRC_RAN:-no}}\" \"${{TERMLEVEL_TEST_CUSTOM:-}}\" > '{}'\n",
+        marker_file.display()
+    );
+    session.input(script.as_bytes());
+
+    assert!(
+        wait_until(Duration::from_secs(5), || marker_file.exists()),
+        "marker file not written by non-login bash"
+    );
+    let marker = fs::read_to_string(&marker_file).expect("read marker");
+    assert_eq!(marker.trim(), "login=no|rc=yes|custom=cfg_value");
+    session.close();
+}

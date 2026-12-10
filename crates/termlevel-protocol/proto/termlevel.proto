@@ -192,6 +192,11 @@ message SetSessionGroupRequest {
   optional string group_id = 2;
 }
 
+message EnvVar {
+  string name = 1;
+  string value = 2;
+}
+
 message SessionOpenRequest {
   string cwd = 1;
   optional string foreground = 2;
@@ -200,6 +205,9 @@ message SessionOpenRequest {
   optional string identity = 5;
   optional string group_id = 6;
   optional bool shell_integration = 7;
+  repeated string args = 8;
+  optional bool login_shell = 9;
+  repeated EnvVar env = 10;
 }
 
 message SessionRetryRequest {
@@ -211,6 +219,11 @@ message SessionRetryRequest {
   optional string identity = 6;
   optional string group_id = 7;
   optional bool shell_integration = 8;
+  repeated string args = 9;
+  optional bool login_shell = 10;
+  repeated EnvVar env = 11;
+  optional bool replace_args = 12;
+  optional bool replace_env = 13;
 }
 
 message CheckRunningWorkRequest {

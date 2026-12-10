@@ -148,10 +148,104 @@ fn env_disabled() -> bool {
         })
 }
 
-/// Builds the interactive login `CommandBuilder` for `program`, injecting
-/// bundled OSC 133 + OSC 7 shell integration when `enabled` is true and
-/// `program` is a supported shell (`zsh`, `bash`, or `fish`).
-pub(crate) fn build_integrated_command(program: PathBuf, enabled: bool) -> CommandBuilder {
+/// Plan for shell-integration environment variables that must be applied after
+/// baseline and user-configured environment variables so user overrides like
+/// `ZDOTDIR` or `XDG_DATA_DIRS` are preserved and merged cleanly.
+#[derive(Clone, Debug)]
+pub(crate) struct IntegrationEnvPlan {
+    #[cfg(unix)]
+    kind: ShellKind,
+    #[cfg(unix)]
+    root: &'static Path,
+    #[cfg(unix)]
+    login_shell: bool,
+}
+
+impl IntegrationEnvPlan {
+    pub(crate) fn apply(&self, command: &mut CommandBuilder, user_env: &[(String, String)]) {
+        #[cfg(unix)]
+        apply_unix_integration_env(command, self.kind, self.root, self.login_shell, user_env);
+        #[cfg(not(unix))]
+        {
+            let _ = (command, user_env);
+        }
+    }
+}
+
+/// Returns true when `name` is a safe POSIX environment variable name.
+pub(crate) fn is_valid_env_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == b'_') {
+        return false;
+    }
+    bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Applies validated user environment variables to `command`.
+pub(crate) fn apply_user_env(command: &mut CommandBuilder, user_env: &[(String, String)]) {
+    for (name, value) in user_env {
+        if is_valid_env_name(name) && !value.contains('\0') {
+            command.env(name, value);
+        }
+    }
+}
+
+fn has_command_exec_flag(args: &[String]) -> bool {
+    for arg in args {
+        if arg == "--" {
+            break;
+        }
+        if arg == "-c" || arg == "--command" || arg.starts_with("--command=") {
+            return true;
+        }
+        if arg.starts_with('-') && !arg.starts_with("--") && arg.len() > 2 && arg[1..].contains('c')
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn has_bash_rc_override(args: &[String]) -> bool {
+    for arg in args {
+        if arg == "--" {
+            break;
+        }
+        if matches!(
+            arg.as_str(),
+            "--rcfile" | "--init-file" | "--norc" | "--noprofile"
+        ) || arg.starts_with("--rcfile=")
+            || arg.starts_with("--init-file=")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Builds a `CommandBuilder` for `program` with custom `args`, `login_shell`,
+/// and optional bundled OSC 133 + OSC 7 shell integration.
+///
+/// Caller should apply baseline env, then `apply_user_env`, then the returned
+/// `IntegrationEnvPlan` (when `Some`) so user env overrides like `ZDOTDIR` and
+/// `XDG_DATA_DIRS` merge cleanly without breaking shell integration.
+pub(crate) fn build_command_with_options(
+    program: PathBuf,
+    args: &[String],
+    login_shell: bool,
+    enabled: bool,
+) -> (CommandBuilder, Option<IntegrationEnvPlan>) {
+    if has_command_exec_flag(args) {
+        let mut command = CommandBuilder::new(program);
+        for arg in args {
+            command.arg(arg);
+        }
+        return (command, None);
+    }
+
     let shell_kind = if enabled && !env_disabled() {
         ShellKind::detect(&program)
     } else {
@@ -160,30 +254,88 @@ pub(crate) fn build_integrated_command(program: PathBuf, enabled: bool) -> Comma
 
     #[cfg(unix)]
     if let Some(kind) = shell_kind
+        && !(kind == ShellKind::Bash && has_bash_rc_override(args))
         && let Some(root) = ensure_materialized()
     {
-        return build_unix_integrated(program, kind, root);
+        let mut command = CommandBuilder::new(program);
+        match kind {
+            ShellKind::Zsh | ShellKind::Fish => {
+                if login_shell {
+                    command.arg("-l");
+                }
+                command.arg("-i");
+            }
+            ShellKind::Bash => {
+                let rcfile = root.join("bash").join("termlevel.bash");
+                command.arg("--rcfile");
+                command.arg(rcfile.to_string_lossy().into_owned());
+                command.arg("-i");
+            }
+        }
+        for arg in args {
+            command.arg(arg);
+        }
+        return (
+            command,
+            Some(IntegrationEnvPlan {
+                kind,
+                root,
+                login_shell,
+            }),
+        );
     }
 
     let mut command = CommandBuilder::new(program);
     #[cfg(unix)]
     {
-        command.arg("-l");
+        if login_shell {
+            command.arg("-l");
+        }
         command.arg("-i");
+    }
+    for arg in args {
+        command.arg(arg);
+    }
+    (command, None)
+}
+
+/// Builds the interactive login `CommandBuilder` for `program`, injecting
+/// bundled OSC 133 + OSC 7 shell integration when `enabled` is true and
+/// `program` is a supported shell (`zsh`, `bash`, or `fish`).
+#[cfg(test)]
+pub(crate) fn build_integrated_command(program: PathBuf, enabled: bool) -> CommandBuilder {
+    let (mut command, plan) = build_command_with_options(program, &[], true, enabled);
+    if let Some(plan) = plan {
+        plan.apply(&mut command, &[]);
     }
     command
 }
 
 #[cfg(unix)]
-fn build_unix_integrated(program: PathBuf, kind: ShellKind, root: &Path) -> CommandBuilder {
-    let mut command = CommandBuilder::new(program);
+fn effective_env(user_env: &[(String, String)], key: &str) -> Option<String> {
+    if let Some((_, val)) = user_env
+        .iter()
+        .rev()
+        .find(|(k, v)| k == key && !v.contains('\0'))
+    {
+        return Some(val.clone());
+    }
+    std::env::var(key).ok()
+}
+
+#[cfg(unix)]
+fn apply_unix_integration_env(
+    command: &mut CommandBuilder,
+    kind: ShellKind,
+    root: &Path,
+    login_shell: bool,
+    user_env: &[(String, String)],
+) {
     match kind {
         ShellKind::Zsh => {
-            command.arg("-l");
-            command.arg("-i");
             let zsh_dir = root.join("zsh");
             let zsh_str = zsh_dir.to_string_lossy().into_owned();
-            if let Ok(orig) = std::env::var("ZDOTDIR") {
+            if let Some(orig) = effective_env(user_env, "ZDOTDIR") {
                 command.env("TERMLEVEL_ZSH_HAD_ZDOTDIR", "1");
                 command.env("TERMLEVEL_ZSH_ORIG_ZDOTDIR", orig);
             } else {
@@ -194,17 +346,15 @@ fn build_unix_integrated(program: PathBuf, kind: ShellKind, root: &Path) -> Comm
             command.env("ZDOTDIR", zsh_str);
         }
         ShellKind::Bash => {
-            let rcfile = root.join("bash").join("termlevel.bash");
-            command.arg("--rcfile");
-            command.arg(rcfile.to_string_lossy().into_owned());
-            command.arg("-i");
-            command.env("TERMLEVEL_BASH_LOGIN", "1");
+            if login_shell {
+                command.env("TERMLEVEL_BASH_LOGIN", "1");
+            } else {
+                command.env_remove("TERMLEVEL_BASH_LOGIN");
+            }
         }
         ShellKind::Fish => {
-            command.arg("-l");
-            command.arg("-i");
             let fish_data = root.join("xdg").to_string_lossy().into_owned();
-            let existing = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
+            let existing = effective_env(user_env, "XDG_DATA_DIRS").unwrap_or_default();
             let merged = if existing.trim().is_empty() {
                 format!("{fish_data}:/usr/local/share:/usr/share")
             } else {
@@ -213,5 +363,4 @@ fn build_unix_integrated(program: PathBuf, kind: ShellKind, root: &Path) -> Comm
             command.env("XDG_DATA_DIRS", merged);
         }
     }
-    command
 }

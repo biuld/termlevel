@@ -2,6 +2,7 @@ import { computed, effect, signal, token } from "nsh";
 import { Hosts, Runtime, Sessions } from "termlevel/native";
 import { interfaceFont, interfaceFonts, monoFont, resolveMonoFont } from "../shared/fonts";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import type { NewTabDirectory, SessionEnvVar } from "./session-config";
 import {
   clampSidebarPetHeight,
   SETTINGS_VERSION,
@@ -50,6 +51,12 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   );
   const terminalIdentity = signal<TerminalIdentity>(initial?.terminalIdentity ?? "termlevel");
   const shellIntegration = signal(initial?.shellIntegration !== false);
+  const defaultShell = signal(initial?.defaultShell ?? "");
+  const defaultShellArgs = signal(initial?.defaultShellArgs ?? "");
+  const loginShell = signal(initial?.loginShell !== false);
+  const newTabDirectory = signal<NewTabDirectory>(initial?.newTabDirectory ?? "inherit");
+  const defaultWorkingDirectory = signal(initial?.defaultWorkingDirectory ?? "");
+  const sessionEnv = signal<SessionEnvVar[]>(initial?.sessionEnv ? initial.sessionEnv.map((e) => ({ ...e })) : []);
   const cursorStyle = signal<TerminalCursorStyle>(initial?.cursorStyle ?? "block");
   const doubleShiftSearch = signal(initial?.doubleShiftSearch !== false);
   const tabDropAction = signal<TabDropAction>(initial?.tabDropAction ?? "group");
@@ -160,6 +167,12 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       scrollback: scrollback(),
       terminalIdentity: terminalIdentity(),
       shellIntegration: shellIntegration(),
+      defaultShell: defaultShell().trim() || null,
+      defaultShellArgs: defaultShellArgs().trim() || null,
+      loginShell: loginShell(),
+      newTabDirectory: newTabDirectory(),
+      defaultWorkingDirectory: defaultWorkingDirectory().trim() || null,
+      sessionEnv: sessionEnv(),
       cursorStyle: cursorStyle(),
       doubleShiftSearch: doubleShiftSearch(),
       workingIndicator: workingIndicator(),
@@ -213,6 +226,12 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     scrollback,
     terminalIdentity,
     shellIntegration,
+    defaultShell,
+    defaultShellArgs,
+    loginShell,
+    newTabDirectory,
+    defaultWorkingDirectory,
+    sessionEnv,
     cursorStyle,
     doubleShiftSearch,
     tabDropAction,

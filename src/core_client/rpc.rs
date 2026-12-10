@@ -67,32 +67,14 @@ impl CoreClient {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn open_session(
-        &self,
-        cwd: String,
-        foreground: Option<String>,
-        background: Option<String>,
-        shell: Option<String>,
-        identity: Option<String>,
-        group_id: Option<String>,
-        shell_integration: Option<bool>,
-    ) -> Result<SessionInfo, String> {
+    pub(crate) fn open_session(&self, request: SessionOpenRequest) -> Result<SessionInfo, String> {
         let ch = self.channel()?;
         self.flush_control();
         let host_id = self.host_id().to_owned();
         let mut info: SessionInfo =
             block_on_result(self.runtime(), CONTROL_RPC_TIMEOUT, async move {
                 session_client(ch)
-                    .open(SessionOpenRequest {
-                        cwd,
-                        foreground,
-                        background,
-                        shell,
-                        identity,
-                        group_id,
-                        shell_integration,
-                    })
+                    .open(request)
                     .await
                     .map(|r| r.into_inner().into())
                     .map_err(|e| e.message().to_owned())

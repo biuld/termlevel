@@ -1,5 +1,12 @@
 import { isHostIconId, type HostIconId } from "../shared/host-icons";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
+import {
+  isValidEnvVarName,
+  MAX_SESSION_ENV_VARS,
+  newTabDirectories,
+  type NewTabDirectory,
+  type SessionEnvVar,
+} from "./session-config";
 
 export const SETTINGS_VERSION = 1;
 
@@ -79,6 +86,18 @@ export interface SettingsSnapshot {
   terminalIdentity: TerminalIdentity;
   /** Inject bundled OSC 133 and OSC 7 hooks into new zsh, bash, and fish shells. */
   shellIntegration: boolean;
+  /** Custom shell executable path for new local sessions (`null` uses system default). */
+  defaultShell: string | null;
+  /** Extra POSIX-quoted arguments passed to new local shells (`null` for none). */
+  defaultShellArgs: string | null;
+  /** Start new shells as login shells (`-l` / login profile). */
+  loginShell: boolean;
+  /** How new ungrouped tabs choose their starting directory. */
+  newTabDirectory: NewTabDirectory;
+  /** Custom default starting directory for new ungrouped local tabs (`null` uses `~`). */
+  defaultWorkingDirectory: string | null;
+  /** Additional environment variables applied when spawning new sessions. */
+  sessionEnv: SessionEnvVar[];
   cursorStyle: TerminalCursorStyle;
   /** Open Search Everywhere when tapping Shift twice. */
   doubleShiftSearch: boolean;
@@ -174,6 +193,24 @@ function boundedText(value: unknown, max: number): string | null {
   return value;
 }
 
+function parseSessionEnv(value: unknown): SessionEnvVar[] {
+  const entries: SessionEnvVar[] = [];
+  if (!Array.isArray(value)) return entries;
+  for (const item of value) {
+    if (entries.length === MAX_SESSION_ENV_VARS) break;
+    const raw = object(item);
+    if (!raw) continue;
+    const name = boundedText(raw.name, 128)?.trim() ?? "";
+    const envVal = typeof raw.value === "string" && raw.value.length <= 2048 && !raw.value.includes("\0")
+      ? raw.value
+      : null;
+    if (isValidEnvVarName(name) && envVal !== null) {
+      entries.push({ name, value: envVal });
+    }
+  }
+  return entries;
+}
+
 function parseLinkRules(value: unknown): LinkRule[] {
   const rules: LinkRule[] = [];
   if (!Array.isArray(value)) return rules;
@@ -265,6 +302,15 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     scrollback: finite(document.scrollback),
     terminalIdentity: document.terminalIdentity === "ghostty" ? "ghostty" : "termlevel",
     shellIntegration: document.shellIntegration !== false,
+    defaultShell: boundedText(document.defaultShell, 512)?.trim() || null,
+    defaultShellArgs: boundedText(document.defaultShellArgs, 1024)?.trim() || null,
+    loginShell: document.loginShell !== false,
+    newTabDirectory: typeof document.newTabDirectory === "string"
+      && (newTabDirectories as readonly string[]).includes(document.newTabDirectory)
+      ? document.newTabDirectory as NewTabDirectory
+      : "inherit",
+    defaultWorkingDirectory: boundedText(document.defaultWorkingDirectory, 512)?.trim() || null,
+    sessionEnv: parseSessionEnv(document.sessionEnv),
     cursorStyle: typeof document.cursorStyle === "string" && cursorStyles.includes(document.cursorStyle)
       ? document.cursorStyle as TerminalCursorStyle
       : "block",

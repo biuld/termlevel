@@ -16,7 +16,7 @@ import { applyFonts } from "../../shared/fonts";
 import { pathBasename } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
-import { createSettingsStore, parseSettingsRecord, type SettingsSnapshot } from "../../state";
+import { buildSessionOpenOptions, buildSessionRetryOptions, createSettingsStore, parseSettingsRecord, type SettingsSnapshot } from "../../state";
 import type { PreviewSurface } from "../../terminal/TerminalSurface";
 import { Sidebar, type SidebarActions } from "../../workspace/Sidebar";
 import { createHostStatusMonitor } from "../../workspace/Sidebar";
@@ -58,21 +58,16 @@ export function WorkspaceApp(props: {
     );
   const store = props.workspace ?? createWorkspace(preview ? undefined : {
     cwd: Runtime.cwd(), list: Sessions.list,
-    open: (cwd, hostId, groupId) => Sessions.open({
-      cwd,
-      foreground: token("terminal-foreground"),
-      background: token("terminal-background"),
-      shell: props.shell,
-      identity: settings.terminalIdentity(),
-      hostId: hostId ?? null,
-      groupId: groupId ?? null,
-      shellIntegration: settings.shellIntegration(),
-    }),
-    retry: (opts) => Sessions.retry({
-      sessionId: opts.sessionId, cwd: opts.cwd ?? null, foreground: token("terminal-foreground"),
-      background: token("terminal-background"), shell: opts.shell ?? props.shell ?? null,
-      identity: settings.terminalIdentity(), groupId: opts.groupId ?? null, shellIntegration: settings.shellIntegration(),
-    }),
+    open: (cwd, hostId, groupId) => Sessions.open(buildSessionOpenOptions({
+      cwd, foreground: token("terminal-foreground"), background: token("terminal-background"),
+      hostId, groupId, overrideShell: props.shell, settings,
+    })),
+    retry: (opts) => Sessions.retry(buildSessionRetryOptions({
+      sessionId: opts.sessionId, cwd: opts.cwd, shell: opts.shell, groupId: opts.groupId,
+      isRemote: sessionHostId(opts.sessionId) !== "local",
+      foreground: token("terminal-foreground"), background: token("terminal-background"),
+      overrideShell: props.shell, settings,
+    })),
     close: Sessions.close,
     detach: (id) => (Sessions as { detach?: (sessionId: string) => void }).detach?.(id),
     isHostConnected: (hostId) => {
