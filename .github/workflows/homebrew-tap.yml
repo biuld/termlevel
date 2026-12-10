@@ -30,24 +30,27 @@ jobs:
     timeout-minutes: 10
     if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false
     steps:
-      - name: Check HOMEBREW_TAP_TOKEN secret
-        id: token_check
+      - name: Check Homebrew tap credentials
+        id: auth_check
         env:
+          HOMEBREW_TAP_SSH_KEY: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
-            echo "::notice::HOMEBREW_TAP_TOKEN secret is not configured; skipping Homebrew tap sync. Create a fine-grained PAT with Contents: Read and write on biuld/homebrew-tap and save it as HOMEBREW_TAP_TOKEN."
-            echo "configured=false" >> "$GITHUB_OUTPUT"
+          if [ -n "$HOMEBREW_TAP_SSH_KEY" ]; then
+            echo "mode=ssh" >> "$GITHUB_OUTPUT"
+          elif [ -n "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "mode=token" >> "$GITHUB_OUTPUT"
           else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Neither HOMEBREW_TAP_SSH_KEY nor HOMEBREW_TAP_TOKEN is configured; skipping Homebrew tap sync."
+            echo "mode=none" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Checkout Termlevel
-        if: steps.token_check.outputs.configured == 'true'
+        if: steps.auth_check.outputs.mode != 'none'
         uses: actions/checkout@v4
 
       - name: Resolve published release metadata and download SHA256SUMS.txt
-        if: steps.token_check.outputs.configured == 'true'
+        if: steps.auth_check.outputs.mode != 'none'
         id: release_meta
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,8 +91,16 @@ jobs:
             echo "notarized=$NOTARIZED"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Checkout biuld/homebrew-tap
-        if: steps.token_check.outputs.configured == 'true'
+      - name: Checkout biuld/homebrew-tap (SSH deploy key)
+        if: steps.auth_check.outputs.mode == 'ssh'
+        uses: actions/checkout@v4
+        with:
+          repository: biuld/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
+          path: homebrew-tap
+
+      - name: Checkout biuld/homebrew-tap (PAT)
+        if: steps.auth_check.outputs.mode == 'token'
         uses: actions/checkout@v4
         with:
           repository: biuld/homebrew-tap
@@ -97,7 +108,7 @@ jobs:
           path: homebrew-tap
 
       - name: Render and verify Homebrew Cask and Formula
-        if: steps.token_check.outputs.configured == 'true'
+        if: steps.auth_check.outputs.mode != 'none'
         env:
           VERSION: ${{ steps.release_meta.outputs.version }}
           NOTARIZED: ${{ steps.release_meta.outputs.notarized }}
@@ -118,7 +129,7 @@ jobs:
           ruby -c homebrew-tap/Formula/termleveld.rb
 
       - name: Commit and push updated tap
-        if: steps.token_check.outputs.configured == 'true'
+        if: steps.auth_check.outputs.mode != 'none'
         env:
           TAG: ${{ steps.release_meta.outputs.tag }}
         run: |
