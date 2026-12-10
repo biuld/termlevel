@@ -21,11 +21,22 @@ const lowerDirs = Array.from({ length: 24 }, (_, index) => ({
   hidden: false,
 }));
 
+const deepSegments = Array.from({ length: 12 }, (_, i) => `level-${String(i + 1).padStart(2, "0")}`);
+const deepFilePath = `${deepSegments.join("/")}/very-deep-component.tsx`;
+const deepListings: Record<string, DirectoryListing> = {};
+for (let i = 0; i < deepSegments.length; i++) {
+  const dir = deepSegments.slice(0, i + 1).join("/");
+  deepListings[dir] = i + 1 < deepSegments.length
+    ? { entries: [{ name: deepSegments[i + 1], kind: "directory", hidden: false }], truncated: false }
+    : { entries: [{ name: "very-deep-component.tsx", kind: "file", hidden: false }], truncated: false };
+}
+
 const listings: Record<string, DirectoryListing> = {
   "": {
     entries: [
       { name: ".hidden", kind: "directory", hidden: true },
       { name: "a", kind: "directory", hidden: false },
+      { name: deepSegments[0], kind: "directory", hidden: false },
       ...upperDirs,
       { name: "m", kind: "directory", hidden: false },
       ...lowerDirs,
@@ -34,6 +45,7 @@ const listings: Record<string, DirectoryListing> = {
     ],
     truncated: false,
   },
+  ...deepListings,
   ".hidden": {
     entries: [{ name: "secret.ts", kind: "file", hidden: false }],
     truncated: false,
@@ -64,6 +76,7 @@ mount(() => {
   workspace.openFiles("termlevel");
   workspace.openFilesTab("termlevel", "root.ts");
   workspace.openFilesTab("termlevel", "a/b/deep.ts");
+  workspace.openFilesTab("termlevel", deepFilePath);
   workspace.openFilesTab("termlevel", ".hidden/secret.ts");
   workspace.openFilesTab("termlevel", "m/mid.ts");
   workspace.openFilesTab("termlevel", "z/last.ts");

@@ -4,146 +4,37 @@ import {
   effect,
   keymap,
   List,
+  Scroll,
   signal,
   token,
   untracked,
   View,
   type JSX,
   type ListRef,
+  type ScrollRef,
   type ViewRef,
 } from "nsh";
 import type { TreeEntry, TreeItem } from "nsh/base";
-
-export interface VirtualTreeRevealOptions {
-  /** 0 = top, 0.5 = center (default), 1 = bottom. */
-  viewPosition?: number;
-  animated?: boolean;
-}
-
-export interface VirtualTreeRef {
-  focus(): void;
-  revealItem(id: string, options?: VirtualTreeRevealOptions): void;
-}
-
-export interface FlatTreeRow {
-  entry: TreeEntry;
-  parentId: string | null;
-  expanded: boolean;
-}
-
-interface FlatTreeData {
-  rows: FlatTreeRow[];
-  indexById: Map<string, number>;
-  ancestorsById: Map<string, string[]>;
-  folderIds: Set<string>;
-}
-
-function accessibleRowLabel(label: string): string {
-  const cut = label.indexOf("\u200b");
-  return cut === -1 ? label : label.slice(0, cut);
-}
-
-function sameEntry(a: TreeEntry, b: TreeEntry): boolean {
-  return a.id === b.id
-    && a.label === b.label
-    && a.depth === b.depth
-    && a.folder === b.folder
-    && a.disabled === b.disabled;
-}
-
-/** Flattens visible tree rows according to `expanded`, reusing unchanged row objects so recycled cells only re-render when their data changes. */
-export function flattenTree(
-  items: readonly TreeItem[],
-  expanded: readonly string[],
-  previous?: Map<string, FlatTreeRow>,
-): FlatTreeData {
-  const expandedSet = new Set(expanded);
-  const rows: FlatTreeRow[] = [];
-  const indexById = new Map<string, number>();
-  const ancestorsById = new Map<string, string[]>();
-  const folderIds = new Set<string>();
-
-  const walk = (
-    list: readonly TreeItem[],
-    depth: number,
-    parentId: string | null,
-    ancestors: readonly string[],
-    visible: boolean,
-  ) => {
-    for (const item of list) {
-      const folder = !!item.children && item.children.length > 0;
-      const isExpanded = folder && expandedSet.has(item.id);
-      if (folder) folderIds.add(item.id);
-      if (!ancestorsById.has(item.id)) ancestorsById.set(item.id, [...ancestors]);
-      if (visible) {
-        const nextEntry: TreeEntry = {
-          id: item.id,
-          label: item.label,
-          depth,
-          folder,
-          disabled: !!item.disabled,
-        };
-        const prev = previous?.get(item.id);
-        const row = prev
-          && prev.parentId === parentId
-          && prev.expanded === isExpanded
-          && sameEntry(prev.entry, nextEntry)
-          ? prev
-          : { entry: nextEntry, parentId, expanded: isExpanded };
-        indexById.set(item.id, rows.length);
-        rows.push(row);
-      }
-      if (folder && item.children) {
-        walk(item.children, depth + 1, item.id, [...ancestors, item.id], visible && isExpanded);
-      }
-    }
-  };
-
-  walk(items, 0, null, [], true);
-  return { rows, indexById, ancestorsById, folderIds };
-}
-
-/**
- * Predicts whether shrinking `prevRows` to `nextRows` while scrolled to
- * `scrollY` could make NSH `ListState::keep_in_place` emit a negative offset
- * (which macOS `Scroll` does not clamp back to 0 in `Phase::Idle`).
- * Returns the clamped target offset when intervention is needed, or `null`.
- */
-export function clampOffsetAfterShrink(
-  prevRows: readonly FlatTreeRow[],
-  nextIndexById: ReadonlyMap<string, number>,
-  nextCount: number,
-  scrollY: number,
-  viewportHeight: number,
-  rowHeight: number,
-  paddingY = 4,
-): number | null {
-  if (nextCount >= prevRows.length || scrollY <= 0) return null;
-  const nextContentHeight = nextCount * rowHeight + paddingY * 2;
-  if (viewportHeight > 0 && nextContentHeight <= viewportHeight) return 0;
-  const top = scrollY;
-  const bottom = viewportHeight > 0 ? top + viewportHeight : top + rowHeight * 24;
-  const startIndex = Math.max(0, Math.floor((top - paddingY) / rowHeight));
-  let projected: number | null = null;
-  for (let i = startIndex; i < prevRows.length; i++) {
-    const itemTop = paddingY + i * rowHeight;
-    if (itemTop >= bottom) break;
-    const nextIndex = nextIndexById.get(prevRows[i].entry.id);
-    if (nextIndex !== undefined) {
-      const fromTop = itemTop - top;
-      projected = paddingY + nextIndex * rowHeight - fromTop;
-      break;
-    }
-  }
-  if (projected === null) return 0;
-  if (projected <= rowHeight) return Math.max(0, projected);
-  return null;
-}
+import {
+  accessibleRowLabel,
+  clampHorizontalScrollOffset,
+  clampOffsetAfterShrink,
+  computeHorizontalRevealOffset,
+  flattenTree,
+  type FlatTreeData,
+  type FlatTreeRow,
+  type VirtualTreeRef,
+  type VirtualTreeRevealOptions,
+} from "./model";
 
 /**
  * Virtualized tree built on NSH's own-viewport `<List>` with exact row-height
  * estimation, avoiding `nsh/base` `Tree`'s `viewport="parent"` + 50 pt default
  * estimate desync and negative `ScrollBy` overscroll on macOS.
+ *
+ * When `estimateRowWidth` is supplied, wraps the virtualized vertical `<List>`
+ * in a horizontal `<Scroll>` so deeply nested trees remain readable and reveal
+ * targets horizontally when opened or located.
  */
 export function VirtualTree(props: {
   ref?: (ref: VirtualTreeRef | null) => void;
@@ -157,6 +48,8 @@ export function VirtualTree(props: {
   disabled?: boolean;
   rowHeight?: number;
   itemClass?: string;
+  estimateRowWidth?: (entry: TreeEntry) => number;
+  estimateRowIndent?: (entry: TreeEntry) => number;
   renderItem: (entry: TreeEntry) => JSX.Element;
   onExpandedChange?: (event: { expanded: string[] }) => void;
   onSelectedChange?: (event: { selected: string }) => void;
@@ -164,9 +57,13 @@ export function VirtualTree(props: {
 }) {
   const focused = signal(false);
   const cursorId = signal<string | null>(null);
+  const viewportWidth = signal(0);
+  const viewportHeightSignal = signal(0);
   let rootRef: ViewRef | null = null;
   let listRef: ListRef | null = null;
+  let hScrollRef: ScrollRef | null = null;
   let trackedScrollY = 0;
+  let trackedScrollX = 0;
   let viewportHeight = 0;
   let prevRows: FlatTreeRow[] = [];
   let prevRowMap = new Map<string, FlatTreeRow>();
@@ -175,6 +72,7 @@ export function VirtualTree(props: {
 
   const rowHeight = () => props.rowHeight ?? token("height-tree-row");
   const paddingY = 4;
+  const horizontalEnabled = !!props.estimateRowWidth;
 
   const flat = computed<FlatTreeData>(() => {
     const next = flattenTree(props.items, props.expanded, prevRowMap);
@@ -186,6 +84,17 @@ export function VirtualTree(props: {
 
   const rows = () => flat().rows;
 
+  const horizontalContentWidth = computed(() => {
+    const estimate = props.estimateRowWidth;
+    if (!estimate) return 0;
+    let maxW = viewportWidth();
+    for (const row of rows()) {
+      const w = estimate(row.entry);
+      if (w > maxW) maxW = w;
+    }
+    return Math.ceil(maxW);
+  });
+
   const activeCursorId = computed(() => {
     const data = flat();
     const sel = props.selected;
@@ -195,19 +104,46 @@ export function VirtualTree(props: {
     return data.rows.find((row) => !row.entry.disabled)?.entry.id ?? null;
   });
 
+  function revealRowHorizontally(entry: TreeEntry, animated: boolean) {
+    const estimate = props.estimateRowWidth;
+    const hRef = hScrollRef;
+    if (!estimate || !hRef) return;
+    const vpW = untracked(viewportWidth);
+    const cW = untracked(horizontalContentWidth);
+    const rowIndent = props.estimateRowIndent ? props.estimateRowIndent(entry) : 8 + entry.depth * 14;
+    const rowRight = estimate(entry);
+    const targetX = computeHorizontalRevealOffset({
+      rowIndent,
+      rowRight,
+      scrollX: trackedScrollX,
+      contentWidth: cW,
+      viewportWidth: vpW,
+    });
+    if (targetX !== null) {
+      trackedScrollX = targetX;
+      hRef.scrollTo({ x: targetX, animated });
+    }
+  }
+
   function scrollIndexIntoView(index: number, viewPosition: number, animated: boolean) {
     const ref = listRef;
     if (!ref) return;
     const h = rowHeight();
-    const count = untracked(rows).length;
+    const list = untracked(rows);
+    const count = list.length;
     if (index < 0 || index >= count) return;
     const maxOffset = Math.max(0, count * h + paddingY * 2 - viewportHeight);
     const desired = paddingY + index * h - viewPosition * Math.max(0, viewportHeight - h);
     trackedScrollY = Math.max(0, Math.min(desired, maxOffset));
     ref.scrollToIndex({ index, viewPosition, animated });
+    revealRowHorizontally(list[index].entry, animated);
   }
 
   function ensureRowVisible(index: number) {
+    const list = untracked(rows);
+    if (index >= 0 && index < list.length) {
+      revealRowHorizontally(list[index].entry, false);
+    }
     if (viewableRange && index >= viewableRange.first && index <= viewableRange.last) return;
     const viewPosition = viewableRange && index < viewableRange.first ? 0 : 1;
     scrollIndexIntoView(index, viewPosition, false);
@@ -269,7 +205,8 @@ export function VirtualTree(props: {
     return idx !== undefined ? data.rows[idx] : null;
   }
 
-  // Guard against negative scroll offsets when rows above the viewport collapse.
+  // Guard against negative scroll offsets when rows above the viewport collapse,
+  // clamp horizontal scroll when wide deep folders collapse, and flush pending reveals.
   effect(() => {
     const data = flat();
     const next = data.rows;
@@ -286,6 +223,17 @@ export function VirtualTree(props: {
     if (clampTo !== null && listRef) {
       trackedScrollY = clampTo;
       listRef.scrollToOffset({ offset: clampTo, animated: false });
+    }
+    if (horizontalEnabled && hScrollRef) {
+      const clampX = clampHorizontalScrollOffset(
+        trackedScrollX,
+        horizontalContentWidth(),
+        viewportWidth(),
+      );
+      if (clampX !== null) {
+        trackedScrollX = clampX;
+        hScrollRef.scrollTo({ x: clampX, animated: false });
+      }
     }
     if (pendingReveal) {
       const idx = data.indexById.get(pendingReveal.id);
@@ -388,9 +336,74 @@ export function VirtualTree(props: {
     published = false;
     rootRef = null;
     listRef = null;
+    hScrollRef = null;
   });
 
   const rowItemClass = () => props.itemClass ?? "mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected";
+
+  const renderList = () => <List
+    ref={(el) => {
+      listRef = el;
+      if (el && pendingReveal) {
+        const idx = untracked(flat).indexById.get(pendingReveal.id);
+        if (idx !== undefined) {
+          const req = pendingReveal;
+          pendingReveal = null;
+          scrollIndexIntoView(idx, req.viewPosition, req.animated);
+        }
+      }
+    }}
+    class="min-h-0 flex-1"
+    contentClass={props.listClass ?? "py-1"}
+    each={rows()}
+    keyExtractor={(row) => row.entry.id}
+    estimatedItemSize={rowHeight()}
+    onScroll={({ offset }) => { trackedScrollY = offset.y; }}
+    onScrollEnd={({ offset }) => { trackedScrollY = offset.y; }}
+    onViewableItemsChange={({ viewableItems }) => {
+      if (viewableItems.length === 0) {
+        viewableRange = null;
+      } else {
+        let first = Infinity;
+        let last = -1;
+        for (const item of viewableItems) {
+          if (item.index < first) first = item.index;
+          if (item.index > last) last = item.index;
+        }
+        viewableRange = first <= last ? { first, last } : null;
+      }
+    }}>
+    {(row) => {
+      const isDisabled = () => !!props.disabled || row().entry.disabled;
+      const isSelected = () => props.selected === row().entry.id;
+      return <View
+        role="treeitem"
+        accessibilityLabel={accessibleRowLabel(row().entry.label)}
+        accessibilityLevel={row().entry.depth + 1}
+        accessibilityState={{
+          selected: isSelected(),
+          disabled: isDisabled(),
+          expanded: row().entry.folder ? row().expanded : undefined,
+        }}
+        disabled={isDisabled()}
+        class={rowItemClass()}
+        onPress={(event) => {
+          const current = row();
+          if (props.disabled || current.entry.disabled) return;
+          cursorId.set(current.entry.id);
+          props.onSelectedChange?.({ selected: current.entry.id });
+          if (current.entry.folder) {
+            toggleExpanded(current.entry.id, !current.expanded);
+          }
+          if (!untracked(focused)) rootRef?.focus();
+          if (event.clickCount === 2) {
+            props.onAction?.({ id: current.entry.id });
+          }
+        }}>
+        {() => props.renderItem(row().entry)}
+      </View>;
+    }}
+  </List>;
 
   return <View
     ref={(el) => {
@@ -407,70 +420,33 @@ export function VirtualTree(props: {
     focusable={!props.disabled}
     onFocus={() => focused.set(true)}
     onBlur={() => focused.set(false)}
-    onLayout={({ bounds }) => { viewportHeight = bounds.size.height; }}
+    onLayout={({ bounds }) => {
+      viewportHeight = bounds.size.height;
+      viewportHeightSignal.set(bounds.size.height);
+      viewportWidth.set(bounds.size.width);
+    }}
     class={`min-h-0 flex-1 flex-col ${props.class ?? ""}`}>
-    <List
-      ref={(el) => {
-        listRef = el;
-        if (el && pendingReveal) {
-          const idx = untracked(flat).indexById.get(pendingReveal.id);
-          if (idx !== undefined) {
-            const req = pendingReveal;
-            pendingReveal = null;
-            scrollIndexIntoView(idx, req.viewPosition, req.animated);
-          }
-        }
-      }}
-      class="min-h-0 flex-1"
-      contentClass={props.listClass ?? "py-1"}
-      each={rows()}
-      keyExtractor={(row) => row.entry.id}
-      estimatedItemSize={rowHeight()}
-      onScroll={({ offset }) => { trackedScrollY = offset.y; }}
-      onScrollEnd={({ offset }) => { trackedScrollY = offset.y; }}
-      onViewableItemsChange={({ viewableItems }) => {
-        if (viewableItems.length === 0) {
-          viewableRange = null;
-        } else {
-          let first = Infinity;
-          let last = -1;
-          for (const item of viewableItems) {
-            if (item.index < first) first = item.index;
-            if (item.index > last) last = item.index;
-          }
-          viewableRange = first <= last ? { first, last } : null;
-        }
-      }}>
-      {(row) => {
-        const isDisabled = () => !!props.disabled || row().entry.disabled;
-        const isSelected = () => props.selected === row().entry.id;
-        return <View
-          role="treeitem"
-          accessibilityLabel={accessibleRowLabel(row().entry.label)}
-          accessibilityLevel={row().entry.depth + 1}
-          accessibilityState={{
-            selected: isSelected(),
-            disabled: isDisabled(),
-            expanded: row().entry.folder ? row().expanded : undefined,
-          }}
-          disabled={isDisabled()}
-          class={rowItemClass()}
-          onPress={(event) => {
-            const current = row();
-            if (props.disabled || current.entry.disabled) return;
-            cursorId.set(current.entry.id);
-            props.onSelectedChange?.({ selected: current.entry.id });
-            if (current.entry.folder) {
-              toggleExpanded(current.entry.id, !current.expanded);
-            }
-            if (!untracked(focused)) rootRef?.focus();
-            if (event.clickCount === 2) {
-              props.onAction?.({ id: current.entry.id });
-            }
-          }}>
-          {() => props.renderItem(row().entry)}
-        </View>;
-      }}
-    </List>
+    {horizontalEnabled
+      ? <Scroll
+          ref={(el) => { hScrollRef = el; }}
+          testID={props.testID ? `${props.testID}-hscroll` : undefined}
+          horizontal={true}
+          scrollbar={true}
+          bounces={false}
+          class="min-h-0 flex-1"
+          contentClass="h-full"
+          onScroll={({ offset }) => { trackedScrollX = offset.x; }}
+          onScrollEnd={({ offset }) => { trackedScrollX = offset.x; }}>
+          <View
+            class="flex-col"
+            style={{
+              width: horizontalContentWidth() > 0 ? horizontalContentWidth() : undefined,
+              minWidth: "100%",
+              height: viewportHeightSignal() > 0 ? viewportHeightSignal() : "100%",
+            }}>
+            {renderList()}
+          </View>
+        </Scroll>
+      : renderList()}
   </View>;
 }

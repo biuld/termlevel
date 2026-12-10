@@ -7,7 +7,7 @@ import { gitToneToken, pathBasename, pathDirname, slugifyId, type GitTreeTone } 
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
-import { VirtualTree, type VirtualTreeRef } from "../../shared/VirtualTree";
+import { estimateTreeLabelWidth, VirtualTree, type VirtualTreeRef } from "../../shared/VirtualTree";
 import { fileGitTone, isPathIgnored, type GitOverlay } from "../git";
 import { isMarker, rememberExpanded, rowTitle, type FileTree } from "../tree";
 
@@ -253,10 +253,16 @@ export function EditorSidebar(props: {
             dropTarget.set(null);
             if (event.uris.length > 0) props.onDropUpload!(target, event.uris);
           } : undefined}>
-          <VirtualTree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Files"
+          <VirtualTree testID="files-tree" class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Files"
             ref={props.onTreeRef}
             items={filteredTree().items} expanded={filteredTree().expanded} selected={props.activeFilePath}
             itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
+            estimateRowIndent={(entry) => 8 + entry.depth * 14}
+            estimateRowWidth={(entry) => {
+              const item = props.tree().entries.get(entry.id);
+              const name = item?.name ?? rowTitle(entry.label);
+              return 8 + entry.depth * 14 + 37 + estimateTreeLabelWidth(name) + 32;
+            }}
             renderItem={renderItem}
             onExpandedChange={({ expanded: next }) => {
               const capped = rememberExpanded(props.expanded, next);

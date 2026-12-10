@@ -3,7 +3,13 @@ import { buildFileTree, hasTreeItem, isMarker, rememberExpanded } from "../../ui
 import type { DirectoryListing } from "../../ui/files/types";
 import { buildBranchTree } from "../../ui/git/branch-tree";
 import { buildPathTree } from "../../ui/git/changes-tree";
-import { clampOffsetAfterShrink, flattenTree } from "../../ui/shared/VirtualTree";
+import {
+  clampHorizontalScrollOffset,
+  clampOffsetAfterShrink,
+  computeHorizontalRevealOffset,
+  estimateTreeLabelWidth,
+  flattenTree,
+} from "../../ui/shared/VirtualTree";
 
 const root: DirectoryListing = {
   entries: [
@@ -197,4 +203,54 @@ test("clampOffsetAfterShrink prevents negative scroll offsets when rows above th
   // When scrolled far below `big` (y=1000), `tail-10.ts` stays well above top so normal anchoring stays untouched.
   const untouched = clampOffsetAfterShrink(before.rows, after.indexById, after.rows.length, 1000, 500, 24, 4);
   expect(untouched).toBeNull();
+});
+
+test("horizontal scroll helpers reveal deeply nested files and clamp on collapse", () => {
+  expect(estimateTreeLabelWidth("index.ts")).toBeGreaterThan(40);
+  expect(estimateTreeLabelWidth("深层目录文件.tsx")).toBeGreaterThan(estimateTreeLabelWidth("file.tsx"));
+
+  // Deep file extending past a 220 pt viewport scrolls horizontally to reveal its label.
+  const revealDeep = computeHorizontalRevealOffset({
+    rowIndent: 162,
+    rowRight: 310,
+    scrollX: 0,
+    contentWidth: 340,
+    viewportWidth: 220,
+  });
+  expect(revealDeep).toBe(102);
+
+  // Very long deep file aligns to its indent so icon + start of filename stay visible.
+  const revealVeryLong = computeHorizontalRevealOffset({
+    rowIndent: 218,
+    rowRight: 520,
+    scrollX: 0,
+    contentWidth: 520,
+    viewportWidth: 220,
+  });
+  expect(revealVeryLong).toBe(202);
+
+  // Shallow file already inside the current horizontal viewport does not jump.
+  const alreadyVisible = computeHorizontalRevealOffset({
+    rowIndent: 22,
+    rowRight: 160,
+    scrollX: 0,
+    contentWidth: 340,
+    viewportWidth: 220,
+  });
+  expect(alreadyVisible).toBeNull();
+
+  // Shallow file off to the left of the current scroll snaps back left.
+  const backLeft = computeHorizontalRevealOffset({
+    rowIndent: 8,
+    rowRight: 120,
+    scrollX: 140,
+    contentWidth: 340,
+    viewportWidth: 220,
+  });
+  expect(backLeft).toBe(0);
+
+  // Collapsing deep folders clamps scrollX back within the shrunk content width.
+  expect(clampHorizontalScrollOffset(140, 220, 220)).toBe(0);
+  expect(clampHorizontalScrollOffset(140, 300, 220)).toBe(80);
+  expect(clampHorizontalScrollOffset(40, 300, 220)).toBeNull();
 });

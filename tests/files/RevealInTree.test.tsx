@@ -145,3 +145,24 @@ test("auto-focus expands nested folders on tab switch, centers deep rows in the 
     expect(firstRow.y).toBeLessThanOrEqual(treeBodyTop + 32);
   } finally { app.dispose(); }
 });
+
+test("deeply nested files enable horizontal scrolling and keep the revealed filename readable", async () => {
+  const deepSlug = `${Array.from({ length: 12 }, (_, i) => `level-${String(i + 1).padStart(2, "0")}`).join("-")}-very-deep-component-tsx`;
+  const app = await open("./fixtures/RevealInTreeFixture.tsx", options);
+  try {
+    await app.waitFor("id:files-tree-hscroll");
+    await app.press(`id:editor-tab-${deepSlug}`);
+    await app.waitFor(`id:file-${deepSlug}`);
+
+    const pane = app.layout("id:files-tree-pane")!;
+    const row = app.layout(`id:file-${deepSlug}`)!;
+    const label = app.layout(`id:file-label-${deepSlug}`)!;
+    expect(pane).not.toBeNull();
+    expect(row).not.toBeNull();
+    expect(label).not.toBeNull();
+    // Row expands beyond the narrow sidebar width inside the horizontal Scroll,
+    // so the deeply nested filename is never squished to zero width.
+    expect(row.width).toBeGreaterThan(pane.width);
+    expect(label.width).toBeGreaterThan(80);
+  } finally { app.dispose(); }
+});
