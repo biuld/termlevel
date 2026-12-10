@@ -341,6 +341,15 @@ impl CoreClient {
             .map_err(|_| "Daemon connection task failed.".to_owned())?
     }
 
+    pub(crate) fn send_input_live(&self, cmd: InputCommand) {
+        let slot = self.conn.lock().unwrap();
+        if let Some(conn) = slot.as_ref()
+            && !conn.is_closed()
+        {
+            let _ = conn.input_tx.send(cmd);
+        }
+    }
+
     pub(crate) fn send_input(&self, cmd: InputCommand) {
         if !self.is_local() {
             let slot = self.conn.lock().unwrap();
@@ -428,14 +437,17 @@ impl CoreClient {
     /// On remote hosts, opens a fresh QUIC bi-stream on the already-authenticated
     /// Iroh connection so file transfers never head-of-line block terminal I/O.
     /// On the local host, reuses the local Unix socket channel.
-    pub(crate) async fn open_transfer_channel(&self) -> Result<RpcChannel, String> {
+    pub(crate) async fn open_transfer_channel(self: &Arc<Self>) -> Result<RpcChannel, String> {
         let conn = {
             let guard = self.conn.lock().unwrap();
             guard.as_ref().filter(|c| !c.is_closed()).cloned()
         };
         let conn = match conn {
             Some(c) => c,
-            None if self.is_local() => self.connection()?,
+            None if self.is_local() => {
+                let (ch, _) = self.workspace_channel_async().await?;
+                return Ok(ch);
+            }
             None => return Err("Remote host is disconnected.".to_owned()),
         };
         if let Some(guard) = conn.transport_guard.as_ref() {

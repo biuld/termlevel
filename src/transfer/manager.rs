@@ -286,7 +286,7 @@ impl TransferManager {
             let res = run_terminal_drop_upload(ctx.clone(), host, local_paths).await;
             match res {
                 Ok(staged) => {
-                    inject_staged_paths(&session_id, &staged);
+                    inject_staged_paths(&session_id, &staged).await;
                     manager().finish_ok(ctx.id(), None, staged);
                 }
                 Err(err) => {
@@ -303,6 +303,7 @@ impl TransferManager {
         session_id: String,
         png_bytes: Vec<u8>,
     ) -> String {
+        let host_id = normalize_host_id(Some(&host_id)).to_owned();
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -322,7 +323,7 @@ impl TransferManager {
             match res {
                 Ok(staged_path) => {
                     let paths = vec![staged_path];
-                    inject_staged_paths(&session_id, &paths);
+                    inject_staged_paths(&session_id, &paths).await;
                     manager().finish_ok(ctx.id(), None, paths);
                 }
                 Err(err) => manager().finish_err(ctx.id(), ctx.is_cancelled(), err),

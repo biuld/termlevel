@@ -5,13 +5,19 @@ use super::{
     scan::shell_escape_paths,
     types::{PromptDecision, TransferPrompt},
 };
-use crate::core_client::client_for_session;
+use crate::core_client::{
+    client_for_session, session_client, timeout::INTERACTIVE_RPC_TIMEOUT,
+};
 use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
     time::Instant,
+};
+use termlevel_protocol::pb::{
+    DragDropRequest, InputCommand, PasteCommand, PasteKind,
+    input_command::Payload as InputPayload,
 };
 use tokio::sync::oneshot;
 
@@ -105,23 +111,42 @@ impl TaskContext {
     }
 }
 
-pub(crate) fn inject_staged_paths(session_id: &str, staged_paths: &[String]) {
+pub(crate) async fn inject_staged_paths(session_id: &str, staged_paths: &[String]) {
     if staged_paths.is_empty() {
         return;
     }
     let Ok((client, raw_id)) = client_for_session(session_id) else {
         return;
     };
-    let Ok(handle) = client.get_handle(&raw_id) else {
-        return;
-    };
     let uris: Vec<String> = staged_paths
         .iter()
         .filter_map(|p| url::Url::from_file_path(p).ok().map(|u| u.to_string()))
         .collect();
-    if uris.len() == staged_paths.len() && handle.drag_drop(&uris) {
-        return;
+    if uris.len() == staged_paths.len()
+        && let Ok((ch, _)) = client.workspace_channel_async().await
+    {
+        let req = DragDropRequest {
+            session_id: raw_id.clone(),
+            uris,
+        };
+        let accepted = tokio::time::timeout(INTERACTIVE_RPC_TIMEOUT, async move {
+            session_client(ch)
+                .drag_drop(req)
+                .await
+                .is_ok_and(|r| r.into_inner().value)
+        })
+        .await
+        .unwrap_or(false);
+        if accepted {
+            return;
+        }
     }
     let escaped = shell_escape_paths(staged_paths);
-    handle.paste_text(&escaped);
+    client.send_input_live(InputCommand {
+        session_id: raw_id,
+        payload: Some(InputPayload::Paste(PasteCommand {
+            text: escaped,
+            kind: PasteKind::Text as i32,
+        })),
+    });
 }

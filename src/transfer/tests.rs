@@ -1,6 +1,8 @@
-use super::scan::{
-    is_compressible_path, normalize_local_inputs, scan_local_paths, shell_escape_paths,
+use super::{
+    context::inject_staged_paths,
+    scan::{is_compressible_path, normalize_local_inputs, scan_local_paths, shell_escape_paths},
 };
+use crate::core_client::shared_runtime;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -64,4 +66,17 @@ fn uri_normalization_and_shell_escaping() {
 
     let escaped = shell_escape_paths(&["/tmp/a'b.png".into(), "/tmp/shot 2.png".into()]);
     assert_eq!(escaped, "'/tmp/a'\\''b.png' '/tmp/shot 2.png' ");
+}
+
+#[test]
+fn inject_staged_paths_runs_safely_inside_shared_tokio_runtime() {
+    // Regression guard: `inject_staged_paths` is awaited inside `shared_runtime().spawn(...)`
+    // after clipboard image staging and terminal file drops. Calling `block_on` from a Tokio
+    // worker panicked and left transfers stuck running at ~99%.
+    let handle = shared_runtime().spawn(async {
+        inject_staged_paths("unknown-host::session-1", &["/tmp/clipboard-1.png".into()]).await;
+    });
+    shared_runtime()
+        .block_on(handle)
+        .expect("inject_staged_paths must not panic inside Tokio runtime");
 }
