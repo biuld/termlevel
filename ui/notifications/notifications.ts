@@ -65,6 +65,12 @@ export function createNotificationCenter(
     toastTimer = undefined;
     toast.set(null);
   }
+  function showToast(notice: ToastNotice) {
+    if (isPreview || isOpen()) return;
+    dismissToast();
+    toast.set(notice);
+    toastTimer = setTimeout(dismissToast, 5000);
+  }
   cleanup(dismissToast);
   let revision = -1;
   /** Counts already announced, so startup/reconnect history and read changes stay silent. */
@@ -167,6 +173,7 @@ export function createNotificationCenter(
     entries,
     toast,
     dismissToast,
+    showToast,
     unread,
     refresh: () => refresh(true),
     seedHost,

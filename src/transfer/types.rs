@@ -37,6 +37,7 @@ pub struct TransferTaskSnapshot {
     pub staged_remote_paths: Vec<String>,
     pub pending_prompt: Option<TransferPrompt>,
     pub can_retry: bool,
+    pub created_at: u64,
 }
 
 #[derive(Clone, Debug)]

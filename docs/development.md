@@ -17,7 +17,8 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `ui/files/` | Group file tree, file previews and text editing, Git status overlays and directory-watch subscriptions. |
 | `ui/search/` | Floating Search Everywhere panel, its transports and result list. |
 | `ui/settings/` | Settings UI. |
-| `ui/notifications/` | Notification-history subscription, macOS system banners, panel and rows. |
+| `ui/notifications/` | Notification-history subscription, macOS system banners, title-bar bell/toast chrome, panel, notice rows and unified file-transfer rows. |
+| `ui/transfers/` | Transfer task store, file/folder upload and download actions, byte/status formatters and conflict/size confirmation dialog. |
 | `ui/terminal/` | Native terminal display and find bar. |
 | `ui/shared/` | Stateless controls, icons, fonts, text roles and theme mapping. |
 | `src/` | Rust application crate (`termlevel-native`): native NSH exports, `CoreClient` daemon transport, terminal presentation and local desktop platform integration. |
@@ -33,6 +34,7 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `src/sessions.rs` | NSH `Sessions` module forwarding explicit session operations to `termleveld`. |
 | `src/terminal.rs` | Client viewport snapshot types (`GridRun`, `SearchHit`, `FrameMeta`, `WindowSnap`). |
 | `src/notifications.rs` | NSH `Notifications` module forwarding notification history and read state to `termleveld`. |
+| `src/transfer/` | NSH `Transfers` module coordinating remote chunked uploads, downloads, terminal drop/clipboard staging and progress watches. |
 | `src/pet_stage/` | Optional native sidebar Codex Pet (`~/.codex/pets/`) catalog discovery, v1/v2 animation state machine, and macOS CoreGraphics/ImageIO sprite surface driven by OSC status. |
 | `src/session_view/` | Display control, input policy, rendering and the platform backend backed by `SessionHandle`. |
 | `crates/termlevel-protocol/` | `.proto` gRPC service/message definitions (`termlevel.proto` and `workspace.proto`, `prost` + `tonic` + `zstd`), packed style palette, row-level viewport delta encoder/decoder, and shared Iroh P2P ALPN/ticket/handshake wire types (zero UI/PTY/Ghostty/iroh-runtime dependencies). |
@@ -55,7 +57,7 @@ TSX application wiring lives in `app`; workspace state and operations live in `w
 
 TSX:
 
-- `app` may compose `workspace`, `hosts`, `settings`, `notifications`, `terminal`, `search` and `shared`.
+- `app` may compose `workspace`, `hosts`, `settings`, `notifications`, `transfers`, `terminal`, `search` and `shared`.
 - `hosts` owns host identity, transport routing and capability checks; it does not import `app` or workspace UI components.
 - `workspace` state modules do not import `app` or terminal presentation components. `TilingCanvas` is the composition point from workspace to the terminal surface.
 - `terminal` may consume workspace state contracts, but it does not create application windows or take over process lifecycle.

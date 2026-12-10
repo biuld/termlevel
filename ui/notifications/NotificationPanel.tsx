@@ -3,8 +3,10 @@ import { Button } from "nsh/base";
 import { createScrollTooltipHandler, DialogKeys, dismissTooltipsOnScroll, IconButton, overlaySurfaceClass } from "../shared/controls";
 import { Type } from "../shared/type";
 import { NotificationRow } from "./NotificationRow";
+import { TransferRow } from "./TransferRow";
 import { Icon } from "../shared/icons";
 import { gitNoticeContext } from "../shared/notify";
+import type { TransferStore } from "../transfers";
 import { noticeHostId } from "./notifications";
 import type { Notice } from "termlevel/native";
 
@@ -13,6 +15,7 @@ export function NotificationPanel(props: {
   windowHeight: number;
   windowWidth: number;
   entries: Notice[];
+  transfers?: TransferStore;
   close: () => void;
   clear: () => void;
   dismiss: (id: string) => void;
@@ -61,26 +64,54 @@ export function NotificationPanel(props: {
     ? !!entry.git.groupId && (props.groupOpen?.(entry.git.groupId) ?? false)
     : !!entry.sessionId && props.sessionTitle(entry.sessionId) != null;
 
+  const transferTasks = () => props.transfers?.tasks() ?? [];
+  const totalCount = () => transferTasks().length + props.entries.length;
+  const hasClearable = () => props.entries.length > 0 || (props.transfers?.finishedCount() ?? 0) > 0;
+  const topKeys = () => [
+    ...transferTasks().map((task) => `transfer:${task.id}`),
+    ...props.entries.map((entry) => entry.id),
+  ].slice(0, 3);
+
   const heightMap = new Map<string, number>();
   const heightVersion = signal(0);
   const contentHeight = () => {
     heightVersion();
-    return props.entries.slice(0, 3).reduce((sum, entry) => sum + (heightMap.get(entry.id) ?? token("height-notification-estimate")), 0);
+    return topKeys().reduce((sum, key) => sum + (heightMap.get(key) ?? token("height-notification-estimate")), 0);
   };
-  function recordHeight(id: string, height: number) {
-    if (height <= 0 || heightMap.get(id) === height) return;
-    heightMap.set(id, height);
-    if (heightMap.size > props.entries.length + 16) {
-      const active = new Set(props.entries.map((item) => item.id));
-      for (const key of heightMap.keys()) {
-        if (!active.has(key)) heightMap.delete(key);
+  function recordHeight(key: string, height: number) {
+    if (height <= 0 || heightMap.get(key) === height) return;
+    heightMap.set(key, height);
+    if (heightMap.size > totalCount() + 16) {
+      const active = new Set([
+        ...transferTasks().map((task) => `transfer:${task.id}`),
+        ...props.entries.map((item) => item.id),
+      ]);
+      for (const existing of heightMap.keys()) {
+        if (!active.has(existing)) heightMap.delete(existing);
       }
     }
     // Only top-3 rows affect the scroll viewport estimate.
-    if (props.entries.slice(0, 3).some((entry) => entry.id === id)) {
+    if (topKeys().includes(key)) {
       heightVersion.update((v) => v + 1);
     }
   }
+
+  const footerSummary = () => {
+    const tCount = transferTasks().length;
+    const active = props.transfers?.activeCount() ?? 0;
+    const nCount = props.entries.length;
+    const parts: string[] = [];
+    if (tCount > 0) {
+      parts.push(active > 0
+        ? `${active} active ${active === 1 ? "transfer" : "transfers"}`
+        : `${tCount} ${tCount === 1 ? "transfer" : "transfers"}`);
+    }
+    if (nCount > 0 || tCount === 0) {
+      parts.push(`${nCount} / 100 kept this launch`);
+    }
+    if (totalCount() > 3) parts.push("Scroll for more");
+    return parts.join(" · ");
+  };
 
   return <Overlay testID="notification-panel" role="dialog" accessibilityLabel="Notifications"
     anchor={props.anchor} placement="bottom" align="end" offset={8} margin={8}
@@ -90,23 +121,39 @@ export function NotificationPanel(props: {
     <DialogKeys dismiss={props.close} />
     <View class="h-(--height-toolbar) flex-row items-center gap-2 border-b border-border px-3">
       <Icon name="bell" size={16} /><Type role="body" class="flex-1 font-semibold">Notifications</Type>
-      <Button testID="notifications-clear" disabled={!props.entries.length} onPress={props.clear} class="rounded-(--radius-control) px-2 py-1 hover:bg-control-hover">
+      <Button testID="notifications-clear" disabled={!hasClearable()}
+        onPress={() => { props.clear(); props.transfers?.clearFinished(); }}
+        class="rounded-(--radius-control) px-2 py-1 hover:bg-control-hover">
         <Type role="label">Clear all</Type>
       </Button>
       <IconButton icon="close" label="Close notifications" onPress={props.close} />
     </View>
-    <If when={!props.entries.length}>
+    <If when={totalCount() === 0}>
       <View testID="notifications-empty" class="items-center gap-2 px-4 py-6">
         <View class="h-10 w-10 items-center justify-center rounded-full bg-muted"><Icon name="bell" size={20} /></View>
         <Type role="body" class="font-semibold">No notifications</Type>
-        <Type role="caption">Terminal messages and app warnings will appear here.</Type>
+        <Type role="caption">Terminal messages, file transfers and app warnings will appear here.</Type>
       </View>
     </If>
-    <If when={props.entries.length > 0}>
+    <If when={totalCount() > 0}>
       <Scroll testID="notifications-history" scrollbar={true}
         onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}
         style={{ height: Math.min(contentHeight(), token("height-notifications-max"), Math.max(64, props.windowHeight - token("height-titlebar") - token("height-toolbar") - token("height-notifications-footer") - 2 * token("gap-pane") - 2)) }}>
         <View>
+          <Each of={transferTasks()} key={task => task.id}>{(task) =>
+            <View testID={`transfer-row-${task().id}`} class="border-b border-border"
+              onLayout={({ bounds }) => recordHeight(`transfer:${task().id}`, bounds.size.height)}>
+              <TransferRow task={task()}
+                hostLabel={(() => {
+                  const hid = task().hostId;
+                  return hid && hid !== "local" ? props.hostLabel?.(hid) ?? hid : undefined;
+                })()}
+                onCancel={() => props.transfers?.cancel(task().id)}
+                onRetry={() => props.transfers?.retry(task().id)}
+                onDismiss={() => props.transfers?.dismiss(task().id)}
+                onReveal={(path) => props.transfers?.revealLocal(path)} />
+            </View>
+          }</Each>
           <Each of={props.entries} key={entry => entry.id}>{(entry) =>
             <View testID={`notification-${entry().id}`} class="border-b border-border"
               onLayout={({ bounds }) => recordHeight(entry().id, bounds.size.height)}>
@@ -127,7 +174,7 @@ export function NotificationPanel(props: {
         </View>
       </Scroll>
       <View class="h-(--height-notifications-footer) justify-center border-t border-border px-3">
-        <Type role="caption">{props.entries.length} / 100 kept this launch{props.entries.length > 3 ? " · Scroll for more" : ""}</Type>
+        <Type role="caption">{footerSummary()}</Type>
       </View>
     </If>
   </Overlay>;

@@ -16,7 +16,7 @@ use std::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{Notify, oneshot};
 
@@ -157,6 +157,10 @@ impl TransferManager {
         let id = format!("xfer-{}", NEXT_TASK_ID.fetch_add(1, Ordering::Relaxed));
         let cancel = Arc::new(AtomicBool::new(false));
         let now = Instant::now();
+        let created_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
         let can_retry = retry.is_some();
         let entry = ManagedTask {
             snapshot: TransferTaskSnapshot {
@@ -179,6 +183,7 @@ impl TransferManager {
                 staged_remote_paths: Vec::new(),
                 pending_prompt: None,
                 can_retry,
+                created_at,
             },
             cancel: cancel.clone(),
             prompt_tx: None,

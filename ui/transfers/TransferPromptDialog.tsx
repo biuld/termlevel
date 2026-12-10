@@ -2,7 +2,7 @@ import { View } from "nsh";
 import { Action, AppDialog, DialogActions } from "../shared/controls";
 import { Type } from "../shared/type";
 import type { TransferStore } from "./store";
-import { formatBytes } from "./TransfersOverlay";
+import { formatBytes } from "./format";
 
 /** Confirmation dialog for large transfers (>500 files / >200 MiB) and file conflicts. */
 export function TransferPromptDialog(props: { store: TransferStore }) {

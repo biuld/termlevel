@@ -7,6 +7,7 @@ import type { FilesTransport } from "../../files/types";
 import type { GitTransport } from "../../git/git-types";
 import { nativeGit } from "../../git/native-git";
 import { homeWorkspaceHostId, isHomeWorkspaceKey, sessionHostId, splitHostKey, workspaceGroupId } from "../../hosts";
+import { NotificationBell, NotificationToast, transferFinishedToast } from "../../notifications/chrome";
 import { createNotificationCenter } from "../../notifications/notifications";
 import { createSearchHistoryStore } from "../../search/history";
 import type { SearchTransport } from "../../search/types";
@@ -14,8 +15,8 @@ import type { SettingsPage } from "../../settings/SettingsDialog";
 import { IconButton, resizeHandleClass } from "../../shared/controls";
 import { applyFonts } from "../../shared/fonts";
 import { pathBasename } from "../../shared/format";
-import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
+import { createTransferStore } from "../../transfers";
 import { buildSessionOpenOptions, buildSessionRetryOptions, createSettingsStore, parseSettingsRecord, type SettingsSnapshot } from "../../state";
 import type { PreviewSurface } from "../../terminal/TerminalSurface";
 import { Sidebar, type SidebarActions } from "../../workspace/Sidebar";
@@ -118,6 +119,13 @@ export function WorkspaceApp(props: {
     store.groups();
     if (!preview) notifications.refresh();
   });
+  const transfers = createTransferStore(preview, {
+    isOpen: notifying,
+    onTaskFinished: (task) => {
+      const toast = transferFinishedToast(task);
+      if (toast) notifications.showToast(toast);
+    },
+  });
 
   async function toggleSystemNotifications(on: boolean) {
     systemNotificationStatus.set("");
@@ -192,7 +200,8 @@ export function WorkspaceApp(props: {
 
   const hasModalOpen = () =>
     editingGroup() !== null || editor() !== null || searching() || settingsOpen()
-    || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen() || closeGuard.pending() !== null;
+    || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen()
+    || closeGuard.pending() !== null || transfers.pendingPromptTask() !== null;
 
   effect(() => {
     const blocked = hasModalOpen() || store.canvasBlocked();
@@ -351,7 +360,7 @@ export function WorkspaceApp(props: {
   const searchActions = () => buildWorkspaceActions({
     store, settings, actions, settingsOpen, settingsPage, openCurrentFiles, toggleCurrentEditor,
     openFindInTerminal, refreshWorkspace: triggerGlobalRefresh,
-    openNotifications: () => { notifying.set(true); notifications.read(); },
+    openNotifications: () => { notifying.set(true); notifications.read(); transfers.markSeen(); },
   });
 
   installMenusAndKeys({ store, actions, system, openCurrentFiles, toggleCurrentEditor, openSearch, openFindInTerminal, refreshWorkspace: triggerGlobalRefresh });
@@ -383,13 +392,9 @@ export function WorkspaceApp(props: {
           testID="titlebar-refresh"
           disabled={globalRefresh.refreshing()}
           onPress={triggerGlobalRefresh} />
-        <View ref={ref => { notificationAnchor = ref; }} class="relative">
-          <IconButton icon="bell" tooltipPlacement="bottom" label={notifications.unread() ? `Notifications (${notifications.unread()} unread)` : "Notifications"} testID="notifications" selected={notifying()} hasPopup expanded={notifying()}
-            onPress={() => { notifying.update(value => !value); if (notifying()) notifications.read(); }} />
-          <If when={notifications.unread() > 0}>
-            <View testID="notifications-unread" class="absolute right-0 top-0 h-2 w-2 rounded-full bg-primary" style={{ pointerEvents: "none" }} />
-          </If>
-        </View>
+        <NotificationBell notifications={notifications} transfers={transfers} open={notifying}
+          anchorRef={ref => { notificationAnchor = ref; }}
+          onToggle={() => { notifying.update(value => !value); if (notifying()) { notifications.read(); transfers.markSeen(); } }} />
         <IconButton icon="settings" tooltipPlacement="bottom" label="Settings" testID="settings" onPress={actions.settings} />
         <If when={sidebarOnRight()}><SidebarToggle /></If>
       </View>
@@ -421,28 +426,7 @@ export function WorkspaceApp(props: {
       </ResizablePanelGroup>
     </View>
 
-    <If when={notifications.toast()}>{(notice) => {
-      const toastIcon = () => notice().level === "error" ? "xCircle"
-        : notice().git?.action === "fetch" ? "gitFetch"
-        : notice().git?.action === "pull" ? "gitPull"
-        : notice().git?.action === "push" ? "gitPush"
-        : notice().level === "success" ? "check" : "info";
-      const toastTone = () => notice().level === "error" ? "destructive"
-        : notice().level === "success" ? "notification-success" : "notification-info";
-      const toastTint = () => notice().level === "error" ? "bg-notification-error-muted"
-        : notice().level === "success" ? "bg-notification-success-muted" : "bg-notification-info-muted";
-      return <View testID="notification-toast" class="absolute flex-row items-center gap-2.5 rounded-(--radius-overlay) border border-border bg-popover px-3 py-2.5"
-        style={{ top: token("height-titlebar") + token("gap-pane"), right: token("gap-pane"), width: Math.min(360, windowWidth() - 2 * token("gap-pane")), zIndex: 100, boxShadow: [{ x: 0, y: 8, blur: 24, color: token("panel-shadow") }] }}>
-        <View class={`h-7 w-7 shrink-0 items-center justify-center rounded-(--radius-tab) ${toastTint()}`}>
-          <Icon name={toastIcon()} size={15} color={token(toastTone())} />
-        </View>
-        <View class="min-w-0 flex-1 gap-0.5">
-          <Type role="body" class="font-semibold" tone="popover-foreground" lines={1}>{notice().title}</Type>
-          <If when={!!notice().body}><Type role="caption" tone="muted-foreground" lines={2}>{notice().body}</Type></If>
-        </View>
-        <IconButton icon="close" label="Dismiss notification" testID="toast-dismiss" onPress={notifications.dismissToast} />
-      </View>;
-    }}</If>
+    <NotificationToast notifications={notifications} windowWidth={windowWidth} />
 
     {/* Window-level presentation escapes the narrow panel's native clipping. */}
     <View testID="sidebar-panel" class="absolute"
@@ -475,7 +459,7 @@ export function WorkspaceApp(props: {
 
     <WorkspaceDialogs store={store} settings={settings} preview={preview} version={version} search={props.search}
       files={files} hostMonitor={hostMonitor} selectedHostId={selectedHostId}
-      notifications={notifications} notificationAnchor={() => notificationAnchor}
+      notifications={notifications} transfers={transfers} notificationAnchor={() => notificationAnchor}
       windowHeight={windowHeight} windowWidth={windowWidth} editor={editor} draft={draft} saveEditor={saveEditor}
       searching={searching} query={query} closingGroup={closingGroup} closeGuard={closeGuard}
       choosingPath={choosingPath} pathError={pathError} notifying={notifying}

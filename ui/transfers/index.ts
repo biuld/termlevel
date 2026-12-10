@@ -4,6 +4,11 @@ export {
   promptAndUploadFolder,
   uploadDroppedFiles,
 } from "./actions";
-export { createTransferStore, type TransferStore } from "./store";
+export {
+  formatBytes,
+  isTransferActive,
+  transferProgressRatio,
+  transferStatusLine,
+} from "./format";
+export { createTransferStore, type TransferStore, type TransferStoreOptions } from "./store";
 export { TransferPromptDialog } from "./TransferPromptDialog";
-export { TransfersOverlay } from "./TransfersOverlay";

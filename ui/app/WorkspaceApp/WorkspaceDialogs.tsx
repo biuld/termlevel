@@ -12,7 +12,7 @@ import { Action, AppDialog, DialogActions, fieldClass } from "../../shared/contr
 import { pathBasename } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import type { SettingsStore } from "../../state";
-import { createTransferStore, TransferPromptDialog, TransfersOverlay } from "../../transfers";
+import { TransferPromptDialog, type TransferStore } from "../../transfers";
 import { GroupPathDialog } from "../../workspace/GroupPathDialog";
 import type { HostStatusMonitor } from "../../workspace/Sidebar";
 import type { Workspace } from "../../workspace/state";
@@ -36,6 +36,7 @@ export function WorkspaceDialogs(props: {
   hostMonitor?: HostStatusMonitor;
   selectedHostId?: Signal<string>;
   notifications: NotificationCenter;
+  transfers: TransferStore;
   notificationAnchor: () => ViewRef | undefined;
   windowHeight: Signal<number>;
   windowWidth: Signal<number>;
@@ -66,7 +67,6 @@ export function WorkspaceDialogs(props: {
     props.hostMonitor?.rows();
     hostStatusTick.update((n) => n + 1);
   });
-  const transferStore = createTransferStore(props.preview);
   const searchResults = () => {
     const needle = props.query().toLowerCase();
     return store.tabs().filter((tab) =>
@@ -242,7 +242,7 @@ export function WorkspaceDialogs(props: {
       onHostChanged={props.onHostChanged} />
 
     <If when={props.notifying() ? props.notificationAnchor() : undefined}>{(anchor) =>
-      <NotificationPanel anchor={anchor()} windowHeight={props.windowHeight()} windowWidth={props.windowWidth()} entries={notifications.entries()} close={() => props.notifying.set(false)}
+      <NotificationPanel anchor={anchor()} windowHeight={props.windowHeight()} windowWidth={props.windowWidth()} entries={notifications.entries()} transfers={props.transfers} close={() => props.notifying.set(false)}
         clear={notifications.clear} dismiss={notifications.dismiss}
         sessionTitle={id => store.tabStructural(id)?.title}
         sessionDetail={id => {
@@ -284,8 +284,6 @@ export function WorkspaceDialogs(props: {
       onPetsChanged={props.onPetsChanged}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
 
-    <TransfersOverlay store={transferStore}
-      hostLabel={(hid) => props.hostMonitor?.rowById(hid)?.label ?? props.settings.hosts().find((h) => h.id === hid)?.label ?? hid} />
-    <TransferPromptDialog store={transferStore} />
+    <TransferPromptDialog store={props.transfers} />
   </>;
 }

@@ -18,6 +18,7 @@ The title-bar bell opens the in-app notification history and remains available w
 | BEL | The existing sidebar marker is retained, and the terminal bell is also recorded in the history. |
 | Application errors | Session start / I/O / encoding errors, input-rejection warnings, non-zero process exits and application folder-dialog errors enter the same history with an `app` source. |
 | Fetch / Pull / Push | Completion is written as a `git` success or failure record with its action, group ID, repository label and branch, and shows a toast in the top-right corner for 5 seconds. When system notifications are active, the macOS banner replaces that toast and the history record stays. Switching views during the operation does not lose the result, closing the toast does not remove the history record, and selecting the source returns to that group's Git History view while the group remains open. |
+| File transfers | Active and recent uploads, downloads and terminal staging tasks managed by `Transfers` (`src/transfer/`, subscribed via `ui/transfers/`) are unified into the same Notification Center rather than a separate floating corner card. Active tasks render at the top of `NotificationPanel` via `TransferRow` with live progress bars, throughput and Cancel controls, while the title-bar bell displays a compact live progress bar and marks unseen completions with the unread indicator. Finished workspace transfers and transfer failures also surface the transient top-right toast while the panel is closed, and expose Reveal in Finder, Retry and Dismiss actions in the panel. Clearing all notifications clears finished transfers without cancelling in-flight transfers. |
 
 The terminal no longer shows a status bar at the bottom; detailed errors and input rejections appear only in the notification panel. Clearing the history does not clear session errors or end a process. Status semantics, including which transitions produce notifications and what acknowledgement means, belong to [OSC integration and terminal status](../design/osc-status.md).
 
@@ -33,7 +34,7 @@ The development host (`./scripts/nsh dev` and `./scripts/nsh run`) has no bundle
 
 ## Panel behavior
 
-`NotificationPanel.tsx` handles anchoring, the measured height of the first three entries and scrolling. `NotificationRow.tsx` owns message hierarchy, semantic icons, expansion and inline actions, and selects an existing tab through a session-ID callback supplied by the application; it never creates a session.
+`NotificationPanel.tsx` handles anchoring, the measured height of the first three entries (combining transfer tasks and daemon notices) and scrolling. `NotificationRow.tsx` and `TransferRow.tsx` share the same row hierarchy, semantic icons and inline actions; `chrome.tsx` owns the title-bar `NotificationBell` (unread dot and active-transfer progress bar) and transient `NotificationToast`. `NotificationRow.tsx` selects an existing tab through a session-ID callback supplied by the application; it never creates a session.
 
 For OSC 7501 history, the `program` metadata carries `kind`, `app`, `title` and `message` from records sanitized by Rust. The UI consumes the actual message and does not infer a task type from the generated notification title.
 
