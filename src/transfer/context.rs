@@ -5,9 +5,7 @@ use super::{
     scan::shell_escape_paths,
     types::{PromptDecision, TransferPrompt},
 };
-use crate::core_client::{
-    client_for_session, session_client, timeout::INTERACTIVE_RPC_TIMEOUT,
-};
+use crate::core_client::{client_for_session, session_client, timeout::INTERACTIVE_RPC_TIMEOUT};
 use std::{
     sync::{
         Arc,
@@ -16,8 +14,7 @@ use std::{
     time::Instant,
 };
 use termlevel_protocol::pb::{
-    DragDropRequest, InputCommand, PasteCommand, PasteKind,
-    input_command::Payload as InputPayload,
+    DragDropRequest, InputCommand, PasteCommand, PasteKind, input_command::Payload as InputPayload,
 };
 use tokio::sync::oneshot;
 

@@ -1,13 +1,13 @@
 [package]
 name = "termlevel-workspace"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version.workspace = true
 license = "Apache-2.0"
 publish = false
 
 [dependencies]
-termlevel-protocol = { path = "../termlevel-protocol", version = "=0.2.0" }
+termlevel-protocol = { path = "../termlevel-protocol", version = "=0.2.1" }
 blake3 = "1.8"
 grep-matcher = "=0.1.10"
 grep-regex = "=0.1.15"

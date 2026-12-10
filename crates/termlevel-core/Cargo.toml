@@ -1,14 +1,14 @@
 [package]
 name = "termlevel-core"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version.workspace = true
 license = "Apache-2.0"
 publish = false
 
 [dependencies]
-termlevel-ghostty-vt = { path = "../ghostty-vt", version = "=0.2.0" }
-termlevel-protocol = { path = "../termlevel-protocol", version = "=0.2.0" }
+termlevel-ghostty-vt = { path = "../ghostty-vt", version = "=0.2.1" }
+termlevel-protocol = { path = "../termlevel-protocol", version = "=0.2.1" }
 base64 = "=0.23.1"
 libc = "0.2"
 portable-pty = "=0.9.0"
