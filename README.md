@@ -64,12 +64,13 @@ Termlevel brings Firefox-style vertical tabs, colored project groups, split pane
 ### Install via Homebrew (macOS Apple Silicon)
 
 ```sh
-brew install --cask --no-quarantine biuld/tap/termlevel
+brew install --cask biuld/tap/termlevel
+xattr -dr com.apple.quarantine /Applications/Termlevel.app
 ```
 
 This installs `Termlevel.app` into `/Applications` and links its bundled `termleveld` CLI into your `PATH`. Upgrade later with `brew upgrade --cask termlevel`.
 
-> Releases are currently ad-hoc signed and not yet Apple notarized; `--no-quarantine` skips the Gatekeeper quarantine prompt.
+> Releases are currently ad-hoc signed and not yet Apple notarized, so clear the Gatekeeper quarantine attribute once after installing or upgrading.
 
 For standalone `termleveld` on a remote macOS or Linux host:
 

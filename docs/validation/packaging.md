@@ -4,6 +4,7 @@
 |---|---|
 | 2026-11-15 | Packaging app icon |
 | 2026-12-11 | macOS release bundle verification, license archiving, and Homebrew tap |
+| 2026-12-11 | v0.2.1 GitHub Release, live Homebrew tap sync, and Homebrew 7 CLI correction |
 
 ## 2026-11-15 · Packaging app icon
 
@@ -38,3 +39,9 @@ Uncommitted changes on top of `20a94bb` (macOS arm64, NSH 0.9.0). Hardened macOS
 
 - Apple Developer ID signing and notarization (`--sign "Developer ID Application: ..."` + `--notarize` + `spctl --assess`) remain unverified until Apple Developer credentials are configured.
 - Live `brew install --cask --no-quarantine biuld/tap/termlevel` end-to-end download/launch and a live GitHub Actions run of `.github/workflows/homebrew-tap.yml` (after pushing the workflow to `master`) remain unverified.
+
+## 2026-12-11 · v0.2.1 GitHub Release, live Homebrew tap sync, and Homebrew 7 CLI correction
+
+- Published `v0.2.1` (`366b3ea`) via Release workflow `48595809679` (all 6 artifacts verified: macOS arm64 DMG/ZIP/termleveld, Linux x86_64/aarch64 termleveld, and `SHA256SUMS.txt`).
+- Live `Update Homebrew Tap` workflow `48610101564` ran automatically on `release: [published]` via `HOMEBREW_TAP_SSH_KEY` and pushed `v0.2.1` to `biuld/homebrew-tap` (`ef27bff`) in 10s.
+- Caught and fixed obsolete `--no-quarantine` flag documentation (removed in Homebrew 5+/7.0.20): updated `scripts/render-homebrew-tap`, `.github/workflows/release.yml`, `README.md`, `v0.2.1` release notes, and `biuld/homebrew-tap` to use `brew install --cask biuld/tap/termlevel` followed by `xattr -dr com.apple.quarantine /Applications/Termlevel.app`.

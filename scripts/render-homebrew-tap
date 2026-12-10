@@ -37,7 +37,7 @@ def render_cask(repo: str, version: str, dmg_sha: str, notarized: bool) -> str:
         caveats = """
   caveats <<~EOS
     Termlevel is currently ad-hoc signed and not yet Apple notarized.
-    Install with `--no-quarantine`, or clear the quarantine attribute after installation:
+    Clear the Gatekeeper quarantine attribute after installation:
       xattr -dr com.apple.quarantine "#{appdir}/Termlevel.app"
   EOS
 """
@@ -120,18 +120,17 @@ end
 
 
 def render_readme(repo: str, tap_owner: str, version: str, notarized: bool) -> str:
-    cask_cmd = (
-        f"brew install --cask {tap_owner}/tap/termlevel"
+    quarantine_step = (
+        ""
         if notarized
-        else f"brew install --cask --no-quarantine {tap_owner}/tap/termlevel"
+        else "\nxattr -dr com.apple.quarantine /Applications/Termlevel.app"
     )
     quarantine_note = (
         ""
         if notarized
         else (
-            "\n> **Note:** Releases are currently ad-hoc signed (not yet Apple notarized). "
-            "Pass `--no-quarantine` as shown above, or run "
-            "`xattr -dr com.apple.quarantine /Applications/Termlevel.app` after install.\n"
+            "\n> **Note:** Releases are currently ad-hoc signed (not yet Apple notarized), "
+            "so run `xattr -dr com.apple.quarantine /Applications/Termlevel.app` after installing or upgrading.\n"
         )
     )
     return f"""# Homebrew Tap for Termlevel
@@ -141,7 +140,7 @@ Official Homebrew tap for [Termlevel](https://github.com/{repo}) (latest synced 
 ## Install Termlevel (macOS Apple Silicon)
 
 ```sh
-{cask_cmd}
+brew install --cask {tap_owner}/tap/termlevel{quarantine_step}
 ```
 
 This installs `Termlevel.app` into `/Applications` and links the bundled `termleveld` CLI into your `PATH`.
@@ -149,7 +148,7 @@ This installs `Termlevel.app` into `/Applications` and links the bundled `termle
 Upgrade later with:
 
 ```sh
-brew upgrade --cask termlevel
+brew upgrade --cask termlevel{quarantine_step}
 ```
 
 ## Install standalone `termleveld` (Remote macOS / Linux hosts)
