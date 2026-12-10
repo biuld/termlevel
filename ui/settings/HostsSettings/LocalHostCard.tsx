@@ -2,7 +2,7 @@ import { signal, token, View } from "nsh";
 import { Hosts, type HostStatusInfo } from "termlevel/native";
 import { Action } from "../../shared/controls";
 import { errorMessage } from "../../shared/format";
-import { LOCAL_HOST_ICON } from "../../shared/host-icons";
+import { hostStatusIconColor, LOCAL_HOST_ICON, type HostVisualState } from "../../shared/host-icons";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 
@@ -18,13 +18,16 @@ export function LocalHostCard(props: {
   const isStale = () => connected() && !!props.info?.daemonStale;
   const isError = () => !props.preview && !restarting() && props.info?.state === "error";
 
-  const iconColor = () => props.preview
-    ? token("subtle-foreground")
-    : isStale()
-      ? token("git-modified")
+  const visualState = (): HostVisualState => props.preview
+    ? "disconnected"
+    : restarting() || props.info?.state === "connecting"
+      ? "connecting"
       : isError()
-        ? token("destructive")
-        : token("notification-success");
+        ? "error"
+        : connected()
+          ? "connected"
+          : "disconnected";
+  const iconColor = () => hostStatusIconColor(visualState());
 
   const statusPill = () => {
     if (props.preview) return { label: "Preview", tone: "muted-foreground" as const, dot: token("subtle-foreground") };

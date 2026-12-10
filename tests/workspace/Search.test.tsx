@@ -39,12 +39,23 @@ test("the Text tab exposes case, hidden, and ignored toggles and updates content
     await openSearch(app);
     await app.type("id:search-files-query", "needle");
     await app.waitFor("text:2 matches in 2 files · termlevel");
-    // All tab keeps filter toggles uncluttered; Text tab exposes Aa / .* / ab / dot / git.
+    // All tab keeps filter toggles uncluttered; Files exposes hidden / ignored icon toggles,
+    // and Text additionally exposes inline Aa / ab / .* toggles inside the query field.
+    expect(app.shows("id:search-case")).toBe(false);
+    expect(app.shows("id:search-hidden")).toBe(false);
+    expect(app.shows("id:search-ignored")).toBe(false);
+    await app.press("id:search-scope-files");
+    await app.waitFor("id:search-hidden");
+    expect(app.shows("id:search-ignored")).toBe(true);
     expect(app.shows("id:search-case")).toBe(false);
     await app.press("id:search-scope-text");
     await app.waitFor("id:search-case");
+    expect(app.shows("id:search-whole-word")).toBe(true);
+    expect(app.shows("id:search-regex")).toBe(true);
     expect(app.shows("id:search-hidden")).toBe(true);
     expect(app.shows("id:search-ignored")).toBe(true);
+    await app.press("id:search-hidden");
+    await app.press("id:search-ignored");
     await app.press("id:search-case");
     await app.waitFor("text:1 match in 1 file · termlevel");
   } finally {

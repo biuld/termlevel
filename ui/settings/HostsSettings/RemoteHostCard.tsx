@@ -2,7 +2,7 @@ import { token, View } from "nsh";
 import { Switch } from "nsh/base";
 import type { HostStatusInfo } from "termlevel/native";
 import { Action } from "../../shared/controls";
-import { hostIconName, resolveHostIconId } from "../../shared/host-icons";
+import { hostIconName, hostStatusIconColor, resolveHostIconId, type HostVisualState } from "../../shared/host-icons";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import type { RemoteHostConfig } from "../../state";
@@ -41,13 +41,14 @@ export function RemoteHostCard(props: {
     return connected() && typeof val === "number" && val > 0 ? val : null;
   };
 
-  const iconColor = () => connected()
-    ? token("notification-success")
+  const visualState = (): HostVisualState => connected()
+    ? "connected"
     : props.busy()
-      ? token("primary")
+      ? "connecting"
       : isError()
-        ? token("destructive")
-        : token("subtle-foreground");
+        ? "error"
+        : "disconnected";
+  const iconColor = () => hostStatusIconColor(visualState());
 
   const targetSummary = formatHostTargetSummary(host.target, host.relayUrl);
 

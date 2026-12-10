@@ -1,7 +1,7 @@
 import { token, View, type InputRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Menu } from "nsh/desktop";
-import { Hint, IconButton } from "../shared/controls";
+import { DetailHint, Hint, IconButton } from "../shared/controls";
 import { hostIconName, hostStatusIconColor, LOCAL_HOST_ICON } from "../shared/host-icons";
 import { Icon, type IconName } from "../shared/icons";
 import { Type } from "../shared/type";
@@ -12,9 +12,23 @@ function resolveHostIcon(host: SearchHostOption): IconName {
   return host.icon ?? (host.isLocal ? LOCAL_HOST_ICON : hostIconName("server"));
 }
 
-function resolveHostIconColor(host: SearchHostOption): string {
-  if (host.state === "connected" && host.daemonStale) return token("git-modified");
-  return hostStatusIconColor(host.state);
+function hostTabTooltipMeta(state: SearchHostOption["state"]): string {
+  switch (state) {
+    case "connected": return "Connected";
+    case "connecting": return "Connecting…";
+    case "error": return "Error";
+    default: return "Disconnected";
+  }
+}
+
+function hostTabTooltipDetail(host: SearchHostOption): string | undefined {
+  if (host.state === "connected" && host.daemonStale) {
+    return host.isLocal
+      ? "Older termleveld running — restart in Settings → Hosts."
+      : "Older termleveld running — update termleveld on this host.";
+  }
+  if (host.state === "disconnected") return "Disconnected — select to connect.";
+  return undefined;
 }
 
 export function SearchHeader(props: {
@@ -55,6 +69,9 @@ export function SearchHeader(props: {
   const showTextOptions = () => props.scope === "text" && props.hasFileSearch;
   const showVisibilityOptions = () => (props.scope === "files" || props.scope === "symbols" || props.scope === "text") && props.hasFileSearch;
   const showGlobRow = () => isTab() && showTextOptions();
+  const hasTrailingInputActions = () => ((props.historyEntries?.length ?? 0) > 0 && !!props.onSelectHistory)
+    || (!isTab() && !!props.onOpenInTab)
+    || !!props.onClose;
 
   function openScopeMenu() {
     if (props.dirScopes.length <= 1) return;
@@ -108,14 +125,47 @@ export function SearchHeader(props: {
     return <Button testID={toggleProps.testID} accessibilityLabel={toggleProps.label}
       tooltip={<Hint>{toggleProps.label}</Hint>}
       selected={toggleProps.active()} onPress={toggleProps.onPress}
-      class="h-(--height-control) min-w-(--height-control) items-center justify-center rounded-(--radius-control) px-1.5"
+      class="h-6 min-w-6 shrink-0 items-center justify-center rounded-(--radius-control) px-1.5 focus-visible:ring-2 ring-ring"
       classList={{
-        "hover:bg-tab-hover": isTab(),
-        "hover:bg-control-hover": !isTab(),
+        "hover:bg-tab-hover": isTab() && !toggleProps.active(),
+        "hover:bg-control-hover": !isTab() && !toggleProps.active(),
         "bg-tab-selected": isTab() && toggleProps.active(),
         "bg-control-selected": !isTab() && toggleProps.active(),
       }}>
-      <Type role="label" tone={toggleProps.active() ? "foreground" : "muted-foreground"}>{toggleProps.text}</Type>
+      <Type role="caption" family="mono" tone={toggleProps.active() ? "foreground" : "muted-foreground"}>
+        {toggleProps.text}
+      </Type>
+    </Button>;
+  }
+
+  function VisibilityToggle(toggleProps: {
+    active: () => boolean;
+    icon: () => IconName;
+    title: string;
+    includedDetail: string;
+    excludedDetail: string;
+    accessibilityLabel: string;
+    testID: string;
+    onPress: () => void;
+  }) {
+    const iconColor = () => token(toggleProps.active() ? "primary" : "muted-foreground");
+    return <Button testID={toggleProps.testID} accessibilityLabel={toggleProps.accessibilityLabel}
+      tooltip={<DetailHint
+        title={toggleProps.title}
+        meta={toggleProps.active() ? "Included" : "Excluded"}
+        metaDot={iconColor()}
+        metaDotHollow={!toggleProps.active()}
+        detail={toggleProps.active() ? toggleProps.includedDetail : toggleProps.excludedDetail}
+      />}
+      selected={toggleProps.active()} onPress={toggleProps.onPress}
+      class="h-full w-[26px] shrink-0 items-center justify-center focus-visible:ring-2 ring-ring"
+      classList={{
+        "hover:bg-tab-hover": isTab() && !toggleProps.active(),
+        "hover:bg-control-hover": !isTab() && !toggleProps.active(),
+        "bg-tab-selected": isTab() && toggleProps.active(),
+        "bg-control-selected": !isTab() && toggleProps.active(),
+      }}>
+      <Icon name={toggleProps.icon()} size={14} color={iconColor()} />
     </Button>;
   }
 
@@ -125,7 +175,15 @@ export function SearchHeader(props: {
       <View testID="search-host-tabs" class="flex-row items-center gap-1">
         <Each of={[...props.hosts]} key={(host) => host.id}>{(host) => {
           const active = () => host().id === props.activeHostId;
+          const iconColor = () => hostStatusIconColor(host().state);
           return <Button testID={`search-host-${host().id}`} selected={active()}
+            tooltip={<DetailHint
+              title={host().label}
+              meta={hostTabTooltipMeta(host().state)}
+              metaDot={iconColor()}
+              metaDotHollow={host().state === "disconnected"}
+              detail={hostTabTooltipDetail(host())}
+            />}
             onPress={() => props.onSelectHost(host().id)}
             class="h-6 flex-row items-center gap-1.5 rounded-(--radius-control) border px-2"
             classList={{
@@ -137,7 +195,7 @@ export function SearchHeader(props: {
             }}>
             <View testID={`search-host-icon-${host().id}`}
               style={{ opacity: host().state === "disconnected" ? 0.65 : 1 }}>
-              <Icon name={resolveHostIcon(host())} size={12} color={resolveHostIconColor(host())} />
+              <Icon name={resolveHostIcon(host())} size={12} color={iconColor()} />
             </View>
             <Type role="label" tone={active() ? "foreground" : "muted-foreground"} lines={1}>{host().label}</Type>
           </Button>;
@@ -162,6 +220,19 @@ export function SearchHeader(props: {
           "text-(length:--text-body)": isTab(),
           "text-(length:--text-title)": !isTab(),
         }} />
+      <If when={showTextOptions()}>
+        <View class="shrink-0 flex-row items-center gap-0.5">
+          <OptionToggle active={() => props.options.caseSensitive} label="Match case" testID="search-case"
+            onPress={() => props.onToggleOption("caseSensitive")} text="Aa" />
+          <OptionToggle active={() => props.options.wholeWord} label="Match whole word" testID="search-whole-word"
+            onPress={() => props.onToggleOption("wholeWord")} text="ab" />
+          <OptionToggle active={() => props.options.regex} label="Use regular expression" testID="search-regex"
+            onPress={() => props.onToggleOption("regex")} text=".*" />
+        </View>
+        <If when={hasTrailingInputActions()}>
+          <View class="h-3.5 w-px shrink-0 bg-border" />
+        </If>
+      </If>
       <If when={(props.historyEntries?.length ?? 0) > 0 && !!props.onSelectHistory}>
         <IconButton icon="history" label="Search history (⌥↑ / ⌥↓)"
           color={token(isTab() ? "icon" : "search-icon")}
@@ -188,38 +259,55 @@ export function SearchHeader(props: {
         <If when={!!props.hasActions}><ScopeTab value="actions" label="Actions" /></If>
       </View>
       <View class="flex-1" />
-      <If when={showDirScope() && !!props.activeDirScope}>
-        <Button testID="search-dir-scope" accessibilityLabel="Choose search directory scope"
-          disabled={props.dirScopes.length <= 1}
-          onPress={openScopeMenu}
-          class="h-(--height-control) max-w-[200px] flex-row items-center gap-1 rounded-(--radius-control) border border-border px-2"
-          classList={{
-            "bg-sidebar hover:bg-tab-hover": isTab(),
-            "bg-search-icon-tile hover:bg-control-hover": !isTab(),
-          }}>
-          <Icon name="folder" size={12} color={token(isTab() ? "icon" : "search-icon")} />
-          <Type role="caption" tone="foreground" class="min-w-0 shrink" lines={1} overflow="ellipsis-middle">
-            {props.activeDirScope?.label ?? ""}
-          </Type>
-          <If when={props.dirScopes.length > 1}>
-            <Icon name="down" size={11} color={token(isTab() ? "icon" : "search-icon")} />
-          </If>
-        </Button>
-      </If>
-      <If when={showTextOptions()}>
-        <OptionToggle active={() => props.options.caseSensitive} label="Match case" testID="search-case"
-          onPress={() => props.onToggleOption("caseSensitive")} text="Aa" />
-        <OptionToggle active={() => props.options.regex} label="Use regular expression" testID="search-regex"
-          onPress={() => props.onToggleOption("regex")} text=".*" />
-        <OptionToggle active={() => props.options.wholeWord} label="Match whole word" testID="search-whole-word"
-          onPress={() => props.onToggleOption("wholeWord")} text="ab" />
-      </If>
-      <If when={showVisibilityOptions()}>
-        <OptionToggle active={() => props.options.includeHidden} label="Include hidden files" testID="search-hidden"
-          onPress={() => props.onToggleOption("includeHidden")} text="dot" />
-        <OptionToggle active={() => props.options.includeIgnored} label="Include ignored files" testID="search-ignored"
-          onPress={() => props.onToggleOption("includeIgnored")} text="git" />
-      </If>
+      <View class="min-w-0 shrink flex-row items-center gap-1.5">
+        <If when={showDirScope() && !!props.activeDirScope}>
+          <Button testID="search-dir-scope" accessibilityLabel="Choose search directory scope"
+            disabled={props.dirScopes.length <= 1}
+            onPress={openScopeMenu}
+            class="h-(--height-control) max-w-[200px] min-w-0 shrink flex-row items-center gap-1 rounded-(--radius-control) border border-border px-2"
+            classList={{
+              "bg-sidebar hover:bg-tab-hover": isTab(),
+              "bg-search-icon-tile hover:bg-control-hover": !isTab(),
+            }}>
+            <Icon name="folder" size={12} color={token(isTab() ? "icon" : "search-icon")} />
+            <Type role="caption" tone="foreground" class="min-w-0 shrink" lines={1} overflow="ellipsis-middle">
+              {props.activeDirScope?.label ?? ""}
+            </Type>
+            <If when={props.dirScopes.length > 1}>
+              <Icon name="down" size={11} color={token(isTab() ? "icon" : "search-icon")} />
+            </If>
+          </Button>
+        </If>
+        <If when={showVisibilityOptions()}>
+          <View class="h-(--height-control) shrink-0 flex-row items-center overflow-hidden rounded-(--radius-control) border border-border"
+            classList={{
+              "bg-sidebar": isTab(),
+              "bg-search-icon-tile": !isTab(),
+            }}>
+            <VisibilityToggle
+              active={() => props.options.includeHidden}
+              icon={() => props.options.includeHidden ? "eye" : "eyeOff"}
+              title="Hidden files"
+              includedDetail="Searching dotfiles and hidden folders."
+              excludedDetail="Dotfiles and hidden folders are skipped."
+              accessibilityLabel="Include hidden files"
+              testID="search-hidden"
+              onPress={() => props.onToggleOption("includeHidden")}
+            />
+            <View class="h-3.5 w-px shrink-0 bg-border" />
+            <VisibilityToggle
+              active={() => props.options.includeIgnored}
+              icon={() => "fileIgnored"}
+              title="Ignored files"
+              includedDetail="Searching paths matched by .gitignore."
+              excludedDetail="Paths matched by .gitignore are skipped."
+              accessibilityLabel="Include ignored files"
+              testID="search-ignored"
+              onPress={() => props.onToggleOption("includeIgnored")}
+            />
+          </View>
+        </If>
+      </View>
     </View>
 
     <If when={showGlobRow()}>

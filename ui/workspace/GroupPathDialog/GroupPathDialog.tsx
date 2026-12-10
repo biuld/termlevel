@@ -2,7 +2,7 @@ import { cleanup, computed, effect, keymap, signal, token, untracked, View, type
 import { Button, Input } from "nsh/base";
 import { Hosts, Sessions } from "termlevel/native";
 import { createNativeFileTransport } from "../../files/native-files";
-import { Action, AppDialog, DialogActions, Hint } from "../../shared/controls";
+import { Action, AppDialog, DetailHint, DialogActions, Hint } from "../../shared/controls";
 import { errorMessage } from "../../shared/format";
 import { monoFont } from "../../shared/fonts";
 import { hostIconName, LOCAL_HOST_ICON, resolveHostIconId } from "../../shared/host-icons";
@@ -433,15 +433,21 @@ export function GroupPathDialog(props: {
         </If>
         <If when={lookup.state().liveAvailable}>
           <Button testID="group-path-hidden" accessibilityLabel="Show hidden folders"
-            tooltip={<Hint>Show hidden folders</Hint>}
+            tooltip={<DetailHint
+              title="Hidden folders"
+              meta={showHidden() ? "Shown" : "Hidden"}
+              metaDot={token(showHidden() ? "primary" : "muted-foreground")}
+              metaDotHollow={!showHidden()}
+              detail={showHidden() ? "Showing dotfiles and hidden folders." : "Dotfiles and hidden folders are hidden."}
+            />}
             selected={showHidden()}
             onPress={() => { showHidden.set(!showHidden()); focusInput(); }}
-            class="h-6 shrink-0 items-center justify-center rounded-(--radius-control) border px-1.5 hover:bg-control-hover focus-visible:ring-2 ring-sidebar-ring"
+            class="h-6 w-6 shrink-0 items-center justify-center rounded-(--radius-control) border hover:bg-control-hover focus-visible:ring-2 ring-sidebar-ring"
             classList={{
               "border-tab-selected-border bg-tab-selected": showHidden(),
               "border-transparent": !showHidden(),
             }}>
-            <Type role="caption" family="mono" tone={showHidden() ? "foreground" : "muted-foreground"}>dot</Type>
+            <Icon name={showHidden() ? "eye" : "eyeOff"} size={13} color={token(showHidden() ? "primary" : "muted-foreground")} />
           </Button>
         </If>
       </View>
