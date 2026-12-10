@@ -151,12 +151,20 @@ if [ "${1:-}" = package ]; then
         ;;
     esac
     chmod 755 "$daemon_dest"
+    licenses_dir="$app_bundle/Contents/Resources/licenses"
+    mkdir -p "$licenses_dir/fonts"
+    cp "$project_dir/LICENSE" "$licenses_dir/LICENSE"
+    cp "$project_dir/crates/ghostty-vt-sys/LICENSE-GHOSTTY" "$licenses_dir/LICENSE-GHOSTTY"
+    cp "$project_dir/assets/fonts/manifest.json" "$licenses_dir/fonts/manifest.json"
+    cp "$project_dir/assets/fonts/openmono-nerd/OFL.txt" "$licenses_dir/fonts/OFL.txt"
+    cp "$project_dir/assets/fonts/openmono-nerd/NERD-FONTS.md" "$licenses_dir/fonts/NERD-FONTS.md"
+    cp -R "$project_dir/assets/fonts/openmono-nerd/licenses" "$licenses_dir/fonts/openmono-nerd-licenses"
     if [ "$pkg_sign" = "-" ]; then
       codesign --force --sign - "$daemon_dest"
-      codesign --force --sign - "$app_bundle"
+      codesign --force --preserve-metadata=entitlements --sign - "$app_bundle"
     else
       codesign --force --options runtime --timestamp --sign "$pkg_sign" "$daemon_dest"
-      codesign --force --options runtime --timestamp --sign "$pkg_sign" "$app_bundle"
+      codesign --force --options runtime --timestamp --preserve-metadata=entitlements --sign "$pkg_sign" "$app_bundle"
     fi
     if [ "$pkg_run" -eq 1 ]; then
       open "$app_bundle"

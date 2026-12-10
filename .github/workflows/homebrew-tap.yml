@@ -1,0 +1,135 @@
+name: Update Homebrew Tap
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published release tag (e.g. v0.2.0). Defaults to latest published release.'
+        required: false
+        type: string
+      notarized:
+        description: 'Release is Apple notarized (omits ad-hoc quarantine caveats)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: homebrew-tap-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  update-tap:
+    name: Sync biuld/homebrew-tap
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false
+    steps:
+      - name: Check HOMEBREW_TAP_TOKEN secret
+        id: token_check
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN secret is not configured; skipping Homebrew tap sync. Create a fine-grained PAT with Contents: Read and write on biuld/homebrew-tap and save it as HOMEBREW_TAP_TOKEN."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout Termlevel
+        if: steps.token_check.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Resolve published release metadata and download SHA256SUMS.txt
+        if: steps.token_check.outputs.configured == 'true'
+        id: release_meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_NOTARIZED: ${{ inputs.notarized }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "release" ]; then
+            TAG="$EVENT_TAG"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG=$(gh release view --json tagName --jq '.tagName')
+          fi
+
+          case "$TAG" in
+            v*) ;;
+            *)
+              echo "Release tag '$TAG' must start with 'v'." >&2
+              exit 1
+              ;;
+          esac
+
+          VERSION="${TAG#v}"
+          BODY=$(gh release view "$TAG" --json body --jq '.body')
+          NOTARIZED="false"
+          if [ "$INPUT_NOTARIZED" = "true" ] || printf '%s' "$BODY" | grep -q "notarized by Apple"; then
+            NOTARIZED="true"
+          fi
+
+          gh release download "$TAG" -p SHA256SUMS.txt -O "${RUNNER_TEMP}/SHA256SUMS.txt"
+
+          {
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "notarized=$NOTARIZED"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout biuld/homebrew-tap
+        if: steps.token_check.outputs.configured == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: biuld/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Render and verify Homebrew Cask and Formula
+        if: steps.token_check.outputs.configured == 'true'
+        env:
+          VERSION: ${{ steps.release_meta.outputs.version }}
+          NOTARIZED: ${{ steps.release_meta.outputs.notarized }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          args=(
+            --version "$VERSION"
+            --sums "${RUNNER_TEMP}/SHA256SUMS.txt"
+            --out homebrew-tap
+            --repo "$REPO"
+          )
+          if [ "$NOTARIZED" = "true" ]; then
+            args+=(--notarized)
+          fi
+          ./scripts/render-homebrew-tap "${args[@]}"
+          ruby -c homebrew-tap/Casks/termlevel.rb
+          ruby -c homebrew-tap/Formula/termleveld.rb
+
+      - name: Commit and push updated tap
+        if: steps.token_check.outputs.configured == 'true'
+        env:
+          TAG: ${{ steps.release_meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd homebrew-tap
+          if git diff --quiet; then
+            echo "Homebrew tap is already up to date for ${TAG}."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/termlevel.rb Formula/termleveld.rb README.md
+          git commit -m "Update Termlevel and termleveld to ${TAG}"
+          git push origin HEAD:main

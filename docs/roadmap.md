@@ -80,11 +80,11 @@ Explicitly out of scope: merge, rebase, cherry-pick, stash and conflict resoluti
 
 ## Packaging and distribution
 
-- [ ] macOS application bundle, icon, signing, notarization, update channel and release verification.
+- [ ] macOS Developer ID signing, Apple notarization, and release verification (`.app` bundle, icon, bundled `termleveld`, entitlements preservation, DMG/ZIP/tarball scripts, and `biuld/homebrew-tap` Cask/Formula + CI sync are in place; Apple Developer ID signing, notarization, and in-app/Sparkle auto-update remain open).
 - [ ] Installable artifacts for Windows and Linux after their platform acceptance.
-- [ ] Reproducible release evidence: checksums, bundled fonts and licenses, Ghostty wrapper license, and archive validation.
+- [ ] Reproducible signed release evidence (checksums, bundled font licenses, and Ghostty wrapper license archiving are enforced in `scripts/release-macos` and `scripts/nsh`; signed/notarized release verification remains open).
 
-Ad-hoc local packaging is available today; distribution signing, notarization and updates are not configured.
+Ad-hoc local packaging and the `biuld/homebrew-tap` distribution channel are available today; Developer ID signing, Apple notarization, and in-app auto-updates are not configured yet.
 
 ## How work closes
 

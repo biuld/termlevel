@@ -169,9 +169,22 @@ main_exec=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$info_plist"
 main_bin="$app_bundle/Contents/MacOS/$main_exec"
 daemon_bin="$app_bundle/Contents/MacOS/termleveld"
 
-echo "==> Verifying app bundle binaries and code signature"
+echo "==> Verifying app bundle binaries, licenses, and code signature"
 verify_arch "$main_bin" "$arch"
 verify_arch "$daemon_bin" "$arch"
+
+for required_license in \
+  "$app_bundle/Contents/Resources/licenses/LICENSE" \
+  "$app_bundle/Contents/Resources/licenses/LICENSE-GHOSTTY" \
+  "$app_bundle/Contents/Resources/licenses/fonts/OFL.txt" \
+  "$app_bundle/Contents/Resources/licenses/fonts/NERD-FONTS.md" \
+  "$app_bundle/Contents/Resources/licenses/fonts/manifest.json"
+do
+  if [ ! -f "$required_license" ]; then
+    echo "Missing bundled license file: $required_license" >&2
+    exit 1
+  fi
+done
 
 if [ "$arch" = "$(uname -m)" ]; then
   daemon_ver=$("$daemon_bin" --version)

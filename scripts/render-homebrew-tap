@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Render Homebrew Cask & Formula files for a Termlevel release from SHA256SUMS.txt."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import sys
+
+
+def parse_sha256sums(path: Path) -> dict[str, str]:
+    sums: dict[str, str] = {}
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        digest = parts[0].lower()
+        name = parts[-1].lstrip("*")
+        if len(digest) == 64 and all(c in "0123456789abcdef" for c in digest):
+            sums[name] = digest
+    return sums
+
+
+def require_sum(sums: dict[str, str], filename: str) -> str:
+    digest = sums.get(filename)
+    if not digest:
+        raise SystemExit(f"Missing SHA256 entry for expected release artifact: {filename}")
+    return digest
+
+
+def render_cask(repo: str, version: str, dmg_sha: str, notarized: bool) -> str:
+    caveats = ""
+    if not notarized:
+        caveats = """
+  caveats <<~EOS
+    Termlevel is currently ad-hoc signed and not yet Apple notarized.
+    Install with `--no-quarantine`, or clear the quarantine attribute after installation:
+      xattr -dr com.apple.quarantine "#{appdir}/Termlevel.app"
+  EOS
+"""
+    return f"""cask "termlevel" do
+  arch arm: "arm64"
+
+  version "{version}"
+  sha256 "{dmg_sha}"
+
+  url "https://github.com/{repo}/releases/download/v#{{version}}/Termlevel-#{{version}}-macos-#{{arch}}.dmg"
+  name "Termlevel"
+  desc "Native terminal workspace with vertical tabs, tab groups, Files, and Git"
+  homepage "https://github.com/{repo}"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on arch: :arm64
+  depends_on macos: :sonoma
+
+  app "Termlevel.app"
+  binary "#{{appdir}}/Termlevel.app/Contents/MacOS/termleveld"
+
+  zap trash: "~/Library/Application Support/app.termlevel.desktop"
+{caveats}end
+"""
+
+
+def render_formula(
+    repo: str,
+    version: str,
+    macos_arm64_sha: str,
+    linux_x86_64_sha: str,
+    linux_aarch64_sha: str,
+) -> str:
+    return f"""class Termleveld < Formula
+  desc "Persistent gRPC terminal multiplexer and remote host daemon for Termlevel"
+  homepage "https://github.com/{repo}"
+  version "{version}"
+  license "Apache-2.0"
+
+  on_macos do
+    on_arm do
+      url "https://github.com/{repo}/releases/download/v#{{version}}/termleveld-#{{version}}-macos-arm64.tar.gz"
+      sha256 "{macos_arm64_sha}"
+    end
+  end
+
+  on_linux do
+    on_intel do
+      url "https://github.com/{repo}/releases/download/v#{{version}}/termleveld-#{{version}}-linux-x86_64.tar.gz"
+      sha256 "{linux_x86_64_sha}"
+    end
+
+    on_arm do
+      url "https://github.com/{repo}/releases/download/v#{{version}}/termleveld-#{{version}}-linux-aarch64.tar.gz"
+      sha256 "{linux_aarch64_sha}"
+    end
+  end
+
+  def install
+    bin.install "termleveld"
+    doc.install "LICENSE", "LICENSE-GHOSTTY"
+  end
+
+  def caveats
+    <<~EOS
+      To run termleveld as a background service and print a pairing ticket for Termlevel:
+        termleveld service install
+    EOS
+  end
+
+  test do
+    assert_match "termleveld #{{version}}", shell_output("#{{bin}}/termleveld --version")
+  end
+end
+"""
+
+
+def render_readme(repo: str, tap_owner: str, version: str, notarized: bool) -> str:
+    cask_cmd = (
+        f"brew install --cask {tap_owner}/tap/termlevel"
+        if notarized
+        else f"brew install --cask --no-quarantine {tap_owner}/tap/termlevel"
+    )
+    quarantine_note = (
+        ""
+        if notarized
+        else (
+            "\n> **Note:** Releases are currently ad-hoc signed (not yet Apple notarized). "
+            "Pass `--no-quarantine` as shown above, or run "
+            "`xattr -dr com.apple.quarantine /Applications/Termlevel.app` after install.\n"
+        )
+    )
+    return f"""# Homebrew Tap for Termlevel
+
+Official Homebrew tap for [Termlevel](https://github.com/{repo}) (latest synced release: `v{version}`).
+
+## Install Termlevel (macOS Apple Silicon)
+
+```sh
+{cask_cmd}
+```
+
+This installs `Termlevel.app` into `/Applications` and links the bundled `termleveld` CLI into your `PATH`.
+{quarantine_note}
+Upgrade later with:
+
+```sh
+brew upgrade --cask termlevel
+```
+
+## Install standalone `termleveld` (Remote macOS / Linux hosts)
+
+For headless Macs or Linux servers (`x86_64` / `arm64`) that you want to connect to from Termlevel:
+
+```sh
+brew install {tap_owner}/tap/termleveld
+termleveld service install
+```
+"""
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Generate Homebrew tap files for Termlevel.")
+    parser.add_argument("--version", required=True, help="Release version without leading 'v' (e.g. 0.2.0)")
+    parser.add_argument("--sums", required=True, type=Path, help="Path to SHA256SUMS.txt")
+    parser.add_argument("--out", required=True, type=Path, help="Output tap directory")
+    parser.add_argument("--repo", default="biuld/termlevel", help="GitHub owner/repo of Termlevel")
+    parser.add_argument("--tap-owner", default="", help="GitHub owner of homebrew-tap (default: repo owner)")
+    parser.add_argument("--notarized", action="store_true", help="Omit ad-hoc quarantine caveats")
+    args = parser.parse_args()
+
+    version = args.version.lstrip("v")
+    tap_owner = args.tap_owner or args.repo.split("/")[0]
+    sums = parse_sha256sums(args.sums)
+
+    dmg_sha = require_sum(sums, f"Termlevel-{version}-macos-arm64.dmg")
+    macos_daemon_sha = require_sum(sums, f"termleveld-{version}-macos-arm64.tar.gz")
+    linux_x86_64_sha = require_sum(sums, f"termleveld-{version}-linux-x86_64.tar.gz")
+    linux_aarch64_sha = require_sum(sums, f"termleveld-{version}-linux-aarch64.tar.gz")
+
+    casks_dir = args.out / "Casks"
+    formula_dir = args.out / "Formula"
+    casks_dir.mkdir(parents=True, exist_ok=True)
+    formula_dir.mkdir(parents=True, exist_ok=True)
+
+    (casks_dir / "termlevel.rb").write_text(
+        render_cask(args.repo, version, dmg_sha, args.notarized),
+        encoding="utf-8",
+    )
+    (formula_dir / "termleveld.rb").write_text(
+        render_formula(args.repo, version, macos_daemon_sha, linux_x86_64_sha, linux_aarch64_sha),
+        encoding="utf-8",
+    )
+    (args.out / "README.md").write_text(
+        render_readme(args.repo, tap_owner, version, args.notarized),
+        encoding="utf-8",
+    )
+    print(f"Rendered Homebrew tap for {args.repo} v{version} into {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

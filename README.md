@@ -61,6 +61,23 @@ Termlevel brings Firefox-style vertical tabs, colored project groups, split pane
 
 ## Getting Started
 
+### Install via Homebrew (macOS Apple Silicon)
+
+```sh
+brew install --cask --no-quarantine biuld/tap/termlevel
+```
+
+This installs `Termlevel.app` into `/Applications` and links its bundled `termleveld` CLI into your `PATH`. Upgrade later with `brew upgrade --cask termlevel`.
+
+> Releases are currently ad-hoc signed and not yet Apple notarized; `--no-quarantine` skips the Gatekeeper quarantine prompt.
+
+For standalone `termleveld` on a remote macOS or Linux host:
+
+```sh
+brew install biuld/tap/termleveld
+termleveld service install
+```
+
 ### Download a prebuilt release
 
 Download the latest release from [GitHub Releases](https://github.com/biuld/termlevel/releases):

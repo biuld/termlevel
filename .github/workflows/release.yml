@@ -400,9 +400,12 @@ jobs:
 
           if [ "$NOTARIZED" = "true" ]; then
             SIGNING_NOTE="These macOS binaries are Developer ID signed and notarized by Apple."
+            BREW_CASK_CMD="brew install --cask biuld/tap/termlevel"
           elif [ "$SIGNED" = "true" ]; then
             SIGNING_NOTE="These macOS binaries are Developer ID signed (Apple notarization not configured for this build)."
+            BREW_CASK_CMD="brew install --cask --no-quarantine biuld/tap/termlevel"
           else
+            BREW_CASK_CMD="brew install --cask --no-quarantine biuld/tap/termlevel"
             SIGNING_NOTE=$(cat <<'NOTE_EOF'
           > [!NOTE]
           > `Termlevel.app` in this release is **ad-hoc signed** and not yet Apple notarized. On first launch, macOS Gatekeeper may block it; remove the quarantine attribute after moving it to `/Applications`:
@@ -415,6 +418,16 @@ jobs:
 
           cat > release-header.md <<EOF
           ## Downloads
+
+          ### Install via Homebrew (Recommended)
+
+          \`\`\`sh
+          # macOS Apple Silicon desktop app (+ bundled termleveld CLI)
+          ${BREW_CASK_CMD}
+
+          # Standalone termleveld only (remote macOS / Linux hosts)
+          brew install biuld/tap/termleveld
+          \`\`\`
 
           ### Desktop App — macOS (Apple Silicon)
 
