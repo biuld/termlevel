@@ -210,6 +210,54 @@ test("sidebar pet hides when the sidebar is collapsed to the 44 pt rail", async 
     await app.waitFor("id:sidebar-pet-stage");
     expect(app.shows("id:sidebar-pet-stage")).toBe(true);
     expect(app.shows("id:sidebar-pet-resize")).toBe(true);
+    // With a single tab in a 900 pt window, nothing is hidden behind the pet.
+    expect(app.shows("id:sidebar-pet-top-border")).toBe(false);
+  } finally {
+    app.dispose();
+  }
+});
+
+test("sidebar pet shows a top border when session content overflows behind it", async () => {
+  const manyTabs = Array.from({ length: 18 }, (_, i) => ({
+    id: `s-${i + 1}`,
+    title: `session-${i + 1}`,
+    groupId: null,
+    pinned: false,
+    cwd: "~",
+  }));
+  const app = await open("./fixtures/RestoreFixture.tsx", {
+    platform: "macos" as const,
+    width: 1400,
+    height: 520,
+    colorScheme: "dark" as const,
+    modules: {
+      "termlevel/native": {
+        "Runtime.previewMode": false,
+        "Sessions.shutdown": () => {},
+        "Sessions.settled": true,
+        "Pets.list": [{
+          id: "matrix-max",
+          displayName: "Matrix Max",
+          description: "Test pet",
+          spritesheetPath: "/tmp/matrix-max.webp",
+          spriteVersion: 2,
+        }],
+        "Pets.directory": "/Users/test/.codex/pets",
+      },
+    },
+    storage: {
+      workspace: JSON.stringify({
+        version: 1,
+        groups: [],
+        tabs: manyTabs,
+        activeId: "s-1",
+      }),
+    },
+  });
+  try {
+    await app.waitFor("id:sidebar-pet-stage");
+    await app.waitFor("id:sidebar-pet-top-border");
+    expect(app.shows("id:sidebar-pet-top-border")).toBe(true);
   } finally {
     app.dispose();
   }

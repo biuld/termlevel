@@ -44,6 +44,7 @@ export function SidebarPetStage(props: {
   enabled: () => boolean;
   petId: Signal<string | null>;
   petHeight: Signal<number>;
+  hasContentBehind?: () => boolean;
   onDisable?: () => void;
   refreshTick?: () => number;
   preview: boolean;
@@ -233,6 +234,13 @@ export function SidebarPetStage(props: {
         accessibilityLabel={accessibilityLabel()}
         onActivate={handleActivate}
       />
+      <If when={!!props.hasContentBehind?.() && !resizing()}>
+        <View
+          testID="sidebar-pet-top-border"
+          class="absolute left-0 right-0 top-0 h-px bg-sidebar-border"
+          style={{ pointerEvents: "none", zIndex: 4 }}
+        />
+      </If>
       <View
         testID="sidebar-pet-resize"
         role="adjustable"

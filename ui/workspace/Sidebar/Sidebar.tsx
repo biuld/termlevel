@@ -252,6 +252,19 @@ export function Sidebar(props: {
   const isEmptyRemoteHost = () =>
     selectedHost().kind !== "local" && !hasUngroupedTabs() && visibleGroups().length === 0;
 
+  const scrollViewportHeight = signal(0);
+  const scrollContentHeight = signal(0);
+  const scrollOffsetY = signal(0);
+  const scrollTooltipHandler = createScrollTooltipHandler();
+  const hasContentBehindPet = computed(() => {
+    const viewport = scrollViewportHeight();
+    const content = scrollContentHeight();
+    if (viewport <= 0 || content <= viewport + 1) return false;
+    const maxScroll = Math.max(0, content - viewport);
+    const effectiveOffset = Math.max(0, Math.min(scrollOffsetY(), maxScroll));
+    return content - (effectiveOffset + viewport) > 1;
+  });
+
   return <View ref={(ref) => drag.setPanel(ref)} class="h-full overflow-hidden rounded-(--radius-panel)">
     <If when={props.expanded()}>
       <View testID="sidebar-heading" class="h-(--height-toolbar) shrink-0 flex-row items-center px-3">
@@ -264,71 +277,81 @@ export function Sidebar(props: {
     </If>
 
     <Scroll class="min-h-0 flex-1" scrollbar={false}
-      onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}>
-      <HomeGroupRow
-        host={selectedHost}
-        store={store}
-        drag={drag}
-        expanded={props.expanded}
-        indicator={props.indicator}
-        tabDropAction={props.tabDropAction}
-        renameTab={actions.renameTab}
-        members={members}
-        splitSessions={ungroupedSplits}
-        pinnedIds={ungroupedPinned}
-        unpinnedIds={ungroupedUnpinned}
-        appendLine={appendLine}
-        monitor={hostMonitor}
-      />
+      onLayout={({ bounds }) => scrollViewportHeight.set(bounds.size.height)}
+      onWheel={dismissTooltipsOnScroll}
+      onScroll={(event) => {
+        scrollOffsetY.set(event.offset.y);
+        if (event.size.height > 0) scrollViewportHeight.set(event.size.height);
+        if (event.contentSize.height > 0) scrollContentHeight.set(event.contentSize.height);
+        scrollTooltipHandler(event);
+      }}
+      onScrollEnd={({ offset }) => scrollOffsetY.set(offset.y)}>
+      <View class="flex-col" onLayout={({ bounds }) => scrollContentHeight.set(bounds.size.height)}>
+        <HomeGroupRow
+          host={selectedHost}
+          store={store}
+          drag={drag}
+          expanded={props.expanded}
+          indicator={props.indicator}
+          tabDropAction={props.tabDropAction}
+          renameTab={actions.renameTab}
+          members={members}
+          splitSessions={ungroupedSplits}
+          pinnedIds={ungroupedPinned}
+          unpinnedIds={ungroupedUnpinned}
+          appendLine={appendLine}
+          monitor={hostMonitor}
+        />
 
-      <Each of={visibleGroups()}>{(id) =>
-        <GroupRow id={id()} store={store} drag={drag} groupEditor={props.groupEditor}
-          position={props.position} expanded={props.expanded} indicator={props.indicator}
-          tabDropAction={props.tabDropAction} renameTab={actions.renameTab}
-          closeGroup={actions.closeGroup} members={members} splitSessions={splitSessions}
-          hostMonitor={hostMonitor} />
-      }</Each>
+        <Each of={visibleGroups()}>{(id) =>
+          <GroupRow id={id()} store={store} drag={drag} groupEditor={props.groupEditor}
+            position={props.position} expanded={props.expanded} indicator={props.indicator}
+            tabDropAction={props.tabDropAction} renameTab={actions.renameTab}
+            closeGroup={actions.closeGroup} members={members} splitSessions={splitSessions}
+            hostMonitor={hostMonitor} />
+        }</Each>
 
-      <If when={props.expanded() && isEmptyRemoteHost()}>
-        <View testID={`sidebar-host-empty-${selectedHost().id}`} class="mx-2 my-2 gap-1.5 rounded-(--radius-control) px-2 py-2">
-          <Type role="caption" tone="subtle-foreground">
-            {`No groups on ${selectedHost().label}.`}
-          </Type>
-          <View class="flex-row items-center gap-1.5">
-            <If when={!preview && (selectedHost().state === "disconnected" || selectedHost().state === "error")}>
+        <If when={props.expanded() && isEmptyRemoteHost()}>
+          <View testID={`sidebar-host-empty-${selectedHost().id}`} class="mx-2 my-2 gap-1.5 rounded-(--radius-control) px-2 py-2">
+            <Type role="caption" tone="subtle-foreground">
+              {`No groups on ${selectedHost().label}.`}
+            </Type>
+            <View class="flex-row items-center gap-1.5">
+              <If when={!preview && (selectedHost().state === "disconnected" || selectedHost().state === "error")}>
+                <Button
+                  testID={`sidebar-empty-connect-${selectedHost().id}`}
+                  onPress={() => { void hostMonitor.connectHost(selectedHost()); }}
+                  class="h-6 items-center justify-center rounded-(--radius-control) border border-sidebar-border px-2 hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-sidebar-ring"
+                >
+                  <Type role="caption" tone="foreground">
+                    {selectedHost().state === "error" ? "Reconnect" : "Connect"}
+                  </Type>
+                </Button>
+              </If>
               <Button
-                testID={`sidebar-empty-connect-${selectedHost().id}`}
-                onPress={() => { void hostMonitor.connectHost(selectedHost()); }}
+                testID={`sidebar-empty-new-group-${selectedHost().id}`}
+                onPress={actions.newGroup}
                 class="h-6 items-center justify-center rounded-(--radius-control) border border-sidebar-border px-2 hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-sidebar-ring"
               >
-                <Type role="caption" tone="foreground">
-                  {selectedHost().state === "error" ? "Reconnect" : "Connect"}
-                </Type>
+                <Type role="caption" tone="foreground">New group</Type>
               </Button>
-            </If>
-            <Button
-              testID={`sidebar-empty-new-group-${selectedHost().id}`}
-              onPress={actions.newGroup}
-              class="h-6 items-center justify-center rounded-(--radius-control) border border-sidebar-border px-2 hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-sidebar-ring"
-            >
-              <Type role="caption" tone="foreground">New group</Type>
-            </Button>
+            </View>
           </View>
-        </View>
-      </If>
-
-      <Button testID="new-terminal" accessibilityLabel="New terminal"
-        disabled={!canNewTerminal()}
-        onPress={handleNewTerminal}
-        class="mb-2 h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-tab) px-2 hover:bg-sidebar-accent focus-visible:ring-2 ring-sidebar-ring"
-        classList={{ "mx-1": props.expanded(), "w-(--height-tab) self-center": !props.expanded(), "opacity-45": !canNewTerminal() }}
-        style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 8 : 0 }}>
-        <Icon name="plus" size={token("size-sidebar-icon")} />
-        <If when={props.expanded()}>
-          <Text class="flex-1 text-(length:--text-label) text-muted-foreground">New terminal</Text>
-          <Text class="text-(length:--text-caption) text-subtle-foreground">{keymap.label("mod+t")}</Text>
         </If>
-      </Button>
+
+        <Button testID="new-terminal" accessibilityLabel="New terminal"
+          disabled={!canNewTerminal()}
+          onPress={handleNewTerminal}
+          class="mb-2 h-(--height-tab) flex-row items-center gap-2 rounded-(--radius-tab) px-2 hover:bg-sidebar-accent focus-visible:ring-2 ring-sidebar-ring"
+          classList={{ "mx-1": props.expanded(), "w-(--height-tab) self-center": !props.expanded(), "opacity-45": !canNewTerminal() }}
+          style={{ justifyContent: props.expanded() ? "flex-start" : "center", paddingHorizontal: props.expanded() ? 8 : 0 }}>
+          <Icon name="plus" size={token("size-sidebar-icon")} />
+          <If when={props.expanded()}>
+            <Text class="flex-1 text-(length:--text-label) text-muted-foreground">New terminal</Text>
+            <Text class="text-(length:--text-caption) text-subtle-foreground">{keymap.label("mod+t")}</Text>
+          </If>
+        </Button>
+      </View>
     </Scroll>
 
     <If when={!!props.petId && !!props.petHeight}>
@@ -338,6 +361,7 @@ export function Sidebar(props: {
         enabled={props.showPet ?? (() => false)}
         petId={props.petId!}
         petHeight={props.petHeight!}
+        hasContentBehind={hasContentBehindPet}
         onDisable={props.onDisablePet}
         refreshTick={props.petRefreshTick}
         preview={preview}
