@@ -57,8 +57,8 @@ export function hostTooltipMeta(item: HostRowItem): string {
   const route = hostRouteLabel(item.transportMode);
   if (!route) return base;
   return item.rttMs != null && item.rttMs > 0
-    ? `${base} · ${route} · ${item.rttMs} ms`
-    : `${base} · ${route}`;
+    ? `${route} · ${item.rttMs} ms`
+    : route;
 }
 
 export function hostTooltipPath(item: HostRowItem): string {
