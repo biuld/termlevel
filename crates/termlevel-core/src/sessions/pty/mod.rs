@@ -162,6 +162,7 @@ impl Session {
             last_graphics_gen: AtomicU64::new(0),
             last_render_held: AtomicBool::new(false),
             last_mouse_enabled: AtomicBool::new(false),
+            last_mouse_shift_capture: AtomicBool::new(false),
             notify: Arc::new(Notify::new()),
             events_tx,
             has_agent: AtomicBool::new(false),
@@ -367,6 +368,7 @@ impl Session {
                 check_images: false,
                 render_held: false,
                 mouse_enabled: false,
+                mouse_shift_capture: false,
                 removed: true,
                 info: None,
             });

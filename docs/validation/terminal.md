@@ -983,3 +983,21 @@ Uncommitted changes on top of `ab303d4` (macOS arm64, NSH 0.9.0). Downloaded the
 
 - Linux Zig `0.17.0` compilation of `libghostty-vt-1.1.0.tar.gz` + `libghostty-vt-1.1.0-deps.tar.gz` was not executed locally on this macOS host (Zig is not installed locally; tarball SHA-256 and directory structure were verified, and compilation is covered by Linux CI `validate-linux`).
 - Foreground native AppKit automation (`./scripts/test-native ...`) and manual GUI acceptance were not rerun for this library upgrade. OSC 66 text sizing remains discarded by `1.1.0` ([Ghostty #10333](https://github.com/ghostty-org/ghostty/issues/10333)).
+
+## 2026-12-12 · XTSHIFTESCAPE (`CSI > Ps s`) mouse shift capture
+
+Uncommitted changes on top of `838fd35` (`v0.2.2`, macOS arm64, NSH 0.9.0, libghostty-vt 1.1.0). Wired `GHOSTTY_TERMINAL_DATA_MOUSE_SHIFT_CAPTURE` end to end across `termlevel-ghostty-vt` (`Terminal::mouse_shift_capture() -> Result<Option<bool>>`), `termlevel-protocol` (`SessionEvent.mouse_shift_capture` / `ViewportUpdate.mouse_shift_capture`, defaulting to `false` for backward compatibility with older daemons), `termlevel-core` (`GhosttyEmulator::mouse_reporting_for`, `Session::update_mode_flags` change broadcast, `Session::mouse_reports`), and `termlevel-native` (`SessionHandle::mouse_reporting_for`, `links.rs` context menu, and `platform/macos/keyboard/mouse.rs` auxiliary mouse buttons). Updated [terminal architecture](../architecture/terminal.md) and [terminal design](../design/terminal.md).
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: passed across all crates, including new tests:
+  - `termlevel-ghostty-vt --test protocols xtshiftescape_controls_mouse_shift_capture_state` (**14/14** protocols tests): verifies unset `None`, `CSI > 1 s` -> `Some(true)` + SGR Shift-bit encoding (`\x1b[<4;3;2M`), `CSI > 0 s` -> `Some(false)`, and `reset()` -> `None`.
+  - `termlevel-core sessions::tests::xtshiftescape_controls_shift_mouse_reporting_and_broadcasts_session_event` (**30/30**): real PTY session verifying `SessionEvent.mouse_shift_capture` broadcast and `Session::mouse_reports(true, ...)` bypass vs capture.
+  - `termlevel-native core_client::handle::tests::mouse_reporting_honors_shift_capture_state` (**141/141**) and `tests/module_structure/` (**5/5**).
+- `./scripts/nsh check && ./scripts/nsh build`: passed (`1.7 MB js, 5.7 MB bytecode, 1293 assets`; pre-existing Grok SVG `<foreignObject>` warning remains).
+
+### Unverified
+
+- Full headless suite (`./scripts/nsh test`), foreground native AppKit automation (`./scripts/test-native ...`), and manual GUI acceptance with TUI programs issuing `CSI > 1 s` / `CSI > 0 s` (e.g. Neovim / tmux) remain unverified.

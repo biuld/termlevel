@@ -322,6 +322,26 @@ impl Terminal {
         Ok(MouseShape::from_raw(raw))
     }
 
+    /// Whether the program requested Shift+mouse capture via XTSHIFTESCAPE (`CSI > Ps s`).
+    /// Returns `Ok(None)` when the program has not set a preference.
+    pub fn mouse_shift_capture(&self) -> Result<Option<bool>> {
+        let mut value = false;
+        // SAFETY: GHOSTTY_TERMINAL_DATA_MOUSE_SHIFT_CAPTURE writes a bool when set.
+        let code = unsafe {
+            sys::ghostty_terminal_get(
+                self.handle.0,
+                sys::GHOSTTY_TERMINAL_DATA_MOUSE_SHIFT_CAPTURE,
+                (&mut value as *mut bool).cast(),
+            )
+        };
+        if code == sys::GHOSTTY_NO_VALUE {
+            Ok(None)
+        } else {
+            check(code)?;
+            Ok(Some(value))
+        }
+    }
+
     /// Whether the cursor is on a semantic shell prompt (OSC 133).
     pub fn cursor_at_prompt(&self) -> Result<bool> {
         // SAFETY: the data key writes a bool to valid storage.

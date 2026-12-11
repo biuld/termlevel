@@ -239,6 +239,23 @@ impl GhosttyEmulator {
             .any(|n| s.terminal.dec_mode(*n).unwrap_or(false))
     }
 
+    pub fn mouse_shift_capture(&self) -> Option<bool> {
+        self.state
+            .borrow()
+            .terminal
+            .mouse_shift_capture()
+            .ok()
+            .flatten()
+    }
+
+    pub fn captures_shift_mouse(&self) -> bool {
+        self.mouse_shift_capture() == Some(true)
+    }
+
+    pub fn mouse_reporting_for(&self, shift: bool) -> bool {
+        self.mouse_enabled() && (!shift || self.captures_shift_mouse())
+    }
+
     pub fn dec_mode(&self, number: u16) -> bool {
         self.state
             .borrow()

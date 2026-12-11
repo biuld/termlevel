@@ -238,10 +238,11 @@ fn capture_update(
     seq: &mut u64,
     held_retry: &mut bool,
 ) -> Option<ViewportUpdate> {
-    let (captured, held, mouse_enabled, output_hits, reveal_origin) = {
+    let (captured, held, mouse_enabled, mouse_shift_capture, output_hits, reveal_origin) = {
         let emulator = session.emulator.lock().unwrap();
         let held = emulator.render_held();
         let mouse_enabled = emulator.mouse_enabled();
+        let mouse_shift_capture = emulator.captures_shift_mouse();
         let mut reveal_origin = None;
         let output_hits = (!held).then(|| {
             let (reveal, hits) = emulator.output_focus(session.input_epoch.load(Ordering::Acquire));
@@ -272,7 +273,14 @@ fn capture_update(
                 return None;
             }
         };
-        (captured, held, mouse_enabled, output_hits, reveal_origin)
+        (
+            captured,
+            held,
+            mouse_enabled,
+            mouse_shift_capture,
+            output_hits,
+            reveal_origin,
+        )
     };
     *held_retry = held;
 
@@ -301,6 +309,7 @@ fn capture_update(
         alternate: snap.alternate,
         render_held: held,
         mouse_enabled,
+        mouse_shift_capture,
         cursor: Some(snap.pb_cursor()),
         styles,
         delta: Some(delta),

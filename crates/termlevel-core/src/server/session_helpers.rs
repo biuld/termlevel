@@ -155,6 +155,7 @@ fn start_with_config(host: &Arc<CoreHost>, id: String, config: LaunchConfig) -> 
             check_images: false,
             render_held: false,
             mouse_enabled: false,
+            mouse_shift_capture: false,
             removed: false,
             info: Some(info.clone()),
         });

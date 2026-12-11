@@ -163,7 +163,7 @@ impl Display {
         e: &ContextMenuEvent,
         cx: Scope<super::SessionTerminalEvent>,
     ) -> bool {
-        let reporting = !e.modifiers.shift && self.session.mouse_enabled();
+        let reporting = self.session.mouse_reporting_for(e.modifiers.shift);
         if reporting && !e.modifiers.cmd {
             return false;
         }

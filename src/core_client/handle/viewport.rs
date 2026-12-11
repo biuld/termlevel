@@ -283,6 +283,9 @@ async fn run_viewport_loop(
         session
             .mouse_enabled
             .store(frame.mouse_enabled_flag, Ordering::Release);
+        session
+            .mouse_shift_capture
+            .store(frame.mouse_shift_capture_flag, Ordering::Release);
 
         // Immediately send credit ACK using the server's stream sequence number.
         let _ = ack_tx.send(ViewportCommand {
@@ -310,6 +313,7 @@ struct DecodedFrame {
     frame: ViewportFrame,
     render_held: bool,
     mouse_enabled_flag: bool,
+    mouse_shift_capture_flag: bool,
 }
 
 async fn decode_frame(
@@ -396,6 +400,7 @@ async fn decode_frame(
     DecodedFrame {
         render_held: update.render_held,
         mouse_enabled_flag: update.mouse_enabled,
+        mouse_shift_capture_flag: update.mouse_shift_capture,
         frame: ViewportFrame {
             seq: update.seq,
             snap,

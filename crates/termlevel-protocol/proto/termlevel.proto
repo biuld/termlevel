@@ -258,6 +258,7 @@ message SessionEvent {
   bool mouse_enabled = 7;
   bool removed = 8;
   optional SessionInfo info = 9;
+  bool mouse_shift_capture = 10;
 }
 
 message KeyInput {
@@ -591,6 +592,7 @@ message ViewportUpdate {
   repeated ImagePlacement images = 15;
   optional OutputHitsList output_hits = 16;
   optional uint64 reveal_origin = 17;
+  bool mouse_shift_capture = 18;
 }
 
 message FetchImageRequest {

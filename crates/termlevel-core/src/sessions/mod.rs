@@ -72,6 +72,7 @@ pub struct Session {
     last_graphics_gen: AtomicU64,
     last_render_held: AtomicBool,
     last_mouse_enabled: AtomicBool,
+    last_mouse_shift_capture: AtomicBool,
     pub notify: Arc<Notify>,
     events_tx: broadcast::Sender<SessionEvent>,
     has_agent: AtomicBool,
@@ -125,13 +126,22 @@ impl Session {
         self.notify.notify_waiters();
     }
 
-    pub(super) fn update_mode_flags(&self, render_held: bool, mouse_enabled: bool) -> bool {
+    pub(super) fn update_mode_flags(
+        &self,
+        render_held: bool,
+        mouse_enabled: bool,
+        mouse_shift_capture: bool,
+    ) -> bool {
         let held_changed = self.last_render_held.swap(render_held, Ordering::AcqRel) != render_held;
         let mouse_changed = self
             .last_mouse_enabled
             .swap(mouse_enabled, Ordering::AcqRel)
             != mouse_enabled;
-        held_changed || mouse_changed
+        let shift_capture_changed = self
+            .last_mouse_shift_capture
+            .swap(mouse_shift_capture, Ordering::AcqRel)
+            != mouse_shift_capture;
+        held_changed || mouse_changed || shift_capture_changed
     }
 
     /// Increment revision, wake all `WatchViewport` streams, and broadcast metadata event.
@@ -141,13 +151,19 @@ impl Session {
         }
         let revision = self.revision.fetch_add(1, Ordering::AcqRel) + 1;
         self.notify.notify_waiters();
-        let (render_held, mouse_enabled) = {
+        let (render_held, mouse_enabled, mouse_shift_capture) = {
             let emu = self.emulator.lock().unwrap();
-            (emu.render_held(), emu.mouse_enabled())
+            (
+                emu.render_held(),
+                emu.mouse_enabled(),
+                emu.captures_shift_mouse(),
+            )
         };
         self.last_render_held.store(render_held, Ordering::Release);
         self.last_mouse_enabled
             .store(mouse_enabled, Ordering::Release);
+        self.last_mouse_shift_capture
+            .store(mouse_shift_capture, Ordering::Release);
         let info = self.info();
         let _ = self.events_tx.send(SessionEvent {
             session_id: info.id.clone(),
@@ -157,6 +173,7 @@ impl Session {
             check_images: self.check_images.load(Ordering::Acquire),
             render_held,
             mouse_enabled,
+            mouse_shift_capture,
             removed: false,
             info: Some(info),
         });
@@ -206,6 +223,67 @@ mod tests {
             .try_recv()
             .expect("OSC title change must broadcast SessionEvent");
         assert_eq!(event.info.unwrap().title, "Updated Title");
+        session.close();
+    }
+
+    #[test]
+    fn xtshiftescape_controls_shift_mouse_reporting_and_broadcasts_session_event() {
+        use termlevel_ghostty_vt::{MouseEvent, raw as ffi};
+
+        let (tx, mut rx) = broadcast::channel(32);
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", "sleep 5"]);
+        let session = Session::start(
+            "test-xtshiftescape".into(),
+            "/tmp".into(),
+            cmd,
+            (None, None),
+            100,
+            None,
+            Arc::new(NotificationStore::default()),
+            Arc::new(ClipboardRouter::default()),
+            tx,
+        )
+        .expect("start session");
+        while rx.try_recv().is_ok() {}
+
+        let click = MouseEvent {
+            action: ffi::GHOSTTY_MOUSE_ACTION_PRESS,
+            button: Some(ffi::GHOSTTY_MOUSE_BUTTON_LEFT),
+            modifiers: ffi::GHOSTTY_MODS_SHIFT as u16,
+            x: 16.0,
+            y: 16.0,
+            any_button_pressed: true,
+        };
+
+        // Mouse tracking enabled without XTSHIFTESCAPE: Shift bypasses reporting.
+        session.output(b"\x1b[?1000h\x1b[?1006h");
+        let ev = rx
+            .try_recv()
+            .expect("mouse mode change must broadcast SessionEvent");
+        assert!(ev.mouse_enabled);
+        assert!(!ev.mouse_shift_capture);
+        assert!(session.mouse_reports(false, &[(click, 1)], 8, 16).encoded);
+        assert!(!session.mouse_reports(true, &[(click, 1)], 8, 16).encoded);
+
+        // XTSHIFTESCAPE enabled (CSI > 1 s): Shift+mouse is captured and broadcast.
+        session.output(b"\x1b[>1s");
+        let ev = rx
+            .try_recv()
+            .expect("XTSHIFTESCAPE enable must broadcast SessionEvent");
+        assert!(ev.mouse_enabled);
+        assert!(ev.mouse_shift_capture);
+        assert!(session.mouse_reports(true, &[(click, 1)], 8, 16).encoded);
+
+        // XTSHIFTESCAPE disabled (CSI > 0 s): Shift bypasses reporting again.
+        session.output(b"\x1b[>0s");
+        let ev = rx
+            .try_recv()
+            .expect("XTSHIFTESCAPE disable must broadcast SessionEvent");
+        assert!(ev.mouse_enabled);
+        assert!(!ev.mouse_shift_capture);
+        assert!(!session.mouse_reports(true, &[(click, 1)], 8, 16).encoded);
+
         session.close();
     }
 

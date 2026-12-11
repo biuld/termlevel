@@ -109,7 +109,7 @@ impl Session {
             let lock_at = Instant::now();
             let mut emulator = self.emulator.lock().unwrap();
             waited = lock_at.elapsed();
-            if shift || !emulator.mouse_enabled() {
+            if !emulator.mouse_reporting_for(shift) {
                 return MouseReportReply {
                     encoded: false,
                     render_held: emulator.render_held(),

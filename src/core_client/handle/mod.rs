@@ -43,6 +43,7 @@ pub(crate) struct SessionHandle {
     pub(crate) check_images: AtomicBool,
     pub(super) render_held: AtomicBool,
     pub(super) mouse_enabled: AtomicBool,
+    pub(super) mouse_shift_capture: AtomicBool,
     wake_listeners: Mutex<Vec<Weak<Notify>>>,
 }
 
@@ -63,6 +64,7 @@ impl SessionHandle {
             check_images: AtomicBool::new(false),
             render_held: AtomicBool::new(false),
             mouse_enabled: AtomicBool::new(false),
+            mouse_shift_capture: AtomicBool::new(false),
             wake_listeners: Mutex::new(Vec::new()),
         }
     }
@@ -98,6 +100,8 @@ impl SessionHandle {
         self.render_held.store(event.render_held, Ordering::Release);
         self.mouse_enabled
             .store(event.mouse_enabled, Ordering::Release);
+        self.mouse_shift_capture
+            .store(event.mouse_shift_capture, Ordering::Release);
         if let Some(info) = event.info {
             let mut converted: SessionInfo = info.into();
             converted.id = qualify_session_id(self.client.host_id(), &self.id);
@@ -208,6 +212,14 @@ impl SessionHandle {
 
     pub(crate) fn mouse_enabled(&self) -> bool {
         self.mouse_enabled.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn mouse_reporting_for(&self, shift: bool) -> bool {
+        should_report_mouse(
+            self.mouse_enabled(),
+            self.mouse_shift_capture.load(Ordering::Acquire),
+            shift,
+        )
     }
 
     pub(crate) fn set_colors(&self, foreground: Option<&str>, background: Option<&str>) {
@@ -322,7 +334,7 @@ impl SessionHandle {
         cw: u32,
         lh: u32,
     ) -> MouseReport {
-        if shift || !self.mouse_enabled.load(Ordering::Acquire) {
+        if !self.mouse_reporting_for(shift) {
             return MouseReport::NotReporting {
                 held: self.render_held(),
             };
@@ -412,6 +424,14 @@ impl SessionHandle {
     }
 }
 
+pub(super) fn should_report_mouse(
+    mouse_enabled: bool,
+    mouse_shift_capture: bool,
+    shift: bool,
+) -> bool {
+    mouse_enabled && (!shift || mouse_shift_capture)
+}
+
 pub(super) fn convert_hits(hits: Vec<pb::SearchHit>) -> Vec<SearchHit> {
     hits.into_iter()
         .map(|h| SearchHit {
@@ -420,4 +440,19 @@ pub(super) fn convert_hits(hits: Vec<pb::SearchHit>) -> Vec<SearchHit> {
             cols: h.cols as usize,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_report_mouse;
+
+    #[test]
+    fn mouse_reporting_honors_shift_capture_state() {
+        assert!(!should_report_mouse(false, false, false));
+        assert!(!should_report_mouse(false, true, true));
+        assert!(should_report_mouse(true, false, false));
+        assert!(!should_report_mouse(true, false, true));
+        assert!(should_report_mouse(true, true, false));
+        assert!(should_report_mouse(true, true, true));
+    }
 }

@@ -420,3 +420,37 @@ fn osc66_text_sizing_is_discarded_by_the_pinned_terminal() -> Result<()> {
     assert!(!terminal.text()?.contains("Scaled text"));
     Ok(())
 }
+
+#[test]
+fn xtshiftescape_controls_mouse_shift_capture_state() -> Result<()> {
+    let mut terminal = Terminal::new(80, 24)?;
+    assert_eq!(terminal.mouse_shift_capture()?, None);
+
+    terminal.write(b"\x1b[>1s")?;
+    assert_eq!(terminal.mouse_shift_capture()?, Some(true));
+
+    // Encoding a shifted click under SGR mouse tracking includes the Shift bit (+4).
+    terminal.write(b"\x1b[?1000h\x1b[?1006h")?;
+    let shifted_click = MouseEvent {
+        action: ffi::GHOSTTY_MOUSE_ACTION_PRESS,
+        button: Some(ffi::GHOSTTY_MOUSE_BUTTON_LEFT),
+        modifiers: ffi::GHOSTTY_MODS_SHIFT as u16,
+        x: 16.0,
+        y: 16.0,
+        any_button_pressed: true,
+    };
+    assert_eq!(
+        terminal.encode_mouse(shifted_click, 8, 16)?,
+        b"\x1b[<4;3;2M"
+    );
+
+    terminal.write(b"\x1b[>0s")?;
+    assert_eq!(terminal.mouse_shift_capture()?, Some(false));
+
+    terminal.write(b"\x1b[>1s")?;
+    assert_eq!(terminal.mouse_shift_capture()?, Some(true));
+
+    terminal.reset()?;
+    assert_eq!(terminal.mouse_shift_capture()?, None);
+    Ok(())
+}

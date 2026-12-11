@@ -44,9 +44,7 @@ pub(super) fn process_mouse(
         return false;
     }
     let flags = event.modifierFlags();
-    if flags.contains(NSEventModifierFlags::Shift) {
-        return false;
-    }
+    let shift = flags.contains(NSEventModifierFlags::Shift);
     let Some(session) = weak.upgrade() else {
         return false;
     };
@@ -73,7 +71,7 @@ pub(super) fn process_mouse(
         any_button_pressed: pressed,
     };
     matches!(
-        session.mouse_reports(false, &[(report, 1)], w as u32, h as u32),
+        session.mouse_reports(shift, &[(report, 1)], w as u32, h as u32),
         MouseReport::Encoded
     )
 }

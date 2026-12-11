@@ -14,8 +14,11 @@ impl Session {
                 && self.last_graphics_gen.swap(graphics_gen, Ordering::AcqRel) != graphics_gen
                 && !self.check_images.swap(true, Ordering::AcqRel);
             emulator.flush_sync(Instant::now(), false);
-            let mode_changed =
-                self.update_mode_flags(emulator.render_held(), emulator.mouse_enabled());
+            let mode_changed = self.update_mode_flags(
+                emulator.render_held(),
+                emulator.mouse_enabled(),
+                emulator.captures_shift_mouse(),
+            );
             (emulator.backend_events(), images_changed || mode_changed)
         };
         let events_changed = self.handle_events(events);
@@ -32,8 +35,11 @@ impl Session {
             if !emulator.flush_sync(Instant::now(), force) {
                 return;
             }
-            let mode_changed =
-                self.update_mode_flags(emulator.render_held(), emulator.mouse_enabled());
+            let mode_changed = self.update_mode_flags(
+                emulator.render_held(),
+                emulator.mouse_enabled(),
+                emulator.captures_shift_mouse(),
+            );
             (emulator.backend_events(), mode_changed)
         };
         let events_changed = self.handle_events(events);
