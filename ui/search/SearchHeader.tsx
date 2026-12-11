@@ -6,6 +6,7 @@ import { hostIconName, hostStatusIconColor, LOCAL_HOST_ICON } from "../shared/ho
 import { Icon, type IconName } from "../shared/icons";
 import { Type } from "../shared/type";
 import { scopeDisplayLabel } from "./extra-rows";
+import { COMPACT_HEADER_WIDTH_THRESHOLD } from "./panel-size";
 import type { SearchDirectoryScope, SearchHistoryEntry, SearchHostOption, SearchOptions, SearchScopeTab } from "./types";
 
 function resolveHostIcon(host: SearchHostOption): IconName {
@@ -33,6 +34,7 @@ function hostTabTooltipDetail(host: SearchHostOption): string | undefined {
 
 export function SearchHeader(props: {
   mode: "floating" | "tab";
+  width?: number;
   hosts: readonly SearchHostOption[];
   activeHostId: string;
   onSelectHost: (hostId: string) => void;
@@ -68,6 +70,8 @@ export function SearchHeader(props: {
     && props.dirScopes.length > 0;
   const showTextOptions = () => props.scope === "text" && props.hasFileSearch;
   const showVisibilityOptions = () => (props.scope === "files" || props.scope === "symbols" || props.scope === "text") && props.hasFileSearch;
+  const hasScopeControls = () => (showDirScope() && !!props.activeDirScope) || showVisibilityOptions();
+  const stackScopeControls = () => props.width != null && props.width < COMPACT_HEADER_WIDTH_THRESHOLD;
   const showGlobRow = () => isTab() && showTextOptions();
   const hasTrailingInputActions = () => ((props.historyEntries?.length ?? 0) > 0 && !!props.onSelectHistory)
     || (!isTab() && !!props.onOpenInTab)
@@ -108,7 +112,7 @@ export function SearchHeader(props: {
     const active = () => props.scope === tabProps.value;
     return <Button testID={`search-scope-${tabProps.value}`} selected={active()}
       onPress={() => props.onSelectScope(tabProps.value)}
-      class="h-(--height-control) items-center justify-center rounded-(--radius-control) px-2.5"
+      class="h-(--height-control) items-center justify-center rounded-(--radius-control) px-2"
       classList={{
         "hover:bg-tab-hover": isTab(),
         "hover:bg-control-hover": !isTab(),
@@ -167,6 +171,62 @@ export function SearchHeader(props: {
       }}>
       <Icon name={toggleProps.icon()} size={14} color={iconColor()} />
     </Button>;
+  }
+
+  function ScopeControls(controlProps: { stacked: boolean }) {
+    return <>
+      <If when={showDirScope() && !!props.activeDirScope}>
+        <Button testID="search-dir-scope" accessibilityLabel="Choose search directory scope"
+          disabled={props.dirScopes.length <= 1}
+          onPress={openScopeMenu}
+          class="h-(--height-control) min-w-0 shrink flex-row items-center gap-1 rounded-(--radius-control) border border-border px-2"
+          classList={{
+            "max-w-[220px]": !controlProps.stacked,
+            "bg-sidebar hover:bg-tab-hover": isTab(),
+            "bg-search-icon-tile hover:bg-control-hover": !isTab(),
+          }}>
+          <Icon name="folder" size={12} color={token(isTab() ? "icon" : "search-icon")} />
+          <Type role="caption" tone="foreground" class="min-w-0 shrink" lines={1} overflow="ellipsis-middle">
+            {props.activeDirScope?.label ?? ""}
+          </Type>
+          <If when={props.dirScopes.length > 1}>
+            <Icon name="down" size={11} color={token(isTab() ? "icon" : "search-icon")} />
+          </If>
+        </Button>
+      </If>
+      <If when={controlProps.stacked}>
+        <View class="flex-1" />
+      </If>
+      <If when={showVisibilityOptions()}>
+        <View class="h-(--height-control) shrink-0 flex-row items-center overflow-hidden rounded-(--radius-control) border border-border"
+          classList={{
+            "bg-sidebar": isTab(),
+            "bg-search-icon-tile": !isTab(),
+          }}>
+          <VisibilityToggle
+            active={() => props.options.includeHidden}
+            icon={() => props.options.includeHidden ? "eye" : "eyeOff"}
+            title="Hidden files"
+            includedDetail="Searching dotfiles and hidden folders."
+            excludedDetail="Dotfiles and hidden folders are skipped."
+            accessibilityLabel="Include hidden files"
+            testID="search-hidden"
+            onPress={() => props.onToggleOption("includeHidden")}
+          />
+          <View class="h-3.5 w-px shrink-0 bg-border" />
+          <VisibilityToggle
+            active={() => props.options.includeIgnored}
+            icon={() => "fileIgnored"}
+            title="Ignored files"
+            includedDetail="Searching paths matched by .gitignore."
+            excludedDetail="Paths matched by .gitignore are skipped."
+            accessibilityLabel="Include ignored files"
+            testID="search-ignored"
+            onPress={() => props.onToggleOption("includeIgnored")}
+          />
+        </View>
+      </If>
+    </>;
   }
 
   return <View class="gap-2 border-b border-border px-3 pb-2 pt-2.5"
@@ -248,8 +308,8 @@ export function SearchHeader(props: {
       </If>
     </View>
 
-    <View class="flex-row items-center gap-1">
-      <View class="flex-row items-center gap-1">
+    <View class="flex-row items-center justify-between gap-2">
+      <View class="shrink-0 flex-row items-center gap-0.5">
         <ScopeTab value="all" label="All" />
         <ScopeTab value="terminals" label="Terminals" />
         <ScopeTab value="files" label="Files" />
@@ -258,57 +318,18 @@ export function SearchHeader(props: {
         <If when={props.hasOutput}><ScopeTab value="output" label="Output" /></If>
         <If when={!!props.hasActions}><ScopeTab value="actions" label="Actions" /></If>
       </View>
-      <View class="flex-1" />
-      <View class="min-w-0 shrink flex-row items-center gap-1.5">
-        <If when={showDirScope() && !!props.activeDirScope}>
-          <Button testID="search-dir-scope" accessibilityLabel="Choose search directory scope"
-            disabled={props.dirScopes.length <= 1}
-            onPress={openScopeMenu}
-            class="h-(--height-control) max-w-[200px] min-w-0 shrink flex-row items-center gap-1 rounded-(--radius-control) border border-border px-2"
-            classList={{
-              "bg-sidebar hover:bg-tab-hover": isTab(),
-              "bg-search-icon-tile hover:bg-control-hover": !isTab(),
-            }}>
-            <Icon name="folder" size={12} color={token(isTab() ? "icon" : "search-icon")} />
-            <Type role="caption" tone="foreground" class="min-w-0 shrink" lines={1} overflow="ellipsis-middle">
-              {props.activeDirScope?.label ?? ""}
-            </Type>
-            <If when={props.dirScopes.length > 1}>
-              <Icon name="down" size={11} color={token(isTab() ? "icon" : "search-icon")} />
-            </If>
-          </Button>
-        </If>
-        <If when={showVisibilityOptions()}>
-          <View class="h-(--height-control) shrink-0 flex-row items-center overflow-hidden rounded-(--radius-control) border border-border"
-            classList={{
-              "bg-sidebar": isTab(),
-              "bg-search-icon-tile": !isTab(),
-            }}>
-            <VisibilityToggle
-              active={() => props.options.includeHidden}
-              icon={() => props.options.includeHidden ? "eye" : "eyeOff"}
-              title="Hidden files"
-              includedDetail="Searching dotfiles and hidden folders."
-              excludedDetail="Dotfiles and hidden folders are skipped."
-              accessibilityLabel="Include hidden files"
-              testID="search-hidden"
-              onPress={() => props.onToggleOption("includeHidden")}
-            />
-            <View class="h-3.5 w-px shrink-0 bg-border" />
-            <VisibilityToggle
-              active={() => props.options.includeIgnored}
-              icon={() => "fileIgnored"}
-              title="Ignored files"
-              includedDetail="Searching paths matched by .gitignore."
-              excludedDetail="Paths matched by .gitignore are skipped."
-              accessibilityLabel="Include ignored files"
-              testID="search-ignored"
-              onPress={() => props.onToggleOption("includeIgnored")}
-            />
-          </View>
-        </If>
-      </View>
+      <If when={!stackScopeControls() && hasScopeControls()}>
+        <View testID="search-scope-controls" class="min-w-0 shrink flex-row items-center gap-1.5">
+          <ScopeControls stacked={false} />
+        </View>
+      </If>
     </View>
+
+    <If when={stackScopeControls() && hasScopeControls()}>
+      <View testID="search-scope-controls" class="flex-row items-center gap-1.5">
+        <ScopeControls stacked={true} />
+      </View>
+    </If>
 
     <If when={showGlobRow()}>
       <View class="flex-row items-center gap-2">

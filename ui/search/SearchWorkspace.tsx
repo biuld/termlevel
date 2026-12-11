@@ -8,7 +8,7 @@ import { matchSearchActions, parseActionPrefix } from "./actions";
 import { buildSearchRows } from "./aggregator";
 import { createHistoryCursor, resolveHistoryScope } from "./history";
 import { mergeOpenFilePathHits, preferPrefixesForScope } from "./open-files";
-import { PREVIEW_WIDTH_THRESHOLD } from "./panel-size";
+import { DEFAULT_PANEL_WIDTH, PREVIEW_WIDTH_THRESHOLD } from "./panel-size";
 import { SearchRowView } from "./result-rows";
 import { sameDirScope, sameSearchHost, sameStringList, type Row } from "./rows";
 import { createSearchLanes } from "./search-lanes";
@@ -73,7 +73,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
   const opening = signal(false);
   const composing = signal(false);
   const openError = signal("");
-  const measuredWidth = signal(props.containerWidth ?? 620);
+  const measuredWidth = signal(props.containerWidth ?? DEFAULT_PANEL_WIDTH);
 
   let disposed = false;
   let list: ListRef | null = null;
@@ -415,7 +415,7 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
 
   return <View class="min-h-0 min-w-0 flex-1 flex-col"
     onLayout={({ bounds }) => { if (measuredWidth() !== bounds.size.width) measuredWidth.set(bounds.size.width); }}>
-    <SearchHeader mode={props.mode} hosts={props.hosts} activeHostId={activeHostId()}
+    <SearchHeader mode={props.mode} width={effectiveWidth()} hosts={props.hosts} activeHostId={activeHostId()}
       onSelectHost={(hid) => { activeHostId.set(hid); resetSelection(); input?.focus(); }}
       query={query()} onQueryChange={(value) => { historyCursor.reset(); query.set(value); resetSelection(); }}
       onCompositionChange={(active) => { composing.set(active); props.onCompositionChange?.(active); }}

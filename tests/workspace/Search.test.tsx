@@ -252,7 +252,7 @@ test("widening floating panel past 860pt shows preview and remembers size in ses
   try {
     await openSearch(app);
     expect(app.shows("id:search-preview-pane")).toBe(false);
-    // Drag right edge outward by 180px (symmetric 2x -> 620 + 360 = 980pt > 860pt).
+    // Drag right edge outward by 180px (symmetric 2x -> 680 + 360 = 1040pt > 860pt).
     await app.drag("id:search-resize-e", { x: 180, y: 0 });
     await app.waitFor("id:search-preview-pane");
     // Closing and reopening during the same app session preserves the resized width.
@@ -364,5 +364,44 @@ test("visible terminal rows still reflect live OSC 7501 transitions while search
     await app.waitFor("text:Done");
   } finally {
     app.dispose();
+  }
+});
+
+test("floating search defaults to 680pt inline header and stacks scope controls below 600pt", async () => {
+  const wide = await open("./fixtures/SearchApp.tsx", options);
+  try {
+    await openSearch(wide);
+    await wide.press("id:search-scope-text");
+    await wide.waitFor("id:search-hidden");
+    const panel = wide.layout("id:search-panel");
+    const tab = wide.layout("id:search-scope-text");
+    const dirScope = wide.layout("id:search-dir-scope");
+    const hidden = wide.layout("id:search-hidden");
+    expect(panel?.width).toBe(680);
+    expect(tab).toBeDefined();
+    expect(dirScope).toBeDefined();
+    expect(hidden).toBeDefined();
+    expect(Math.abs(dirScope!.y - tab!.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(hidden!.y - tab!.y)).toBeLessThanOrEqual(2);
+    expect(dirScope!.x).toBeGreaterThan(tab!.x + tab!.width);
+  } finally {
+    wide.dispose();
+  }
+
+  const narrow = await open("./fixtures/SearchApp.tsx", { ...options, width: 560 });
+  try {
+    await openSearch(narrow);
+    await narrow.press("id:search-scope-text");
+    await narrow.waitFor("id:search-hidden");
+    const panel = narrow.layout("id:search-panel");
+    const tab = narrow.layout("id:search-scope-text");
+    const dirScope = narrow.layout("id:search-dir-scope");
+    const hidden = narrow.layout("id:search-hidden");
+    expect(panel?.width).toBe(544);
+    expect(dirScope!.y).toBeGreaterThanOrEqual(tab!.y + tab!.height);
+    expect(Math.abs(hidden!.y - dirScope!.y)).toBeLessThanOrEqual(2);
+    expect(hidden!.x).toBeGreaterThan(dirScope!.x + dirScope!.width);
+  } finally {
+    narrow.dispose();
   }
 });

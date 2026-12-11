@@ -2,7 +2,7 @@ import { computed, Overlay, signal, token, View, type GestureResponderEvent } fr
 import { DialogKeys, overlaySurfaceClass } from "../shared/controls";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
 import {
-  clampPanelSize, DEFAULT_PANEL_HEIGHT, DEFAULT_PANEL_WIDTH,
+  clampPanelSize, COMPACT_HEADER_WIDTH_THRESHOLD, DEFAULT_PANEL_HEIGHT, DEFAULT_PANEL_WIDTH,
   rememberedPanelSize, setRememberedPanelSize, type PanelSize,
 } from "./panel-size";
 import { SearchWorkspace } from "./SearchWorkspace";
@@ -79,7 +79,7 @@ export function SearchPanel(props: SearchPanelProps) {
 
   const size = (): PanelSize => {
     const target = customSize() ?? {
-      width: Math.min(token("width-search-panel"), DEFAULT_PANEL_WIDTH),
+      width: token("width-search-panel") || DEFAULT_PANEL_WIDTH,
       height: DEFAULT_PANEL_HEIGHT,
     };
     return clampPanelSize(target, props.windowWidth, props.windowHeight);
@@ -97,7 +97,8 @@ export function SearchPanel(props: SearchPanelProps) {
   const topPosition = () => Math.max(8, Math.round((props.windowHeight - size().height) / 2));
   const listHeightCap = () => {
     if (fixedHeight() != null) return undefined;
-    const chrome = hasMultipleHosts() ? 176 : 148;
+    const stackedHeader = panelWidth() < COMPACT_HEADER_WIDTH_THRESHOLD ? 34 : 0;
+    const chrome = (hasMultipleHosts() ? 176 : 148) + stackedHeader;
     const available = props.windowHeight - topPosition() - 8 - chrome;
     return Math.min(token("height-search-results-max"), Math.max(120, available));
   };

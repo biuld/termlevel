@@ -1,9 +1,10 @@
 import { signal } from "nsh";
 
-export const DEFAULT_PANEL_WIDTH = 620;
+export const DEFAULT_PANEL_WIDTH = 680;
 export const DEFAULT_PANEL_HEIGHT = 500;
 export const MIN_PANEL_WIDTH = 480;
 export const MIN_PANEL_HEIGHT = 320;
+export const COMPACT_HEADER_WIDTH_THRESHOLD = 600;
 export const PREVIEW_WIDTH_THRESHOLD = 860;
 const WINDOW_MARGIN = 16;
 
