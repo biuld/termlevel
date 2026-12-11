@@ -31,6 +31,7 @@ export interface HostStatusMonitor {
   connectHost: (item: HostRowItem) => Promise<void>;
   connectHostById: (hostId: string) => Promise<void>;
   disconnectHost: (item: HostRowItem) => void;
+  disconnectHostById: (hostId: string) => void;
 }
 
 /** Polls native host status, auto-reattaches open remote tabs on reconnect, and supports silent startup connect. */
@@ -169,8 +170,8 @@ export function createHostStatusMonitor(options: {
         }
       } else if (item.state === "disconnected" || item.state === "error") {
         const droppedFromConnected = prev === "connected";
-        const unexpected = !manuallyDisconnected.has(item.id)
-          && (droppedFromConnected || Boolean(item.connectionLost));
+        const reportedLost = typeof item.connectionLost === "boolean" ? item.connectionLost : droppedFromConnected;
+        const unexpected = !manuallyDisconnected.has(item.id) && reportedLost;
         if (droppedFromConnected || (item.id === "local" && unexpected)) {
           toMarkDisconnected.push(item.id);
         }
@@ -425,26 +426,31 @@ export function createHostStatusMonitor(options: {
     await connectHostById(item.id);
   }
 
-  function disconnectHost(item: HostRowItem) {
-    if (preview || item.kind === "local" || busyIds().has(item.id)) return;
-    manuallyDisconnected.add(item.id);
-    reconnect.clear(item.id);
-    store.markHostDisconnected(item.id);
+  function disconnectHostById(hostId: string) {
+    if (preview || !hostId || hostId === "local") return;
+    const label = rowsById().get(hostId)?.label ?? hostId;
+    manuallyDisconnected.add(hostId);
+    reconnect.clear(hostId);
+    store.markHostDisconnected(hostId);
     try {
-      const result = Hosts.disconnect(item.id) as unknown;
+      const result = Hosts.disconnect(hostId) as unknown;
       if (result && typeof (result as Promise<unknown>).then === "function") {
         void (result as Promise<unknown>).then(
           () => refreshStatuses(),
           (error: unknown) => {
-            options.notify?.("error", `Could not disconnect ${item.label}`, errorMessage(error, "Disconnect failed."));
+            options.notify?.("error", `Could not disconnect ${label}`, errorMessage(error, "Disconnect failed."));
           },
         );
       } else {
         refreshStatuses();
       }
     } catch (error) {
-      options.notify?.("error", `Could not disconnect ${item.label}`, errorMessage(error, "Disconnect failed."));
+      options.notify?.("error", `Could not disconnect ${label}`, errorMessage(error, "Disconnect failed."));
     }
+  }
+
+  function disconnectHost(item: HostRowItem) {
+    if (item.kind !== "local") disconnectHostById(item.id);
   }
 
   // Trigger interactive connect once when the user actively switches to a
@@ -487,5 +493,6 @@ export function createHostStatusMonitor(options: {
     connectHost,
     connectHostById,
     disconnectHost,
+    disconnectHostById,
   };
 }

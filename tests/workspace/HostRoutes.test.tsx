@@ -138,3 +138,103 @@ test("Sidebar and Settings -> Hosts display Direct vs Relay routing badges and t
     app.dispose();
   }
 });
+
+test("Disconnecting a remote host from Settings -> Hosts stays disconnected and does not auto-reconnect", async () => {
+  const connectCalls: string[] = [];
+  const disconnectCalls: string[] = [];
+  const hostStatuses: Array<Record<string, unknown>> = [
+    {
+      id: "local",
+      label: "This Mac",
+      kind: "local",
+      target: "local",
+      state: "connected",
+      daemonVersion: "0.2.0",
+      daemonPid: 1001,
+      sessionCount: 1,
+      capabilities: ["pty", "files", "git", "search"],
+      error: null,
+      connectStage: null,
+      connectionLost: false,
+    },
+    {
+      id: "mac-studio",
+      label: "Mac Studio",
+      kind: "remote",
+      target: HOST_ID_A,
+      state: "connected",
+      daemonVersion: "0.2.0",
+      daemonPid: 4242,
+      sessionCount: 1,
+      capabilities: ["pty", "files", "git", "search"],
+      error: null,
+      connectStage: null,
+      connectionLost: false,
+      transportMode: "direct",
+      transportAddr: "192.168.1.42:51820",
+      rttMs: 3,
+    },
+  ];
+
+  const app = await open("./fixtures/RestoreFixture.tsx", {
+    ...options,
+    storage: {
+      settings: JSON.stringify({
+        version: 1,
+        hosts: [
+          { id: "mac-studio", label: "Mac Studio", kind: "remote", target: HOST_ID_A, autoConnect: true },
+        ],
+      }),
+    },
+    modules: {
+      "termlevel/native": {
+        "Runtime.previewMode": false,
+        "Sessions.shutdown": () => {},
+        "Sessions.settled": true,
+        "Hosts.list": () => hostStatuses.map((s) => ({ ...s })),
+        "Hosts.connect": async (id: string) => {
+          connectCalls.push(id);
+          const entry = hostStatuses.find((s) => s.id === id);
+          if (entry) {
+            entry.state = "connected";
+            entry.connectionLost = false;
+            entry.transportMode = "direct";
+          }
+          return entry ? { ...entry } : null;
+        },
+        "Hosts.disconnect": (id: string) => {
+          disconnectCalls.push(id);
+          const entry = hostStatuses.find((s) => s.id === id);
+          if (!entry) return;
+          entry.state = "disconnected";
+          entry.connectionLost = false;
+          entry.daemonPid = null;
+          entry.sessionCount = 0;
+          entry.transportMode = null;
+          entry.transportAddr = null;
+          entry.rttMs = null;
+        },
+      },
+    },
+  });
+
+  try {
+    await app.waitFor("id:sidebar-host-route-mac-studio");
+    await app.press("id:sidebar-hosts-manage");
+    await app.waitFor("id:hosts-settings");
+    await app.waitFor("id:host-disconnect-mac-studio");
+
+    await app.press("id:host-disconnect-mac-studio");
+    await app.waitFor("id:host-connect-mac-studio");
+    expect(disconnectCalls).toEqual(["mac-studio"]);
+
+    // Wait past the initial 1 s automatic reconnect backoff to verify no auto-reconnect triggers.
+    await new Promise<void>((resolve) => setTimeout(resolve, 1300));
+    expect(connectCalls).toEqual([]);
+    expect(app.shows("id:host-connect-mac-studio")).toBe(true);
+    expect(app.shows("id:host-disconnect-mac-studio")).toBe(false);
+    expect(app.texts().join(" ")).not.toContain("Connection to Mac Studio lost");
+  } finally {
+    app.dispose();
+  }
+});

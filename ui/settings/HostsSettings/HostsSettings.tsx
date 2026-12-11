@@ -39,6 +39,7 @@ export function HostsSettings(props: {
   refreshTick?: () => number;
   preview: boolean;
   onHostChanged?: () => void;
+  onDisconnectHost?: (hostId: string) => void;
   onRemoveHostWorkspace?: (hostId: string) => void;
 }) {
   const statuses = signal<Map<string, HostStatusInfo>>(new Map());
@@ -300,9 +301,13 @@ export function HostsSettings(props: {
     if (props.preview) return;
     feedback.set(null);
     try {
-      Hosts.disconnect(id);
+      if (props.onDisconnectHost) {
+        props.onDisconnectHost(id);
+      } else {
+        Hosts.disconnect(id);
+        props.onHostChanged?.();
+      }
       refreshStatuses();
-      props.onHostChanged?.();
     } catch (error) {
       feedback.set({ id, ok: false, text: errorMessage(error, "Disconnect failed.") });
     }

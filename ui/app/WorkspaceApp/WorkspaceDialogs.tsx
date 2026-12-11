@@ -276,6 +276,7 @@ export function WorkspaceDialogs(props: {
       usedHostIds={usedRemoteHostIds}
       hostRefreshTick={hostStatusTick}
       onHostChanged={props.onHostChanged}
+      onDisconnectHost={props.hostMonitor?.disconnectHostById}
       onRemoveHostWorkspace={(hostId) => {
         store.purgeHost(hostId);
         if (props.selectedHostId?.() === hostId) props.selectedHostId.set("local");

@@ -122,6 +122,7 @@ export function SettingsDialog(props: {
   usedHostIds?: () => ReadonlySet<string>;
   hostRefreshTick?: () => number;
   onHostChanged?: () => void;
+  onDisconnectHost?: (hostId: string) => void;
   onRemoveHostWorkspace?: (hostId: string) => void;
   onPetsChanged?: () => void;
 }) {
@@ -302,7 +303,8 @@ export function SettingsDialog(props: {
           <If when={page() === "hosts"}>
             <HostsSettings hosts={s.hosts} preview={props.preview} usedHostIds={props.usedHostIds}
               refreshTick={props.hostRefreshTick}
-              onHostChanged={props.onHostChanged} onRemoveHostWorkspace={props.onRemoveHostWorkspace} />
+              onHostChanged={props.onHostChanged} onDisconnectHost={props.onDisconnectHost}
+              onRemoveHostWorkspace={props.onRemoveHostWorkspace} />
           </If>
           <If when={page() === "system"}>
             <SystemSettings system={props.system} />
