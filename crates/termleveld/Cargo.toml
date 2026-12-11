@@ -1,6 +1,6 @@
 [package]
 name = "termleveld"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version.workspace = true
 license = "Apache-2.0"
@@ -11,9 +11,9 @@ name = "termleveld"
 path = "src/main.rs"
 
 [dependencies]
-termlevel-core = { path = "../termlevel-core", version = "=0.2.1" }
-termlevel-protocol = { path = "../termlevel-protocol", version = "=0.2.1" }
-termlevel-workspace = { path = "../termlevel-workspace", version = "=0.2.1" }
+termlevel-core = { path = "../termlevel-core", version = "=0.2.2" }
+termlevel-protocol = { path = "../termlevel-protocol", version = "=0.2.2" }
+termlevel-workspace = { path = "../termlevel-workspace", version = "=0.2.2" }
 hyper-util = { version = "0.1", features = ["tokio"] }
 iroh = "1.6.0"
 iroh-mdns-address-lookup = "0.6.1"

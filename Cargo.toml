@@ -1,6 +1,6 @@
 [package]
 name = "termlevel-native"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version.workspace = true
 license = "Apache-2.0"
@@ -30,7 +30,7 @@ resolver = "3"
 rust-version = "1.97"
 
 [dependencies]
-termlevel-protocol = { path = "crates/termlevel-protocol", version = "=0.2.1" }
+termlevel-protocol = { path = "crates/termlevel-protocol", version = "=0.2.2" }
 base64 = "=0.23.1"
 blake3 = "1.8"
 hyper-util = { version = "0.1", features = ["tokio"] }
@@ -52,8 +52,8 @@ unicode-width = "0.2"
 url = "2.5"
 
 [dev-dependencies]
-termlevel-core = { path = "crates/termlevel-core", version = "=0.2.1" }
-termlevel-ghostty-vt = { path = "crates/ghostty-vt", version = "=0.2.1" }
+termlevel-core = { path = "crates/termlevel-core", version = "=0.2.2" }
+termlevel-ghostty-vt = { path = "crates/ghostty-vt", version = "=0.2.2" }
 
 # Native terminal surface and AppKit input integration.
 [target.'cfg(target_os = "macos")'.dependencies]
