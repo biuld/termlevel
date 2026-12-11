@@ -57,7 +57,7 @@ TSX application wiring lives in `app`; workspace state and operations live in `w
 
 TSX:
 
-- `app` may compose `workspace`, `hosts`, `settings`, `notifications`, `transfers`, `terminal`, `search` and `shared`.
+- `app` may compose `workspace`, `hosts`, `port_forwards`, `settings`, `notifications`, `transfers`, `terminal`, `search` and `shared`.
 - `hosts` owns host identity, transport routing and capability checks; it does not import `app` or workspace UI components.
 - `workspace` state modules do not import `app` or terminal presentation components. `TilingCanvas` is the composition point from workspace to the terminal surface.
 - `terminal` may consume workspace state contracts, but it does not create application windows or take over process lifecycle.

@@ -23,6 +23,8 @@ export {
   type EditorTabSize,
   type LinkEditor,
   type LinkRule,
+  type PortForwardConfig,
+  type PortForwardLocalHost,
   type RemoteHostConfig,
   type RemoteHostKind,
   type SettingsSnapshot,

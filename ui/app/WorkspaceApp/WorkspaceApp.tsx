@@ -16,6 +16,7 @@ import { IconButton, resizeHandleClass } from "../../shared/controls";
 import { applyFonts } from "../../shared/fonts";
 import { pathBasename } from "../../shared/format";
 import { Type } from "../../shared/type";
+import { createPortForwardStore } from "../../port_forwards";
 import { createTransferStore } from "../../transfers";
 import { buildSessionOpenOptions, buildSessionRetryOptions, createSettingsStore, parseSettingsRecord, type SettingsSnapshot } from "../../state";
 import type { PreviewSurface } from "../../terminal/TerminalSurface";
@@ -100,6 +101,8 @@ export function WorkspaceApp(props: {
   const petRefreshTick = signal(0);
   const settingsOpen = signal(false);
   const settingsPage = signal<SettingsPage>("appearance");
+  const portForwardsHost = signal<string | null>(null);
+  const portForwards = createPortForwardStore(preview, settings);
   const notifying = signal(false);
   const systemNotificationStatus = signal("");
   const windowHeight = signal(420);
@@ -200,8 +203,8 @@ export function WorkspaceApp(props: {
 
   const hasModalOpen = () =>
     editingGroup() !== null || editor() !== null || searching() || settingsOpen()
-    || notifying() || closingGroup() !== null || choosingPath() || finding() || searchOpen()
-    || closeGuard.pending() !== null || transfers.pendingPromptTask() !== null;
+    || portForwardsHost() !== null || notifying() || closingGroup() !== null || choosingPath()
+    || finding() || searchOpen() || closeGuard.pending() !== null || transfers.pendingPromptTask() !== null;
 
   effect(() => {
     const blocked = hasModalOpen() || store.canvasBlocked();
@@ -272,6 +275,7 @@ export function WorkspaceApp(props: {
     search: () => { query.set(""); searching.set(true); },
     settings: () => settingsOpen.set(true),
     manageHosts: () => { settingsPage.set("hosts"); settingsOpen.set(true); },
+    portForwards: (hostId) => { portForwardsHost.set(hostId); },
     toggleSidebar,
     newTerminal: () => {
       const key = store.workspaceKey();
@@ -361,6 +365,13 @@ export function WorkspaceApp(props: {
     store, settings, actions, settingsOpen, settingsPage, openCurrentFiles, toggleCurrentEditor,
     openFindInTerminal, refreshWorkspace: triggerGlobalRefresh,
     openNotifications: () => { notifying.set(true); notifications.read(); transfers.markSeen(); },
+    openPortForwards: () => {
+      const current = selectedHostId();
+      const target = current !== "local" && settings.hosts().some((h) => h.id === current)
+        ? current
+        : settings.hosts()[0]?.id ?? null;
+      if (target) portForwardsHost.set(target);
+    },
   });
 
   installMenusAndKeys({ store, actions, system, openCurrentFiles, toggleCurrentEditor, openSearch, openFindInTerminal, refreshWorkspace: triggerGlobalRefresh });
@@ -454,12 +465,14 @@ export function WorkspaceApp(props: {
         petHeight={settings.sidebarPetHeight}
         onDisablePet={() => settings.sidebarPet.set(false)}
         petRefreshTick={petRefreshTick}
+        activeForwardsForHost={portForwards.activeCountForHost}
         notify={notifications.publish} />
     </View>
 
     <WorkspaceDialogs store={store} settings={settings} preview={preview} version={version} search={props.search}
       files={files} hostMonitor={hostMonitor} selectedHostId={selectedHostId}
-      notifications={notifications} transfers={transfers} notificationAnchor={() => notificationAnchor}
+      notifications={notifications} transfers={transfers} portForwards={portForwards} portForwardsHost={portForwardsHost}
+      notificationAnchor={() => notificationAnchor}
       windowHeight={windowHeight} windowWidth={windowWidth} editor={editor} draft={draft} saveEditor={saveEditor}
       searching={searching} query={query} closingGroup={closingGroup} closeGuard={closeGuard}
       choosingPath={choosingPath} pathError={pathError} notifying={notifying}

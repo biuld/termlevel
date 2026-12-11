@@ -1,7 +1,7 @@
 //! Iroh QUIC listener that authenticates peers by Ed25519 `EndpointId` (or one-time pairing
 //! token) and bridges authorized bi-directional streams directly to the local daemon Unix socket.
 
-use super::store;
+use super::{forward, store};
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl,
     endpoint::{Connection, RecvStream, SendStream, presets},
@@ -28,9 +28,9 @@ use tokio::{
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
-struct BiStream {
-    recv: RecvStream,
-    send: SendStream,
+pub(super) struct BiStream {
+    pub(super) recv: RecvStream,
+    pub(super) send: SendStream,
 }
 
 impl AsyncRead for BiStream {
@@ -228,7 +228,10 @@ async fn read_handshake_line(recv: &mut RecvStream) -> Result<String, String> {
     String::from_utf8(buf).map_err(|_| "invalid UTF-8 handshake".into())
 }
 
-async fn send_response(send: &mut SendStream, resp: &IrohHandshakeResponse) -> Result<(), String> {
+pub(super) async fn send_response(
+    send: &mut SendStream,
+    resp: &IrohHandshakeResponse,
+) -> Result<(), String> {
     let mut line = serde_json::to_vec(resp).map_err(|e| e.to_string())?;
     line.push(b'\n');
     send.write_all(&line)
@@ -372,6 +375,10 @@ async fn handle_stream(
                 return;
             }
         },
+        "tcp_forward" => {
+            forward::handle_tcp_forward(send, recv, &peer_id, &req).await;
+            return;
+        }
         _ => {
             let _ = send_response(
                 &mut send,

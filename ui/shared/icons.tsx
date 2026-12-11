@@ -75,6 +75,8 @@ const paths = {
   detach: "M9 4H5V20H9 M16 16L20 12L16 8 M20 12H9",
   routeDirect: "M13 3L5 14H12L11 21L19 10H12Z",
   routeRelay: "M4 18A1.8 1.8 0 1 0 4 14.4A1.8 1.8 0 1 0 4 18 M20 18A1.8 1.8 0 1 0 20 14.4A1.8 1.8 0 1 0 20 18 M12 8.2A1.8 1.8 0 1 0 12 4.6A1.8 1.8 0 1 0 12 8.2 M5.3 14.7L10.5 7.7 M18.7 14.7L13.5 7.7",
+  portForward: "M4 8H19 M15 4L19 8L15 12 M20 16H5 M9 12L5 16L9 20",
+  externalLink: "M14 4H20V10 M10 14L20 4 M18 14V19H5V6H10",
 } as const;
 
 export type IconName = keyof typeof paths;

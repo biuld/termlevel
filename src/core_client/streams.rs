@@ -31,8 +31,12 @@ pub(super) struct DropContext {
 
 fn mark_connection_closed(ctx: &DropContext) {
     if !ctx.closed.swap(true, Ordering::AcqRel) {
-        if ctx.disconnect_epoch.load(Ordering::Acquire) == ctx.expected_epoch {
+        let unexpected = ctx.disconnect_epoch.load(Ordering::Acquire) == ctx.expected_epoch;
+        if unexpected {
             ctx.connection_lost.store(true, Ordering::Release);
+            if ctx.host_id != "local" {
+                crate::port_forward::on_host_disconnected(&ctx.host_id, true);
+            }
         }
         sync_watch::emit_host_changed(&ctx.host_id);
         sync_watch::emit_notifications_changed();

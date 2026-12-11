@@ -41,6 +41,8 @@ export function HostsSettings(props: {
   onHostChanged?: () => void;
   onDisconnectHost?: (hostId: string) => void;
   onRemoveHostWorkspace?: (hostId: string) => void;
+  activeForwardsForHost?: (hostId: string) => number;
+  onPortForwards?: (hostId: string) => void;
 }) {
   const statuses = signal<Map<string, HostStatusInfo>>(new Map());
   const busyId = signal<string | null>(null);
@@ -174,9 +176,10 @@ export function HostsSettings(props: {
     }
     const label = draftLabel().trim() || parsed.label || `host-${parsed.hostId.slice(0, 8)}`;
     const mode = editing();
-    const id = mode && mode !== "new"
-      ? mode
-      : makeHostId(label, props.hosts());
+    const existing = mode && mode !== "new"
+      ? props.hosts().find((item) => item.id === mode)
+      : undefined;
+    const id = existing ? existing.id : makeHostId(label, props.hosts());
     return {
       host: {
         id,
@@ -186,6 +189,7 @@ export function HostsSettings(props: {
         relayUrl: rawRelay || null,
         icon: draftIcon(),
         autoConnect: draftAutoConnect(),
+        ...(existing?.portForwards?.length ? { portForwards: existing.portForwards } : {}),
       },
       pairToken: parsed.pairToken,
       directAddrs: parsed.directAddrs,
@@ -451,6 +455,8 @@ export function HostsSettings(props: {
             onDisconnect={() => disconnectHost(host.id)}
             onEdit={() => openEdit(host)}
             onRemove={() => removeHost(host.id)}
+            activeForwards={props.activeForwardsForHost ? () => props.activeForwardsForHost!(host.id) : undefined}
+            onPortForwards={props.onPortForwards ? () => props.onPortForwards!(host.id) : undefined}
             onAutoConnectChange={(checked) => setHostAutoConnect(host.id, checked)}
           />;
         }}</Each>

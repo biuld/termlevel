@@ -5,6 +5,7 @@ import { createHostTransportRegistry, resolveTabHostId } from "../../hosts";
 import type { FilesTransport } from "../../files/types";
 import type { NotificationCenter } from "../../notifications/notifications";
 import { NotificationPanel } from "../../notifications/NotificationPanel";
+import { PortForwardsDialog, type PortForwardStore } from "../../port_forwards";
 import type { SearchActionItem, SearchHistoryStore, SearchTransport } from "../../search/types";
 import { SettingsDialog, type SettingsPage } from "../../settings/SettingsDialog";
 import type { SystemSettingsModel } from "../../settings/SystemSettings";
@@ -37,6 +38,8 @@ export function WorkspaceDialogs(props: {
   selectedHostId?: Signal<string>;
   notifications: NotificationCenter;
   transfers: TransferStore;
+  portForwards?: PortForwardStore;
+  portForwardsHost?: Signal<string | null>;
   notificationAnchor: () => ViewRef | undefined;
   windowHeight: Signal<number>;
   windowWidth: Signal<number>;
@@ -282,8 +285,23 @@ export function WorkspaceDialogs(props: {
         if (props.selectedHostId?.() === hostId) props.selectedHostId.set("local");
         props.onHostChanged?.();
       }}
+      activeForwardsForHost={props.portForwards?.activeCountForHost}
+      onPortForwards={props.portForwardsHost
+        ? (hostId) => { props.settingsOpen.set(false); props.portForwardsHost?.set(hostId); }
+        : undefined}
       onPetsChanged={props.onPetsChanged}
       scrollbackMin={Runtime.scrollbackMin()} scrollbackMax={Runtime.scrollbackMax()} scrollbackStep={Runtime.scrollbackStep()} />
+
+    <If when={!!props.portForwards && !!props.portForwardsHost}>
+      <PortForwardsDialog
+        openHostId={props.portForwardsHost!}
+        hosts={props.settings.hosts}
+        hostRows={() => props.hostMonitor?.rows() ?? []}
+        store={props.portForwards!}
+        preview={props.preview}
+        onManageHosts={() => { props.settingsPage?.set("hosts"); props.settingsOpen.set(true); }}
+      />
+    </If>
 
     <TransferPromptDialog store={props.transfers} />
   </>;

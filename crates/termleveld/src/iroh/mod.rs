@@ -1,5 +1,6 @@
 //! Remote P2P listener and pairing/allowlist helpers exposed via `termleveld service`.
 
+mod forward;
 pub mod server;
 pub mod store;
 

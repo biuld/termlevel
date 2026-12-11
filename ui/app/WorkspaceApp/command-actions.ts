@@ -17,6 +17,7 @@ export interface WorkspaceActionContext {
   openFindInTerminal: () => void;
   refreshWorkspace: () => void;
   openNotifications: () => void;
+  openPortForwards?: () => void;
 }
 
 /**
@@ -446,6 +447,17 @@ export function buildWorkspaceActions(ctx: WorkspaceActionContext): SearchAction
       stateLabel: loginShell ? "On" : "Off",
       run: () => settings.loginShell.set(!loginShell),
     },
+    ...(ctx.openPortForwards && settings.hosts().length > 0
+      ? [{
+          id: "port-forwarding",
+          title: "Port Forwarding",
+          category: "Hosts",
+          detail: "Forward remote TCP ports over encrypted QUIC connections",
+          keywords: ["port", "forward", "tunnel", "localhost", "remote", "proxy"],
+          icon: "portForward" as const,
+          run: () => ctx.openPortForwards?.(),
+        }]
+      : []),
   );
 
   return items;

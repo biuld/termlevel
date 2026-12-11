@@ -22,6 +22,7 @@ export interface SidebarActions {
   search(): void;
   settings(): void;
   manageHosts?(): void;
+  portForwards?(hostId: string): void;
   toggleSidebar(): void;
 }
 
@@ -42,6 +43,7 @@ export function Sidebar(props: {
   petHeight?: Signal<number>;
   onDisablePet?: () => void;
   petRefreshTick?: () => number;
+  activeForwardsForHost?: (hostId: string) => number;
   notify?: (level: "info" | "success" | "error", title: string, body: string) => void;
 }) {
   const store = props.workspace;
@@ -378,6 +380,8 @@ export function Sidebar(props: {
       expanded={props.expanded}
       preview={preview}
       onManageHosts={actions.manageHosts}
+      activeForwardsForHost={props.activeForwardsForHost}
+      onPortForwards={actions.portForwards}
     />
   </View>;
 }

@@ -18,10 +18,16 @@ pub(crate) struct HostCapabilities {
     pub(crate) can_accept_local_file_drop: bool,
     /// True when the connected daemon advertises `FilesService.ProbeLinkPaths`.
     pub(crate) supports_link_probe: bool,
+    /// True when the connected remote daemon advertises direct TCP port forwarding.
+    pub(crate) supports_port_forward: bool,
 }
 
 impl HostCapabilities {
-    pub(crate) fn from_flags(is_local: bool, supports_link_probe: bool) -> Self {
+    pub(crate) fn from_flags(
+        is_local: bool,
+        supports_link_probe: bool,
+        supports_port_forward: bool,
+    ) -> Self {
         Self {
             is_local,
             can_reveal_in_finder: is_local,
@@ -29,11 +35,16 @@ impl HostCapabilities {
             can_pick_local_file: is_local,
             can_accept_local_file_drop: is_local,
             supports_link_probe,
+            supports_port_forward: !is_local && supports_port_forward,
         }
     }
 
     pub(crate) fn for_client(client: &CoreClient) -> Self {
-        Self::from_flags(client.is_local(), client.has_capability("link-probe"))
+        Self::from_flags(
+            client.is_local(),
+            client.has_capability("link-probe"),
+            client.has_capability("port-forward"),
+        )
     }
 }
 
@@ -43,23 +54,26 @@ mod tests {
 
     #[test]
     fn local_and_remote_capabilities_separate_desktop_actions() {
-        let local = HostCapabilities::from_flags(true, true);
+        let local = HostCapabilities::from_flags(true, true, true);
         assert!(local.is_local);
         assert!(local.can_reveal_in_finder);
         assert!(local.can_open_local_editor);
         assert!(local.can_pick_local_file);
         assert!(local.can_accept_local_file_drop);
         assert!(local.supports_link_probe);
+        assert!(!local.supports_port_forward);
 
-        let remote = HostCapabilities::from_flags(false, true);
+        let remote = HostCapabilities::from_flags(false, true, true);
         assert!(!remote.is_local);
         assert!(!remote.can_reveal_in_finder);
         assert!(!remote.can_open_local_editor);
         assert!(!remote.can_pick_local_file);
         assert!(!remote.can_accept_local_file_drop);
         assert!(remote.supports_link_probe);
+        assert!(remote.supports_port_forward);
 
-        let legacy_remote = HostCapabilities::from_flags(false, false);
+        let legacy_remote = HostCapabilities::from_flags(false, false, false);
         assert!(!legacy_remote.supports_link_probe);
+        assert!(!legacy_remote.supports_port_forward);
     }
 }

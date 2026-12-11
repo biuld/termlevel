@@ -15,6 +15,7 @@ mod mermaid;
 mod notifications;
 mod paths;
 mod pet_stage;
+mod port_forward;
 mod runtime;
 mod search;
 mod session_view;
@@ -44,6 +45,7 @@ fn native(registry: &mut Registry) {
         .module::<git_ops::GitOps>()
         .module::<hosts::Hosts>()
         .module::<pet_stage::Pets>()
+        .module::<port_forward::PortForwards>()
         .module::<sessions::Sessions>()
         .module::<transfer::Transfers>()
         .register::<dialog_keys::DialogKeys>()

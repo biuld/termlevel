@@ -27,6 +27,8 @@ export function HostsFooter(props: {
   expanded: () => boolean;
   preview: boolean;
   onManageHosts?: () => void;
+  activeForwardsForHost?: (hostId: string) => number;
+  onPortForwards?: (hostId: string) => void;
 }) {
   const { monitor } = props;
 
@@ -52,6 +54,13 @@ export function HostsFooter(props: {
         });
       }
     } else {
+      if (props.onPortForwards) {
+        items.push({ type: "separator" });
+        items.push({
+          label: "Port Forwarding…",
+          onSelect: () => props.onPortForwards?.(item.id),
+        });
+      }
       items.push({ type: "separator" });
       if (item.state === "connected") {
         items.push({
@@ -151,6 +160,18 @@ export function HostsFooter(props: {
           class={isSelected() ? "min-w-0 flex-1 font-medium" : "min-w-0 flex-1"}>
           {item().label}
         </Type>
+        <If when={isRemote() && (props.activeForwardsForHost?.(item().id) ?? 0) > 0}>
+          <View
+            testID={`sidebar-host-forwards-${item().id}`}
+            class="h-4 shrink-0 flex-row items-center gap-0.5 rounded-(--radius-control) border border-border bg-chrome px-1"
+            style={{ pointerEvents: "none" }}
+          >
+            <Icon name="portForward" size={9} color={token("notification-success")} />
+            <Type role="caption" tone="git-added" class="font-medium tabular-nums" lines={1}>
+              {String(props.activeForwardsForHost?.(item().id) ?? 0)}
+            </Type>
+          </View>
+        </If>
         <If when={routeMode() !== null}>
           <View
             testID={`sidebar-host-route-${item().id}`}

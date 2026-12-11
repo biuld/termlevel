@@ -124,6 +124,8 @@ export function SettingsDialog(props: {
   onHostChanged?: () => void;
   onDisconnectHost?: (hostId: string) => void;
   onRemoveHostWorkspace?: (hostId: string) => void;
+  activeForwardsForHost?: (hostId: string) => number;
+  onPortForwards?: (hostId: string) => void;
   onPetsChanged?: () => void;
 }) {
   const s = props.settings;
@@ -304,7 +306,9 @@ export function SettingsDialog(props: {
             <HostsSettings hosts={s.hosts} preview={props.preview} usedHostIds={props.usedHostIds}
               refreshTick={props.hostRefreshTick}
               onHostChanged={props.onHostChanged} onDisconnectHost={props.onDisconnectHost}
-              onRemoveHostWorkspace={props.onRemoveHostWorkspace} />
+              onRemoveHostWorkspace={props.onRemoveHostWorkspace}
+              activeForwardsForHost={props.activeForwardsForHost}
+              onPortForwards={props.onPortForwards} />
           </If>
           <If when={page() === "system"}>
             <SystemSettings system={props.system} />

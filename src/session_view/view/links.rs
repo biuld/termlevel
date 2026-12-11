@@ -52,8 +52,11 @@ impl Display {
     ) {
         match target {
             link::Target::Url(url) => {
+                let effective_url =
+                    crate::port_forward::rewrite_remote_localhost_url(self.session.host_id(), &url)
+                        .unwrap_or(url);
                 spawn(async move {
-                    let _ = link::open_url(url).await;
+                    let _ = link::open_url(effective_url).await;
                 });
             }
             target @ link::Target::File { .. } => {

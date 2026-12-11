@@ -4,6 +4,7 @@
 //! performs a one-line JSON authorization/pairing handshake on the QUIC bi-stream, and
 //! hands the authenticated byte stream directly to `tonic` HTTP/2 gRPC (+ zstd).
 
+mod forward;
 mod path;
 
 pub(crate) use path::IrohPathSnapshot;
@@ -42,7 +43,7 @@ use tonic::transport::{Channel, Endpoint as TonicEndpoint, Uri};
 use tower::service_fn;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Holds an active Iroh QUIC connection and client endpoint alive for a `CoreClient` session.
 pub(crate) struct IrohGuard {
@@ -64,6 +65,20 @@ impl IrohGuard {
             .await
             .map_err(|e| e.summary)?;
         Ok(channel)
+    }
+
+    /// Opens an independent QUIC bi-stream bridging directly to `target_host:target_port`
+    /// on the remote host without HTTP/2 or protobuf framing.
+    pub(crate) async fn open_tcp_forward(
+        &self,
+        target_host: &str,
+        target_port: u16,
+    ) -> Result<IrohBiStream, String> {
+        let conn = self
+            .conn
+            .as_ref()
+            .ok_or_else(|| "Remote QUIC connection is closed.".to_owned())?;
+        forward::open_tcp_forward_on(conn, target_host, target_port).await
     }
 
     /// Inspects Iroh's live selected QUIC path to report direct vs. relay routing.
@@ -92,9 +107,15 @@ impl Drop for IrohGuard {
     }
 }
 
-struct IrohBiStream {
-    recv: RecvStream,
-    send: SendStream,
+pub(crate) struct IrohBiStream {
+    pub(super) recv: RecvStream,
+    pub(super) send: SendStream,
+}
+
+impl IrohBiStream {
+    pub(crate) fn finish(&mut self) {
+        let _ = self.send.finish();
+    }
 }
 
 impl AsyncRead for IrohBiStream {
@@ -210,7 +231,7 @@ fn current_hostname() -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-async fn read_handshake_line(recv: &mut RecvStream) -> Result<String, String> {
+pub(super) async fn read_handshake_line(recv: &mut RecvStream) -> Result<String, String> {
     let mut buf = Vec::with_capacity(256);
     let mut byte = [0u8; 1];
     loop {
@@ -363,6 +384,8 @@ async fn open_grpc_channel_on(
             mode: "pair".into(),
             token: Some(token.to_owned()),
             label: current_hostname(),
+            target_host: None,
+            target_port: None,
         }
     } else {
         IrohHandshakeRequest {
@@ -370,6 +393,8 @@ async fn open_grpc_channel_on(
             mode: "grpc".into(),
             token: None,
             label: None,
+            target_host: None,
+            target_port: None,
         }
     };
 

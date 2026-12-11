@@ -5,7 +5,7 @@
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 /// QUIC ALPN negotiated between Termlevel clients and `termleveld --iroh`.
 pub const IROH_ALPN: &[u8] = b"termlevel/grpc/1";
@@ -47,16 +47,52 @@ pub struct IrohTicket {
     pub label: Option<String>,
 }
 
-/// First-line JSON request sent by a client over a new QUIC bi-stream before HTTP/2 gRPC.
+/// First-line JSON request sent by a client over a new QUIC bi-stream.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IrohHandshakeRequest {
     pub v: u32,
-    /// `"grpc"` (already authorized peer) or `"pair"` (enroll peer with one-time token).
+    /// `"grpc"` (already authorized peer), `"pair"` (enroll peer with one-time token),
+    /// or `"tcp_forward"` (direct TCP tunnel to `target_host:target_port`).
     pub mode: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_port: Option<u16>,
+}
+
+/// Validates and normalizes a port-forward target host (IP address or DNS hostname).
+/// Empty or omitted values default to `"127.0.0.1"`.
+pub fn normalize_forward_host(raw: Option<&str>) -> Result<String, String> {
+    let trimmed = raw.map(str::trim).unwrap_or("");
+    if trimmed.is_empty() {
+        return Ok("127.0.0.1".into());
+    }
+    if trimmed.len() > 255 || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Target host must be 1-255 non-whitespace characters.".into());
+    }
+    let unbracketed = trimmed
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(trimmed);
+    if let Ok(ip) = unbracketed.parse::<IpAddr>() {
+        return Ok(ip.to_string());
+    }
+    if unbracketed.contains(':') || unbracketed.contains('/') || unbracketed.contains('@') {
+        return Err(format!("Invalid target host '{trimmed}'."));
+    }
+    if unbracketed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_')
+        && !unbracketed.starts_with('.')
+        && !unbracketed.ends_with('.')
+    {
+        return Ok(unbracketed.to_owned());
+    }
+    Err(format!("Invalid target host '{trimmed}'."))
 }
 
 /// First-line JSON response returned by `termleveld` before switching the stream to HTTP/2 gRPC.
@@ -320,5 +356,40 @@ mod tests {
         let hex = hex_encode(&raw);
         assert_eq!(hex, "000fabff");
         assert_eq!(hex_decode(&hex).unwrap(), raw);
+    }
+
+    #[test]
+    fn handshake_tcp_forward_and_host_normalization() {
+        let legacy = r#"{"v":1,"mode":"grpc"}"#;
+        let parsed: IrohHandshakeRequest = serde_json::from_str(legacy).expect("legacy parse");
+        assert_eq!(parsed.mode, "grpc");
+        assert_eq!(parsed.target_host, None);
+        assert_eq!(parsed.target_port, None);
+
+        let fwd = IrohHandshakeRequest {
+            v: HANDSHAKE_VERSION,
+            mode: "tcp_forward".into(),
+            token: None,
+            label: None,
+            target_host: Some("127.0.0.1".into()),
+            target_port: Some(3000),
+        };
+        let encoded = serde_json::to_string(&fwd).expect("encode forward");
+        let decoded: IrohHandshakeRequest = serde_json::from_str(&encoded).expect("decode forward");
+        assert_eq!(decoded, fwd);
+
+        assert_eq!(normalize_forward_host(None).unwrap(), "127.0.0.1");
+        assert_eq!(normalize_forward_host(Some("  ")).unwrap(), "127.0.0.1");
+        assert_eq!(normalize_forward_host(Some("[::1]")).unwrap(), "::1");
+        assert_eq!(
+            normalize_forward_host(Some("localhost")).unwrap(),
+            "localhost"
+        );
+        assert_eq!(
+            normalize_forward_host(Some("db.internal")).unwrap(),
+            "db.internal"
+        );
+        assert!(normalize_forward_host(Some("bad host")).is_err());
+        assert!(normalize_forward_host(Some("http://localhost")).is_err());
     }
 }

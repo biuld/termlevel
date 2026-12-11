@@ -151,6 +151,7 @@ pub async fn run_foreground(socket: &Path, options: DaemonOptions) -> Result<(),
     ];
     if use_remote {
         caps.push("remote".into());
+        caps.push("port-forward".into());
     }
     let host = Arc::new(CoreHost::with_capabilities(caps));
     if use_remote {

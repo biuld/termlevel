@@ -307,6 +307,8 @@ async fn live_iroh_p2p_pair_authorize_and_stream_grpc_pty() {
             mode: "grpc".into(),
             token: None,
             label: None,
+            target_host: None,
+            target_port: None,
         },
     )
     .await;
@@ -328,6 +330,8 @@ async fn live_iroh_p2p_pair_authorize_and_stream_grpc_pty() {
             mode: "pair".into(),
             token: Some(token.clone()),
             label: Some("iroh-test-client".into()),
+            target_host: None,
+            target_port: None,
         },
     )
     .await;
@@ -339,6 +343,7 @@ async fn live_iroh_p2p_pair_authorize_and_stream_grpc_pty() {
         .accept_compressed(CompressionEncoding::Zstd);
     let status = daemon.get_status(Empty {}).await.unwrap().into_inner();
     assert!(status.capabilities.iter().any(|c| c == "remote"));
+    assert!(status.capabilities.iter().any(|c| c == "port-forward"));
     assert!(status.capabilities.iter().any(|c| c == "workspace"));
     conn2.close(0u32.into(), b"done");
     ep2.close().await;
@@ -355,6 +360,8 @@ async fn live_iroh_p2p_pair_authorize_and_stream_grpc_pty() {
             mode: "pair".into(),
             token: Some(token),
             label: None,
+            target_host: None,
+            target_port: None,
         },
     )
     .await;
@@ -376,6 +383,8 @@ async fn live_iroh_p2p_pair_authorize_and_stream_grpc_pty() {
             mode: "grpc".into(),
             token: None,
             label: None,
+            target_host: None,
+            target_port: None,
         },
     )
     .await;

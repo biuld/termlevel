@@ -28,6 +28,8 @@ export function RemoteHostCard(props: {
   onDisconnect: () => void;
   onEdit: () => void;
   onRemove: () => void;
+  onPortForwards?: () => void;
+  activeForwards?: () => number;
   onAutoConnectChange: (enabled: boolean) => void;
 }) {
   const { host } = props;
@@ -131,6 +133,11 @@ export function RemoteHostCard(props: {
           </If>
           <If when={!props.preview && connected()}>
             <Action testID={`host-disconnect-${host.id}`} onPress={props.onDisconnect}>Disconnect</Action>
+          </If>
+          <If when={!!props.onPortForwards}>
+            <Action testID={`host-ports-${host.id}`} onPress={() => props.onPortForwards?.()}>
+              {(props.activeForwards?.() ?? 0) > 0 ? `Ports (${props.activeForwards?.()})` : "Ports"}
+            </Action>
           </If>
           <Action testID={`host-edit-${host.id}`} onPress={props.onEdit}>Edit</Action>
           <Action testID={`host-remove-${host.id}`} destructive onPress={props.onRemove}>Remove</Action>

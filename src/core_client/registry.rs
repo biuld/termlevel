@@ -265,17 +265,23 @@ pub(crate) fn remove_host(id: &str) -> Result<(), String> {
     }
     state.order.retain(|item| item != key);
     drop(state);
+    crate::port_forward::on_host_removed(key);
     super::watch::daemon::emit_host_changed(key);
     Ok(())
 }
 
 pub(crate) fn disconnect_host(id: &str) -> Result<(), String> {
-    let cli = host_client(Some(id))?;
+    let key = normalize_host_id(Some(id));
+    let cli = host_client(Some(key))?;
     cli.disconnect();
+    if key != LOCAL_HOST_ID {
+        crate::port_forward::on_host_disconnected(key, false);
+    }
     Ok(())
 }
 
 pub(crate) fn disconnect_all_remote_hosts() {
+    crate::port_forward::stop_all();
     let remotes: Vec<Arc<CoreClient>> = {
         let state = registry().lock().unwrap_or_else(|e| e.into_inner());
         state
@@ -375,13 +381,19 @@ async fn connect_host_inner(id: String, interactive: bool) -> Result<HostStatusS
         (entry.spec.clone(), entry.client.clone())
     };
     let (tx, rx) = tokio::sync::oneshot::channel();
+    let notify_host_id = key.clone();
     shared_runtime().spawn_blocking(move || {
         let attempt = if interactive {
             cli.connect_now()
         } else {
             cli.connect_silent()
         };
-        let res = attempt.map(|()| cli.status_snapshot(&spec));
+        let res = attempt.map(|()| {
+            if notify_host_id != LOCAL_HOST_ID {
+                crate::port_forward::on_host_connected(&notify_host_id);
+            }
+            cli.status_snapshot(&spec)
+        });
         let _ = tx.send(res);
     });
     rx.await

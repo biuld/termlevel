@@ -34,6 +34,23 @@ export interface LinkRule {
 
 export type RemoteHostKind = "remote";
 
+export type PortForwardLocalHost = "127.0.0.1" | "::1" | "0.0.0.0";
+
+/** A persisted local-to-remote TCP port-forwarding rule bound to a remote host. */
+export interface PortForwardConfig {
+  id: string;
+  label?: string | null;
+  localHost?: PortForwardLocalHost;
+  /** Local TCP port (`0` auto-assigns an ephemeral free port). */
+  localPort: number;
+  /** Target host reachable from the remote daemon (default `"127.0.0.1"`). */
+  remoteHost: string;
+  /** Target TCP port on the remote host (`1..=65535`). */
+  remotePort: number;
+  /** Automatically start forwarding whenever this host connects. */
+  autoStart?: boolean;
+}
+
 /** A configured remote `termleveld` host persisted in global application settings. */
 export interface RemoteHostConfig {
   id: string;
@@ -46,6 +63,8 @@ export interface RemoteHostConfig {
   icon?: HostIconId | null;
   /** Whether to silently auto-connect to this remote host when Termlevel launches. */
   autoConnect?: boolean;
+  /** Persisted TCP port-forwarding rules for this remote host. */
+  portForwards?: PortForwardConfig[];
 }
 
 /**
@@ -241,6 +260,47 @@ export function isValidRelayUrl(url: string): boolean {
   return rest.length > 0 && !rest.startsWith("/");
 }
 
+function parsePortForwards(value: unknown): PortForwardConfig[] {
+  const out: PortForwardConfig[] = [];
+  if (!Array.isArray(value)) return out;
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (out.length === 64) break;
+    const raw = object(entry);
+    if (!raw) continue;
+    const id = boundedText(raw.id, 80)?.trim() ?? "";
+    if (!id || /[\s\u0000-\u001f\u007f]/.test(id) || seen.has(id)) continue;
+    const localPort = typeof raw.localPort === "number" && Number.isInteger(raw.localPort)
+      && raw.localPort >= 0 && raw.localPort <= 65535
+      ? raw.localPort
+      : null;
+    const remotePort = typeof raw.remotePort === "number" && Number.isInteger(raw.remotePort)
+      && raw.remotePort >= 1 && raw.remotePort <= 65535
+      ? raw.remotePort
+      : null;
+    if (localPort === null || remotePort === null) continue;
+    const rawLocalHost = typeof raw.localHost === "string" ? raw.localHost.trim() : "";
+    const localHost: PortForwardLocalHost = rawLocalHost === "::1" || rawLocalHost === "0.0.0.0"
+      ? rawLocalHost
+      : "127.0.0.1";
+    const remoteHost = boundedText(raw.remoteHost, 255)?.trim() || "127.0.0.1";
+    if (/[\s\u0000-\u001f\u007f]/.test(remoteHost)) continue;
+    const label = boundedText(raw.label, 80)?.trim() || null;
+    const autoStart = raw.autoStart === true;
+    seen.add(id);
+    out.push({
+      id,
+      ...(label ? { label } : {}),
+      ...(localHost !== "127.0.0.1" ? { localHost } : {}),
+      localPort,
+      remoteHost,
+      remotePort,
+      ...(autoStart ? { autoStart: true } : {}),
+    });
+  }
+  return out;
+}
+
 function parseHosts(value: unknown): RemoteHostConfig[] {
   const hosts: RemoteHostConfig[] = [];
   if (!Array.isArray(value)) return hosts;
@@ -258,6 +318,7 @@ function parseHosts(value: unknown): RemoteHostConfig[] {
     const label = boundedText(raw.label, 80)?.trim() || `host-${target.slice(0, 8)}`;
     const icon = isHostIconId(raw.icon) ? raw.icon : null;
     const autoConnect = typeof raw.autoConnect === "boolean" ? raw.autoConnect : undefined;
+    const portForwards = parsePortForwards(raw.portForwards);
     seen.add(id);
     hosts.push({
       id,
@@ -267,6 +328,7 @@ function parseHosts(value: unknown): RemoteHostConfig[] {
       relayUrl,
       ...(icon ? { icon } : {}),
       ...(autoConnect !== undefined ? { autoConnect } : {}),
+      ...(portForwards.length > 0 ? { portForwards } : {}),
     });
   }
   return hosts;
