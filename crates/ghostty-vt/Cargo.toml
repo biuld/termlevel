@@ -4,7 +4,7 @@ version = "0.2.1"
 edition = "2024"
 rust-version.workspace = true
 license = "MIT"
-description = "Safe, session-independent Rust wrapper for libghostty-vt 1.0.2"
+description = "Safe, session-independent Rust wrapper for libghostty-vt 1.1.0"
 
 [dependencies]
 termlevel-ghostty-vt-sys = { version = "=0.2.1", path = "../ghostty-vt-sys" }

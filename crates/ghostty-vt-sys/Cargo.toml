@@ -4,7 +4,7 @@ version = "0.2.1"
 edition = "2024"
 rust-version.workspace = true
 license = "MIT"
-description = "Pinned libghostty-vt 1.0.2 C bindings with verified macOS prebuilt and Linux source builds"
+description = "Pinned libghostty-vt 1.1.0 C bindings with verified macOS prebuilt and Linux source builds"
 links = "ghostty-vt"
 
 [build-dependencies]

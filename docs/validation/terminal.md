@@ -962,3 +962,24 @@ Uncommitted changes on top of `2826d4d` (macOS arm64, NSH 0.9.0). Implemented th
 ### Unverified
 
 - Manual daily-use acceptance of `termleveld attach` with full-screen TUI applications (Neovim, tmux, top, coding-agent CLIs), sustained live resize (`SIGWINCH`), concurrent GUI + CLI attachment to the same session, and Linux terminal emulators remains unverified.
+
+## 2026-12-12 · libghostty-vt 1.0.2 → 1.1.0 upgrade
+
+Uncommitted changes on top of `ab303d4` (macOS arm64, NSH 0.9.0). Downloaded the official `libghostty-vt` `1.1.0` macOS XCFramework (`ghostty-vt-1.1.0.xcframework.zip`, SHA-256 `b5f38b438b152a9814ecb17b97b8303e61a56533613034f4486af4395def236a`), Linux source tarball (`libghostty-vt-1.1.0.tar.gz`, SHA-256 `e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570`), and Linux offline Zig deps tarball (`libghostty-vt-1.1.0-deps.tar.gz`, SHA-256 `a4165a3ad16193a0740eb77d1b1379d43cfd90f42d42a89bf74ce21794eb5ac8`) from `release.files.ghostty.org`, verified all three against the published `1.1.0/SHA256SUMS` manifest (and confirmed `LICENSE` unchanged, `minimum_zig_version = "0.17.0"`, and Linux tarball root directories `libghostty-vt-1.1.0/` and `libghostty-vt-1.1.0-deps/`). Copied the five updated headers (`vt/key/encoder.h`, `vt/key/event.h`, `vt/modes.h`, `vt/terminal.h`, `vt/version.h`), regenerated `crates/ghostty-vt-sys/src/bindings.rs` and `src/helpers.rs` with `bindgen-cli 0.72.1` via `crates/ghostty-vt-sys/regenerate.py` (adding `GHOSTTY_KEY_ENCODER_OPT_WIN32_INPUT`, `GhosttyKeyEventWin32`, `ghostty_key_event_{set,get}_win32`, `GHOSTTY_MODE_WIN32_INPUT`, `GHOSTTY_TERMINAL_DATA_MOUSE_SHIFT_CAPTURE`, `GHOSTTY_TERMINAL_DATA_MODIFY_OTHER_KEYS_STATE_2`, and `1.1.0` version constants), extended `crates/ghostty-vt-sys/tests/abi.rs` to check `GhosttyKeyEventWin32` and `GHOSTTY_MODE_WIN32_INPUT`, and updated version references across crates and documentation.
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings; `build.rs` downloaded and verified `ghostty-vt-1.1.0.xcframework.zip` directly).
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: passed across all crates:
+  - `termlevel-ghostty-vt-sys`: ABI test **1/1** (including `GhosttyKeyEventWin32` and `GHOSTTY_MODE_WIN32_INPUT`).
+  - `termlevel-ghostty-vt`: unit **3/3**, `native` **17/17** (confirming linked `library_version() == "1.1.0"`), `protocols` **13/13** (confirming OSC 66 text sizing is still discarded in `1.1.0`), doctests **3/3**.
+  - `termlevel-core`: **29/29**, `termlevel-native`: **140/140**, `tests/module_structure/`: **5/5**, `termlevel-protocol`: **8/8**, `termlevel-workspace`: **111/111**, `termleveld`: **11 unit + attach 1/1 + daemon 3/3 + iroh_p2p 1/1 (1 ignored) + port_forward 1/1 + service 3/3 + session_config 1/1 + symbols 1/1 + transfer 1/1 + workspace 1/1**.
+- `./scripts/nsh check && ./scripts/nsh build`: passed (`1.7 MB js, 5.7 MB bytecode, 1293 assets`; pre-existing Grok SVG `<foreignObject>` warning remains).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test`: **732 tests: 731 passed, 0 failed, 1 skipped** (59.5s; skipped test is the `#[ignore]` live Iroh P2P test).
+- `./scripts/verify-versions`: passed (`app/crate version=0.2.1, pinned NSH=0.9.0`).
+
+### Unverified
+
+- Linux Zig `0.17.0` compilation of `libghostty-vt-1.1.0.tar.gz` + `libghostty-vt-1.1.0-deps.tar.gz` was not executed locally on this macOS host (Zig is not installed locally; tarball SHA-256 and directory structure were verified, and compilation is covered by Linux CI `validate-linux`).
+- Foreground native AppKit automation (`./scripts/test-native ...`) and manual GUI acceptance were not rerun for this library upgrade. OSC 66 text sizing remains discarded by `1.1.0` ([Ghostty #10333](https://github.com/ghostty-org/ghostty/issues/10333)).

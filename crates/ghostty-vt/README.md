@@ -1,6 +1,6 @@
 # termlevel-ghostty-vt
 
-Safe Rust wrapper for the **official libghostty-vt 1.0.2 C ABI**. No NSH,
+Safe Rust wrapper for the **official libghostty-vt 1.1.0 C ABI**. No NSH,
 PTY or process dependencies. Termlevel uses this wrapper in its production
 Rust SessionManager and in the explicit preview provider.
 
@@ -47,7 +47,7 @@ validated locally.
   copies the full viewport and exposes dirty state, rather than offering a
   zero-copy renderer. Use one render state per terminal; switching terminal
   identity automatically creates a fresh native snapshot. Mode 2026 holds return
-  the frame and screen identity captured at the exact hold boundary. The pinned 1.0.2 native resize commits a hold; callers must recheck hold state after resize. Captures invalidate other
+  the frame and screen identity captured at the exact hold boundary. The pinned 1.1.0 native resize commits a hold; callers must recheck hold state after resize. Captures invalidate other
   renderer caches because native updates consume dirty state. History image
   snapshots restore both viewport position and its bottom-follow semantics.
 - Key encoding uses the current legacy/Kitty modes; the caller supplies layout

@@ -1,4 +1,4 @@
-//! Raw C ABI for the official libghostty-vt 1.0.2 release.
+//! Raw C ABI for the official libghostty-vt 1.1.0 release.
 //!
 //! Bindings are checked in; consumers need neither Zig nor libclang.
 //! All handles, tagged values, borrowed buffers and callbacks follow the
@@ -10,4 +10,4 @@ include!("bindings.rs");
 include!("helpers.rs");
 
 /// Version of the headers and the pinned native artifact.
-pub const LIBRARY_VERSION: &str = "1.0.2";
+pub const LIBRARY_VERSION: &str = "1.1.0";

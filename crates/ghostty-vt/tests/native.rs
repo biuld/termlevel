@@ -105,7 +105,7 @@ fn terminal_and_renderer_can_move_between_serialized_threads() -> Result<()> {
 
 #[test]
 fn pinned_version_split_utf8_and_split_escape_sequences() -> Result<()> {
-    assert_eq!(library_version(), "1.0.2");
+    assert_eq!(library_version(), "1.1.0");
     let mut terminal = Terminal::new(80, 24)?;
     // Feed every byte separately, as a PTY reader is allowed to do.
     for byte in "hello 中文 e\u{301} \x1b[31mred\x1b[0m".as_bytes() {

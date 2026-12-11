@@ -53,6 +53,11 @@ fn generated_layout_matches_c_headers() {
             size_of::<GhosttyTerminalModeConfig>(),
             align_of::<GhosttyTerminalModeConfig>(),
         ),
+        (
+            "GhosttyKeyEventWin32",
+            size_of::<GhosttyKeyEventWin32>(),
+            align_of::<GhosttyKeyEventWin32>(),
+        ),
     ];
     let mut code = String::from("#include <ghostty/vt.h>\n#include <stdio.h>\nint main(void) {\n");
     for (name, _, _) in types {
@@ -60,7 +65,7 @@ fn generated_layout_matches_c_headers() {
             "printf(\"%zu %zu \", sizeof({name}), _Alignof({name}));\n"
         ));
     }
-    code.push_str("printf(\"%u %u %u\\n\", GHOSTTY_STYLE_FLAG_BOLD, GHOSTTY_MODE_FOCUS_EVENT, ghostty_mode_new(4, true));\nreturn 0; }\n");
+    code.push_str("printf(\"%u %u %u %u\\n\", GHOSTTY_STYLE_FLAG_BOLD, GHOSTTY_MODE_FOCUS_EVENT, GHOSTTY_MODE_WIN32_INPUT, ghostty_mode_new(4, true));\nreturn 0; }\n");
     fs::write(&source, code).unwrap();
     let compiled = if cfg!(target_os = "macos") {
         Command::new("/usr/bin/xcrun")
@@ -101,6 +106,7 @@ fn generated_layout_matches_c_headers() {
     expected.extend([
         GHOSTTY_STYLE_FLAG_BOLD as usize,
         GHOSTTY_MODE_FOCUS_EVENT as usize,
+        GHOSTTY_MODE_WIN32_INPUT as usize,
         ghostty_mode_new(4, true) as usize,
     ]);
     assert_eq!(actual, expected);

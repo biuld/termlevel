@@ -6,23 +6,23 @@ use std::{
     process::Command,
 };
 
-const VERSION: &str = "1.0.2";
+const VERSION: &str = "1.1.0";
 
-const MACOS_ARCHIVE: &str = "ghostty-vt-1.0.2.xcframework.zip";
+const MACOS_ARCHIVE: &str = "ghostty-vt-1.1.0.xcframework.zip";
 const MACOS_URL: &str =
-    "https://release.files.ghostty.org/libghostty-vt/1.0.2/ghostty-vt-1.0.2.xcframework.zip";
-const MACOS_SHA256: &str = "15477209ce86ad1c944f217e925c84acf796ecc51aba7a935aaa1a7769890bd6";
+    "https://release.files.ghostty.org/libghostty-vt/1.1.0/ghostty-vt-1.1.0.xcframework.zip";
+const MACOS_SHA256: &str = "b5f38b438b152a9814ecb17b97b8303e61a56533613034f4486af4395def236a";
 const MACOS_MEMBER: &str = "ghostty-vt.xcframework/macos-arm64_x86_64/libghostty-vt.a";
 
-const LINUX_SRC_ARCHIVE: &str = "libghostty-vt-1.0.2.tar.gz";
+const LINUX_SRC_ARCHIVE: &str = "libghostty-vt-1.1.0.tar.gz";
 const LINUX_SRC_URL: &str =
-    "https://release.files.ghostty.org/libghostty-vt/1.0.2/libghostty-vt-1.0.2.tar.gz";
-const LINUX_SRC_SHA256: &str = "1dcafa8a3357f3a6bbf4f2696e61de611400c5469518716793dfffd35f008b3e";
+    "https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0.tar.gz";
+const LINUX_SRC_SHA256: &str = "e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570";
 
-const LINUX_DEPS_ARCHIVE: &str = "libghostty-vt-1.0.2-deps.tar.gz";
+const LINUX_DEPS_ARCHIVE: &str = "libghostty-vt-1.1.0-deps.tar.gz";
 const LINUX_DEPS_URL: &str =
-    "https://release.files.ghostty.org/libghostty-vt/1.0.2/libghostty-vt-1.0.2-deps.tar.gz";
-const LINUX_DEPS_SHA256: &str = "c56156dbea82fdf71f13bf0d704cdf4393b6a04208d7f9691e0d7f60c7f9ca4d";
+    "https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0-deps.tar.gz";
+const LINUX_DEPS_SHA256: &str = "a4165a3ad16193a0740eb77d1b1379d43cfd90f42d42a89bf74ce21794eb5ac8";
 
 fn run(command: &mut Command) {
     let status = command
