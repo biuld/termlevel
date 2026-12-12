@@ -3,8 +3,12 @@
 use super::ServiceOptions;
 #[cfg(target_os = "linux")]
 use super::ServiceStatus;
+#[cfg(any(target_os = "linux", test))]
+use super::options;
+#[cfg(any(target_os = "linux", test))]
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "linux")]
-use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
+use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
 
 #[cfg(target_os = "linux")]
 pub const UNIT_NAME: &str = "termleveld.service";
@@ -256,6 +260,91 @@ pub fn status(system: bool, skip_ctl: bool) -> ServiceStatus {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn parse_exec_first_arg(rest: &str) -> Option<(String, &str)> {
+    if let Some(after_open) = rest.strip_prefix('"') {
+        let mut arg = String::new();
+        let mut chars = after_open.char_indices().peekable();
+        while let Some((idx, ch)) = chars.next() {
+            match ch {
+                '"' => return Some((arg, &after_open[idx + 1..])),
+                '\\' => {
+                    let (_, next) = chars.next()?;
+                    arg.push(next);
+                }
+                '%' => {
+                    if let Some(&(_, '%')) = chars.peek() {
+                        chars.next();
+                    }
+                    arg.push('%');
+                }
+                '$' => {
+                    if let Some(&(_, '$')) = chars.peek() {
+                        chars.next();
+                    }
+                    arg.push('$');
+                }
+                other => arg.push(other),
+            }
+        }
+        None
+    } else {
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        if end == 0 {
+            return None;
+        }
+        Some((rest[..end].to_owned(), &rest[end..]))
+    }
+}
+
+/// Rewrites a versioned Homebrew Cellar `ExecStart=` binary path in an existing systemd
+/// unit to its active versionless Homebrew symlink while preserving all other lines and flags.
+#[cfg(any(target_os = "linux", test))]
+pub fn migrate_cellar_exec_start_content(content: &str) -> Option<(String, PathBuf)> {
+    let mut out = String::with_capacity(content.len());
+    let mut migrated: Option<PathBuf> = None;
+
+    for segment in content.split_inclusive('\n') {
+        let (line, eol) = match segment.strip_suffix('\n') {
+            Some(l) => (l, "\n"),
+            None => (segment, ""),
+        };
+        if migrated.is_none()
+            && let Some(exec_rest) = line.strip_prefix("ExecStart=")
+            && let Some((first_arg, tail)) = parse_exec_first_arg(exec_rest)
+            && let Some(stable) = options::homebrew_stable_path_existing(Path::new(&first_arg))
+            && stable != Path::new(&first_arg)
+        {
+            let quoted = quote_exec_arg(&stable.display().to_string());
+            out.push_str("ExecStart=");
+            out.push_str(&quoted);
+            out.push_str(tail);
+            out.push_str(eol);
+            migrated = Some(stable);
+            continue;
+        }
+        out.push_str(segment);
+    }
+
+    migrated.map(|path| (out, path))
+}
+
+#[cfg(target_os = "linux")]
+fn migrate_cellar_unit(path: &Path, system: bool, skip_ctl: bool) -> Result<(), String> {
+    let content = fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let Some((updated, stable)) = migrate_cellar_exec_start_content(&content) else {
+        return Ok(());
+    };
+    fs::write(path, updated).map_err(|e| format!("update {}: {e}", path.display()))?;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o644));
+    if !skip_ctl {
+        let reload = run_systemctl(system, &["daemon-reload"])?;
+        check_output(&reload, "systemctl daemon-reload")?;
+    }
+    println!("Updated service binary path to {}.", stable.display());
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 pub fn control(system: bool, action: &str, skip_ctl: bool) -> Result<(), String> {
     let path = unit_path(system);
@@ -264,6 +353,9 @@ pub fn control(system: bool, action: &str, skip_ctl: bool) -> Result<(), String>
             "service is not installed at {}; run `termleveld service install` first",
             path.display()
         ));
+    }
+    if matches!(action, "start" | "restart") {
+        migrate_cellar_unit(&path, system, skip_ctl)?;
     }
     if skip_ctl {
         return Ok(());
@@ -314,5 +406,48 @@ mod tests {
         assert!(!unit.contains("WorkingDirectory=%h"));
         assert!(unit.contains("ExecStart=/usr/local/bin/termleveld daemon --foreground\n"));
         assert!(unit.contains("WantedBy=multi-user.target\n"));
+    }
+
+    #[test]
+    fn migrates_cellar_exec_start_preserving_flags_and_spaces() {
+        use std::{
+            fs,
+            os::unix::fs::symlink,
+            sync::atomic::{AtomicU64, Ordering},
+        };
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let root =
+            std::env::temp_dir().join(format!("termleveld systemd-{}-{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let new_bin = root.join("Cellar/termleveld/0.3.0/bin/termleveld");
+        fs::create_dir_all(new_bin.parent().unwrap()).unwrap();
+        fs::write(&new_bin, b"v3").unwrap();
+        fs::create_dir_all(root.join("opt")).unwrap();
+        symlink("../Cellar/termleveld/0.3.0", root.join("opt/termleveld")).unwrap();
+
+        let old_cellar = root.join("Cellar/termleveld/0.2.0/bin/termleveld");
+        let expected_opt = root.join("opt/termleveld/bin/termleveld");
+        let unit = render_unit(&ServiceOptions {
+            bin: old_cellar,
+            socket: Some(PathBuf::from("/tmp/tl.sock")),
+            enable_remote: true,
+            relay_url: Some("https://relay.example.com".into()),
+            system: false,
+            user: None,
+            no_start: false,
+            no_ticket: false,
+        });
+
+        let (migrated, stable) =
+            migrate_cellar_exec_start_content(&unit).expect("should migrate Cellar path");
+        assert_eq!(stable, expected_opt);
+        assert!(migrated.contains(&format!(
+            "ExecStart={} daemon --foreground --socket /tmp/tl.sock --remote --relay-url https://relay.example.com\n",
+            quote_exec_arg(&expected_opt.display().to_string())
+        )));
+        assert!(migrate_cellar_exec_start_content(&migrated).is_none());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

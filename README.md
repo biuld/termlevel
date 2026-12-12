@@ -79,6 +79,13 @@ brew install biuld/tap/termleveld
 termleveld service install
 ```
 
+Upgrade standalone `termleveld` later without re-pairing:
+
+```sh
+brew upgrade termleveld
+termleveld service restart
+```
+
 ### Download a prebuilt release
 
 Download the latest release from [GitHub Releases](https://github.com/biuld/termlevel/releases):

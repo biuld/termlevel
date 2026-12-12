@@ -109,6 +109,9 @@ def render_formula(
     <<~EOS
       To run termleveld as a background service and print a pairing ticket for Termlevel:
         termleveld service install
+
+      After upgrading an existing service:
+        termleveld service restart
     EOS
   end
 
@@ -158,6 +161,13 @@ For headless Macs or Linux servers (`x86_64` / `arm64`) that you want to connect
 ```sh
 brew install {tap_owner}/tap/termleveld
 termleveld service install
+```
+
+Upgrade later (preserves host identity and authorized clients):
+
+```sh
+brew upgrade termleveld
+termleveld service restart
 ```
 """
 

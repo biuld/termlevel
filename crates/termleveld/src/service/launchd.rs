@@ -3,6 +3,10 @@
 use super::ServiceOptions;
 #[cfg(target_os = "macos")]
 use super::ServiceStatus;
+#[cfg(any(target_os = "macos", test))]
+use super::options;
+#[cfg(any(target_os = "macos", test))]
+use std::path::Path;
 use std::{env, path::PathBuf};
 #[cfg(target_os = "macos")]
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
@@ -245,6 +249,77 @@ pub fn status(skip_ctl: bool) -> ServiceStatus {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn unescape_xml(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        rest = &rest[amp..];
+        if let Some(after) = rest.strip_prefix("&amp;") {
+            out.push('&');
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("&lt;") {
+            out.push('<');
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("&gt;") {
+            out.push('>');
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("&quot;") {
+            out.push('"');
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("&apos;") {
+            out.push('\'');
+            rest = after;
+        } else {
+            out.push('&');
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Rewrites a versioned Homebrew Cellar binary path in the first `<string>` entry of
+/// `ProgramArguments` to its active versionless Homebrew symlink while preserving all flags.
+#[cfg(any(target_os = "macos", test))]
+pub fn migrate_cellar_program_arg_content(content: &str) -> Option<(String, PathBuf)> {
+    let key_idx = content.find("<key>ProgramArguments</key>")?;
+    let array_rel = content[key_idx..].find("<array>")?;
+    let array_start = key_idx + array_rel;
+    let array_end_rel = content[array_start..].find("</array>")?;
+    let array_slice = &content[array_start..array_start + array_end_rel];
+
+    let open_rel = array_slice.find("<string>")?;
+    let val_start = array_start + open_rel + "<string>".len();
+    let close_rel = content[val_start..array_start + array_end_rel].find("</string>")?;
+    let val_end = val_start + close_rel;
+
+    let current = unescape_xml(&content[val_start..val_end]);
+    let stable = options::homebrew_stable_path_existing(Path::new(&current))?;
+    if stable == Path::new(&current) {
+        return None;
+    }
+
+    let mut updated = String::with_capacity(content.len());
+    updated.push_str(&content[..val_start]);
+    updated.push_str(&escape_xml(&stable.display().to_string()));
+    updated.push_str(&content[val_end..]);
+    Some((updated, stable))
+}
+
+#[cfg(target_os = "macos")]
+fn migrate_cellar_plist(path: &Path) -> Result<bool, String> {
+    let content = fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let Some((updated, stable)) = migrate_cellar_program_arg_content(&content) else {
+        return Ok(false);
+    };
+    fs::write(path, updated).map_err(|e| format!("update {}: {e}", path.display()))?;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o644));
+    println!("Updated service binary path to {}.", stable.display());
+    Ok(true)
+}
+
 #[cfg(target_os = "macos")]
 pub fn control(action: &str, skip_ctl: bool) -> Result<(), String> {
     let path = plist_path();
@@ -254,6 +329,11 @@ pub fn control(action: &str, skip_ctl: bool) -> Result<(), String> {
             path.display()
         ));
     }
+    let migrated = if matches!(action, "start" | "restart") {
+        migrate_cellar_plist(&path)?
+    } else {
+        false
+    };
     if skip_ctl {
         return Ok(());
     }
@@ -265,7 +345,10 @@ pub fn control(action: &str, skip_ctl: bool) -> Result<(), String> {
             let loaded = run_launchctl(&["print", &target])
                 .map(|o| o.status.success())
                 .unwrap_or(false);
-            if !loaded {
+            if migrated && loaded {
+                let _ = run_launchctl(&["bootout", &target]);
+            }
+            if !loaded || migrated {
                 let boot = run_launchctl(&["bootstrap", &domain, &plist_str])?;
                 check_output(&boot, "launchctl bootstrap")?;
             }
@@ -326,5 +409,55 @@ mod tests {
         assert!(plist.contains("<string>--remote</string>"));
         assert!(plist.contains("<string>https://relay.example.com/?a=1&amp;b=2</string>"));
         assert!(plist.contains("<key>SuccessfulExit</key>\n    <false/>"));
+    }
+
+    #[test]
+    fn migrates_cellar_program_argument_preserving_other_entries() {
+        use std::{
+            fs,
+            os::unix::fs::symlink,
+            sync::atomic::{AtomicU64, Ordering},
+        };
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "termleveld-launchd&brew-{}-{id}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let new_bin = root.join("Cellar/termleveld/0.3.0/bin/termleveld");
+        fs::create_dir_all(new_bin.parent().unwrap()).unwrap();
+        fs::write(&new_bin, b"v3").unwrap();
+        fs::create_dir_all(root.join("opt")).unwrap();
+        symlink("../Cellar/termleveld/0.3.0", root.join("opt/termleveld")).unwrap();
+
+        let old_cellar = root.join("Cellar/termleveld/0.2.0/bin/termleveld");
+        let expected_opt = root.join("opt/termleveld/bin/termleveld");
+        let plist = render_plist(
+            &ServiceOptions {
+                bin: old_cellar,
+                socket: Some(PathBuf::from("/tmp/tl.sock")),
+                enable_remote: true,
+                relay_url: Some("https://relay.example.com".into()),
+                system: false,
+                user: None,
+                no_start: false,
+                no_ticket: false,
+            },
+            Path::new("/tmp/termleveld.log"),
+        );
+
+        let (migrated, stable) =
+            migrate_cellar_program_arg_content(&plist).expect("should migrate Cellar plist");
+        assert_eq!(stable, expected_opt);
+        assert!(migrated.contains(&format!(
+            "<string>{}</string>",
+            escape_xml(&expected_opt.display().to_string())
+        )));
+        assert!(migrated.contains("<string>--relay-url</string>"));
+        assert!(migrated.contains("<string>https://relay.example.com</string>"));
+        assert!(migrate_cellar_program_arg_content(&migrated).is_none());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

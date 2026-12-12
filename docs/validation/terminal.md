@@ -1001,3 +1001,20 @@ Uncommitted changes on top of `838fd35` (`v0.2.2`, macOS arm64, NSH 0.9.0, libgh
 ### Unverified
 
 - Full headless suite (`./scripts/nsh test`), foreground native AppKit automation (`./scripts/test-native ...`), and manual GUI acceptance with TUI programs issuing `CSI > 1 s` / `CSI > 0 s` (e.g. Neovim / tmux) remain unverified.
+
+## 2026-12-12 · Stable Homebrew service paths and in-place Cellar migration
+
+Uncommitted changes on top of `fb713d2` (macOS arm64, NSH 0.9.0). Updated `termleveld service` binary resolution in `crates/termleveld/src/service/options.rs` so default `service install` / `service print` resolves Homebrew Cellar executables (`<prefix>/Cellar/<formula>/<version>/<rel>`) to the versionless `<prefix>/opt/<formula>/<rel>` symlink (falling back to `<prefix>/<rel>` for `bin/`) when it targets the live executable, while explicit `--bin <path>` preserves caller-supplied symlinks verbatim. Added in-place Cellar-to-`opt/` migration on `termleveld service start|restart` in `crates/termleveld/src/service/systemd.rs` (running `systemctl daemon-reload`) and `crates/termleveld/src/service/launchd.rs` (reloading the LaunchAgent), preserving all existing flags and host identity. Updated `scripts/render-homebrew-tap` and `README.md` with `brew upgrade termleveld && termleveld service restart` upgrade instructions.
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy -p termleveld --all-targets -- -D warnings`: passed (0 warnings).
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test -p termleveld`: passed (`16` unit tests including Homebrew Cellar resolution, explicit `--bin` symlink preservation, systemd `ExecStart=` migration with spaces/flags, and launchd `ProgramArguments` migration with XML escaping; `tests/service.rs` **5/5** including simulated Homebrew Cellar install and stale Cellar `service restart` migration; `attach` 1/1, `daemon` 3/3, `iroh_p2p` 1/1 + 1 ignored, `port_forward` 1/1, `session_config` 1/1, `symbols` 1/1, `transfer` 1/1, `workspace` 1/1).
+- `cargo test --test module_structure`: passed (**5/5**, confirming all source files stay within the 500-line limit).
+- `./scripts/nsh check`: passed.
+- `python3 -m py_compile scripts/render-homebrew-tap` + rendered tap `ruby -c` on `Casks/termlevel.rb` and `Formula/termleveld.rb`: passed (`Syntax OK`).
+
+### Unverified
+
+- Live Linux PID-1 `systemd` execution of `brew upgrade termleveld && termleveld service restart` and live macOS `launchd` `brew upgrade` execution were not run on a host service; CLI lifecycle and migration tests ran hermetically with `TERMLEVEL_SERVICE_DIR` + `TERMLEVEL_SERVICE_NO_CTL=1`.

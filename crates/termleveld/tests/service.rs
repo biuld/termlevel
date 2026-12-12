@@ -3,6 +3,7 @@
 
 use std::{
     fs,
+    os::unix::fs::symlink,
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicU64, Ordering},
@@ -253,4 +254,137 @@ fn service_rejects_invalid_arguments() {
         .status
         .success()
     );
+}
+
+#[test]
+fn service_install_uses_stable_homebrew_opt_path_and_preserves_explicit_bin_symlink() {
+    let tmp = TempDir::new("service-homebrew-install");
+    let brew = tmp.path().join("brew");
+    let units = tmp.path().join("units");
+    let state_dir = tmp.path().join("state");
+
+    let cellar_bin = brew.join("Cellar/termleveld/0.2.0/bin/termleveld");
+    fs::create_dir_all(cellar_bin.parent().unwrap()).expect("create cellar bin dir");
+    fs::hard_link(termleveld_bin(), &cellar_bin)
+        .or_else(|_| fs::copy(termleveld_bin(), &cellar_bin).map(|_| ()))
+        .expect("stage binary in simulated Homebrew Cellar");
+    fs::create_dir_all(brew.join("opt")).expect("create opt dir");
+    fs::create_dir_all(brew.join("bin")).expect("create bin dir");
+    symlink("../Cellar/termleveld/0.2.0", brew.join("opt/termleveld")).expect("link opt");
+    symlink(
+        "../Cellar/termleveld/0.2.0/bin/termleveld",
+        brew.join("bin/termleveld"),
+    )
+    .expect("link bin");
+
+    let invoked_bin = brew.join("bin/termleveld");
+    let install = Command::new(&invoked_bin)
+        .args(["service", "install", "--no-ticket", "--json"])
+        .env("TERMLEVEL_SERVICE_DIR", &units)
+        .env("TERMLEVEL_IROH_DIR", &state_dir)
+        .env("TERMLEVEL_SERVICE_NO_CTL", "1")
+        .output()
+        .expect("run simulated homebrew termleveld service install");
+    assert!(
+        install.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
+
+    let install_json: serde_json::Value =
+        serde_json::from_slice(&install.stdout).expect("parse install json");
+    let unit_path = Path::new(install_json["unit_path"].as_str().expect("unit_path"));
+    let content = fs::read_to_string(unit_path).expect("read installed service unit");
+
+    let expected_opt = brew
+        .canonicalize()
+        .expect("canonical brew")
+        .join("opt/termleveld/bin/termleveld");
+    assert!(
+        content.contains(&expected_opt.display().to_string()),
+        "expected stable opt path {} in:\n{content}",
+        expected_opt.display()
+    );
+    assert!(
+        !content.contains("Cellar/termleveld/0.2.0"),
+        "unit should not pin versioned Cellar path:\n{content}"
+    );
+
+    // Explicit --bin preserves the caller-supplied symlink verbatim.
+    let print = run_service(
+        &units,
+        &state_dir,
+        &["print", "--bin", invoked_bin.to_str().unwrap()],
+    );
+    assert!(print.status.success());
+    let printed = String::from_utf8_lossy(&print.stdout);
+    assert!(
+        printed.contains(&invoked_bin.display().to_string()),
+        "explicit --bin symlink should be preserved in:\n{printed}"
+    );
+}
+
+#[test]
+fn service_restart_migrates_stale_homebrew_cellar_path_in_place() {
+    let tmp = TempDir::new("service-homebrew-migrate");
+    let brew = tmp.path().join("brew");
+    let units = tmp.path().join("units");
+    let state_dir = tmp.path().join("state");
+
+    // Simulate an upgraded 0.3.0 keg whose opt/termleveld points to 0.3.0, while 0.2.0 is gone.
+    let new_bin = brew.join("Cellar/termleveld/0.3.0/bin/termleveld");
+    fs::create_dir_all(new_bin.parent().unwrap()).expect("create 0.3.0 cellar bin dir");
+    fs::write(&new_bin, b"v3").expect("write 0.3.0 binary placeholder");
+    fs::create_dir_all(brew.join("opt")).expect("create opt dir");
+    symlink("../Cellar/termleveld/0.3.0", brew.join("opt/termleveld")).expect("link opt");
+
+    let stale_cellar = brew.join("Cellar/termleveld/0.2.0/bin/termleveld");
+    let install = run_service(
+        &units,
+        &state_dir,
+        &[
+            "install",
+            "--bin",
+            stale_cellar.to_str().unwrap(),
+            "--relay-url",
+            "https://relay.example.com",
+            "--no-ticket",
+            "--json",
+        ],
+    );
+    assert!(
+        install.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
+    let install_json: serde_json::Value =
+        serde_json::from_slice(&install.stdout).expect("parse install json");
+    let unit_path = Path::new(install_json["unit_path"].as_str().expect("unit_path"));
+    let before = fs::read_to_string(unit_path).expect("read legacy unit");
+    assert!(before.contains("Cellar/termleveld/0.2.0/bin/termleveld"));
+
+    let restart = run_service(&units, &state_dir, &["restart"]);
+    assert!(
+        restart.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&restart.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&restart.stdout);
+    let expected_opt = brew.join("opt/termleveld/bin/termleveld");
+    assert!(
+        stdout.contains(&format!(
+            "Updated service binary path to {}.",
+            expected_opt.display()
+        )),
+        "expected migration notice in stdout, got: {stdout}"
+    );
+
+    let after = fs::read_to_string(unit_path).expect("read migrated unit");
+    assert!(
+        after.contains(&expected_opt.display().to_string()),
+        "expected migrated opt path in:\n{after}"
+    );
+    assert!(!after.contains("Cellar/termleveld/0.2.0"));
+    assert!(after.contains("--remote"));
+    assert!(after.contains("https://relay.example.com"));
 }
