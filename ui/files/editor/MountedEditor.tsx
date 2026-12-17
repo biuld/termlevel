@@ -132,7 +132,7 @@ export function MountedEditor(props: {
       {
         id: `githunk:${hunk.index}:${hunk.endLine}`,
         line: hunk.endLine,
-        placement: "below",
+        placement: "below" as const,
         height: inlineHunkBlockHeight(hunk),
       },
     ];

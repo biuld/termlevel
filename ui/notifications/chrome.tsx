@@ -83,7 +83,8 @@ export function NotificationToast(props: {
       : notice().level === "success" ? "notification-success" : "notification-info";
     const toastTint = () => notice().level === "error" ? "bg-notification-error-muted"
       : notice().level === "success" ? "bg-notification-success-muted" : "bg-notification-info-muted";
-    return <View testID="notification-toast" class="absolute flex-row items-center gap-2.5 rounded-(--radius-overlay) border border-border bg-popover px-3 py-2.5"
+    return <View testID="notification-toast" role={notice().level === "error" ? "alert" : "status"}
+      class="absolute flex-row items-center gap-2.5 rounded-(--radius-overlay) border border-border bg-popover px-3 py-2.5"
       style={{ top: token("height-titlebar") + token("gap-pane"), right: token("gap-pane"), width: Math.min(360, props.windowWidth() - 2 * token("gap-pane")), zIndex: 100, boxShadow: [{ x: 0, y: 8, blur: 24, color: token("panel-shadow") }] }}>
       <View class={`h-7 w-7 shrink-0 items-center justify-center rounded-(--radius-tab) ${toastTint()}`}>
         <Icon name={toastIcon()} size={15} color={token(toastTone())} />

@@ -278,7 +278,7 @@ export function Sidebar(props: {
       <View class="h-1.5 shrink-0" />
     </If>
 
-    <Scroll class="min-h-0 flex-1" scrollbar={false}
+    <Scroll class="min-h-0 flex-1" scrollbar={false} fadingEdgeLength={14}
       onLayout={({ bounds }) => scrollViewportHeight.set(bounds.size.height)}
       onWheel={dismissTooltipsOnScroll}
       onScroll={(event) => {

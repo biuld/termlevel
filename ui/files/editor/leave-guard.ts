@@ -31,18 +31,23 @@ export function createEditorLeaveGuard(input: {
 
   // Keep per-scope dirty tracking synchronized even while hidden so sidebar
   // badges, close actions, and app quit guard every mounted editor reliably.
+  // When per-group tracking (`onDirtyPathsChange`) is supplied, avoid mirroring
+  // into the legacy global `unsavedSignal` so one group's dirty state never
+  // bleeds into other groups' sidebar badges.
   effect(() => {
     const dirty = input.buffers.dirtyPaths();
     const dirtySet = new Set(dirty);
-    input.onDirtyPathsChange?.(dirtySet);
-    if (!input.onDirtyPathsChange || isActive()) {
+    if (input.onDirtyPathsChange) {
+      input.onDirtyPathsChange(dirtySet);
+    } else {
       input.unsavedSignal.set(dirty.length > 0);
       input.dirtyPathsSignal?.set(dirtySet);
     }
   });
   cleanup(() => {
-    input.onDirtyPathsChange?.(new Set());
-    if (!input.onDirtyPathsChange || untracked(isActive)) {
+    if (input.onDirtyPathsChange) {
+      input.onDirtyPathsChange(new Set());
+    } else {
       input.unsavedSignal.set(false);
       input.dirtyPathsSignal?.set(new Set());
     }
@@ -129,7 +134,8 @@ export function createEditorLeaveGuard(input: {
       return;
     }
     input.buffers.discardAll();
-    input.unsavedSignal.set(false);
+    if (input.onDirtyPathsChange) input.onDirtyPathsChange(new Set());
+    else input.unsavedSignal.set(false);
     if (next.kind === "quit") {
       const onQuit = untracked(input.leaveSignal)?.then;
       input.leaveSignal.set(null);
@@ -156,7 +162,8 @@ export function createEditorLeaveGuard(input: {
     if (!ok) return;
     confirmDiscard.set(false);
     pending.set(null);
-    input.unsavedSignal.set(false);
+    if (input.onDirtyPathsChange) input.onDirtyPathsChange(new Set());
+    else input.unsavedSignal.set(false);
     if (next.kind === "quit") {
       const onQuit = untracked(input.leaveSignal)?.then;
       input.leaveSignal.set(null);

@@ -336,7 +336,7 @@ export function HostsFooter(props: {
           </View>
         </View>
         <If when={props.rows().length > 4}>
-          <Scroll class="max-h-[104px]" scrollbar={false}
+          <Scroll class="max-h-[104px]" scrollbar={false} fadingEdgeLength={10}
             onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}>
             <Each of={props.rows()} key={(item) => item.id}>{(item) => <HostRow item={item} />}</Each>
           </Scroll>
@@ -351,7 +351,7 @@ export function HostsFooter(props: {
     <If when={!props.expanded()}>
       <View testID="sidebar-hosts-collapsed" class="items-center py-1">
         <If when={props.rows().length > 4}>
-          <Scroll class="max-h-[124px]" scrollbar={false}
+          <Scroll class="max-h-[124px]" scrollbar={false} fadingEdgeLength={10}
             onWheel={dismissTooltipsOnScroll} onScroll={createScrollTooltipHandler()}>
             <View class="items-center">
               <Each of={props.rows()} key={(item) => item.id}>{(item) => <CollapsedHostItem item={item} />}</Each>

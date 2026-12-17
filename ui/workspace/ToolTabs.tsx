@@ -34,7 +34,8 @@ export function ToolTabs(props: { store: Workspace; id: string; expanded: boolea
   return <>
     <If when={filesShown()}>
       <View class="group relative my-0.5 h-(--height-tab) flex-row items-center rounded-(--radius-tab) hover:bg-tab-hover"
-        classList={{ "w-(--height-tab) self-center": !props.expanded, "bg-tab-selected hover:bg-tab-selected": filesActive() }}>
+        classList={{ "w-(--height-tab) self-center": !props.expanded, "bg-tab-selected hover:bg-tab-selected": filesActive() }}
+        onAuxClick={(event) => { if (event.button === "middle") store.closeFiles(id); }}>
         <Button testID={`files-tab-${id}`} role="tab" selected={filesActive()}
           accessibilityLabel={`Editor in ${store.groupTitle(id)}${filesDirty() ? ", unsaved changes" : ""}`}
           onPress={() => store.openFiles(id)}
@@ -64,7 +65,8 @@ export function ToolTabs(props: { store: Workspace; id: string; expanded: boolea
     </If>
     <If when={searchShown()}>
       <View class="group relative my-0.5 h-(--height-tab) flex-row items-center rounded-(--radius-tab) hover:bg-tab-hover"
-        classList={{ "w-(--height-tab) self-center": !props.expanded, "bg-tab-selected hover:bg-tab-selected": searchActive() }}>
+        classList={{ "w-(--height-tab) self-center": !props.expanded, "bg-tab-selected hover:bg-tab-selected": searchActive() }}
+        onAuxClick={(event) => { if (event.button === "middle") store.closeSearchTab(id); }}>
         <Button testID={`search-tab-${id}`} role="tab" selected={searchActive()}
           accessibilityLabel={`Search in ${store.groupTitle(id)}`}
           onPress={() => store.showSearchTab(id)}

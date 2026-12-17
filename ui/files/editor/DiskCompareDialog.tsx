@@ -27,6 +27,10 @@ export function DiskCompareDialog(props: {
     if (!props.open || props.loading || props.error || props.diskText === null) return "";
     return buildUnifiedDiff(props.path, props.diskText, props.localText);
   });
+  const stats = computed(() => {
+    if (!props.open || props.loading || props.error || props.diskText === null) return null;
+    return DiffView.stats(props.diskText, props.localText);
+  });
 
   const name = () => pathBasename(props.path, props.path);
 
@@ -38,6 +42,16 @@ export function DiskCompareDialog(props: {
       <Type role="caption" tone="muted-foreground" class="min-w-0 flex-1" lines={1}>
         Disk version (−) compared with your unsaved edits (+)
       </Type>
+      <If when={!!stats() && (stats()!.added > 0 || stats()!.deleted > 0)}>
+        <View testID="disk-compare-stats" class="shrink-0 flex-row items-center gap-1.5">
+          <If when={stats()!.added > 0}>
+            <Type role="caption" family="mono" tone="git-added" class="tabular-nums">{`+${stats()!.added}`}</Type>
+          </If>
+          <If when={stats()!.deleted > 0}>
+            <Type role="caption" family="mono" tone="git-deleted" class="tabular-nums">{`−${stats()!.deleted}`}</Type>
+          </If>
+        </View>
+      </If>
       <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
         <Each of={["split", "unified"] as const}>{(mode) =>
           <Button testID={`disk-compare-layout-${mode()}`} selected={layout() === mode()} onPress={() => layout.set(mode())}

@@ -106,7 +106,7 @@ export function WorkspaceDialogs(props: {
 
   const closingGroupDescription = () => {
     const id = props.closingGroup();
-    const unsaved = store.filesUnsaved() && store.filesShowing() && id === store.workspaceKey();
+    const unsaved = !!id && store.groupHasUnsaved(id);
     const running = id && props.closeGuard ? props.closeGuard.groupRunningSummary() : "";
     const parts: string[] = [];
     if (running) parts.push(running);

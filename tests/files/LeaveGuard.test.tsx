@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import { createWorkspace } from "../../ui/workspace/state";
 
 test("switching groups, ungrouped, or terminals never blocks on unsaved edits while close still guards", () => {
@@ -193,4 +193,60 @@ test("ungroup guards dirty Files edits and requestAppQuit preserves custom quit 
   expect(store.standaloneLeave()?.action).toBe("quit");
   store.standaloneLeave()?.then?.();
   expect(quitProceeded).toBe(1);
+});
+
+test("unsaved indicator stays scoped to the dirty group when multiple group editors are open", () => {
+  const store = createWorkspace();
+  const groupB = store.addGroup("/tmp/other");
+  const groupC = store.addGroup("/tmp/third");
+
+  // Open Editor in three groups so each retains `showing: true`.
+  store.openFiles("termlevel");
+  store.openFiles(groupB);
+  store.openFiles(groupC);
+  expect(store.files()["termlevel"]?.showing).toBe(true);
+  expect(store.files()[groupB]?.showing).toBe(true);
+  expect(store.files()[groupC]?.showing).toBe(true);
+  expect(store.workspaceKey()).toBe(groupC);
+
+  // Per-group dirty tracking only marks the edited group.
+  store.setGroupDirtyPaths(groupC, new Set(["notes.md"]));
+  expect(store.groupHasUnsaved(groupC)).toBe(true);
+  expect(store.groupHasUnsaved(groupB)).toBe(false);
+  expect(store.groupHasUnsaved("termlevel")).toBe(false);
+
+  // Even legacy global `filesUnsaved` / `filesDirtyPaths` writes must stay scoped
+  // to the active workspace group rather than bleeding into other open editors.
+  store.setGroupDirtyPaths(groupC, new Set());
+  store.filesUnsaved.set(true);
+  store.filesDirtyPaths.set(new Set(["draft.md"]));
+  expect(store.groupHasUnsaved(groupC)).toBe(true);
+  expect(store.groupHasUnsaved(groupB)).toBe(false);
+  expect(store.groupHasUnsaved("termlevel")).toBe(false);
+});
+
+test("mounted sidebar only shows the unsaved dot on the group whose editor was modified", async () => {
+  const app = await open("./fixtures/MultiGroupDirtyFixture.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 780,
+    colorScheme: "dark",
+    modules: { "termlevel/native": { "Runtime.previewMode": true } },
+  });
+  try {
+    await app.waitFor("id:files-tab-termlevel");
+    await app.waitFor("id:files-view");
+    await app.waitFor("id:files-editor");
+    expect(app.shows("id:files-tab-dirty-termlevel")).toBe(false);
+
+    // Edit the active second group's editor buffer.
+    await app.type("id:files-editor", " edited");
+    await app.waitUntil(() => app.shows("id:files-tab-dirty-group-1"));
+
+    // Only the edited group shows the dirty indicator; Termlevel's editor tab stays clean.
+    expect(app.shows("id:files-tab-dirty-group-1")).toBe(true);
+    expect(app.shows("id:files-tab-dirty-termlevel")).toBe(false);
+  } finally {
+    app.dispose();
+  }
 });

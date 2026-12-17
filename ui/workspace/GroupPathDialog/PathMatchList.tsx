@@ -40,7 +40,7 @@ export function PathMatchList(props: {
 }) {
   return <View testID="group-path-matches" class="rounded-(--radius-control) border border-border bg-sidebar p-1">
     <If when={props.candidates.length > 0}>
-      <Scroll class="max-h-[208px]" scrollbar={false}>
+      <Scroll class="max-h-[208px]" scrollbar={false} fadingEdgeLength={12}>
         <View class="gap-0.5">
           <Each of={[...props.candidates]} key={(item) => item.resolvedPath}>{(item, index) => {
             const active = () => props.activeIndex === index();

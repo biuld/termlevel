@@ -69,7 +69,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
 
   const repositories = createRepositoryPreferences(snapshot?.gitRepositories ?? {}, () => groups().map((group) => group.id));
   const savedFiles = snapshot?.files ?? {};
-  const fileViews = createFiles({}, session);
+  const fileViews = createFiles({}, session, workspaceKey);
   const searchTabs = createSearchTabs();
   const standalone = createStandaloneEditor(session);
   let activeEditorTarget: EditorCommandTarget | null = null;

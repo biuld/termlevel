@@ -181,3 +181,23 @@ Uncommitted changes on `9d27961` (`6cdf5f3..9d27961` plus working tree changes; 
 ### Not covered
 
 Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), Linux CI compilation/runtime check for `notify 8.2.2`, and manual GUI acceptance (tray menu interaction after removing `#4667` workaround, `EditorDock` tab remount after removing `#4655` workaround, `DiffView` line-number jump, `AppDialog.autoFocus`, and multi-host `~` home switching) were not run.
+
+## 2026-12-17 · NSH 0.10.0 upgrade, feature adoption, and per-group dirty indicator fix
+
+Uncommitted changes on `07869c2` (macOS arm64, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `nsh 0.10.0 (138a434)`). Scope covered by this validation run:
+
+- Upgraded NSH CLI and all six `nsh-*` crates (`nsh-base`, `nsh-core`, `nsh-engine`, `nsh-macros`, `nsh-platform-apple`, `nsh-platform-macos`) from `0.9.0` to `0.10.0`, narrowed `placement: "below" as const` in `ui/files/editor/MountedEditor.tsx` for the async `computed` overloads, defaulted `./scripts/nsh package --target macos` and `scripts/release-macos` to `--sign -` to preserve ad-hoc macOS bundle signing under NSH 0.10.0, and updated documentation version pins.
+- Adopted NSH 0.10.0 features: `onAuxClick` middle-click close across `EditorDock` (replacing `onMouseUp`), sidebar terminal tabs (`TabRow`), group tool tabs (`ToolTabs`), and ungrouped standalone/search tabs (`HomeGroupRow`); reactive macOS Dock icon menu (`Menu.setDockMenu`) in `ui/app/system-integration.ts` / `ui/app/tray-sync.ts`; SF Symbol icons (`symbol`) on macOS application, tray, Dock, and workspace/editor/file context menus; `fadingEdgeLength` on scrollbar-less `<Scroll>` containers (`Sidebar`, `HostsFooter`, `PathMatchList`, `ExistingHostSection`); `DiffView.stats` line-delta badges in `DiskCompareDialog`; `role="status"` on non-error `NotificationToast` banners; and `linkedSignal` for `sidebarHovered` in `WorkspaceApp`.
+- Fixed the sidebar unsaved-editor indicator bug where opening editors across multiple groups caused one dirty editor to show the warning dot on every group's Editor tab (`ui/files/editor/leave-guard.ts`, `ui/workspace/state/files.ts`, `ui/workspace/state/index.ts`, and `ui/app/WorkspaceApp/WorkspaceDialogs.tsx`), with unit and mounted-UI regression tests in `tests/files/LeaveGuard.test.tsx` and `tests/files/fixtures/MultiGroupDirtyFixture.tsx`.
+
+### Commands and tests
+
+- `./scripts/bootstrap` downloaded `nsh-macos-arm64.tar.gz`, verified its SHA-256 checksum, and reported `nsh 0.10.0 (138a434)`.
+- `./scripts/verify-versions` reported `OK: app/crate version=0.2.2, pinned NSH=0.10.0`.
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `./scripts/nsh build` (`App.tsx`: `1.7 MB js, 5.6 MB bytecode, 1293 assets`), `./scripts/nsh check`, and `git diff --check` all exited 0.
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace` passed (0 failed, 1 expected `#[ignore]` live Iroh network test), including `tests/module_structure/` (500-line limit and barrel rules).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/nsh-0.10.0-headless.xml` passed **747 tests: 746 passed, 0 failed, 1 skipped** in 48.3s (covering new tests in `tests/files/LeaveGuard.test.tsx`, `tests/workspace/FilesEntry.test.tsx` using `app.press(..., { button: "middle" })`, `tests/workspace/TraySync.test.tsx`, and `tests/files/DiffView.test.tsx`); JUnit `artifacts/nsh-0.10.0-headless.xml`.
+
+### Not covered
+
+Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual macOS GUI acceptance (Dock icon right-click menu rendering, SF Symbol menu icons, scroll fading edges, middle-click tab close with real pointer input, and multi-group unsaved indicator interaction) were not run.

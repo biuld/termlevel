@@ -1,3 +1,4 @@
+import { DiffView } from "nsh/base";
 import { expect, open, test } from "nsh/test";
 
 const options = { platform: "macos" as const, width: 900, height: 420 };
@@ -35,4 +36,11 @@ test("ChangeDiffPane toggles ignoreWhitespace and preserves scroll via DiffView.
   } finally {
     app.dispose();
   }
+});
+
+test("DiffView.stats reports added, deleted, and hunk counts without mounting", () => {
+  const stats = DiffView.stats("one\ntwo\nthree\n", "one\ntwo-edited\nthree\nfour\n");
+  expect(stats.added).toBe(2);
+  expect(stats.deleted).toBe(1);
+  expect(stats.hunks).toBe(2);
 });

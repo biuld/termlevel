@@ -1,9 +1,9 @@
 import { cleanup, effect, platform, signal, type Signal } from "nsh";
-import { Application, Tray, type currentWindow } from "nsh/desktop";
+import { Application, Menu, Tray, type currentWindow } from "nsh/desktop";
 import { Runtime, Sessions } from "termlevel/native";
 import trayIcon from "../../resources/brand/termlevel-tray.svg";
 import type { Workspace } from "../workspace/state";
-import { createTraySyncController, readTraySnapshot } from "./tray-sync";
+import { buildDockMenuItems, createTraySyncController, readTraySnapshot } from "./tray-sync";
 
 export interface SystemPreferences {
   showInMenuBar: Signal<boolean>;
@@ -30,9 +30,11 @@ export function createSystemIntegration(options: {
   prepareShutdown: () => Promise<void>;
   confirmShutdownSessions?: (onConfirmQuit: () => void, onKeepRunningQuit: () => void) => void;
   onNewTerminal: () => void;
+  onNewGroup?: () => void;
+  onOpenSearch?: () => void;
   onOpenSettings: () => void;
 }): SystemIntegration {
-  const { store, win, preview, settingsOpen, preferences, prepareShutdown, onNewTerminal, onOpenSettings } = options;
+  const { store, win, preview, settingsOpen, preferences, prepareShutdown, onNewTerminal, onNewGroup, onOpenSearch, onOpenSettings } = options;
   const { showInMenuBar, showSessionCountInMenuBar, keepSessionsOnQuit } = preferences;
 
   const isMac = platform.os === "macos";
@@ -134,20 +136,24 @@ export function createSystemIntegration(options: {
     proceed();
   }
 
+  const trayActions = {
+    focusWindow,
+    onNewTerminal,
+    onNewGroup,
+    onOpenSearch,
+    onSelectSession: (id: string) => {
+      store.select(id);
+      focusWindow();
+    },
+    onOpenSettings,
+    onToggleKeepSessionsOnQuit: () => keepSessionsOnQuit.update((value) => !value),
+    quitApp,
+    quitAndCloseAllSessions: () => { void quitAndCloseAllSessions(); },
+  };
+
   const trayController = createTraySyncController({
     icon: trayIcon,
-    actions: {
-      focusWindow,
-      onNewTerminal,
-      onSelectSession: (id) => {
-        store.select(id);
-        focusWindow();
-      },
-      onOpenSettings,
-      onToggleKeepSessionsOnQuit: () => keepSessionsOnQuit.update((value) => !value),
-      quitApp,
-      quitAndCloseAllSessions: () => { void quitAndCloseAllSessions(); },
-    },
+    actions: trayActions,
     setTray: (tray) => Tray.set(tray),
   });
 
@@ -162,8 +168,27 @@ export function createSystemIntegration(options: {
     }));
   });
 
+  // Reactive macOS Dock icon right-click menu (available even when menu bar icon is hidden).
+  let lastDockKey = "";
+  effect(() => {
+    if (!isMac || preview) return;
+    const snap = readTraySnapshot({
+      visible: true,
+      showSessionCountInMenuBar: false,
+      keepSessionsOnQuit: false,
+      store,
+    });
+    const key = snap.visible
+      ? JSON.stringify([snap.overflowCount, snap.sessions.map((s) => [s.id, s.label, s.checked])])
+      : "empty";
+    if (key === lastDockKey) return;
+    lastDockKey = key;
+    Menu.setDockMenu(buildDockMenuItems(snap, trayActions));
+  });
+
   cleanup(() => {
     trayController.dispose(isMac && !preview);
+    if (isMac && !preview) Menu.setDockMenu(null);
   });
 
   return {

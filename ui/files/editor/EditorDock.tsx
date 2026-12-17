@@ -1,4 +1,4 @@
-import { computed, effect, signal, Text, token, untracked, View, type ContextMenuEvent, type JSX, type MouseEvent, type Signal, type ViewRef } from "nsh";
+import { computed, effect, signal, Text, token, untracked, View, type AuxClickEvent, type ContextMenuEvent, type JSX, type Signal, type ViewRef } from "nsh";
 import { DockArea, type DockAreaLayout, type DockTab } from "nsh/base";
 import { Hint, IconButton, splitHandleClass } from "../../shared/controls";
 import { slugifyId } from "../../shared/format";
@@ -246,7 +246,7 @@ export function EditorDock(props: EditorDockProps) {
       tooltip={<Hint placement="bottom">{info().tooltip ?? info().title}</Hint>}
       class="group h-[35px] flex-row items-center gap-1.5 pl-3 pr-1.5"
       onPress={() => props.onSelectTab(id)}
-      onMouseUp={(event: MouseEvent) => {
+      onAuxClick={(event: AuxClickEvent) => {
         if (event.button === "middle" && !isPinned()) props.onRequestCloseTab(id);
       }}
       onContextMenu={(event: ContextMenuEvent) => openTabMenu(id, event.pagePosition)}>

@@ -16,9 +16,9 @@ export function openSidebarTabMenu(store: Workspace, id: string, rename: () => v
     : [resolveTabHostId(id, currentGroup)];
   const compatibleGroups = store.groups().filter((g) => movedHosts.every((host) => canJoinGroup(host, g)));
   return Menu.popup([
-    { label: "Rename terminal…", onSelect: rename },
-    { label: current?.pinned ? "Unpin terminal" : "Pin terminal", onSelect: () => store.togglePin(id) },
-    { label: movingSplit ? "Move split to group" : "Move to group", submenu: [
+    { label: "Rename terminal…", symbol: "pencil", onSelect: rename },
+    { label: current?.pinned ? "Unpin terminal" : "Pin terminal", symbol: current?.pinned ? "pin.slash" : "pin", onSelect: () => store.togglePin(id) },
+    { label: movingSplit ? "Move split to group" : "Move to group", symbol: "folder", submenu: [
       { label: "~", checked: !current?.groupId, disabled: movingSplit && !current?.groupId, onSelect: () => store.moveTab(id, null) },
       ...compatibleGroups.map((g) => ({
         label: store.groupTitle(g.id), checked: current?.groupId === g.id, disabled: movingSplit && current?.groupId === g.id,
@@ -26,10 +26,10 @@ export function openSidebarTabMenu(store: Workspace, id: string, rename: () => v
       })),
     ] },
     { type: "separator" },
-    { label: "Move up", onSelect: () => store.reorder(id, -1) },
-    { label: "Move down", onSelect: () => store.reorder(id, 1) },
+    { label: "Move up", symbol: "arrow.up", onSelect: () => store.reorder(id, -1) },
+    { label: "Move down", symbol: "arrow.down", onSelect: () => store.reorder(id, 1) },
     { type: "separator" },
-    ...(remote ? [{ label: "Detach terminal", onSelect: () => store.detachTab(id) }] : []),
-    { label: "Close terminal", destructive: true, onSelect: () => store.requestCloseTab(id) },
+    ...(remote ? [{ label: "Detach terminal", symbol: "rectangle.portrait.and.arrow.right", onSelect: () => store.detachTab(id) }] : []),
+    { label: "Close terminal", symbol: "xmark.circle", destructive: true, onSelect: () => store.requestCloseTab(id) },
   ], at);
 }

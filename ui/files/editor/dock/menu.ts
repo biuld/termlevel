@@ -49,9 +49,9 @@ export function openEditorTabMenu(input: EditorTabMenuInput) {
   const entry = virtual ? undefined : buffers.entry(id);
   const canSplitClone = !canSplit && !virtual && !!input.onSplitClone && !!entry && !entry.readOnly();
   void Menu.popup([
-    { label: isPinned ? "Unpin tab" : "Pin tab", onSelect: () => input.onTogglePin(id) },
+    { label: isPinned ? "Unpin tab" : "Pin tab", symbol: isPinned ? "pin.slash" : "pin", onSelect: () => input.onTogglePin(id) },
     { type: "separator" as const },
-    { label: "Close tab", onSelect: () => input.onRequestCloseTab(id) },
+    { label: "Close tab", symbol: "xmark", onSelect: () => input.onRequestCloseTab(id) },
     ...(input.onRequestCloseTabs ? [
       { label: "Close other tabs", disabled: otherTabs.length === 0, onSelect: () => input.onRequestCloseTabs!(otherTabs) },
       { label: "Close tabs to the left", disabled: leftTabs.length === 0, onSelect: () => input.onRequestCloseTabs!(leftTabs) },
@@ -63,33 +63,35 @@ export function openEditorTabMenu(input: EditorTabMenuInput) {
     { type: "separator" as const },
     {
       label: "Split right",
+      symbol: "rectangle.split.2x1",
       disabled: !canSplit && !canSplitClone,
       onSelect: () => { if (canSplit) input.onSplit(id, "horizontal"); else input.onSplitClone?.(id, "horizontal"); },
     },
     {
       label: "Split down",
+      symbol: "rectangle.split.1x2",
       disabled: !canSplit && !canSplitClone,
       onSelect: () => { if (canSplit) input.onSplit(id, "vertical"); else input.onSplitClone?.(id, "vertical"); },
     },
     ...(input.canSidePreview && input.onOpenSidePreview
-      ? [{ label: "Open preview to the side", onSelect: () => input.onOpenSidePreview!(id) }]
+      ? [{ label: "Open preview to the side", symbol: "eye", onSelect: () => input.onOpenSidePreview!(id) }]
       : []),
-    ...(multiGroup ? [{ label: "Merge pane", onSelect: () => input.onMergeGroup(id) }] : []),
+    ...(multiGroup ? [{ label: "Merge pane", symbol: "rectangle.compress.vertical", onSelect: () => input.onMergeGroup(id) }] : []),
     ...(!virtual ? [
       { type: "separator" as const },
-      ...(input.onRevealInFiles ? [{ label: "Reveal in Files", onSelect: () => input.onRevealInFiles!(id) }] : []),
+      ...(input.onRevealInFiles ? [{ label: "Reveal in Files", symbol: "list.bullet.rectangle", onSelect: () => input.onRevealInFiles!(id) }] : []),
       ...(input.onRevealInFinder && (input.canRevealInFinder?.(id) ?? true)
-        ? [{ label: "Reveal in Finder", onSelect: () => input.onRevealInFinder!(id) }]
+        ? [{ label: "Reveal in Finder", symbol: "folder", onSelect: () => input.onRevealInFinder!(id) }]
         : []),
       ...(input.onOpenWithDefaultApp && (input.canOpenWithDefaultApp?.(id) ?? true)
-        ? [{ label: "Open with default app", onSelect: () => input.onOpenWithDefaultApp!(id) }]
+        ? [{ label: "Open with default app", symbol: "arrow.up.right.square", onSelect: () => input.onOpenWithDefaultApp!(id) }]
         : []),
       ...(input.onDownload && (input.canDownload?.(id) ?? true)
-        ? [{ label: "Download…", onSelect: () => input.onDownload!(id) }]
+        ? [{ label: "Download…", symbol: "arrow.down.circle", onSelect: () => input.onDownload!(id) }]
         : []),
-      ...(input.onCopyPath ? [{ label: "Copy path", onSelect: () => input.onCopyPath!(id) }] : []),
-      ...(input.onCopyRelativePath ? [{ label: "Copy relative path", onSelect: () => input.onCopyRelativePath!(id) }] : []),
-      { label: "Reload from disk", disabled: !entry, onSelect: () => input.onRequestReload(id) },
+      ...(input.onCopyPath ? [{ label: "Copy path", symbol: "doc.on.doc", onSelect: () => input.onCopyPath!(id) }] : []),
+      ...(input.onCopyRelativePath ? [{ label: "Copy relative path", symbol: "doc.on.doc", onSelect: () => input.onCopyRelativePath!(id) }] : []),
+      { label: "Reload from disk", symbol: "arrow.clockwise", disabled: !entry, onSelect: () => input.onRequestReload(id) },
     ] : []),
   ], at);
 }

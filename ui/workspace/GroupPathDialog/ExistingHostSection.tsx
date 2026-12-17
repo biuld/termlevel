@@ -57,7 +57,7 @@ export function ExistingHostSection(props: {
     </If>
 
     <If when={!props.loading && props.connected && hasExisting()}>
-      <Scroll class="max-h-[156px]" scrollbar={false}>
+      <Scroll class="max-h-[156px]" scrollbar={false} fadingEdgeLength={12}>
         <View class="gap-1">
           <Each of={[...props.groups]} key={(entry) => entry.group.id}>{(entry) => {
             const actionText = () => entry().alreadyOpen && entry().unattachedCount === 0

@@ -79,7 +79,11 @@ export interface FilesReveal {
 /** A leave that waits until unsaved edits are saved or discarded. */
 export type FilesLeave = { id: string; action: "hide" | "close" | "switch" | "quit"; then?: () => void };
 
-export function createFiles(initial: Record<string, FilesState>, session: SessionStore) {
+export function createFiles(
+  initial: Record<string, FilesState>,
+  session: SessionStore,
+  activeWorkspaceKey?: () => string,
+) {
   const files = signal(initial);
   const unsaved = signal(false);
   const dirtyPaths = signal<ReadonlySet<string>>(new Set());
@@ -104,18 +108,19 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
       return { ...all, [id]: paths };
     });
   };
+  const isActiveGroup = (id: string): boolean => !activeWorkspaceKey || activeWorkspaceKey() === id;
   const groupDirtyPaths = (id: string): ReadonlySet<string> => {
     const tracked = dirtyByGroup()[id];
     if (tracked && tracked.size > 0) return tracked;
     const state = files()[id];
-    if (state?.showing && dirtyPaths().size > 0) return dirtyPaths();
+    if (state?.showing && isActiveGroup(id) && dirtyPaths().size > 0) return dirtyPaths();
     return new Set();
   };
   const groupHasUnsaved = (id: string): boolean => {
     const state = files()[id];
     if (!state?.open) return false;
     if ((dirtyByGroup()[id]?.size ?? 0) > 0) return true;
-    return !!state.showing && unsaved();
+    return !!state.showing && isActiveGroup(id) && unsaved();
   };
   const firstUnsavedGroupId = (exclude?: ReadonlySet<string>): string | null => {
     const all = files();
@@ -282,8 +287,10 @@ export function createFiles(initial: Record<string, FilesState>, session: Sessio
     /** Completes a blocked close after edits are saved or discarded. */
     release() {
       const request = leave();
-      unsaved.set(false);
-      dirtyPaths.set(new Set());
+      if (!request?.id || isActiveGroup(request.id)) {
+        unsaved.set(false);
+        dirtyPaths.set(new Set());
+      }
       if (request?.id) setGroupDirtyPaths(request.id, new Set());
       leave.set(null);
       if (!request) return;

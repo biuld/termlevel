@@ -27,6 +27,8 @@ export type TraySnapshot =
 export interface TrayActions {
   focusWindow: () => void;
   onNewTerminal: () => void;
+  onNewGroup?: () => void;
+  onOpenSearch?: () => void;
   onSelectSession: (id: string) => void;
   onOpenSettings: () => void;
   onToggleKeepSessionsOnQuit: () => void;
@@ -108,9 +110,10 @@ export function buildTrayOptions(
     tooltip: snapshot.tooltip,
     title: snapshot.titleText ? [{ text: snapshot.titleText }] : [],
     menu: [
-      { label: "Focus Termlevel", onSelect: actions.focusWindow },
+      { label: "Focus Termlevel", symbol: "macwindow", onSelect: actions.focusWindow },
       {
         label: "New Terminal",
+        symbol: "terminal",
         onSelect: () => {
           actions.onNewTerminal();
           actions.focusWindow();
@@ -121,6 +124,7 @@ export function buildTrayOptions(
       { type: "separator" },
       {
         label: "Settings…",
+        symbol: "gearshape",
         onSelect: () => {
           actions.focusWindow();
           actions.onOpenSettings();
@@ -133,10 +137,68 @@ export function buildTrayOptions(
         onSelect: actions.onToggleKeepSessionsOnQuit,
       },
       { type: "separator" },
-      { label: "Quit Termlevel", onSelect: actions.quitApp },
-      { label: "Quit and Close All Sessions", destructive: true, onSelect: actions.quitAndCloseAllSessions },
+      { label: "Quit Termlevel", symbol: "power", onSelect: actions.quitApp },
+      { label: "Quit and Close All Sessions", symbol: "xmark.circle", destructive: true, onSelect: actions.quitAndCloseAllSessions },
     ],
   };
+}
+
+/** Builds the macOS Dock icon right-click menu items from the active session snapshot. */
+export function buildDockMenuItems(
+  snapshot: TraySnapshot,
+  actions: TrayActions,
+): (MenuItem | false)[] {
+  const sessionItems: (MenuItem | false)[] = !snapshot.visible || snapshot.sessions.length === 0
+    ? [{ label: "No active sessions", disabled: true }]
+    : [
+      ...snapshot.sessions.map((session): MenuItem => ({
+        label: session.label,
+        checked: session.checked,
+        onSelect: () => actions.onSelectSession(session.id),
+      })),
+      snapshot.overflowCount > 0 && {
+        label: `+${snapshot.overflowCount} more sessions…`,
+        onSelect: actions.focusWindow,
+      },
+    ];
+
+  return [
+    {
+      label: "New Terminal",
+      symbol: "terminal",
+      onSelect: () => {
+        actions.onNewTerminal();
+        actions.focusWindow();
+      },
+    },
+    !!actions.onNewGroup && {
+      label: "New Group…",
+      symbol: "folder.badge.plus",
+      onSelect: () => {
+        actions.focusWindow();
+        actions.onNewGroup?.();
+      },
+    },
+    !!actions.onOpenSearch && {
+      label: "Search Everywhere…",
+      symbol: "magnifyingglass",
+      onSelect: () => {
+        actions.focusWindow();
+        actions.onOpenSearch?.();
+      },
+    },
+    { type: "separator" },
+    ...sessionItems,
+    { type: "separator" },
+    {
+      label: "Settings…",
+      symbol: "gearshape",
+      onSelect: () => {
+        actions.focusWindow();
+        actions.onOpenSettings();
+      },
+    },
+  ];
 }
 
 function fullSnapshotKey(snapshot: TraySnapshot): string {

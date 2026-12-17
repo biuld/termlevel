@@ -143,20 +143,12 @@ trap 'rm -rf "$stage_dir"' EXIT
 mkdir -p "$out_dir" "$stage_dir/app"
 
 echo "==> Packaging Termlevel.app ($version, macos-$arch)"
-if [ "$sign_identity" = "-" ]; then
-  "$project_dir/scripts/nsh" package \
-    --target macos \
-    --arch "$arch" \
-    --app-version "$version" \
-    --out "$stage_dir/app"
-else
-  "$project_dir/scripts/nsh" package \
-    --target macos \
-    --arch "$arch" \
-    --app-version "$version" \
-    --sign "$sign_identity" \
-    --out "$stage_dir/app"
-fi
+"$project_dir/scripts/nsh" package \
+  --target macos \
+  --arch "$arch" \
+  --app-version "$version" \
+  --sign "$sign_identity" \
+  --out "$stage_dir/app"
 
 app_bundle="$stage_dir/app/Termlevel.app"
 info_plist="$app_bundle/Contents/Info.plist"

@@ -10,8 +10,8 @@ else
   exit 1
 fi
 case "$("$nsh_bin" --version)" in
-  'nsh 0.9.0 '*) ;;
-  *) echo 'Termlevel currently requires NSH 0.9.0 (keep CLI and Rust crates aligned).' >&2; exit 1 ;;
+  'nsh 0.10.0 '*) ;;
+  *) echo 'Termlevel currently requires NSH 0.10.0 (keep CLI and Rust crates aligned).' >&2; exit 1 ;;
 esac
 cd "$project_dir"
 # The NSH test agent delivers scripted keys directly to the window, bypassing
@@ -32,6 +32,7 @@ if [ "${1:-}" = package ]; then
   pkg_name="Termlevel"
   pkg_arch=""
   pkg_sign="-"
+  pkg_sign_explicit=0
   pkg_run=0
   argc=$#
   i=0
@@ -94,6 +95,7 @@ if [ "${1:-}" = package ]; then
         ;;
       --sign)
         set -- "$@" "$arg"
+        pkg_sign_explicit=1
         if [ "$i" -lt "$argc" ]; then
           pkg_sign=$1
           set -- "$@" "$1"
@@ -103,6 +105,7 @@ if [ "${1:-}" = package ]; then
         ;;
       --sign=*)
         pkg_sign=${arg#--sign=}
+        pkg_sign_explicit=1
         set -- "$@" "$arg"
         ;;
       --run)
@@ -115,6 +118,9 @@ if [ "${1:-}" = package ]; then
   done
 
   if [ "$pkg_target" = macos ]; then
+    if [ "$pkg_sign_explicit" -eq 0 ]; then
+      set -- "$@" --sign -
+    fi
     "$nsh_bin" "$@"
     app_bundle="$pkg_out/$pkg_name.app"
     macos_dir="$app_bundle/Contents/MacOS"

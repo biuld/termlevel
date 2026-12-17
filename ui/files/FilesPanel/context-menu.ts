@@ -28,33 +28,34 @@ export function openFilesTreeContextMenu(input: {
   const targetDir = isDir ? path : pathDirname(path);
   const hasMutate = !!(transport.createFile || transport.createDir || transport.rename);
   void Menu.popup([
-    ...(transport.createFile ? [{ label: "New file…", onSelect: () => fileOps.open({ kind: "new-file", target: targetDir, isDir: false }) }] : []),
-    ...(transport.createDir ? [{ label: "New folder…", onSelect: () => fileOps.open({ kind: "new-folder", target: targetDir, isDir: true }) }] : []),
-    ...(transport.rename ? [{ label: "Rename…", onSelect: () => fileOps.open({ kind: "rename", target: path, isDir }) }] : []),
-    ...(!isDir && transport.createFile ? [{ label: "Duplicate…", onSelect: () => fileOps.open({ kind: "duplicate", target: path, isDir: false }) }] : []),
+    ...(transport.createFile ? [{ label: "New file…", symbol: "doc.badge.plus", onSelect: () => fileOps.open({ kind: "new-file", target: targetDir, isDir: false }) }] : []),
+    ...(transport.createDir ? [{ label: "New folder…", symbol: "folder.badge.plus", onSelect: () => fileOps.open({ kind: "new-folder", target: targetDir, isDir: true }) }] : []),
+    ...(transport.rename ? [{ label: "Rename…", symbol: "pencil", onSelect: () => fileOps.open({ kind: "rename", target: path, isDir }) }] : []),
+    ...(!isDir && transport.createFile ? [{ label: "Duplicate…", symbol: "doc.on.doc", onSelect: () => fileOps.open({ kind: "duplicate", target: path, isDir: false }) }] : []),
     ...(hasMutate ? [{ type: "separator" as const }] : []),
     ...(!remote ? [
-      { label: "Reveal in Finder", onSelect: () => input.onRevealInFinder(path) },
-      { label: "Open with default app", onSelect: () => input.onOpenWithDefaultApp(path) },
+      { label: "Reveal in Finder", symbol: "folder", onSelect: () => input.onRevealInFinder(path) },
+      { label: "Open with default app", symbol: "arrow.up.right.square", onSelect: () => input.onOpenWithDefaultApp(path) },
     ] : [
-      ...(input.onDownload ? [{ label: "Download…", onSelect: () => input.onDownload!(path, isDir) }] : []),
-      ...(input.onUploadFiles ? [{ label: "Upload files…", onSelect: () => input.onUploadFiles!(targetDir) }] : []),
-      ...(input.onUploadFolder ? [{ label: "Upload folder…", onSelect: () => input.onUploadFolder!(targetDir) }] : []),
+      ...(input.onDownload ? [{ label: "Download…", symbol: "arrow.down.circle", onSelect: () => input.onDownload!(path, isDir) }] : []),
+      ...(input.onUploadFiles ? [{ label: "Upload files…", symbol: "arrow.up.circle", onSelect: () => input.onUploadFiles!(targetDir) }] : []),
+      ...(input.onUploadFolder ? [{ label: "Upload folder…", symbol: "folder.badge.plus", onSelect: () => input.onUploadFolder!(targetDir) }] : []),
     ]),
     {
       label: "Open terminal here",
+      symbol: "terminal",
       onSelect: () => {
         void input.run("Could not open terminal", async () => input.onOpenTerminal(await transport.terminalDirectory(root, path)));
       },
     },
-    { label: "Copy path", onSelect: () => input.onCopyPath(path) },
-    ...(input.onCopyRelativePath ? [{ label: "Copy relative path", onSelect: () => input.onCopyRelativePath!(path) }] : []),
+    { label: "Copy path", symbol: "doc.on.doc", onSelect: () => input.onCopyPath(path) },
+    ...(input.onCopyRelativePath ? [{ label: "Copy relative path", symbol: "doc.on.doc", onSelect: () => input.onCopyRelativePath!(path) }] : []),
     ...(!remote ? [
       { type: "separator" as const },
-      { label: "Move to Trash", destructive: true, onSelect: () => input.onRequestTrash(path) },
+      { label: "Move to Trash", symbol: "trash", destructive: true, onSelect: () => input.onRequestTrash(path) },
     ] : transport.deleteEntry ? [
       { type: "separator" as const },
-      { label: "Delete…", destructive: true, onSelect: () => fileOps.open({ kind: "delete", target: path, isDir }) },
+      { label: "Delete…", symbol: "trash", destructive: true, onSelect: () => fileOps.open({ kind: "delete", target: path, isDir }) },
     ] : []),
   ], at);
 }

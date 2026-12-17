@@ -19,3 +19,21 @@ test("the title bar and group options open Editor for the current group", async 
   expect(app.shows("id:files-view")).toBe(false);
   app.dispose();
 });
+
+test("middle-click closes sidebar tool and unpinned terminal tabs via onAuxClick", async () => {
+  const app = await open("./fixtures/PreviewApp.tsx", options);
+  try {
+    await app.press("id:titlebar-editor");
+    await app.waitFor("id:files-tab-termlevel");
+    await app.press("id:files-tab-termlevel", { button: "middle" });
+    await app.waitUntil(() => !app.shows("id:files-tab-termlevel"));
+
+    // Create a new terminal tab and middle-click to close it.
+    await app.press("id:new-terminal");
+    await app.waitFor("id:tab-tab-1");
+    await app.press("id:tab-tab-1", { button: "middle" });
+    await app.waitUntil(() => !app.shows("id:tab-tab-1"));
+  } finally {
+    app.dispose();
+  }
+});

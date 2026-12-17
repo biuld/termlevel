@@ -218,7 +218,8 @@ export function HomeGroupRow(props: {
       }}>
         <If when={visibleStandaloneEditor()}>
           <View class="group relative my-0.5 h-(--height-tab) flex-row items-center rounded-(--radius-tab) hover:bg-tab-hover"
-            classList={{ "w-(--height-tab) self-center": !props.expanded(), "bg-tab-selected hover:bg-tab-selected": store.editorShowing() }}>
+            classList={{ "w-(--height-tab) self-center": !props.expanded(), "bg-tab-selected hover:bg-tab-selected": store.editorShowing() }}
+            onAuxClick={(event) => { if (event.button === "middle") store.closeEditor(); }}>
             <Button testID="standalone-editor-tab" role="tab" selected={store.editorShowing()}
               accessibilityLabel={`Editor ${pathBasename(splitHostKey(store.standaloneEditor().activePath ?? "").raw)}${store.standaloneUnsaved() ? ", unsaved changes" : ""}`}
               onPress={store.showEditor}
@@ -261,7 +262,8 @@ export function HomeGroupRow(props: {
 
         <If when={visibleSearchTab()}>
           <View class="group relative my-0.5 h-(--height-tab) flex-row items-center rounded-(--radius-tab) hover:bg-tab-hover"
-            classList={{ "w-(--height-tab) self-center": !props.expanded(), "bg-tab-selected hover:bg-tab-selected": store.workspaceKey() === "" && store.searchShowing() }}>
+            classList={{ "w-(--height-tab) self-center": !props.expanded(), "bg-tab-selected hover:bg-tab-selected": store.workspaceKey() === "" && store.searchShowing() }}
+            onAuxClick={(event) => { if (event.button === "middle") store.closeSearchTab(""); }}>
             <Button testID="ungrouped-search-tab" role="tab" selected={store.workspaceKey() === "" && store.searchShowing()}
               accessibilityLabel="Search in ~"
               onPress={() => store.showSearchTab("")}

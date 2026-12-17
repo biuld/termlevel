@@ -1,4 +1,4 @@
-import { cleanup, effect, setColorScheme, signal, token, View, type ViewRef } from "nsh";
+import { cleanup, effect, linkedSignal, setColorScheme, signal, token, View, type ViewRef } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { currentWindow, Menu, titleBar } from "nsh/desktop";
 import { Hosts, ModifierGestures, Runtime, Sessions, type HostStatusInfo } from "termlevel/native";
@@ -181,6 +181,8 @@ export function WorkspaceApp(props: {
       const hid = homeWorkspaceHostId(key);
       store.addTab(gid, true, "", hid && hid !== "local" ? hid : undefined);
     },
+    onNewGroup: () => { pathError.set(""); choosingPath.set(true); },
+    onOpenSearch: () => openSearch(),
     onOpenSettings: () => settingsOpen.set(true),
   });
   focusAppWindow = system.focusWindow;
@@ -225,12 +227,11 @@ export function WorkspaceApp(props: {
     if (!store.canvasBlocked()) finding.set(true);
   }
 
-  const sidebarHovered = signal(false);
-  const sidebarOnRight = () => settings.sidebarPosition() === "right";
-  effect(() => {
+  const sidebarHovered = linkedSignal(() => {
     settings.sidebarPosition();
-    sidebarHovered.set(false);
+    return false;
   });
+  const sidebarOnRight = () => settings.sidebarPosition() === "right";
   const sidebarLayoutWidth = signal(store.sidebarWidth() + token("gap-pane") / 2);
   const sidebarOpen = () => store.expanded() || sidebarHovered() || editingGroup() !== null;
   const sidebarFloating = () => !store.expanded() && sidebarOpen();

@@ -142,6 +142,7 @@ export function TabRow(props: {
     classList={{ "mx-1": props.expanded() && !grouped(), "w-(--height-tab) self-center": !props.expanded(), "bg-tab-selected hover:bg-tab-selected": active(), "bg-sidebar-accent": combining() }}
     style={{ opacity: drag.dragging() === id ? 0.45 : 1 }}
     onContextMenu={(e) => { void openSidebarTabMenu(store, id, () => props.renameTab(id), e.pagePosition); }}
+    onAuxClick={(event) => { if (event.button === "middle" && !tab()?.pinned) store.requestCloseTab(id); }}
     panActivation={{ activeOffsetY: 8, activeOffsetX: 8 }}
     onResponderGrant={() => drag.start(id)}
     onResponderMove={(event) => drag.track(id, event)}

@@ -1,6 +1,6 @@
 import type { TrayOptions } from "nsh/desktop";
 import { expect, test } from "nsh/test";
-import { createTraySyncController, readTraySnapshot, type TrayActions } from "../../ui/app/tray-sync";
+import { buildDockMenuItems, createTraySyncController, readTraySnapshot, type TrayActions } from "../../ui/app/tray-sync";
 import { createWorkspace } from "../../ui/workspace/state";
 
 function makeActions(): TrayActions {
@@ -141,4 +141,48 @@ test("tray sync skips flush when a debounced title change reverts to the applied
   expect(calls.length).toBe(1);
 
   controller.dispose(false);
+});
+
+test("dock menu includes workspace actions with SF Symbols and live sessions", () => {
+  const store = createWorkspace();
+  const id = store.addTab();
+  let newGroupClicks = 0;
+  let searchClicks = 0;
+  let selectedId = "";
+  const actions: TrayActions = {
+    ...makeActions(),
+    onNewGroup: () => { newGroupClicks++; },
+    onOpenSearch: () => { searchClicks++; },
+    onSelectSession: (sid) => { selectedId = sid; },
+  };
+  const snap = readTraySnapshot({
+    visible: true,
+    showSessionCountInMenuBar: false,
+    keepSessionsOnQuit: true,
+    store,
+  });
+  const items = buildDockMenuItems(snap, actions).filter(
+    (item): item is Exclude<typeof item, false> => item !== false,
+  );
+  const byLabel = new Map(
+    items
+      .filter((item): item is Extract<typeof item, { label?: string }> => "label" in item && typeof item.label === "string")
+      .map((item) => [item.label!, item]),
+  );
+
+  expect(byLabel.get("New Terminal")?.symbol).toBe("terminal");
+  expect(byLabel.get("New Group…")?.symbol).toBe("folder.badge.plus");
+  expect(byLabel.get("Search Everywhere…")?.symbol).toBe("magnifyingglass");
+  expect(byLabel.get("Settings…")?.symbol).toBe("gearshape");
+
+  byLabel.get("New Group…")?.onSelect?.();
+  byLabel.get("Search Everywhere…")?.onSelect?.();
+  expect(newGroupClicks).toBe(1);
+  expect(searchClicks).toBe(1);
+
+  const sessionTitle = store.tabStructural(id)!.title;
+  const sessionItem = [...byLabel.entries()].find(([label]) => label.startsWith(sessionTitle))?.[1];
+  expect(sessionItem).toBeDefined();
+  sessionItem?.onSelect?.();
+  expect(selectedId).toBe(id);
 });
