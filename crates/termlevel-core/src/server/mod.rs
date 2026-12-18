@@ -75,7 +75,7 @@ impl CoreHost {
     pub fn with_capabilities(extra_capabilities: Vec<String>) -> Self {
         let notifications = Arc::new(NotificationStore::default());
         let clipboard = Arc::new(ClipboardRouter::default());
-        let (session_events, _) = broadcast::channel(512);
+        let (session_events, _) = broadcast::channel(1024);
         let sessions = Mutex::new(SessionManager::new(
             notifications.clone(),
             clipboard.clone(),

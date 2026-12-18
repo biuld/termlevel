@@ -60,7 +60,10 @@ impl Session {
                     .agent_app = Some(report.app.clone());
             }
             let previous = status_state.records.get(&id);
-            let entered = previous.is_none_or(|old| old.state != report.state);
+            let entered = previous.is_none_or(|old| {
+                old.state != report.state
+                    || (report.state == ProgramStatusState::Blocked && old.kind != report.kind)
+            });
             let version = previous
                 .filter(|_| !entered)
                 .map(|old| old.version)
@@ -108,16 +111,16 @@ impl Session {
         });
         drop(info);
         drop(status_state);
-        if let Some((activity, session_id, terminal)) = notice_context {
+        if let Some((activity, session_id, raw_title)) = notice_context {
             let headline = if activity.state == "error" {
                 "Task failed"
             } else {
                 blocked_label(activity.kind.as_deref())
             };
-            let terminal = if terminal.is_empty() {
+            let terminal = if raw_title.is_empty() {
                 "Terminal"
             } else {
-                &terminal
+                &raw_title
             };
             let body = [
                 activity.app.as_deref(),
@@ -144,7 +147,7 @@ impl Session {
                 },
                 &format!("{headline} · {terminal}"),
                 &body,
-                terminal,
+                &raw_title,
             );
         }
     }
@@ -155,10 +158,17 @@ impl Session {
         if info.state != "running" {
             return;
         }
-        if report.kind == SemanticPromptKind::PromptStart {
+        if report.kind == SemanticPromptKind::PromptStart
+            && report.prompt_kind == SemanticPromptPromptKind::Primary
+        {
+            let before = status_state.records.len();
             status_state
                 .records
                 .retain(|_, record| result_state(record.state));
+            if status_state.records.len() != before {
+                status_state.sequence += 1;
+                info.status_revision = status_state.sequence;
+            }
             info.activity = aggregate(&status_state.records);
             info.progress = None;
         }
@@ -202,5 +212,152 @@ impl Session {
             drop(status_state);
             self.bump_revision();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_session(notifications: Arc<NotificationStore>) -> Arc<Session> {
+        let (tx, _rx) = broadcast::channel(32);
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", "sleep 5"]);
+        Session::start(
+            "test-program-status".into(),
+            "/tmp".into(),
+            cmd,
+            (None, None),
+            100,
+            None,
+            notifications,
+            Arc::new(ClipboardRouter::default()),
+            tx,
+        )
+        .expect("start session")
+    }
+
+    #[test]
+    fn blocked_kind_change_retriggers_notification_and_leaves_empty_source_title_unset() {
+        let notifications = Arc::new(NotificationStore::default());
+        let session = test_session(notifications.clone());
+
+        session.apply_program_status(ProgramStatusReport {
+            state: ProgramStatusState::Blocked,
+            kind: ProgramStatusKind::Permission,
+            percent: None,
+            id: String::new(),
+            app: "codex".into(),
+            title: String::new(),
+            message: "Run tests?".into(),
+        });
+        let info1 = session.info();
+        let rev1 = info1.status_revision;
+        assert!(info1.activity.as_ref().unwrap().unread);
+        let list1 = notifications.list();
+        assert_eq!(list1.len(), 1);
+        assert_eq!(list1[0].title, "Needs approval · Terminal");
+        assert_eq!(list1[0].source_title, "");
+
+        session.acknowledge(rev1);
+        assert!(!session.info().activity.as_ref().unwrap().unread);
+
+        // Same blocked kind with different message must not re-notify or re-mark unread.
+        session.apply_program_status(ProgramStatusReport {
+            state: ProgramStatusState::Blocked,
+            kind: ProgramStatusKind::Permission,
+            percent: None,
+            id: String::new(),
+            app: "codex".into(),
+            title: String::new(),
+            message: "Run tests? (updated)".into(),
+        });
+        assert!(!session.info().activity.as_ref().unwrap().unread);
+        assert_eq!(notifications.list().len(), 1);
+
+        // Switching blocked kind (permission -> question) is a new user prompt.
+        session.apply_program_status(ProgramStatusReport {
+            state: ProgramStatusState::Blocked,
+            kind: ProgramStatusKind::Question,
+            percent: None,
+            id: String::new(),
+            app: "codex".into(),
+            title: String::new(),
+            message: "Which branch?".into(),
+        });
+        let info2 = session.info();
+        assert!(info2.activity.as_ref().unwrap().unread);
+        assert_eq!(
+            info2.activity.as_ref().unwrap().kind.as_deref(),
+            Some("question")
+        );
+        let list2 = notifications.list();
+        assert_eq!(list2.len(), 2);
+        assert_eq!(list2[0].title, "Needs answer · Terminal");
+
+        session.close();
+    }
+
+    #[test]
+    fn only_primary_prompt_start_clears_active_status_and_advances_status_revision() {
+        let notifications = Arc::new(NotificationStore::default());
+        let session = test_session(notifications);
+
+        session.apply_progress(ProgressReport {
+            state: ProgressState::Set,
+            percent: Some(42),
+        });
+        session.apply_program_status(ProgramStatusReport {
+            state: ProgramStatusState::Working,
+            kind: ProgramStatusKind::None,
+            percent: Some(42),
+            id: String::new(),
+            app: "codex".into(),
+            title: String::new(),
+            message: "Working".into(),
+        });
+        let rev_before = session.info().status_revision;
+
+        for kind in [
+            SemanticPromptPromptKind::Right,
+            SemanticPromptPromptKind::Continuation,
+            SemanticPromptPromptKind::Secondary,
+        ] {
+            session.apply_semantic_prompt(SemanticPromptReport {
+                kind: SemanticPromptKind::PromptStart,
+                prompt_kind: kind,
+                has_exit_code: false,
+                exit_code: 0,
+                command: String::new(),
+                error: String::new(),
+                cursor_at_prompt: true,
+            });
+            let info = session.info();
+            assert_eq!(
+                info.status.as_ref().map(|s| s.state.as_str()),
+                Some("working")
+            );
+            assert!(info.progress.is_some());
+            assert_eq!(info.status_revision, rev_before);
+        }
+
+        session.apply_semantic_prompt(SemanticPromptReport {
+            kind: SemanticPromptKind::PromptStart,
+            prompt_kind: SemanticPromptPromptKind::Primary,
+            has_exit_code: false,
+            exit_code: 0,
+            command: String::new(),
+            error: String::new(),
+            cursor_at_prompt: true,
+        });
+        let info_after = session.info();
+        assert_eq!(
+            info_after.status.as_ref().map(|s| s.state.as_str()),
+            Some("idle")
+        );
+        assert!(info_after.progress.is_none());
+        assert!(info_after.status_revision > rev_before);
+
+        session.close();
     }
 }

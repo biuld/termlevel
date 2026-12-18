@@ -3,7 +3,7 @@
 use super::*;
 
 impl Session {
-    pub(super) fn output(&self, bytes: &[u8]) {
+    pub(crate) fn output(&self, bytes: &[u8]) {
         let effects = self.osc.lock().unwrap().observe(bytes);
         let osc_changed = self.handle_osc(effects);
         let (events, flags_changed) = {

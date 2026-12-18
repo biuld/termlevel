@@ -230,7 +230,7 @@ impl SessionService for SessionSvc {
         let (tx, out_rx) = mpsc::channel(256);
         let host = self.0.clone();
         tokio::spawn(async move {
-            loop {
+            'watch: loop {
                 tokio::select! {
                     _ = host.stopped() => break,
                     event = rx.recv() => match event {
@@ -239,7 +239,33 @@ impl SessionService for SessionSvc {
                                 break;
                             }
                         }
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            let entries = host.sessions.lock().unwrap().snapshot_entries();
+                            for entry in entries {
+                                let ev = match entry {
+                                    crate::sessions::manager::EntrySnapshot::Session(session) => {
+                                        session.snapshot_event()
+                                    }
+                                    crate::sessions::manager::EntrySnapshot::Failed(info) => {
+                                        SessionEvent {
+                                            session_id: info.id.clone(),
+                                            revision: 1,
+                                            bells: 0,
+                                            input_epoch: 0,
+                                            check_images: false,
+                                            render_held: false,
+                                            mouse_enabled: false,
+                                            mouse_shift_capture: false,
+                                            removed: false,
+                                            info: Some(*info),
+                                        }
+                                    }
+                                };
+                                if tx.send(Ok(ev)).await.is_err() {
+                                    break 'watch;
+                                }
+                            }
+                        }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }
                 }
@@ -285,5 +311,74 @@ impl SessionService for SessionSvc {
         let mut emu = session.emulator.lock().unwrap();
         let value = (!emu.render_held()).then(|| emu.selection_text()).flatten();
         Ok(Response::new(OptionalString { value }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use portable_pty::CommandBuilder;
+
+    #[tokio::test]
+    async fn watch_sessions_resyncs_latest_snapshot_after_broadcast_lag() {
+        let host = Arc::new(CoreHost::new());
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", "sleep 5"]);
+        let opened =
+            host.sessions
+                .lock()
+                .unwrap()
+                .open_command("/tmp".into(), cmd, (None, None), None);
+        let session = host.sessions.lock().unwrap().get(&opened.id).unwrap();
+
+        let svc = SessionSvc(host.clone());
+        let mut stream = svc
+            .watch_sessions(Request::new(Empty {}))
+            .await
+            .unwrap()
+            .into_inner();
+
+        // Overflow the broadcast buffer + mpsc channel so the watcher hits RecvError::Lagged,
+        // then emit a final OSC 7501 blocked update on the session.
+        for i in 0..1400u64 {
+            let _ = host.session_events.send(SessionEvent {
+                session_id: format!("noise-{i}"),
+                revision: i,
+                bells: 0,
+                input_epoch: 0,
+                check_images: false,
+                render_held: false,
+                mouse_enabled: false,
+                mouse_shift_capture: false,
+                removed: false,
+                info: None,
+            });
+        }
+        session.output(b"\x1b]7501;state=blocked:kind=permission:app=codex:msg=QXBwbHk/\x07");
+
+        let mut saw_blocked = false;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        while tokio::time::Instant::now() < deadline {
+            match tokio::time::timeout(std::time::Duration::from_millis(250), stream.next()).await {
+                Ok(Some(Ok(ev))) => {
+                    if ev.session_id == opened.id
+                        && ev
+                            .info
+                            .as_ref()
+                            .and_then(|i| i.status.as_ref())
+                            .is_some_and(|s| s.state == "blocked")
+                    {
+                        saw_blocked = true;
+                        break;
+                    }
+                }
+                _ => break,
+            }
+        }
+        assert!(
+            saw_blocked,
+            "watch_sessions must resync live session status after broadcast lag"
+        );
+        host.request_stop();
     }
 }

@@ -19,7 +19,7 @@ use std::{
 };
 use termlevel_ghostty_vt::{
     ProgramStatusKind, ProgramStatusReport, ProgramStatusState, ProgressReport, ProgressState,
-    SemanticPromptKind, SemanticPromptReport,
+    SemanticPromptKind, SemanticPromptPromptKind, SemanticPromptReport,
 };
 use termlevel_protocol::{
     TerminalSize,
@@ -177,6 +177,24 @@ impl Session {
             removed: false,
             info: Some(info),
         });
+    }
+
+    /// Snapshot current session metadata and atomic counters as a `SessionEvent`
+    /// (used to resync lagged `WatchSessions` subscribers).
+    pub fn snapshot_event(&self) -> SessionEvent {
+        let info = self.info();
+        SessionEvent {
+            session_id: info.id.clone(),
+            revision: self.revision.load(Ordering::Acquire),
+            bells: self.bells.load(Ordering::Acquire),
+            input_epoch: self.input_epoch.load(Ordering::Acquire),
+            check_images: self.check_images.load(Ordering::Acquire),
+            render_held: self.last_render_held.load(Ordering::Acquire),
+            mouse_enabled: self.last_mouse_enabled.load(Ordering::Acquire),
+            mouse_shift_capture: self.last_mouse_shift_capture.load(Ordering::Acquire),
+            removed: self.is_closed(),
+            info: Some(info),
+        }
     }
 
     pub fn notify_input(&self) {
