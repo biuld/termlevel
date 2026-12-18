@@ -9,14 +9,22 @@ export {
   type HostVisualState,
 } from "./host-status";
 export {
+  advancePetTracker,
+  createPetTracker,
   detectPetTrigger,
+  pickPetActivationTarget,
   resolvePetSignal,
   SidebarPetStage,
+  trackerResolveOptions,
   type PetMood,
   type PetProgressState,
   type PetSessionSample,
+  type PetTarget,
+  type PetTracker,
   type PetTrigger,
+  type PetTriggerEvent,
   type ResolvedPetSignal,
+  type ResolvePetOptions,
   type SessionEdgeSnapshot,
 } from "./PetStage";
 export { Sidebar, type SidebarActions } from "./Sidebar";

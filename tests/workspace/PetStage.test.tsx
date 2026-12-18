@@ -1,17 +1,28 @@
 import { expect, open, test } from "nsh/test";
 import { parseSettingsSnapshot, serializeSettingsSnapshot } from "../../ui/state";
 import {
+  advancePetTracker,
+  createPetTracker,
   detectPetTrigger,
+  pickPetActivationTarget,
   resolvePetSignal,
+  trackerResolveOptions,
   type PetSessionSample,
   type SessionEdgeSnapshot,
 } from "../../ui/workspace/Sidebar";
 
-function sample(id: string, title: string, runtime: PetSessionSample["runtime"], active = false): PetSessionSample {
+function sample(
+  id: string,
+  title: string,
+  runtime: PetSessionSample["runtime"],
+  active = false,
+  context: string | null = null,
+): PetSessionSample {
   return {
     tab: { id, title, groupId: null, pinned: false, cwd: "~" },
     runtime,
     active,
+    context,
   };
 }
 
@@ -129,6 +140,147 @@ test("detectPetTrigger emits edge-only reactions for done, bell and OSC 133 fail
     }),
   ];
   expect(detectPetTrigger(map, failSnap, true)).toBe("cmd_fail");
+});
+
+test("multi-agent PetTracker uses global recency instead of per-session statusRevision and cycles blocked tabs", () => {
+  const tracker = createPetTracker();
+
+  // Seed: Tab A is an old long-running session (statusRevision=500), Tab B is brand new (statusRevision=1).
+  const tabA = sample("s-a", "codex", {
+    statusRevision: 500,
+    activity: { state: "blocked", id: "", version: 500, unread: true, pendingCount: 0 },
+    status: { state: "blocked", label: "Needs approval", app: "codex", detail: "Apply A?", pendingCount: 0 },
+  }, false, "project-a");
+  const tabBIdle = sample("s-b", "codex", {
+    statusRevision: 1,
+    status: { state: "working", label: "Working", app: "codex", pendingCount: 0 },
+  }, false, "project-b");
+  advancePetTracker(tracker, [tabA, tabBIdle]);
+
+  // Tab B now enters blocked with a much smaller per-session revision (3 < 500).
+  const tabBBlocked = sample("s-b", "codex", {
+    statusRevision: 3,
+    activity: { state: "blocked", id: "", version: 3, unread: true, pendingCount: 0 },
+    status: { state: "blocked", label: "Needs approval", app: "codex", detail: "Apply B?", pendingCount: 0 },
+  }, false, "project-b");
+  advancePetTracker(tracker, [tabA, tabBBlocked]);
+
+  const sig1 = resolvePetSignal([tabA, tabBBlocked], trackerResolveOptions(tracker));
+  expect(sig1.sourceTabId).toBe("s-b");
+  expect(sig1.sourceContext).toBe("project-b");
+  expect(sig1.pendingCount).toBe(2);
+
+  // User clicks Pet -> focuses Tab B and acknowledges it (unread becomes false, blocked remains).
+  const tabBRead = sample("s-b", "codex", {
+    statusRevision: 3,
+    activity: { state: "blocked", id: "", version: 3, unread: false, pendingCount: 0 },
+    status: { state: "blocked", label: "Needs approval", app: "codex", detail: "Apply B?", pendingCount: 0 },
+  }, true, "project-b");
+  advancePetTracker(tracker, [tabA, tabBRead]);
+
+  // Unread blocked Tab A immediately takes precedence over acknowledged Tab B.
+  const sig2 = resolvePetSignal([tabA, tabBRead], trackerResolveOptions(tracker));
+  expect(sig2.sourceTabId).toBe("s-a");
+  expect(pickPetActivationTarget(sig2, "s-b")?.tabId).toBe("s-a");
+
+  // Once all three blocked tabs are acknowledged, clicking Pet cycles through all of them.
+  const tabARead = sample("s-a", "codex", {
+    statusRevision: 500,
+    activity: { state: "blocked", id: "", version: 500, unread: false, pendingCount: 0 },
+    status: { state: "blocked", label: "Needs approval", app: "codex", detail: "Apply A?", pendingCount: 0 },
+  }, false, "project-a");
+  const tabCRead = sample("s-c", "claude", {
+    statusRevision: 10,
+    activity: { state: "blocked", id: "", version: 10, unread: false, pendingCount: 0 },
+    status: { state: "blocked", label: "Needs answer", app: "claude-code", detail: "Pick?", pendingCount: 0 },
+  }, false, "project-c");
+  advancePetTracker(tracker, [tabARead, tabBRead, tabCRead]);
+  const sig3 = resolvePetSignal([tabARead, tabBRead, tabCRead], trackerResolveOptions(tracker));
+  const order = sig3.targets.map((t) => t.tabId);
+  expect(order.length).toBe(3);
+
+  const firstClick = pickPetActivationTarget(sig3, order[0]!);
+  expect(firstClick?.tabId).toBe(order[1]);
+  expect(firstClick?.cycling).toBe(true);
+  const secondClick = pickPetActivationTarget(sig3, order[1]!);
+  expect(secondClick?.tabId).toBe(order[2]);
+  const thirdClick = pickPetActivationTarget(sig3, order[2]!);
+  expect(thirdClick?.tabId).toBe(order[0]);
+});
+
+test("Pet activation follows recent done/cmd_fail triggers and skips offline tabs", () => {
+  const tracker = createPetTracker();
+  const workingA = sample("s-a", "agent-a", {
+    statusRevision: 1,
+    activity: { state: "working", id: "", version: 1, unread: true, pendingCount: 0 },
+    status: { state: "working", label: "Working", app: "codex", pendingCount: 0 },
+  }, false, "repo-a");
+  const workingB = sample("s-b", "agent-b", {
+    statusRevision: 10,
+    activity: { state: "working", id: "", version: 10, unread: true, pendingCount: 0 },
+    status: { state: "working", label: "Working", app: "claude-code", pendingCount: 0 },
+  }, true, "repo-b");
+  const offlineC = sample("s-c", "remote-agent", {
+    state: "disconnected",
+    statusRevision: 99,
+    status: { state: "blocked", label: "Needs approval", app: "codex", pendingCount: 0 },
+  }, false, "devbox");
+  advancePetTracker(tracker, [workingA, workingB, offlineC]);
+
+  // Offline remote tab is excluded even if stale blocked status remained.
+  const whileWorking = resolvePetSignal([workingA, workingB, offlineC], trackerResolveOptions(tracker));
+  expect(whileWorking.targets.map((t) => t.tabId)).not.toContain("s-c");
+  expect(whileWorking.pendingCount).toBe(0);
+
+  // Tab A finishes while Tab B keeps working: trigger points click to Tab A, not Tab B.
+  const doneA = sample("s-a", "agent-a", {
+    statusRevision: 2,
+    activity: { state: "done", id: "", version: 2, unread: true, pendingCount: 0 },
+    status: { state: "done", label: "Done", app: "codex", pendingCount: 0 },
+  }, false, "repo-a");
+  const triggerEvent = advancePetTracker(tracker, [doneA, workingB, offlineC]);
+  expect(triggerEvent?.trigger).toBe("done");
+  expect(triggerEvent?.sourceTabId).toBe("s-a");
+
+  const sigAfterDone = resolvePetSignal([doneA, workingB, offlineC], trackerResolveOptions(tracker));
+  expect(sigAfterDone.sourceTabId).toBe("s-b");
+  const clickTarget = pickPetActivationTarget(sigAfterDone, "s-b", triggerEvent, new Set(["s-a", "s-b", "s-c"]));
+  expect(clickTarget?.tabId).toBe("s-a");
+  expect(clickTarget?.fromTrigger).toBe(true);
+
+  // Same done version with bumped revision does not re-trigger done celebration.
+  const doneAUpdated = sample("s-a", "agent-a", {
+    statusRevision: 3,
+    activity: { state: "done", id: "", version: 2, unread: true, pendingCount: 0 },
+    status: { state: "done", label: "Done", app: "codex", detail: "Updated", pendingCount: 0 },
+  }, false, "repo-a");
+  expect(advancePetTracker(tracker, [doneAUpdated, workingB, offlineC])).toBeNull();
+
+  // OSC 133 command failure on an idle tab becomes a clickable target and clears once focused.
+  const idleD = sample("s-d", "shell-d", {
+    statusRevision: 0,
+    status: { state: "idle", label: "", pendingCount: 0 },
+    shellPhase: "output",
+  }, false, "repo-d");
+  advancePetTracker(tracker, [idleD]);
+  const failedD = sample("s-d", "shell-d", {
+    statusRevision: 0,
+    status: { state: "idle", label: "", pendingCount: 0 },
+    shellPhase: "commandEnd",
+    lastExitCode: 2,
+    lastCommand: "cargo test",
+  }, false, "repo-d");
+  const failTrigger = advancePetTracker(tracker, [failedD]);
+  expect(failTrigger?.trigger).toBe("cmd_fail");
+  expect(failTrigger?.sourceTabId).toBe("s-d");
+  const sigFailed = resolvePetSignal([failedD], trackerResolveOptions(tracker));
+  expect(sigFailed.sourceTabId).toBe("s-d");
+  expect(sigFailed.label).toBe("Command failed (exit 2)");
+
+  // Selecting Tab D clears the transient command failure state.
+  const failedDFocused = sample("s-d", "shell-d", failedD.runtime, true, "repo-d");
+  advancePetTracker(tracker, [failedDFocused]);
+  expect(resolvePetSignal([failedDFocused], trackerResolveOptions(tracker)).mood).toBe("idle");
 });
 
 test("sidebarPet, sidebarPetId, and sidebarPetHeight settings persist and default cleanly", async () => {

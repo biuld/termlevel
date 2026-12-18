@@ -8,6 +8,27 @@ export interface PetSessionSample {
   tab: Tab;
   runtime: TabRuntime;
   active: boolean;
+  /** Optional workspace/group/directory/host label to disambiguate same-title tabs. */
+  context?: string | null;
+}
+
+export interface PetTarget {
+  tabId: string;
+  title: string;
+  context: string | null;
+  mood: PetMood;
+  label: string;
+  rank: number;
+  changeOrder: number;
+  active: boolean;
+}
+
+export interface PetTriggerEvent {
+  trigger: PetTrigger;
+  sourceTabId: string;
+  sourceTitle: string;
+  sourceContext: string | null;
+  order: number;
 }
 
 export interface ResolvedPetSignal {
@@ -15,34 +36,42 @@ export interface ResolvedPetSignal {
   /** Tab driving the active alert or activity; null when all sessions are calm/idle. */
   sourceTabId: string | null;
   sourceTitle: string | null;
+  sourceContext: string | null;
   label: string;
   detail: string | null;
   progress: number | null;
   progressState: PetProgressState | null;
   pendingCount: number;
+  /** Actionable candidate tabs ordered by urgency, global recency, and inactive-first priority. */
+  targets: PetTarget[];
   /** Stable fingerprint of the winning session's OSC state; changes reset pet staleness timers. */
   activityKey: string;
 }
 
-export interface SessionEdgeSnapshot {
-  statusRevision: number;
-  statusState: string;
-  bell: boolean;
-  shellPhase: string;
-  lastExitCode: number | undefined;
+export interface ResolvePetOptions {
+  /** Global monotonic update order per tab (avoids comparing per-session statusRevision). */
+  orderByTab?: ReadonlyMap<string, number>;
+  /** Tabs with an unacknowledged OSC 133 non-zero exit code and its global order. */
+  cmdFailByTab?: ReadonlyMap<string, number>;
 }
 
 interface Candidate {
   rank: number;
+  changeOrder: number;
   revision: number;
   active: boolean;
   mood: PetMood;
   sourceTabId: string;
   sourceTitle: string;
+  sourceContext: string | null;
   label: string;
   detail: string | null;
   progress: number | null;
   progressState: PetProgressState | null;
+}
+
+export function isOfflineSession(runtime: TabRuntime): boolean {
+  return runtime.state === "disconnected" || runtime.state === "missing";
 }
 
 function progressStateFromResolved(state?: string | null): PetProgressState | null {
@@ -64,8 +93,15 @@ function formatDetail(runtime: TabRuntime): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function candidateForSession(sample: PetSessionSample): Candidate | null {
+function candidateForSession(
+  sample: PetSessionSample,
+  changeOrder: number,
+  cmdFailOrder: number | undefined,
+): Candidate | null {
   const { tab, runtime, active } = sample;
+  if (isOfflineSession(runtime)) return null;
+
+  const context = sample.context ?? null;
   const status = runtime.status;
   const statusState = status?.state ?? "";
   const revision = runtime.statusRevision ?? 0;
@@ -77,11 +113,13 @@ function candidateForSession(sample: PetSessionSample): Candidate | null {
   if (runtime.state === "error" || statusState === "hostError" || statusState === "exited") {
     return {
       rank: 70,
+      changeOrder,
       revision,
       active,
       mood: "error",
       sourceTabId: tab.id,
       sourceTitle: tab.title,
+      sourceContext: context,
       label: status?.label || "Terminal failed",
       detail,
       progress: null,
@@ -90,13 +128,16 @@ function candidateForSession(sample: PetSessionSample): Candidate | null {
   }
 
   if (statusState === "blocked") {
+    const unread = runtime.activity ? runtime.activity.unread !== false : true;
     return {
-      rank: 60,
+      rank: unread ? 65 : 55,
+      changeOrder,
       revision,
       active,
       mood: "blocked",
       sourceTabId: tab.id,
       sourceTitle: tab.title,
+      sourceContext: context,
       label: status?.label || "Needs attention",
       detail,
       progress,
@@ -107,11 +148,13 @@ function candidateForSession(sample: PetSessionSample): Candidate | null {
   if (statusState === "error") {
     return {
       rank: 50,
+      changeOrder,
       revision,
       active,
       mood: "error",
       sourceTabId: tab.id,
       sourceTitle: tab.title,
+      sourceContext: context,
       label: status?.label || "Task failed",
       detail,
       progress,
@@ -123,11 +166,13 @@ function candidateForSession(sample: PetSessionSample): Candidate | null {
     const paused = resolvedProgress?.state === "pause" || runtime.progress?.state === "pause";
     return {
       rank: 40,
+      changeOrder,
       revision,
       active,
       mood: paused ? "paused" : "working",
       sourceTabId: tab.id,
       sourceTitle: tab.title,
+      sourceContext: context,
       label: paused ? "Paused" : (status?.label || "Working"),
       detail,
       progress,
@@ -141,11 +186,13 @@ function candidateForSession(sample: PetSessionSample): Candidate | null {
     if (rawProgress.state === "error") {
       return {
         rank: 45,
+        changeOrder,
         revision,
         active,
         mood: "error",
         sourceTabId: tab.id,
         sourceTitle: tab.title,
+        sourceContext: context,
         label: "Progress error",
         detail,
         progress,
@@ -155,11 +202,13 @@ function candidateForSession(sample: PetSessionSample): Candidate | null {
     if (rawProgress.state === "pause") {
       return {
         rank: 35,
+        changeOrder,
         revision,
         active,
         mood: "paused",
         sourceTabId: tab.id,
         sourceTitle: tab.title,
+        sourceContext: context,
         label: progress !== null ? `Paused · ${progress}%` : "Paused",
         detail,
         progress,
@@ -169,11 +218,13 @@ function candidateForSession(sample: PetSessionSample): Candidate | null {
     if (rawProgress.state === "set" || rawProgress.state === "indeterminate") {
       return {
         rank: 35,
+        changeOrder,
         revision,
         active,
         mood: "working",
         sourceTabId: tab.id,
         sourceTitle: tab.title,
+        sourceContext: context,
         label: progress !== null ? `Progress ${progress}%` : "Working",
         detail,
         progress,
@@ -185,13 +236,32 @@ function candidateForSession(sample: PetSessionSample): Candidate | null {
   if (statusState === "done") {
     return {
       rank: 20,
+      changeOrder,
       revision,
       active,
       mood: "done",
       sourceTabId: tab.id,
       sourceTitle: tab.title,
+      sourceContext: context,
       label: status?.label || "Done",
       detail,
+      progress: null,
+      progressState: null,
+    };
+  }
+
+  if (cmdFailOrder !== undefined && typeof runtime.lastExitCode === "number" && runtime.lastExitCode !== 0) {
+    return {
+      rank: 15,
+      changeOrder: cmdFailOrder,
+      revision,
+      active,
+      mood: "error",
+      sourceTabId: tab.id,
+      sourceTitle: tab.title,
+      sourceContext: context,
+      label: `Command failed (exit ${runtime.lastExitCode})`,
+      detail: runtime.lastCommand ? `$ ${runtime.lastCommand}` : detail,
       progress: null,
       progressState: null,
     };
@@ -200,11 +270,13 @@ function candidateForSession(sample: PetSessionSample): Candidate | null {
   if (runtime.bell) {
     return {
       rank: 10,
+      changeOrder,
       revision,
       active,
       mood: "idle",
       sourceTabId: tab.id,
       sourceTitle: tab.title,
+      sourceContext: context,
       label: "Bell",
       detail,
       progress: null,
@@ -215,57 +287,83 @@ function candidateForSession(sample: PetSessionSample): Candidate | null {
   return null;
 }
 
+function compareCandidates(a: Candidate, b: Candidate): number {
+  if (a.rank !== b.rank) return b.rank - a.rank;
+  if (a.changeOrder !== b.changeOrder) return b.changeOrder - a.changeOrder;
+  // Prefer an unfocused tab over the tab the user is already viewing.
+  if (a.active !== b.active) return a.active ? 1 : -1;
+  return 0;
+}
+
 /**
  * Aggregate all candidate sessions' OSC 7501, OSC 9;4, OSC 133 and bell signals
  * into one single-pet state following Termlevel's status priority hierarchy.
  */
-export function resolvePetSignal(samples: readonly PetSessionSample[]): ResolvedPetSignal {
-  let best: Candidate | null = null;
+export function resolvePetSignal(
+  samples: readonly PetSessionSample[],
+  options?: ResolvePetOptions,
+): ResolvedPetSignal {
+  const candidates: Candidate[] = [];
   let pendingCount = 0;
 
   for (const sample of samples) {
+    if (isOfflineSession(sample.runtime)) continue;
     const status = sample.runtime.status;
     if (status?.state === "blocked" || status?.state === "error") {
       pendingCount += 1 + (status.pendingCount ?? 0);
     }
-    const candidate = candidateForSession(sample);
-    if (!candidate) continue;
-    if (
-      !best
-      || candidate.rank > best.rank
-      || (candidate.rank === best.rank && candidate.revision > best.revision)
-      || (candidate.rank === best.rank && candidate.revision === best.revision && candidate.active && !best.active)
-    ) {
-      best = candidate;
-    }
+    const changeOrder = options?.orderByTab?.get(sample.tab.id) ?? 0;
+    const cmdFailOrder = options?.cmdFailByTab?.get(sample.tab.id);
+    const candidate = candidateForSession(sample, changeOrder, cmdFailOrder);
+    if (candidate) candidates.push(candidate);
   }
+
+  candidates.sort(compareCandidates);
+  const best = candidates[0] ?? null;
 
   if (!best) {
     return {
       mood: "idle",
       sourceTabId: null,
       sourceTitle: null,
+      sourceContext: null,
       label: "Idle",
       detail: null,
       progress: null,
       progressState: null,
       pendingCount: 0,
+      targets: [],
       activityKey: "idle",
     };
   }
+
+  const targets: PetTarget[] = candidates.map((item) => ({
+    tabId: item.sourceTabId,
+    title: item.sourceTitle,
+    context: item.sourceContext,
+    mood: item.mood,
+    label: item.label,
+    rank: item.rank,
+    changeOrder: item.changeOrder,
+    active: item.active,
+  }));
 
   return {
     mood: best.mood,
     sourceTabId: best.sourceTabId,
     sourceTitle: best.sourceTitle,
+    sourceContext: best.sourceContext,
     label: best.label,
     detail: best.detail,
     progress: best.progress,
     progressState: best.progressState,
     pendingCount,
+    targets,
     activityKey: [
       best.sourceTabId,
       best.mood,
+      best.rank,
+      best.changeOrder,
       best.revision,
       best.progress ?? "",
       best.progressState ?? "",
@@ -273,55 +371,4 @@ export function resolvePetSignal(samples: readonly PetSessionSample[]): Resolved
       pendingCount,
     ].join("|"),
   };
-}
-
-/**
- * Compare current session snapshots against previously observed snapshots to
- * emit edge-triggered reactions (`done`, `bell`, `cmd_fail`) once per transition.
- */
-export function detectPetTrigger(
-  previous: Map<string, SessionEdgeSnapshot>,
-  samples: readonly PetSessionSample[],
-  seeded: boolean,
-): PetTrigger | null {
-  let fired: PetTrigger | null = null;
-  const seen = new Set<string>();
-
-  for (const { tab, runtime } of samples) {
-    seen.add(tab.id);
-    const next: SessionEdgeSnapshot = {
-      statusRevision: runtime.statusRevision ?? 0,
-      statusState: runtime.status?.state ?? "",
-      bell: runtime.bell === true,
-      shellPhase: runtime.shellPhase ?? "",
-      lastExitCode: runtime.lastExitCode,
-    };
-    const prev = previous.get(tab.id);
-    previous.set(tab.id, next);
-
-    if (!seeded || !prev) continue;
-
-    if (!prev.bell && next.bell) {
-      fired = fired ?? "bell";
-    }
-    if (next.statusRevision !== prev.statusRevision && next.statusState === "done") {
-      fired = "done";
-    }
-    if (
-      next.shellPhase === "commandEnd"
-      && prev.shellPhase !== "commandEnd"
-      && typeof next.lastExitCode === "number"
-      && next.lastExitCode !== 0
-      && next.statusState !== "error"
-      && fired === null
-    ) {
-      fired = "cmd_fail";
-    }
-  }
-
-  for (const id of previous.keys()) {
-    if (!seen.has(id)) previous.delete(id);
-  }
-
-  return fired;
 }

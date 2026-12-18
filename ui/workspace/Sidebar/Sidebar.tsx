@@ -364,6 +364,7 @@ export function Sidebar(props: {
         petId={props.petId!}
         petHeight={props.petHeight!}
         hasContentBehind={hasContentBehindPet}
+        hostLabel={(hid) => hostMonitor.rowById(hid)?.label ?? hid}
         onDisable={props.onDisablePet}
         refreshTick={props.petRefreshTick}
         preview={preview}

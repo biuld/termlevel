@@ -1,19 +1,28 @@
-import { computed, effect, reduceMotion, signal, token, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
+import { cleanup, computed, effect, reduceMotion, signal, token, untracked, View, type GestureResponderEvent, type Signal } from "nsh";
 import { Menu } from "nsh/desktop";
 import { PetStage as NativePetStage, Pets, type PetCatalogItem } from "termlevel/native";
+import { resolveTabHostId } from "../../../hosts";
 import { DetailHint, resizeHandleClass } from "../../../shared/controls";
+import { pathBasename } from "../../../shared/format";
 import {
   clampSidebarPetHeight,
   SIDEBAR_PET_HEIGHT_DEFAULT,
 } from "../../../state";
-import type { Workspace } from "../../state";
+import type { Tab, Workspace } from "../../state";
 import {
-  detectPetTrigger,
   resolvePetSignal,
   type PetSessionSample,
   type PetTrigger,
-  type SessionEdgeSnapshot,
+  type PetTriggerEvent,
 } from "./osc";
+import {
+  advancePetTracker,
+  createPetTracker,
+  pickPetActivationTarget,
+  trackerResolveOptions,
+} from "./targeting";
+
+const RECENT_TRIGGER_WINDOW_MS = 5000;
 
 function moodTone(mood: string): "destructive" | "git-modified" | "git-added" | "muted-foreground" {
   switch (mood) {
@@ -34,6 +43,11 @@ function moodDot(mood: string): string | undefined {
   }
 }
 
+function formatSourceLabel(title: string, context: string | null): string {
+  if (!context || title.endsWith(context)) return title;
+  return `${title} · ${context}`;
+}
+
 /**
  * Sidebar sprite stage rendering a locally installed Codex Pet (`~/.codex/pets/`)
  * driven by OSC 7501, OSC 9;4, OSC 133, and bell signals across all sessions.
@@ -45,6 +59,7 @@ export function SidebarPetStage(props: {
   petId: Signal<string | null>;
   petHeight: Signal<number>;
   hasContentBehind?: () => boolean;
+  hostLabel?: (hostId: string) => string | undefined;
   onDisable?: () => void;
   refreshTick?: () => number;
   preview: boolean;
@@ -53,11 +68,21 @@ export function SidebarPetStage(props: {
   const trigger = signal<PetTrigger | null>(null);
   const triggerSeq = signal(0);
   const activitySeq = signal(0);
+  const recentTrigger = signal<PetTriggerEvent | null>(null);
   const resizing = signal(false);
-  const edgeSnapshots = new Map<string, SessionEdgeSnapshot>();
-  let seededEdges = false;
+  const tracker = createPetTracker();
   let lastActivityKey: string | null = null;
   let dragStart: { y: number; height: number } | null = null;
+  let recentTriggerTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function clearRecentTrigger() {
+    if (recentTriggerTimer !== undefined) {
+      clearTimeout(recentTriggerTimer);
+      recentTriggerTimer = undefined;
+    }
+    if (untracked(recentTrigger) !== null) recentTrigger.set(null);
+  }
+  cleanup(clearRecentTrigger);
 
   const beginResize = (event: GestureResponderEvent) => {
     if (!props.expanded()) return;
@@ -80,6 +105,7 @@ export function SidebarPetStage(props: {
     if (!props.expanded()) {
       endResize();
       trigger.set(null);
+      clearRecentTrigger();
     }
   });
 
@@ -109,22 +135,51 @@ export function SidebarPetStage(props: {
     return items[0] ?? null;
   });
 
+  const activeTabId = computed(() =>
+    props.workspace.canvasBlocked() ? null : props.workspace.activeId(),
+  );
+
+  function tabContext(tab: Tab): string | null {
+    const group = tab.groupId ? props.workspace.group(tab.groupId) : undefined;
+    const hostId = resolveTabHostId(tab.id, group);
+    const host = hostId !== "local" ? (props.hostLabel?.(hostId) ?? hostId) : "";
+    const groupName = tab.groupId ? props.workspace.groupTitle(tab.groupId) : "";
+    const dir = pathBasename(tab.liveCwd ?? tab.cwd);
+    const cleanDir = dir && dir !== "~" ? dir : "";
+    const place = groupName && cleanDir && groupName !== cleanDir
+      ? `${groupName} · ${cleanDir}`
+      : (groupName || cleanDir);
+    const parts = [host, place].filter(Boolean);
+    return parts.length > 0 ? parts.join(" · ") : null;
+  }
+
   const samples = computed<PetSessionSample[]>(() => {
-    const activeId = props.workspace.activeId();
+    const activeId = activeTabId();
     return props.workspace.tabs().map((tab) => ({
       tab,
       runtime: props.workspace.tabRuntime(tab.id),
       active: tab.id === activeId,
+      context: tabContext(tab),
     }));
   });
 
-  const resolved = computed(() => resolvePetSignal(samples()));
+  const trackedState = computed(() => {
+    const currentSamples = samples();
+    const fired = advancePetTracker(tracker, currentSamples);
+    const signalValue = resolvePetSignal(currentSamples, trackerResolveOptions(tracker));
+    return { resolved: signalValue, fired, liveIds: new Set(currentSamples.map((s) => s.tab.id)) };
+  });
+
+  const resolved = () => trackedState().resolved;
+
+  const activationTarget = computed(() => {
+    const { resolved: sig, liveIds } = trackedState();
+    return pickPetActivationTarget(sig, activeTabId(), recentTrigger(), liveIds);
+  });
 
   effect(() => {
-    const currentSamples = samples();
-    const key = resolved().activityKey;
-    const fired = detectPetTrigger(edgeSnapshots, currentSamples, seededEdges);
-    seededEdges = true;
+    const { resolved: sig, fired } = trackedState();
+    const key = sig.activityKey;
     if (lastActivityKey !== null && key !== lastActivityKey) {
       untracked(() => {
         activitySeq.update((n) => n + 1);
@@ -133,16 +188,31 @@ export function SidebarPetStage(props: {
     lastActivityKey = key;
     if (fired && untracked(props.expanded)) {
       untracked(() => {
-        trigger.set(fired);
+        trigger.set(fired.trigger);
         triggerSeq.update((n) => n + 1);
+        if (recentTriggerTimer !== undefined) clearTimeout(recentTriggerTimer);
+        recentTrigger.set(fired);
+        recentTriggerTimer = setTimeout(() => {
+          recentTriggerTimer = undefined;
+          recentTrigger.set(null);
+        }, RECENT_TRIGGER_WINDOW_MS);
       });
     }
   });
 
+  effect(() => {
+    const currentActive = activeTabId();
+    const pending = untracked(recentTrigger);
+    if (pending && currentActive === pending.sourceTabId) {
+      clearRecentTrigger();
+    }
+  });
+
   function handleActivate() {
-    const targetId = untracked(() => resolved().sourceTabId);
-    if (targetId && props.workspace.tabStructural(targetId)) {
-      props.workspace.select(targetId);
+    const target = untracked(activationTarget);
+    if (target && props.workspace.tabStructural(target.tabId)) {
+      if (target.fromTrigger) clearRecentTrigger();
+      props.workspace.select(target.tabId);
     }
   }
 
@@ -185,13 +255,14 @@ export function SidebarPetStage(props: {
   const tooltip = () => {
     const pet = activePet();
     const sig = resolved();
-    const statusMeta = sig.progress !== null
-      ? `${sig.label} · ${Math.round(sig.progress)}%`
-      : sig.pendingCount > 1
-        ? `${sig.label} · ${sig.pendingCount} pending`
-        : sig.label;
-    const footer = sig.sourceTitle
-      ? `Click to focus ${sig.sourceTitle}`
+    const target = activationTarget();
+    const metaParts = [sig.label];
+    if (sig.progress !== null) metaParts.push(`${Math.round(sig.progress)}%`);
+    if (sig.pendingCount > 1) metaParts.push(`${sig.pendingCount} pending`);
+    const statusMeta = metaParts.join(" · ");
+    const targetLabel = target ? formatSourceLabel(target.title, target.context) : null;
+    const footer = targetLabel
+      ? (target?.cycling ? `Click to focus next: ${targetLabel}` : `Click to focus ${targetLabel}`)
       : "Right-click to switch or manage pets";
     const detail = sig.detail ? `${sig.detail}\n${footer}` : footer;
     return <DetailHint
@@ -207,7 +278,9 @@ export function SidebarPetStage(props: {
   const accessibilityLabel = () => {
     const pet = activePet();
     const sig = resolved();
-    return [pet?.displayName ?? "Sidebar pet", sig.label, sig.sourceTitle].filter(Boolean).join(", ");
+    const target = activationTarget();
+    const targetLabel = target ? formatSourceLabel(target.title, target.context) : sig.sourceTitle;
+    return [pet?.displayName ?? "Sidebar pet", sig.label, targetLabel].filter(Boolean).join(", ");
   };
 
   return <If when={props.expanded() && activePet() !== null}>

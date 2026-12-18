@@ -130,6 +130,7 @@ export function remoteSyncOperations(context: Context) {
           state: "disconnected",
           progress: undefined,
           activity: undefined,
+          status: undefined,
         });
       }
     });
