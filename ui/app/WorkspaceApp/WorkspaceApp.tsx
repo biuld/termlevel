@@ -33,6 +33,7 @@ import { installPersistenceSync } from "../persistence-sync";
 import { createSystemIntegration } from "../system-integration";
 import { rootViewBackdrop, windowBackdropAttributes, windowFloorColor } from "../window-backdrop";
 import { buildWorkspaceActions } from "./command-actions";
+import { sessionSystemNoticeContext } from "./notice-context";
 import { WorkspaceDialogs, type NameEditor } from "./WorkspaceDialogs";
 import { WorkspaceSearchTab } from "./WorkspaceSearch";
 
@@ -110,11 +111,18 @@ export function WorkspaceApp(props: {
   let notificationAnchor: ViewRef | undefined;
   const pushDrivenSync = !preview && supportsNativeDaemonWatch();
   const notifications = createNotificationCenter(preview, notifying, settings.systemNotifications, (notice) => {
+    notifying.set(false);
+    settingsOpen.set(false);
+    searchOpen.set(false);
+    searching.set(false);
+    finding.set(false);
     if (notice.sessionId && store.tabStructural(notice.sessionId)) store.select(notice.sessionId);
     else if (notice.git?.groupId && store.group(notice.git.groupId)) store.openGitView("history", notice.git.groupId);
+    focusAppWindow();
   }, {
     pushDriven: pushDrivenSync,
     hostLabel: (hid) => settings.hosts().find((h) => h.id === hid)?.label ?? hid,
+    sessionContext: (sid) => sessionSystemNoticeContext(store, sid),
     acceptNotice: createWorkspaceNoticeFilter(store),
   });
   effect(() => {

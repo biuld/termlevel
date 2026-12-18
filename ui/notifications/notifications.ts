@@ -2,7 +2,7 @@ import { cleanup, computed, signal, type NotificationPermission } from "nsh";
 import { Notifications, type Notice } from "termlevel/native";
 import { LOCAL_HOST_ID, splitHostKey } from "../hosts";
 import { gitNoticeContext, type GitNoticeMeta, type NoticeMeta, type NotifyLevel } from "../shared/notify";
-import { createSystemNotifier } from "./system-notifications";
+import { createSystemNotifier, type SystemNoticeSessionContext } from "./system-notifications";
 
 export type ToastNotice = {
   title: string;
@@ -24,6 +24,8 @@ export interface NotificationCenterOptions {
   acceptNotice?: (notice: Notice) => boolean;
   /** Resolves a display label for remote host IDs in system banners. */
   hostLabel?: (hostId: string) => string | undefined;
+  /** Resolves live tab/group context for macOS system notification banners. */
+  sessionContext?: (sessionId: string) => SystemNoticeSessionContext | undefined;
 }
 
 /**
@@ -133,7 +135,8 @@ export function createNotificationCenter(
     for (const entry of [...fresh].reverse()) {
       const hid = noticeHostId(entry);
       const hostLabel = hid !== "local" ? opts.hostLabel?.(hid) ?? hid : undefined;
-      system.show(systemId(entry.id), entry, hostLabel);
+      const session = entry.sessionId ? opts.sessionContext?.(entry.sessionId) : undefined;
+      system.show(systemId(entry.id), entry, hostLabel, session);
     }
   }
 

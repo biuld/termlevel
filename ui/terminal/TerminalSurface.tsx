@@ -172,7 +172,7 @@ export function TerminalSurface(props: {
           matchIndex.set(result.index);
           searching.set(result.searching);
         }}
-        onBell={() => { if (store.activeId() !== id) store.patchTab(id, { bell: true }); }}
+        onBell={() => { if (store.activeId() !== id || store.canvasBlocked()) store.patchTab(id, { bell: true }); }}
         onStatusChange={({ info }) => {
           if (info.state === "closed") {
             store.closeRemoved(id);

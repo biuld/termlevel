@@ -20,6 +20,8 @@ export function NotificationPanel(props: {
   clear: () => void;
   dismiss: (id: string) => void;
   sessionTitle: (id: string) => string | undefined;
+  /** True when the open tab has an explicit user rename that overrides historical OSC titles. */
+  sessionCustomTitle?: (id: string) => boolean;
   /** Short directory or group label, used only when two open terminals share a title. */
   sessionDetail: (id: string) => string;
   hostLabel?: (hostId: string) => string | undefined;
@@ -27,13 +29,23 @@ export function NotificationPanel(props: {
   groupOpen?: (id: string) => boolean;
   openGit?: (groupId: string) => void;
 }) {
+  const baseTitle = (entry: Notice) => {
+    const id = entry.sessionId;
+    if (!id) return "";
+    const liveTitle = props.sessionTitle(id);
+    if (liveTitle != null && props.sessionCustomTitle?.(id)) {
+      return liveTitle || entry.sourceTitle || "Terminal";
+    }
+    return entry.sourceTitle || (liveTitle != null ? liveTitle || "Terminal" : "");
+  };
+
   // O(N) map from display title to distinct session IDs sharing that title.
   const sharedTitles = computed(() => {
     const owners = new Map<string, Set<string>>();
     for (const entry of props.entries) {
       const id = entry.sessionId;
       if (!id) continue;
-      const base = entry.sourceTitle || props.sessionTitle(id);
+      const base = baseTitle(entry);
       if (!base) continue;
       let set = owners.get(base);
       if (!set) {
@@ -54,7 +66,7 @@ export function NotificationPanel(props: {
     const id = entry.sessionId;
     if (!id) return undefined;
     const open = props.sessionTitle(id) != null;
-    const base = entry.sourceTitle || (open ? props.sessionTitle(id) || "Terminal" : "");
+    const base = baseTitle(entry);
     // A closed session keeps the title from when the notice arrived. Navigation stays off.
     if (!open) return base || undefined;
     const detail = sharedTitles().has(base) ? props.sessionDetail(id) : "";

@@ -10,7 +10,6 @@ import type { SearchActionItem, SearchHistoryStore, SearchTransport } from "../.
 import { SettingsDialog, type SettingsPage } from "../../settings/SettingsDialog";
 import type { SystemSettingsModel } from "../../settings/SystemSettings";
 import { Action, AppDialog, DialogActions, fieldClass } from "../../shared/controls";
-import { pathBasename } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import type { SettingsStore } from "../../state";
 import { TransferPromptDialog, type TransferStore } from "../../transfers";
@@ -23,6 +22,7 @@ import {
   formatSingleTabWorkDescription,
   type CloseGuard,
 } from "../close-guard";
+import { sessionNoticeDetail } from "./notice-context";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
 export type NameEditor = { title: string; value: string; save: (value: string) => void };
@@ -248,13 +248,8 @@ export function WorkspaceDialogs(props: {
       <NotificationPanel anchor={anchor()} windowHeight={props.windowHeight()} windowWidth={props.windowWidth()} entries={notifications.entries()} transfers={props.transfers} close={() => props.notifying.set(false)}
         clear={notifications.clear} dismiss={notifications.dismiss}
         sessionTitle={id => store.tabStructural(id)?.title}
-        sessionDetail={id => {
-          const tab = store.tabStructural(id);
-          if (!tab) return "";
-          const name = pathBasename(tab.liveCwd ?? tab.cwd);
-          const group = tab.groupId ? store.groupTitle(tab.groupId) : "";
-          return group ? `${name} · ${group}` : name;
-        }}
+        sessionCustomTitle={id => !!store.tabStructural(id)?.customTitle}
+        sessionDetail={id => sessionNoticeDetail(store, id)}
         hostLabel={hid => props.hostMonitor?.rowById(hid)?.label ?? props.settings.hosts().find((h) => h.id === hid)?.label ?? hid}
         select={id => { if (store.tabStructural(id)) store.select(id); props.notifying.set(false); }}
         groupOpen={id => !!store.group(id)}

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { formatSystemNotice } from "../../ui/notifications/system-notifications";
 
 const options = { platform: "macos" as const, width: 1100, height: 750 };
 async function close(app: Awaited<ReturnType<typeof open>>) {
@@ -104,6 +105,7 @@ test("program notifications lead with the request and expose semantic icons", as
     await app.waitFor("label:Needs approval");
     expect(app.texts()).toContain("Apply?");
     expect(app.texts()).toContain("Terminal · agent · Needs approval");
+    expect(app.texts()).toContain("Terminal 1");
     expect(app.texts().some(text => text.startsWith("Needs approval ·"))).toBe(false);
     await app.press("label:Open source of Needs approval · Terminal");
     expect(app.shows("id:notification-panel")).toBe(false);
@@ -202,4 +204,53 @@ test("long notification content expands in place and remains available after col
     await app.press("id:notifications-clear");
     await app.waitFor("id:notifications-empty");
   } finally { await close(app); }
+});
+
+test("formatSystemNotice enriches banners with custom tab names, project context, and host labels", () => {
+  const baseProgram = {
+    id: "n-1",
+    source: "terminal",
+    level: "warning",
+    sessionId: "s-1",
+    title: "Needs approval · Terminal",
+    body: "codex · Apply patch?",
+    createdAt: 1,
+    unread: true,
+    count: 1,
+    sourceTitle: "",
+    program: {
+      recordId: "",
+      version: 1,
+      kind: "permission",
+      app: "codex",
+      title: undefined,
+      message: "Apply patch?",
+    },
+  };
+
+  // Fallback tab name replaces generic "Terminal" when OSC 0/2 title was empty.
+  expect(formatSystemNotice(baseProgram, undefined, { title: "Terminal 2", customTitle: false, detail: "api-server" })).toEqual({
+    title: "Needs approval · Terminal 2",
+    body: "api-server · codex · Apply patch?",
+  });
+
+  // Explicit custom rename overrides even an OSC 0/2 title on the same session.
+  expect(formatSystemNotice(
+    { ...baseProgram, title: "Needs approval · codex", sourceTitle: "codex" },
+    "devbox",
+    { title: "Backend Agent", customTitle: true, detail: "api · Services" },
+  )).toEqual({
+    title: "Needs approval · Backend Agent",
+    body: "devbox · api · Services · codex · Apply patch?",
+  });
+
+  // Without custom rename, an explicit OSC 0/2 title stays intact while adding directory/group context.
+  expect(formatSystemNotice(
+    { ...baseProgram, title: "Needs approval · codex", sourceTitle: "codex" },
+    undefined,
+    { title: "codex", customTitle: false, detail: "frontend" },
+  )).toEqual({
+    title: "Needs approval · codex",
+    body: "frontend · codex · Apply patch?",
+  });
 });
