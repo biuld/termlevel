@@ -22,75 +22,137 @@ export interface RepositorySession {
   git: GitTransport; history?: HistoryCache; historyPreferences?: HistoryPreferences; changesPreferences?: ChangesPreferences;
   saveHistory(value: HistoryCache): void;
 }
-interface Entry extends RepositorySession { base: GitTransport | null; used: number }
+interface Entry extends RepositorySession {
+  source: GitTransport;
+  base: GitTransport | null;
+  used: number;
+  mounts: number;
+  destroyed: boolean;
+}
 const stores = new WeakMap<Workspace, ReturnType<typeof createStore>>();
 
 function createStore(workspace: Workspace) {
   const entries = new Map<string, Entry>();
   let clock = 0;
-  function evict(entry: Entry) {
+  function releaseBase(entry: Entry) {
     entry.base?.dispose?.(); entry.base = null; entry.history = undefined; entry.version++;
   }
+  function destroyEntry(entry: Entry) {
+    entry.destroyed = true; releaseBase(entry);
+  }
+  function ensureBase(entry: Entry): GitTransport {
+    if (entry.destroyed) throw new Error("Git view closed.");
+    if (!entry.base) {
+      entry.version++;
+      entry.base = entry.source.fork?.() ?? entry.source;
+    }
+    entry.used = ++clock;
+    return entry.base;
+  }
+  function buildSessionGit(entry: Entry): GitTransport {
+    const source = entry.source;
+    const mutate = <T>(run: () => Promise<T>) => gitOperation(entry.resourceKey, run);
+    const ops = () => entry.base ?? entry.source;
+    const git: GitTransport = {
+      hostId: source.hostId,
+      cancel: (channel) => entry.base?.cancel?.(channel),
+      ...(source.startDiscovery ? { startDiscovery: (root, contexts) => entry.source.startDiscovery!(root, contexts) } : {}),
+      ...(source.pollDiscovery ? { pollDiscovery: (id, revision, offset) => entry.source.pollDiscovery!(id, revision, offset) } : {}),
+      ...(source.watchDiscovery ? { watchDiscovery: (id) => entry.source.watchDiscovery!(id) } : {}),
+      ...(source.updateDiscovery ? { updateDiscovery: (id, contexts) => entry.source.updateDiscovery!(id, contexts) } : {}),
+      ...(source.refreshDiscovery ? { refreshDiscovery: (id) => entry.source.refreshDiscovery!(id) } : {}),
+      ...(source.cancelDiscovery ? { cancelDiscovery: (id) => entry.source.cancelDiscovery!(id) } : {}),
+      ...(source.discover ? { discover: (root) => entry.source.discover!(root) } : {}),
+      status: async root => {
+        const status = await ensureBase(entry).status(root);
+        if (status.repo && !status.error) workspace.updateRepositorySummary(root, {
+          branch: status.branch ?? "detached", changes: status.changes.length,
+          conflicts: status.changes.filter(change => change.conflicted).length,
+        });
+        return status;
+      },
+      ...(source.ignored ? { ignored: (root, paths) => ensureBase(entry).ignored!(root, paths) } : {}),
+      diff: (root, path, mode) => ensureBase(entry).diff(root, path, mode),
+      branches: (root) => ensureBase(entry).branches(root),
+      worktrees: (root) => ensureBase(entry).worktrees(root),
+      log: (root, scope, limit, skip) => ensureBase(entry).log(root, scope, limit, skip),
+      ...(source.resumeHistory ? { resumeHistory: (root, scope, count) => ensureBase(entry).resumeHistory!(root, scope, count) } : {}),
+      ...(source.matchRefs ? { matchRefs: (query) => ensureBase(entry).matchRefs!(query) } : {}),
+      commit: (root, oid) => ensureBase(entry).commit(root, oid),
+      ...(source.commitFileDiff ? { commitFileDiff: (root, oid, path) => ensureBase(entry).commitFileDiff!(root, oid, path) } : {}),
+      ...(source.blame ? { blame: (root, path, ignoreWhitespace) => ensureBase(entry).blame!(root, path, ignoreWhitespace) } : {}),
+      ...(source.formatPatch ? { formatPatch: (root, oids) => ensureBase(entry).formatPatch!(root, oids) } : {}),
+      ...(source.exportPatch ? { exportPatch: (root, oids, suggestedName) => ensureBase(entry).exportPatch!(root, oids, suggestedName) } : {}),
+      fetch: root => mutate(() => ops().fetch(root)),
+      pull: root => mutate(() => ops().pull(root)),
+      push: root => mutate(() => ops().push(root)),
+      checkout: (root, branch) => mutate(() => ops().checkout(root, branch)),
+      createBranch: (root, name, start, checkout) => mutate(() => ops().createBranch(root, name, start, checkout)),
+      deleteBranch: (root, name) => mutate(() => ops().deleteBranch(root, name)),
+      addWorktree: (root, path, branch) => mutate(() => ops().addWorktree(root, path, branch)),
+      removeWorktree: (root, path) => mutate(() => ops().removeWorktree(root, path)),
+      lockWorktree: (root, path) => mutate(() => ops().lockWorktree(root, path)),
+      unlockWorktree: (root, path) => mutate(() => ops().unlockWorktree(root, path)),
+      pruneWorktrees: root => mutate(() => ops().pruneWorktrees(root)),
+    };
+    // A view's disposal cancels reads; the group cache retains the Rust traversal lease.
+    git.fork = () => {
+      ensureBase(entry);
+      entry.mounts++;
+      let released = false;
+      return {
+        ...git,
+        fork: undefined,
+        dispose: () => {
+          if (released) return;
+          released = true;
+          entry.mounts = Math.max(0, entry.mounts - 1);
+          entry.base?.cancel?.();
+        },
+      };
+    };
+    return git;
+  }
   workspace.registerRepositoryResources(() => {
-    for (const entry of entries.values()) evict(entry);
+    for (const entry of entries.values()) destroyEntry(entry);
     entries.clear();
   }, groups => {
-    for (const [key, entry] of entries) if (!groups.has(entry.group)) { evict(entry); entries.delete(key); }
+    for (const [key, entry] of entries) if (!groups.has(entry.group)) { destroyEntry(entry); entries.delete(key); }
   });
   return (group: string, repository: GitRepository, source: GitTransport): RepositorySession => {
     const key = `${group}\0${repository.root}`;
     let entry = entries.get(key);
     if (!entry) {
-      entry = { root: repository.root, group, resourceKey: repository.commonDir || repository.root, version: 0,
-        git: source, base: null, used: 0,
+      entry = {
+        root: repository.root, group, resourceKey: repository.commonDir || repository.root, version: 0,
+        source, git: source, base: null, used: 0, mounts: 0, destroyed: false,
         saveHistory(value) {
           const { scope, query, searchOpen, selectedOid, selectedFile, selectedBranch, selectedWorktree, expanded, railTab, scrollOffset } = value;
           this.historyPreferences = { scope, query, searchOpen, selectedOid, selectedFile, selectedBranch, selectedWorktree, expanded, railTab, scrollOffset };
           if (value.version === this.version && this.base && value.commits.length <= 5000 && value.branches.length <= 32000) this.history = value;
           else {
             this.history = undefined;
-            if (value.version === this.version && this.base) { this.base.dispose?.(); this.base = null; this.version++; }
+            if (value.version === this.version && this.base && this.mounts <= 1) releaseBase(this);
           }
         },
       };
+      entry.git = buildSessionGit(entry);
       entries.set(key, entry);
     }
-    entry.used = ++clock;
     entry.resourceKey = repository.commonDir || repository.root;
-    if (!entry.base) {
-      entry.version++;
-      const base = source.fork?.() ?? source;
-      entry.base = base;
-      const target = entry;
-      const mutate = <T>(run: () => Promise<T>) => gitOperation(target.resourceKey, run);
-      const git: GitTransport = { ...base,
-        status: async root => {
-          const status = await base.status(root);
-          if (status.repo && !status.error) workspace.updateRepositorySummary(root, {
-            branch: status.branch ?? "detached", changes: status.changes.length,
-            conflicts: status.changes.filter(change => change.conflicted).length,
-          });
-          return status;
-        },
-        fetch: root => mutate(() => base.fetch(root)), pull: root => mutate(() => base.pull(root)), push: root => mutate(() => base.push(root)),
-        checkout: (root, branch) => mutate(() => base.checkout(root, branch)),
-        createBranch: (root, name, start, checkout) => mutate(() => base.createBranch(root, name, start, checkout)),
-        deleteBranch: (root, name) => mutate(() => base.deleteBranch(root, name)),
-        addWorktree: (root, path, branch) => mutate(() => base.addWorktree(root, path, branch)),
-        removeWorktree: (root, path) => mutate(() => base.removeWorktree(root, path)),
-        lockWorktree: (root, path) => mutate(() => base.lockWorktree(root, path)),
-        unlockWorktree: (root, path) => mutate(() => base.unlockWorktree(root, path)),
-        pruneWorktrees: root => mutate(() => base.pruneWorktrees(root)),
-      };
-      // A view's disposal cancels reads; the group cache retains the Rust traversal lease.
-      git.fork = () => ({ ...git, fork: undefined, dispose: () => base.cancel?.() });
-      entry.git = git;
+    if (entry.source !== source) {
+      releaseBase(entry);
+      entry.source = source;
+      entry.git = buildSessionGit(entry);
     }
-    const retained = [...entries.values()].filter(item => item.base && item !== entry).sort((a, b) => b.used - a.used);
-    for (const older of retained.slice(2)) evict(older);
+    ensureBase(entry);
+    const retained = [...entries.values()]
+      .filter(item => item.base && item !== entry && item.mounts === 0)
+      .sort((a, b) => b.used - a.used);
+    for (const older of retained.slice(2)) releaseBase(older);
     // Keep a bounded number of lightweight preferences as well.
     if (entries.size > 128) {
-      for (const [oldKey, old] of entries) if (!old.base && entries.size > 128) entries.delete(oldKey);
+      for (const [oldKey, old] of entries) if (!old.base && old.mounts === 0 && entries.size > 128) entries.delete(oldKey);
     }
     return entry;
   };

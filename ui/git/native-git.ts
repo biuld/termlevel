@@ -1,6 +1,8 @@
 import { Git, GitOps, GitDiscovery, GitQueries } from "termlevel/native";
 import type { GitBranch, GitTransport } from "./git-types";
 
+const CLOSED_ERROR = "Git view closed.";
+
 /** Each fork is a read lease scoped to `hostId`. Importing this module starts no work. */
 export function createNativeGit(hostId?: string | null): GitTransport {
   const host = hostId && hostId !== "local" ? hostId : null;
@@ -13,9 +15,75 @@ export function createNativeGit(hostId?: string | null): GitTransport {
     if (root !== repository) { repository = root; revision = ""; }
   }
   const lease = () => {
-    if (disposed) throw new Error("Git view closed.");
-    return owner ??= GitQueries.open(host);
+    if (disposed) throw new Error(CLOSED_ERROR);
+    if (!owner) {
+      const opened = GitQueries.open(host);
+      if (!opened) {
+        throw new Error(host ? "Remote host is disconnected." : "Git service is unavailable.");
+      }
+      owner = opened;
+    }
+    return owner;
   };
+  function recoverStaleLease(id: number) {
+    if (disposed) return false;
+    if (owner === id) {
+      GitQueries.close(id);
+      owner = null;
+      revision = "";
+    }
+    return true;
+  }
+  async function readResult<T extends { error?: string | null }>(run: (id: number) => Promise<T>): Promise<T> {
+    const current = generation;
+    const id = lease();
+    const first = await run(id);
+    if (first.error === CLOSED_ERROR && !disposed && current === generation && recoverStaleLease(id)) {
+      return run(lease());
+    }
+    return first;
+  }
+  async function readValue<T>(run: (id: number) => Promise<T>): Promise<T> {
+    const current = generation;
+    const id = lease();
+    try {
+      return await run(id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message === CLOSED_ERROR && !disposed && current === generation && recoverStaleLease(id)) {
+        return run(lease());
+      }
+      throw error;
+    }
+  }
+  async function loadBranches(root: string, allowRetry: boolean): Promise<{
+    branches: GitBranch[]; revision: string; unchanged: boolean; error: null;
+  }> {
+    selectRoot(root);
+    const current = generation;
+    const id = lease();
+    const result = await Git.branches(root, revision, id);
+    if (allowRetry && result.error === CLOSED_ERROR && !disposed && current === generation && recoverStaleLease(id)) {
+      return loadBranches(root, false);
+    }
+    const branches: GitBranch[] = [];
+    let page = result;
+    while (true) {
+      if (disposed || current !== generation) throw new Error("Git query cancelled.");
+      if (page.error) {
+        if (allowRetry && page.error === CLOSED_ERROR && recoverStaleLease(id)) {
+          return loadBranches(root, false);
+        }
+        throw new Error(page.error);
+      }
+      branches.push(...page.branches.map(branch => ({ ...branch, kind: branch.kind as GitBranch["kind"] })));
+      if (result.unchanged || branches.length >= result.total) break;
+      if (!page.branches.length) throw new Error("Branch snapshot incomplete. Refresh the branch list.");
+      page = await Git.branchPage(result.revision, branches.length, id);
+    }
+    revision = result.revision;
+    return { branches, revision: result.revision, unchanged: result.unchanged, error: null };
+  }
   return {
     hostId: host ?? "local",
     fork: () => createNativeGit(host),
@@ -37,36 +105,19 @@ export function createNativeGit(hostId?: string | null): GitTransport {
     updateDiscovery: (id, contexts) => GitDiscovery.update(id, contexts),
     refreshDiscovery: (id) => GitDiscovery.refresh(id),
     cancelDiscovery: (id) => GitDiscovery.cancel(id),
-    status: (root) => { selectRoot(root); return Git.status(root, lease()); },
-    ignored: (root, paths) => Git.ignored(root, paths, lease()),
-    diff: (root, path, mode) => Git.diff(root, path, mode, lease()),
-    branches: async (root) => {
-      selectRoot(root);
-      const current = generation;
-      const id = lease();
-      const result = await Git.branches(root, revision, id);
-      const branches: GitBranch[] = [];
-      let page = result;
-      while (true) {
-        if (disposed || current !== generation) throw new Error("Git query cancelled.");
-        if (page.error) throw new Error(page.error);
-        branches.push(...page.branches.map(branch => ({ ...branch, kind: branch.kind as GitBranch["kind"] })));
-        if (result.unchanged || branches.length >= result.total) break;
-        if (!page.branches.length) throw new Error("Branch snapshot incomplete. Refresh the branch list.");
-        page = await Git.branchPage(result.revision, branches.length, id);
-      }
-      revision = result.revision;
-      return { branches, revision: result.revision, unchanged: result.unchanged, error: null };
-    },
-    worktrees: (root) => Git.worktrees(root, lease()),
-    log: (root, scope, limit, skip) => Git.log(root, scope, limit, skip, lease()),
-    resumeHistory: (root, scope, count) => Git.resumeHistory(root, scope, count, lease()),
-    matchRefs: (query) => Git.matchRefs(query, lease()),
-    commit: (root, oid) => Git.commit(root, oid, lease()),
-    commitFileDiff: (root, oid, path) => Git.commitFileDiff(root, oid, path, lease()),
-    blame: (root, path, ignoreWhitespace = false) => Git.blame(root, path, ignoreWhitespace, lease()),
-    formatPatch: (root, oids) => Git.formatPatch(root, oids, lease()),
-    exportPatch: (root, oids, suggestedName) => Git.exportPatch(root, oids, suggestedName, lease()),
+    status: (root) => { selectRoot(root); return readResult((id) => Git.status(root, id)); },
+    ignored: (root, paths) => readValue((id) => Git.ignored(root, paths, id)),
+    diff: (root, path, mode) => readValue((id) => Git.diff(root, path, mode, id)),
+    branches: (root) => loadBranches(root, true),
+    worktrees: (root) => readResult((id) => Git.worktrees(root, id)),
+    log: (root, scope, limit, skip) => readResult((id) => Git.log(root, scope, limit, skip, id)),
+    resumeHistory: async (root, scope, count) => Git.resumeHistory(root, scope, count, lease()),
+    matchRefs: (query) => readValue((id) => Git.matchRefs(query, id)),
+    commit: (root, oid) => readResult((id) => Git.commit(root, oid, id)),
+    commitFileDiff: (root, oid, path) => readValue((id) => Git.commitFileDiff(root, oid, path, id)),
+    blame: (root, path, ignoreWhitespace = false) => readResult((id) => Git.blame(root, path, ignoreWhitespace, id)),
+    formatPatch: (root, oids) => readValue((id) => Git.formatPatch(root, oids, id)),
+    exportPatch: (root, oids, suggestedName) => readValue((id) => Git.exportPatch(root, oids, suggestedName, id)),
     fetch: (root) => GitOps.fetch(root, host),
     pull: (root) => GitOps.pull(root, host),
     push: (root) => GitOps.push(root, host),

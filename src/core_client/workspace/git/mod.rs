@@ -5,26 +5,51 @@ mod lease;
 
 pub(crate) use lease::{cancel_lease, cancel_read, close_lease, open_lease};
 
-use super::run_async_on;
 use crate::{
-    core_client::transport::git_client,
+    core_client::{
+        host_client,
+        transport::{RpcChannel, git_client},
+    },
     git::{RepoBlame, RepoBranches, RepoCommitDetail, RepoLog, RepoStatus, RepoWorktrees},
 };
 use convert::{
     from_pb_blame, from_pb_branches, from_pb_commit_detail, from_pb_log, from_pb_status,
     from_pb_worktrees,
 };
-use lease::{await_barriers, resolve_read};
+use lease::{await_barriers, ensure_remote_owner, resolve_read};
+use std::future::Future;
 use termlevel_protocol::pb::{
     GitBlameRequest, GitBranchPageRequest, GitBranchesRequest, GitCommitFileDiffRequest,
     GitCommitRequest, GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest,
     GitMatchRefsRequest, GitResumeHistoryRequest, GitRootOwnerRequest,
 };
 
-pub(crate) async fn status(root: String, owner: u32) -> RepoStatus {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "status");
-    run_async_on(host_id, move |ch, _| async move {
+async fn run_git_read<T, F, Fut>(owner: u32, channel: &'static str, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(RpcChannel, u32) -> Fut + Send + 'static,
+    Fut: Future<Output = Result<T, String>> + Send + 'static,
+{
+    let resolved = resolve_read(owner, channel)?;
+    let cli = host_client(Some(&resolved.host_id))?;
+    let (ch, client_id, conn_epoch) = cli.workspace_channel_with_epoch_async().await?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    cli.runtime().spawn(async move {
+        let mut resolved = resolved;
+        let barriers = std::mem::take(&mut resolved.barriers);
         await_barriers(barriers).await;
+        let result = match ensure_remote_owner(owner, &ch, client_id, conn_epoch, &resolved).await {
+            Ok(remote_owner) => f(ch, remote_owner).await,
+            Err(err) => Err(err),
+        };
+        let _ = tx.send(result);
+    });
+    rx.await
+        .map_err(|_| "Workspace RPC task cancelled.".to_owned())?
+}
+
+pub(crate) async fn status(root: String, owner: u32) -> RepoStatus {
+    run_git_read(owner, "status", move |ch, remote_owner| async move {
         git_client(ch)
             .status(GitRootOwnerRequest {
                 root,
@@ -43,9 +68,7 @@ pub(crate) async fn ignored(
     paths: Vec<String>,
     owner: u32,
 ) -> Result<Vec<String>, String> {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "ignored");
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "ignored", move |ch, remote_owner| async move {
         git_client(ch)
             .ignored(GitIgnoredRequest {
                 root,
@@ -65,9 +88,7 @@ pub(crate) async fn diff(
     mode: String,
     owner: u32,
 ) -> Result<String, String> {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "diff");
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "diff", move |ch, remote_owner| async move {
         git_client(ch)
             .diff(GitDiffRequest {
                 root,
@@ -83,9 +104,7 @@ pub(crate) async fn diff(
 }
 
 pub(crate) async fn branches(root: String, revision: String, owner: u32) -> RepoBranches {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "branches");
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "branches", move |ch, remote_owner| async move {
         git_client(ch)
             .branches(GitBranchesRequest {
                 root,
@@ -101,9 +120,7 @@ pub(crate) async fn branches(root: String, revision: String, owner: u32) -> Repo
 }
 
 pub(crate) async fn branch_page(revision: String, offset: u32, owner: u32) -> RepoBranches {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "branch-page");
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "branch-page", move |ch, remote_owner| async move {
         git_client(ch)
             .branch_page(GitBranchPageRequest {
                 revision,
@@ -119,9 +136,7 @@ pub(crate) async fn branch_page(revision: String, offset: u32, owner: u32) -> Re
 }
 
 pub(crate) async fn worktrees(root: String, owner: u32) -> RepoWorktrees {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "worktrees");
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "worktrees", move |ch, remote_owner| async move {
         git_client(ch)
             .worktrees(GitRootOwnerRequest {
                 root,
@@ -136,9 +151,7 @@ pub(crate) async fn worktrees(root: String, owner: u32) -> RepoWorktrees {
 }
 
 pub(crate) async fn log(root: String, scope: String, limit: u32, skip: u32, owner: u32) -> RepoLog {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "log");
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "log", move |ch, remote_owner| async move {
         git_client(ch)
             .log(GitLogRequest {
                 root,
@@ -156,9 +169,7 @@ pub(crate) async fn log(root: String, scope: String, limit: u32, skip: u32, owne
 }
 
 pub(crate) async fn resume_history(root: String, scope: String, count: u32, owner: u32) -> bool {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "resume");
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "resume", move |ch, remote_owner| async move {
         git_client(ch)
             .resume_history(GitResumeHistoryRequest {
                 root,
@@ -175,9 +186,7 @@ pub(crate) async fn resume_history(root: String, scope: String, count: u32, owne
 }
 
 pub(crate) async fn match_refs(query: String, owner: u32) -> Result<Vec<String>, String> {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "search");
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "search", move |ch, remote_owner| async move {
         git_client(ch)
             .match_refs(GitMatchRefsRequest {
                 query,
@@ -191,11 +200,9 @@ pub(crate) async fn match_refs(query: String, owner: u32) -> Result<Vec<String>,
 }
 
 pub(crate) async fn commit(root: String, oid: String, owner: u32) -> RepoCommitDetail {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "commit");
     let fallback = oid.clone();
     let fallback_inner = oid.clone();
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "commit", move |ch, remote_owner| async move {
         git_client(ch)
             .commit(GitCommitRequest {
                 root,
@@ -216,9 +223,7 @@ pub(crate) async fn commit_file_diff(
     path: String,
     owner: u32,
 ) -> Result<String, String> {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "commit-diff");
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "commit-diff", move |ch, remote_owner| async move {
         git_client(ch)
             .commit_file_diff(GitCommitFileDiffRequest {
                 root,
@@ -238,9 +243,7 @@ pub(crate) async fn format_patch(
     oids: Vec<String>,
     owner: u32,
 ) -> Result<String, String> {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "format-patch");
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "format-patch", move |ch, remote_owner| async move {
         git_client(ch)
             .format_patch(GitFormatPatchRequest {
                 root,
@@ -260,9 +263,7 @@ pub(crate) async fn blame(
     ignore_whitespace: bool,
     owner: u32,
 ) -> RepoBlame {
-    let (host_id, remote_owner, barriers) = resolve_read(owner, "blame");
-    run_async_on(host_id, move |ch, _| async move {
-        await_barriers(barriers).await;
+    run_git_read(owner, "blame", move |ch, remote_owner| async move {
         match git_client(ch)
             .blame(GitBlameRequest {
                 root,

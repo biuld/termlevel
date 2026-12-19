@@ -114,15 +114,17 @@ impl CoreClient {
             return Err(err.summary.clone());
         }
         let epoch = self.disconnect_epoch.load(Ordering::Acquire);
-        match self.establish_connection() {
+        let next_connect_epoch = self.connect_epoch.load(Ordering::Acquire) + 1;
+        match self.establish_connection(next_connect_epoch) {
             Ok(fresh) => {
                 if self.disconnect_epoch.load(Ordering::Acquire) != epoch {
                     return Err("Connection cancelled.".into());
                 }
                 *self.last_failure.lock().unwrap() = None;
                 self.connection_lost.store(false, Ordering::Release);
+                self.connect_epoch
+                    .store(next_connect_epoch, Ordering::Release);
                 *self.conn.lock().unwrap() = Some(fresh.clone());
-                self.connect_epoch.fetch_add(1, Ordering::AcqRel);
                 sync_watch::emit_host_changed(&self.host_id);
                 Ok(fresh)
             }
@@ -137,7 +139,7 @@ impl CoreClient {
         }
     }
 
-    fn establish_connection(&self) -> Result<Arc<Connection>, RemoteFailure> {
+    fn establish_connection(&self, connect_epoch: u64) -> Result<Arc<Connection>, RemoteFailure> {
         let target = self.target.clone();
         let host_id = self.host_id.clone();
         let stage_slot = self.connect_stage.clone();
@@ -359,6 +361,7 @@ impl CoreClient {
                 Arc::new(Connection {
                     channel,
                     workspace_client_id,
+                    connect_epoch,
                     input_tx,
                     control_tx,
                     closed,
@@ -375,6 +378,33 @@ impl CoreClient {
         }
         *self.meta.lock().unwrap() = Some(daemon_meta);
         Ok(conn)
+    }
+
+    pub(crate) async fn workspace_channel_with_epoch_async(
+        self: &Arc<Self>,
+    ) -> Result<(transport::RpcChannel, Option<String>, u64), String> {
+        {
+            let slot = self.conn.lock().unwrap();
+            if let Some(existing) = slot.as_ref()
+                && !existing.is_closed()
+            {
+                return Ok((
+                    existing.channel.clone(),
+                    existing.workspace_client_id.clone(),
+                    existing.connect_epoch,
+                ));
+            }
+        }
+        if !self.is_local() {
+            return Err("Remote host is disconnected.".into());
+        }
+        let client = Arc::clone(self);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.runtime().spawn_blocking(move || {
+            let _ = tx.send(client.workspace_channel_with_epoch());
+        });
+        rx.await
+            .map_err(|_| "Daemon connection task failed.".to_owned())?
     }
 }
 

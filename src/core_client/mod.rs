@@ -65,8 +65,9 @@ pub(crate) struct DaemonMeta {
 }
 
 pub(super) struct Connection {
-    channel: RpcChannel,
-    workspace_client_id: Option<String>,
+    pub(super) channel: RpcChannel,
+    pub(super) workspace_client_id: Option<String>,
+    pub(super) connect_epoch: u64,
     input_tx: mpsc::UnboundedSender<InputCommand>,
     pub(super) control_tx: mpsc::UnboundedSender<ControlCommand>,
     closed: Arc<AtomicBool>,
@@ -313,7 +314,9 @@ impl CoreClient {
         Err("Remote host is disconnected.".into())
     }
 
-    pub(crate) fn workspace_channel(&self) -> Result<(RpcChannel, Option<String>), String> {
+    pub(crate) fn workspace_channel_with_epoch(
+        &self,
+    ) -> Result<(RpcChannel, Option<String>, u64), String> {
         if !self.is_local() {
             let slot = self.conn.lock().unwrap();
             if let Some(existing) = slot.as_ref()
@@ -322,12 +325,22 @@ impl CoreClient {
                 return Ok((
                     existing.channel.clone(),
                     existing.workspace_client_id.clone(),
+                    existing.connect_epoch,
                 ));
             }
             return Err("Remote host is disconnected.".into());
         }
         let conn = self.connection()?;
-        Ok((conn.channel.clone(), conn.workspace_client_id.clone()))
+        Ok((
+            conn.channel.clone(),
+            conn.workspace_client_id.clone(),
+            conn.connect_epoch,
+        ))
+    }
+
+    pub(crate) fn workspace_channel(&self) -> Result<(RpcChannel, Option<String>), String> {
+        let (ch, client_id, _) = self.workspace_channel_with_epoch()?;
+        Ok((ch, client_id))
     }
 
     /// Returns a live `(RpcChannel, workspace_client_id)` without blocking the caller
@@ -336,27 +349,8 @@ impl CoreClient {
     pub(crate) async fn workspace_channel_async(
         self: &Arc<Self>,
     ) -> Result<(RpcChannel, Option<String>), String> {
-        {
-            let slot = self.conn.lock().unwrap();
-            if let Some(existing) = slot.as_ref()
-                && !existing.is_closed()
-            {
-                return Ok((
-                    existing.channel.clone(),
-                    existing.workspace_client_id.clone(),
-                ));
-            }
-        }
-        if !self.is_local() {
-            return Err("Remote host is disconnected.".into());
-        }
-        let client = Arc::clone(self);
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        self.runtime().spawn_blocking(move || {
-            let _ = tx.send(client.workspace_channel());
-        });
-        rx.await
-            .map_err(|_| "Daemon connection task failed.".to_owned())?
+        let (ch, client_id, _) = self.workspace_channel_with_epoch_async().await?;
+        Ok((ch, client_id))
     }
 
     pub(crate) fn send_input_live(&self, cmd: InputCommand) {
