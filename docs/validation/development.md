@@ -201,3 +201,21 @@ Uncommitted changes on `07869c2` (macOS arm64, `rustc 1.100.1 (20ddd0171 2026-11
 ### Not covered
 
 Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual macOS GUI acceptance (Dock icon right-click menu rendering, SF Symbol menu icons, scroll fading edges, middle-click tab close with real pointer input, and multi-group unsaved indicator interaction) were not run.
+
+## 2026-12-19 · NSH 0.10.1 upgrade (macOS fading-edge scroll mask fix)
+
+Uncommitted changes on `d89e0a4` (macOS arm64, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `nsh 0.10.1 (b799cb0)`). Scope covered by this validation run:
+
+- Upgraded NSH CLI (`scripts/bootstrap`, `scripts/nsh`), pinned Rust dependencies (`Cargo.toml` / `Cargo.lock` across `nsh-base`, `nsh-core`, `nsh-engine`, `nsh-macros`, `nsh-platform-apple`, `nsh-platform-macos`), and documentation version pins (`AGENTS.md`, `README.md`, `docs/development.md`, `docs/architecture/`, `docs/design/`) from `0.10.0` to `0.10.1` to pick up the upstream macOS `<Scroll fadingEdgeLength>` `sublayerTransform` mask fix (`longbridge/nsh#6626` / `#6628`).
+
+### Commands and tests
+
+- `./scripts/bootstrap` downloaded `nsh-macos-arm64.tar.gz`, verified its SHA-256 checksum, and reported `nsh 0.10.1 (b799cb0)`.
+- `./scripts/verify-versions` reported `OK: app/crate version=0.2.2, pinned NSH=0.10.1`.
+- `sh -n scripts/nsh scripts/bootstrap`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `./scripts/nsh build` (`App.tsx`: `1.7 MB js, 5.7 MB bytecode, 1293 assets`), `./scripts/nsh check`, and `git diff --check` all exited 0.
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace` passed (0 failed, 1 expected `#[ignore]` live Iroh network test), including `tests/module_structure/`.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/nsh-0.10.1-headless.xml` passed **758 tests: 757 passed, 0 failed, 1 skipped**; JUnit `artifacts/nsh-0.10.1-headless.xml`.
+
+### Not covered
+
+Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual macOS GUI acceptance (verifying `fadingEdgeLength` scrolling inside `GroupPathDialog`, `Sidebar`, and `HostsFooter` in a live window) were not run.
