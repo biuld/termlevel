@@ -7,7 +7,7 @@ import type { HistoryState } from "./state";
 export function createHistoryData(state: HistoryState) {
   const {
     props, cached, sessionVersion, scrollOffset, searchOpen, expanded, cwd, status, branches, branchTree, worktrees, commits, graphRows, graphMaxLanes, graphClipped,
-    hasMore, logTruncated, selectedOid, selectedOids, selectionAnchor, detail, selectedFile, scope, query, authorFilter, dateFilter, noMerges, refMatches, selectedBranch,
+    hasMore, logTruncated, selectedOid, selectedOids, selectionAnchor, detail, mergeParentIndex, selectedFile, scope, query, authorFilter, dateFilter, noMerges, refMatches, selectedBranch,
     loading, logLoading, loadingMore, detailLoading, error, logError, busy, epoch,
   } = state;
   let disposed = false;
@@ -57,6 +57,7 @@ export function createHistoryData(state: HistoryState) {
         const nextOid = previous && all.some(commit => commit.oid === previous) ? previous : all[0]?.oid ?? null;
         const available = new Set(all.map(commit => commit.oid));
         const kept = untracked(() => selectedOids()).filter(oid => available.has(oid));
+        if (nextOid !== previous) mergeParentIndex.set(0);
         selectedOid.set(nextOid);
         selectedOids.set(kept.length ? kept : nextOid ? [nextOid] : []);
         selectionAnchor.set(nextOid);
@@ -108,7 +109,7 @@ export function createHistoryData(state: HistoryState) {
       applyLog(log, false);
     } catch (next) {
       if (disposed || generation !== logGeneration) return;
-      batch(() => { commits.set([]); graphRows.set(null); hasMore.set(false); selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); logError.set(errorMessage(next)); });
+      batch(() => { commits.set([]); graphRows.set(null); hasMore.set(false); selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); mergeParentIndex.set(0); logError.set(errorMessage(next)); });
     } finally {
       if (!disposed && generation === logGeneration) logLoading.set(false);
     }
@@ -130,7 +131,7 @@ export function createHistoryData(state: HistoryState) {
       batch(() => {
         scope.set(""); selectedBranch.set(null);
         expanded.set(["group:local", "group:remote", "group:tags"]);
-        selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); detail.set(null); selectedFile.set(null);
+        selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); detail.set(null); mergeParentIndex.set(0); selectedFile.set(null);
         query.set(""); authorFilter.set(""); dateFilter.set("all"); noMerges.set(false);
         branches.set([]); worktrees.set([]); commits.set([]); graphRows.set(null); hasMore.set(false);
       });
@@ -148,7 +149,7 @@ export function createHistoryData(state: HistoryState) {
       if (!next.repo) {
         batch(() => {
           branches.set([]); worktrees.set([]); commits.set([]); graphRows.set(null);
-          hasMore.set(false); logError.set(""); selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); detail.set(null); selectedFile.set(null);
+          hasMore.set(false); logError.set(""); selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); detail.set(null); mergeParentIndex.set(0); selectedFile.set(null);
         });
         return;
       }
@@ -210,6 +211,7 @@ export function createHistoryData(state: HistoryState) {
     if (disposed) return;
     const oid = selectedOid();
     const path = cwd();
+    const parentIndex = mergeParentIndex();
     const generation = ++detailGeneration;
     if (!oid) {
       props.git.cancel?.("commit");
@@ -219,7 +221,7 @@ export function createHistoryData(state: HistoryState) {
     const previousFile = detail()?.commit.oid === oid ? selectedFile() : null;
     detailLoading.set(true);
     try {
-      const next = await props.git.commit(path, oid);
+      const next = await props.git.commit(path, oid, parentIndex);
       if (disposed || generation !== detailGeneration) return;
       detail.set(next);
       selectedFile.set(previousFile && next.files.some(file => file.path === previousFile) ? previousFile : next.files[0]?.path ?? null);
@@ -251,7 +253,7 @@ export function createHistoryData(state: HistoryState) {
   }
   effect(() => { cwd(); epoch(); untracked(() => { void load(); }); });
   effect(() => { if (props.refreshTick) { props.refreshTick(); untracked(() => { void syncRefs(); }); } });
-  effect(() => { selectedOid(); cwd(); untracked(() => { void loadDetail(); }); });
+  effect(() => { selectedOid(); cwd(); mergeParentIndex(); untracked(() => { void loadDetail(); }); });
   if (!props.preview && !props.refreshTick) {
     pollWhileActive(5000, () => { void syncRefs(); });
   }

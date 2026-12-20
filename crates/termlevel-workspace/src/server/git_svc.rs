@@ -455,7 +455,7 @@ impl GitService for GitSvc {
     ) -> Result<Response<RepoCommitDetail>, Status> {
         let req = req.into_inner();
         Ok(Response::new(to_pb_commit_detail(
-            Git::commit(req.root, req.oid, req.owner).await,
+            Git::commit(req.root, req.oid, req.parent_index, req.owner).await,
         )))
     }
 
@@ -464,9 +464,15 @@ impl GitService for GitSvc {
         req: Request<GitCommitFileDiffRequest>,
     ) -> Result<Response<StringValue>, Status> {
         let req = req.into_inner();
-        let value = Git::commit_file_diff(req.root, req.oid, req.path, req.owner)
-            .await
-            .map_err(to_status)?;
+        let value = Git::commit_file_diff(
+            req.root,
+            req.oid,
+            req.path,
+            req.parent_index,
+            req.owner,
+        )
+        .await
+        .map_err(to_status)?;
         Ok(Response::new(StringValue { value }))
     }
 

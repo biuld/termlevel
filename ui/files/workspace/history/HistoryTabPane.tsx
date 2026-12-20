@@ -21,7 +21,7 @@ export function HistoryTabPane(props: {
   inspectorWidth: () => number;
   onInspectorWidth: (width: number) => void;
   onCloseInspector: () => void;
-  onInspectFileDiff: (path: string) => void;
+  onInspectFileDiff: (path: string, parentIndex?: number) => void;
 }) {
   const graphWidth = signal(0);
 
@@ -35,7 +35,7 @@ export function HistoryTabPane(props: {
     <Each of={props.history() ? [props.history()!] : []} key={(ctrl) => ctrl.instanceId}>{(ctrl) => {
       const { state, data, actions, views } = ctrl();
       const {
-        cwd, status, commits, detail, selectedFile, detailLoading, exporting,
+        cwd, status, commits, detail, mergeParentIndex, selectedFile, detailLoading, exporting,
         query, searchOpen, loading, logLoading, failure, repo, filtered, opError,
         selectedRefs, selectedRefCount, refKinds, commitStats,
       } = state;
@@ -210,12 +210,15 @@ export function HistoryTabPane(props: {
                           selectedFile={selectedFile}
                           commitStats={commitStats}
                           viewMode={state.props.workspace.settings.changedFilesView}
+                          parentIndex={mergeParentIndex}
+                          onSelectParent={(idx) => mergeParentIndex.set(idx)}
+                          loading={detailLoading}
                           onSelectFile={(path) => {
                             selectedFile.set(path);
                           }}
                           onOpenDiff={(path) => {
                             selectedFile.set(path);
-                            props.onInspectFileDiff(path);
+                            props.onInspectFileDiff(path, mergeParentIndex());
                           }} />
                       </View>
                     </View>

@@ -188,11 +188,17 @@ impl Git {
         requests::run(owner, "search", move |owner| match_refs(owner, &query)).await?
     }
 
-    /// One commit's metadata, changed paths and patch against its first parent.
-    pub async fn commit(root: String, oid: String, owner: u32) -> RepoCommitDetail {
+    /// One commit's metadata, changed paths and patch (`parent_index == 0` uses combined
+    /// conflict-only diff for merge commits; `1..=N` diffs against the 1-based parent).
+    pub async fn commit(
+        root: String,
+        oid: String,
+        parent_index: u32,
+        owner: u32,
+    ) -> RepoCommitDetail {
         let fallback = oid.clone();
         requests::run(owner, "commit", move |owner| {
-            let mut detail = commit_sync(&root, &oid);
+            let mut detail = commit_sync(&root, &oid, parent_index);
             decorations::apply(owner, &root, &mut detail.commit);
             detail
         })
@@ -200,15 +206,17 @@ impl Git {
         .unwrap_or_else(|error| RepoCommitDetail::failed(fallback, error))
     }
 
-    /// Unified diff for one file in a commit against its first parent.
+    /// Unified diff for one file in a commit against its first parent (`parent_index == 0`)
+    /// or an explicit 1-based parent commit (`parent_index >= 1`).
     pub async fn commit_file_diff(
         root: String,
         oid: String,
         path: String,
+        parent_index: u32,
         owner: u32,
     ) -> Result<String, String> {
         requests::run(owner, "commit-diff", move |_| {
-            commit_file_diff_sync(&root, &oid, &path)
+            commit_file_diff_sync(&root, &oid, &path, parent_index)
         })
         .await?
     }

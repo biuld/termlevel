@@ -353,3 +353,38 @@ test("load more commits button stays completely inside the visible history pane 
     app.dispose();
   }
 });
+
+test("merge commits default to combined merge view and allow switching to parent 1 or parent 2 diffs", async () => {
+  const app = await open("./fixtures/HistoryStatesFixture.tsx", options);
+  try {
+    await app.press("id:dashboard-view-history");
+    await app.waitFor("id:history-merge-parent-bar");
+    await app.waitFor("id:history-merge-parent-0");
+    await app.waitFor("id:history-merge-parent-1");
+    await app.waitFor("id:history-merge-parent-2");
+    await app.waitFor("id:history-file-ui-git-HistoryPanel-panel-tsx");
+
+    // Switching to Parent 1 loads files changed relative to parent 1.
+    await app.press("id:history-merge-parent-1");
+    await app.waitFor("id:history-file-src-from-parent-1-ts");
+    expect(app.shows("id:history-file-ui-git-HistoryPanel-panel-tsx")).toBe(false);
+
+    // Switching to Parent 2 loads parent 2's diff and opens a parent-tagged Commit Diff tab.
+    await app.press("id:history-merge-parent-2");
+    await app.waitFor("id:history-file-src-from-parent-2-ts");
+    await app.press("id:history-file-src-from-parent-2-ts");
+    await app.press("id:history-file-src-from-parent-2-ts");
+    await app.waitFor("id:commit-diff-parent-badge");
+    expect(app.texts()).toContain("vs P2");
+
+    // Selecting a non-merge commit hides the merge parent switcher and resets parent index.
+    await app.press("id:editor-tab-history");
+    await app.press("id:history-commit-ccccccc");
+    await app.waitUntil(() => !app.shows("id:history-merge-parent-bar"));
+    await app.press("id:history-commit-aaaaaaa");
+    await app.waitFor("id:history-merge-parent-bar");
+    await app.waitFor("id:history-file-ui-git-HistoryPanel-panel-tsx");
+  } finally {
+    app.dispose();
+  }
+});

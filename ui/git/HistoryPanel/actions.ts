@@ -10,7 +10,7 @@ import type { HistoryData } from "./data";
 export function createHistoryActions(state: HistoryState, data: HistoryData) {
   const {
     props, store, groupId, cwd, status, branches, worktrees, commits, commitsByOid, visibleGraph,
-    selectedOid, selectedOids, selectionAnchor, selectedOidsOrdered, exporting, detail, detailLoading,
+    selectedOid, selectedOids, selectionAnchor, selectedOidsOrdered, exporting, detail, mergeParentIndex, detailLoading,
     scope, query, authorFilter, dateFilter, noMerges, selectedBranch,
     opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     newBranchName, newBranchCheckout, branchStart, newWorktreePath,
@@ -203,6 +203,7 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
         const end = Math.max(from, to);
         const range = rows.slice(start, end + 1).map((row) => row.commit.oid);
         batch(() => {
+          if (selectedOid() !== oid) mergeParentIndex.set(0);
           selectedOids.set(range);
           selectedOid.set(oid);
         });
@@ -215,6 +216,7 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     }
     const same = selectedOid() === oid;
     batch(() => {
+      if (!same) mergeParentIndex.set(0);
       selectedOid.set(oid);
       selectedOids.set([oid]);
       selectionAnchor.set(oid);
@@ -232,11 +234,15 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
       const next = current.filter((item) => item !== oid);
       batch(() => {
         selectedOids.set(next);
-        if (selectedOid() === oid) selectedOid.set(next[next.length - 1] ?? null);
+        if (selectedOid() === oid) {
+          mergeParentIndex.set(0);
+          selectedOid.set(next[next.length - 1] ?? null);
+        }
       });
       return;
     }
     batch(() => {
+      if (selectedOid() !== oid) mergeParentIndex.set(0);
       selectedOids.set([...current, oid]);
       selectedOid.set(oid);
       selectionAnchor.set(oid);

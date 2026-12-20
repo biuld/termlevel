@@ -255,7 +255,12 @@ pub(crate) async fn match_refs(query: String, owner: u32) -> Result<Vec<String>,
     .await
 }
 
-pub(crate) async fn commit(root: String, oid: String, owner: u32) -> RepoCommitDetail {
+pub(crate) async fn commit(
+    root: String,
+    oid: String,
+    parent_index: u32,
+    owner: u32,
+) -> RepoCommitDetail {
     let fallback = oid.clone();
     let fallback_inner = oid.clone();
     run_git_read(owner, "commit", move |ch, remote_owner| async move {
@@ -264,6 +269,7 @@ pub(crate) async fn commit(root: String, oid: String, owner: u32) -> RepoCommitD
                 root,
                 oid,
                 owner: remote_owner,
+                parent_index,
             })
             .await
             .map(|r| from_pb_commit_detail(r.into_inner(), fallback_inner))
@@ -277,6 +283,7 @@ pub(crate) async fn commit_file_diff(
     root: String,
     oid: String,
     path: String,
+    parent_index: u32,
     owner: u32,
 ) -> Result<String, String> {
     run_git_read(owner, "commit-diff", move |ch, remote_owner| async move {
@@ -286,6 +293,7 @@ pub(crate) async fn commit_file_diff(
                 oid,
                 path,
                 owner: remote_owner,
+                parent_index,
             })
             .await
             .map(|r| r.into_inner().value)

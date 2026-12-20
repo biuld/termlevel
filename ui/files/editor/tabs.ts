@@ -81,8 +81,9 @@ export function diffTabId(repoRoot: string, path: string): string {
   return `\0diff\0${repoRoot}\0${path}`;
 }
 
-export function commitTabId(repoRoot: string, oid: string, path?: string): string {
-  return path ? `\0commit\0${repoRoot}\0${oid}\0${path}` : `\0commit\0${repoRoot}\0${oid}`;
+export function commitTabId(repoRoot: string, oid: string, path?: string, parentIndex?: number): string {
+  const ref = parentIndex && parentIndex > 0 ? `${oid}@p${parentIndex}` : oid;
+  return path ? `\0commit\0${repoRoot}\0${ref}\0${path}` : `\0commit\0${repoRoot}\0${ref}`;
 }
 
 export function parseDiffTab(id: string): { repoRoot: string; path: string } | null {
@@ -93,7 +94,7 @@ export function parseDiffTab(id: string): { repoRoot: string; path: string } | n
   return { repoRoot: rest.slice(0, sep), path: rest.slice(sep + 1) };
 }
 
-export function parseCommitTab(id: string): { repoRoot: string; oid: string; path?: string } | null {
+export function parseCommitTab(id: string): { repoRoot: string; oid: string; path?: string; parentIndex?: number } | null {
   if (!id.startsWith("\0commit\0")) return null;
   const rest = id.slice("\0commit\0".length);
   const sep = rest.indexOf("\0");
@@ -101,6 +102,10 @@ export function parseCommitTab(id: string): { repoRoot: string; oid: string; pat
   const repoRoot = rest.slice(0, sep);
   const tail = rest.slice(sep + 1);
   const pathSep = tail.indexOf("\0");
-  if (pathSep > 0) return { repoRoot, oid: tail.slice(0, pathSep), path: tail.slice(pathSep + 1) };
-  return { repoRoot, oid: tail };
+  const rawOid = pathSep > 0 ? tail.slice(0, pathSep) : tail;
+  const path = pathSep > 0 ? tail.slice(pathSep + 1) : undefined;
+  const parentMatch = /^(.+)@p(\d+)$/.exec(rawOid);
+  const oid = parentMatch ? parentMatch[1] : rawOid;
+  const parentIndex = parentMatch ? Number(parentMatch[2]) : undefined;
+  return { repoRoot, oid, ...(path ? { path } : {}), ...(parentIndex ? { parentIndex } : {}) };
 }

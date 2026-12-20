@@ -43,14 +43,14 @@ function lruGetOrLoad<T>(
   return pending;
 }
 
-function loadCachedCommit(git: GitTransport, repoRoot: string, oid: string): Promise<GitCommitDetail> {
-  const key = `${hostKey(git)}\0${repoRoot}\0${oid}`;
-  return lruGetOrLoad(commitDetailCache, COMMIT_DETAIL_CACHE_CAP, key, () => git.commit(repoRoot, oid));
+function loadCachedCommit(git: GitTransport, repoRoot: string, oid: string, parentIndex = 0): Promise<GitCommitDetail> {
+  const key = `${hostKey(git)}\0${repoRoot}\0${oid}\0${parentIndex}`;
+  return lruGetOrLoad(commitDetailCache, COMMIT_DETAIL_CACHE_CAP, key, () => git.commit(repoRoot, oid, parentIndex));
 }
 
-function loadCachedCommitFileDiff(git: GitTransport, repoRoot: string, oid: string, path: string): Promise<string> {
-  const key = `${hostKey(git)}\0${repoRoot}\0${oid}\0${path}`;
-  return lruGetOrLoad(commitFileDiffCache, COMMIT_FILE_DIFF_CACHE_CAP, key, () => git.commitFileDiff!(repoRoot, oid, path));
+function loadCachedCommitFileDiff(git: GitTransport, repoRoot: string, oid: string, path: string, parentIndex = 0): Promise<string> {
+  const key = `${hostKey(git)}\0${repoRoot}\0${oid}\0${parentIndex}\0${path}`;
+  return lruGetOrLoad(commitFileDiffCache, COMMIT_FILE_DIFF_CACHE_CAP, key, () => git.commitFileDiff!(repoRoot, oid, path, parentIndex));
 }
 
 function isBinaryPatch(patch: string): boolean {
@@ -63,6 +63,7 @@ export function CommitDetailPane(props: {
   repoRoot: string;
   oid: string;
   path?: string;
+  parentIndex?: number;
   layout: () => DiffLayout;
   ignoreWhitespace?: () => boolean;
   onToggleIgnoreWhitespace?: () => void;
@@ -91,8 +92,9 @@ export function CommitDetailPane(props: {
     }
     untracked(() => {
       loading.set(true);
+      const parentIdx = props.parentIndex ?? 0;
       if (useSingleFileRpc && props.path) {
-        void loadCachedCommitFileDiff(git, props.repoRoot, props.oid, props.path).then((nextPatch) => {
+        void loadCachedCommitFileDiff(git, props.repoRoot, props.oid, props.path, parentIdx).then((nextPatch) => {
           if (disposed) return;
           singlePatch.set(nextPatch);
           error.set("");
@@ -104,7 +106,7 @@ export function CommitDetailPane(props: {
         });
         return;
       }
-      void loadCachedCommit(git, props.repoRoot, props.oid).then((next) => {
+      void loadCachedCommit(git, props.repoRoot, props.oid, parentIdx).then((next) => {
         if (disposed) return;
         detail.set(next);
         error.set("");
@@ -148,6 +150,12 @@ export function CommitDetailPane(props: {
     <View class="h-7 shrink-0 flex-row items-center gap-2 border-b border-border px-2.5">
       <Icon name="gitCommit" size={12} color={token("icon")} />
       <Type role="mono" family="mono" tone="subtle-foreground" class="shrink-0">{shortOid()}</Type>
+      <If when={!!props.parentIndex && props.parentIndex > 0}>
+        <View testID="commit-diff-parent-badge"
+          class="shrink-0 rounded-(--radius-control) border border-border px-1.5 py-px">
+          <Type role="caption" family="mono" tone="muted-foreground">{`vs P${props.parentIndex}`}</Type>
+        </View>
+      </If>
       <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
         overflow="ellipsis-middle">{targetPath() ?? detail()?.commit.subject ?? ""}</Type>
       <If when={!!props.onToggleIgnoreWhitespace}>

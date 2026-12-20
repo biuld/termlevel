@@ -212,12 +212,13 @@ export function createWorkspaceGitBridge(input: {
     if (root) input.openVirtualTab(diffTabId(root, path));
   }
 
-  function openCommitDiffTab(path?: string) {
+  function openCommitDiffTab(path?: string, parentIndex?: number) {
     const h = historyCtrl();
     const root = h?.state.status()?.root ?? gitCtx()?.selected();
     const oid = h?.state.selectedOid();
     const targetPath = path ?? h?.state.selectedFile() ?? undefined;
-    if (root && oid) input.openVirtualTab(commitTabId(root, oid, targetPath));
+    const parent = parentIndex ?? h?.state.mergeParentIndex() ?? 0;
+    if (root && oid) input.openVirtualTab(commitTabId(root, oid, targetPath, parent));
   }
 
   function worktreeBadgeFor(repoRoot: string): string | undefined {
@@ -302,10 +303,11 @@ export function createWorkspaceGitBridge(input: {
       const commit = parseCommitTab(id);
       if (commit) {
         const short = commit.oid.slice(0, 7);
+        const parentSuffix = commit.parentIndex ? ` · vs P${commit.parentIndex}` : "";
         return {
           title: commit.path ? pathBasename(commit.path, commit.path) : short,
-          detail: short,
-          tooltip: commit.path ? `${short} · ${commit.path}` : `Commit · ${commit.oid}`,
+          detail: `${short}${parentSuffix}`,
+          tooltip: commit.path ? `${short}${parentSuffix} · ${commit.path}` : `Commit · ${commit.oid}${parentSuffix}`,
           icon: "gitCommit",
           filePath: commit.path,
           testID: `editor-tab-commit-${short}-${slugifyId(commit.path ?? "all")}`,
@@ -331,7 +333,7 @@ export function createWorkspaceGitBridge(input: {
           inspectorWidth={inspectorWidth}
           onInspectorWidth={setInspectorWidth}
           onCloseInspector={() => setInspectorOpen(false)}
-          onInspectFileDiff={(path) => openCommitDiffTab(path)} />;
+          onInspectFileDiff={(path, parentIndex) => openCommitDiffTab(path, parentIndex)} />;
       }
       const diff = parseDiffTab(id);
       if (diff) {
@@ -367,6 +369,7 @@ export function createWorkspaceGitBridge(input: {
         const h = () => historyCtrl();
         return <CommitDetailPane git={input.git}
           repoRoot={commit.repoRoot} oid={commit.oid} path={commit.path}
+          parentIndex={commit.parentIndex}
           layout={diffLayout}
           ignoreWhitespace={diffIgnoreWhitespace}
           onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}

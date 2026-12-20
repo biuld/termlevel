@@ -1,5 +1,6 @@
 import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
-import type { TreeEntry } from "nsh/base";
+import { Button, type TreeEntry } from "nsh/base";
+import { Hint } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { pathBasename, pathDirname, slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
@@ -36,6 +37,9 @@ export function CommitChangedFiles(props: {
   selectedFile: () => string | null;
   commitStats: () => { additions: number; deletions: number } | null;
   viewMode?: () => ChangedFilesView;
+  parentIndex?: () => number;
+  onSelectParent?: (index: number) => void;
+  loading?: () => boolean;
   onSelectFile: (path: string) => void;
   onOpenDiff?: (path: string) => void;
   onContextMenu?: (file: GitCommitFile, event: { pagePosition: { x: number; y: number } }) => void;
@@ -65,13 +69,13 @@ export function CommitChangedFiles(props: {
     return map;
   });
 
-  // Auto-expand every directory when switching to a different commit.
-  let seenOid = "";
+  // Auto-expand every directory when switching to a different commit or merge parent view.
+  let seenKey = "";
   effect(() => {
     const current = props.detail();
-    const oid = current?.commit.oid ?? "";
-    if (oid !== seenOid) {
-      seenOid = oid;
+    const key = `${current?.commit.oid ?? ""}:${props.parentIndex?.() ?? 0}`;
+    if (key !== seenKey) {
+      seenKey = key;
       expanded.set(fileTree().folders);
     }
   });
@@ -179,15 +183,51 @@ export function CommitChangedFiles(props: {
     </View>;
   }
 
-  return <If when={props.detail()}>{(item) =>
-    <View class="h-full min-h-0 flex-col border-t border-border">
+  const activeParentIndex = () => props.parentIndex?.() ?? 0;
+
+  return <If when={props.detail()}>{(item) => {
+    const isMerge = () => item().commit.parents.length > 1;
+    return <View class="h-full min-h-0 flex-col border-t border-border">
       <View class="h-7 shrink-0 flex-row items-center gap-1.5 border-b border-border/60 px-3">
         <Type role="label" class="min-w-0 flex-1">Changed files</Type>
-        <If when={!!props.commitStats()}>
+        <If when={!!props.commitStats() && (item().files.length > 0 || !isMerge() || activeParentIndex() > 0)}>
           <LineDelta additions={props.commitStats()!.additions} deletions={props.commitStats()!.deletions} />
         </If>
         <Type role="mono">{`${item().files.length}`}</Type>
       </View>
+      <If when={isMerge() && !!props.onSelectParent}>
+        <View testID="history-merge-parent-bar"
+          class="shrink-0 flex-row flex-wrap items-center gap-1 border-b border-border/60 px-2.5 py-1.5">
+          <Button testID="history-merge-parent-0"
+            accessibilityLabel="Show merge conflict edits only"
+            selected={activeParentIndex() === 0}
+            tooltip={<Hint placement="bottom">Conflict resolutions and edits made in this merge commit</Hint>}
+            onPress={() => props.onSelectParent!(0)}
+            class="h-5 items-center justify-center rounded-(--radius-control) border px-1.5 focus-visible:ring-1 ring-sidebar-ring"
+            classList={{
+              "border-primary/40 bg-primary/15": activeParentIndex() === 0,
+              "border-transparent hover:border-border/70 hover:bg-control-hover": activeParentIndex() !== 0,
+            }}>
+            <Type role="caption" tone={activeParentIndex() === 0 ? "foreground" : "muted-foreground"}>Merge</Type>
+          </Button>
+          <Each of={item().commit.parents.map((oid, idx) => ({ oid, index: idx + 1 }))} key={(p) => p.oid}>{(parent) =>
+            <Button testID={`history-merge-parent-${parent().index}`}
+              accessibilityLabel={`Show all changes vs Parent ${parent().index} (${parent().oid.slice(0, 7)})`}
+              selected={activeParentIndex() === parent().index}
+              tooltip={<Hint placement="bottom">{`All changes vs Parent ${parent().index} (${parent().oid.slice(0, 7)})`}</Hint>}
+              onPress={() => props.onSelectParent!(parent().index)}
+              class="h-5 items-center justify-center rounded-(--radius-control) border px-1.5 focus-visible:ring-1 ring-sidebar-ring"
+              classList={{
+                "border-primary/40 bg-primary/15": activeParentIndex() === parent().index,
+                "border-transparent hover:border-border/70 hover:bg-control-hover": activeParentIndex() !== parent().index,
+              }}>
+              <Type role="caption" family="mono" tone={activeParentIndex() === parent().index ? "foreground" : "muted-foreground"}>
+                {`P${parent().index} · ${parent().oid.slice(0, 7)}`}
+              </Type>
+            </Button>
+          }</Each>
+        </View>
+      </If>
       <If when={item().files.length > 0 && viewMode() === "tree"}>
         <VirtualTree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Changed files"
           items={fileTree().items} expanded={expanded()}
@@ -220,10 +260,27 @@ export function CommitChangedFiles(props: {
         </Scroll>
       </If>
       <If when={item().files.length === 0}>
-        <View class="flex-1 items-center justify-center">
-          <Type role="caption" tone="subtle-foreground">No changed paths reported.</Type>
+        <View class="flex-1 items-center justify-center gap-2 px-4">
+          <If when={!!props.loading?.()}>
+            <Type role="caption" tone="subtle-foreground">Loading changes…</Type>
+          </If>
+          <If when={!props.loading?.() && isMerge() && activeParentIndex() === 0}>
+            <Type role="caption" tone="subtle-foreground" class="text-center">
+              Clean merge — no conflict edits.
+            </Type>
+            <If when={!!props.onSelectParent}>
+              <Button testID="history-merge-show-parent-1"
+                onPress={() => props.onSelectParent!(1)}
+                class="h-6 items-center justify-center rounded-(--radius-control) border border-border px-2.5 hover:bg-control-hover">
+                <Type role="caption" tone="foreground">Show changes from Parent 1</Type>
+              </Button>
+            </If>
+          </If>
+          <If when={!props.loading?.() && (!isMerge() || activeParentIndex() > 0)}>
+            <Type role="caption" tone="subtle-foreground">No changed paths reported.</Type>
+          </If>
         </View>
       </If>
-    </View>
-  }</If>;
+    </View>;
+  }}</If>;
 }

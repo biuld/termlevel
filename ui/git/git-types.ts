@@ -218,8 +218,9 @@ export interface GitTransport {
   log(root: string, scope: string, limit: number, skip: number): Promise<GitLog>;
   resumeHistory?(root: string, scope: string, count: number): Promise<boolean>;
   matchRefs?(query: string): Promise<string[]>;
-  commit(root: string, oid: string): Promise<GitCommitDetail>;
-  commitFileDiff?(root: string, oid: string, path: string): Promise<string>;
+  /** `parentIndex`: `0`/omitted = default (combined conflict-only for merge commits); `1..=N` = 1-based parent diff. */
+  commit(root: string, oid: string, parentIndex?: number): Promise<GitCommitDetail>;
+  commitFileDiff?(root: string, oid: string, path: string, parentIndex?: number): Promise<string>;
   blame?(root: string, path: string, ignoreWhitespace?: boolean): Promise<GitBlame>;
   formatPatch?(root: string, oids: string[]): Promise<string>;
   exportPatch?(root: string, oids: string[], suggestedName: string): Promise<string | null>;

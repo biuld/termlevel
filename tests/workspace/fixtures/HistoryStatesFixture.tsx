@@ -81,8 +81,45 @@ const status: GitRepoStatus = {
   error: null,
 };
 
-function detail(oid: string): GitCommitDetail {
+function detail(oid: string, parentIndex = 0): GitCommitDetail {
   const commit = commits.find((item) => item.oid === oid) ?? commits[0];
+  if (oid === commits[0].oid && parentIndex === 1) {
+    return {
+      commit,
+      body: `History panel fixture for ${commit.short} (vs parent 1).`,
+      files: [{ path: "src/from-parent-1.ts", status: "A", additions: 12, deletions: 0, binary: false }],
+      additions: 12,
+      deletions: 0,
+      patch: [
+        "diff --git a/src/from-parent-1.ts b/src/from-parent-1.ts",
+        "--- /dev/null",
+        "+++ b/src/from-parent-1.ts",
+        "@@ -0,0 +1,1 @@",
+        "+export const fromParent1 = true;",
+      ].join("\n"),
+      truncated: false,
+      error: null,
+    };
+  }
+  if (oid === commits[0].oid && parentIndex === 2) {
+    return {
+      commit,
+      body: `History panel fixture for ${commit.short} (vs parent 2).`,
+      files: [{ path: "src/from-parent-2.ts", status: "M", additions: 4, deletions: 1, binary: false }],
+      additions: 4,
+      deletions: 1,
+      patch: [
+        "diff --git a/src/from-parent-2.ts b/src/from-parent-2.ts",
+        "--- a/src/from-parent-2.ts",
+        "+++ b/src/from-parent-2.ts",
+        "@@ -1,1 +1,1 @@",
+        "-export const v = 1;",
+        "+export const v = 2;",
+      ].join("\n"),
+      truncated: false,
+      error: null,
+    };
+  }
   return {
     commit,
     body: `History panel fixture for ${commit.short}.`,
@@ -124,7 +161,7 @@ mount(() => {
         ? ({ commits, hasMore: true, truncated: false, error: null })
         : ({ commits: [{ ...commits[3], oid: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", short: "eeeeeee", subject: "Older match" }], hasMore: false, truncated: false, error: null });
     },
-    commit: async (_root, oid) => {
+    commit: async (_root, oid, parentIndex = 0) => {
       if (oid === commits[3].oid) {
         transientDetailAttempts++;
         if (transientDetailAttempts <= 2) {
@@ -140,7 +177,7 @@ mount(() => {
           };
         }
       }
-      return detail(oid);
+      return detail(oid, parentIndex);
     },
     formatPatch: async (_root, oids) => oids.map((oid) => `From ${oid}\nSubject: [PATCH] ${oid.slice(0, 7)}\n`).join("\n"),
     exportPatch: async (_root, oids, suggestedName) => `/tmp/${suggestedName}#${oids.map((oid) => oid.slice(0, 7)).join(",")}`,

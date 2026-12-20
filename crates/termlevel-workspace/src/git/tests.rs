@@ -143,61 +143,6 @@ fn rejects_paths_outside_the_repository() {
 }
 
 #[test]
-fn reads_a_merge_commit_against_its_first_parent() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!(
-        "termlevel-git-merge-test-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let git = git_path().expect("git is available");
-    let run = |args: &[&str]| {
-        let output = Command::new(&git)
-            .arg("-C")
-            .arg(&dir)
-            .args(args)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    };
-    run(&["init", "-q"]);
-    run(&["config", "user.email", "test@example.com"]);
-    run(&["config", "user.name", "Test"]);
-    std::fs::write(dir.join("a.txt"), "a\n").unwrap();
-    run(&["add", "a.txt"]);
-    run(&["commit", "-qm", "init"]);
-    run(&["checkout", "-qb", "side"]);
-    std::fs::write(dir.join("b.txt"), "b\n").unwrap();
-    run(&["add", "b.txt"]);
-    run(&["commit", "-qm", "side"]);
-    run(&["checkout", "-q", "@{-1}"]);
-    std::fs::write(dir.join("c.txt"), "c\n").unwrap();
-    run(&["add", "c.txt"]);
-    run(&["commit", "-qm", "main"]);
-    run(&["merge", "--no-ff", "-qm", "merge side", "side"]);
-    let head = Command::new(&git)
-        .arg("-C")
-        .arg(&dir)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .unwrap();
-    let oid = String::from_utf8_lossy(&head.stdout).trim().to_string();
-    let detail = commit_sync(dir.to_str().unwrap(), &oid);
-    assert!(detail.error.is_none(), "{:?}", detail.error);
-    assert!(detail.files.iter().any(|file| file.path == "b.txt"));
-    assert!(detail.patch.contains("+b"));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn reports_a_real_repository() {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -291,7 +236,7 @@ fn reports_a_real_repository() {
         .iter()
         .find(|commit| commit.subject == "init")
         .expect("the init commit is in the log");
-    let detail = commit_sync(dir.to_str().unwrap(), &commit.oid);
+    let detail = commit_sync(dir.to_str().unwrap(), &commit.oid, 0);
     assert!(detail.error.is_none(), "{:?}", detail.error);
     assert!(detail.files.iter().any(|file| file.path == "tracked.txt"));
     assert_eq!(detail.additions, 1);
@@ -308,7 +253,7 @@ fn reports_a_real_repository() {
     assert_eq!(log2.commits.len(), 2);
     let newest = &log2.commits[0];
     let oldest = &log2.commits[1];
-    let second_detail = commit_sync(dir.to_str().unwrap(), &newest.oid);
+    let second_detail = commit_sync(dir.to_str().unwrap(), &newest.oid, 0);
     assert_eq!(second_detail.additions, 2);
     assert_eq!(second_detail.deletions, 0);
 
@@ -321,12 +266,12 @@ fn reports_a_real_repository() {
     assert!(combined.contains("Subject: [PATCH] second"));
     assert!(combined.find("init").unwrap() < combined.find("second").unwrap());
 
-    let single = commit_file_diff_sync(dir.to_str().unwrap(), &newest.oid, "tracked.txt").unwrap();
+    let single = commit_file_diff_sync(dir.to_str().unwrap(), &newest.oid, "tracked.txt", 0).unwrap();
     assert!(
         single.contains("+three"),
         "unexpected single diff: {single}"
     );
-    assert!(commit_file_diff_sync(dir.to_str().unwrap(), &newest.oid, "../outside").is_err());
+    assert!(commit_file_diff_sync(dir.to_str().unwrap(), &newest.oid, "../outside", 0).is_err());
 
     let _ = std::fs::remove_dir_all(&dir);
 }

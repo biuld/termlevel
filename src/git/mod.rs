@@ -128,19 +128,27 @@ impl Git {
         rpc::match_refs(query, owner).await
     }
 
-    /// One commit's metadata, changed paths and patch against its first parent.
-    pub async fn commit(root: String, oid: String, owner: u32) -> RepoCommitDetail {
-        rpc::commit(root, oid, owner).await
+    /// One commit's metadata, changed paths and patch (`parent_index == 0` uses combined
+    /// conflict-only diff for merge commits; `1..=N` diffs against the 1-based parent).
+    pub async fn commit(
+        root: String,
+        oid: String,
+        parent_index: u32,
+        owner: u32,
+    ) -> RepoCommitDetail {
+        rpc::commit(root, oid, parent_index, owner).await
     }
 
-    /// Unified diff for one file in a commit against its first parent.
+    /// Unified diff for one file in a commit against its first parent (`parent_index == 0`)
+    /// or an explicit 1-based parent commit (`parent_index >= 1`).
     pub async fn commit_file_diff(
         root: String,
         oid: String,
         path: String,
+        parent_index: u32,
         owner: u32,
     ) -> Result<String, String> {
-        rpc::commit_file_diff(root, oid, path, owner).await
+        rpc::commit_file_diff(root, oid, path, parent_index, owner).await
     }
 
     /// Generate a `git format-patch` document for one or more commits (oldest first).

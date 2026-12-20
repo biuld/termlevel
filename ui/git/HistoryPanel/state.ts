@@ -42,6 +42,7 @@ export function createHistoryState(props: HistoryProps) {
   const selectionAnchor = signal<string | null>(initialOid);
   const exporting = signal(false);
   const detail = signal<GitCommitDetail | null>(cached?.detail ?? null);
+  const mergeParentIndex = signal(0);
   const selectedFile = signal<string | null>(cached?.selectedFile ?? saved?.selectedFile ?? null);
   const commitWidth = signal(0);
   const scrollOffset = signal(cached?.scrollOffset ?? saved?.scrollOffset ?? 0);
@@ -229,7 +230,7 @@ export function createHistoryState(props: HistoryProps) {
   return {
     props, sessionVersion, cached, scrollOffset, store, groupId, group, cwd, status, branches, worktrees, commits, graphRows, graphMaxLanes, graphClipped, hasMore, logTruncated,
     selectedOid, selectedOids, selectionAnchor, exporting, selectedOidSet, selectedOidsOrdered, suggestedPatchName,
-    detail, selectedFile, commitWidth, scope, query, authorFilter, dateFilter, noMerges, refMatches, searchOpen,
+    detail, mergeParentIndex, selectedFile, commitWidth, scope, query, authorFilter, dateFilter, noMerges, refMatches, searchOpen,
     selectedBranch, expanded, loading, logLoading, loadingMore, detailLoading,
     error, logError, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     newBranchName, newBranchCheckout, branchStart, newWorktreePath,

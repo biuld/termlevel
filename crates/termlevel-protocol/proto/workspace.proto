@@ -324,6 +324,9 @@ message GitCommitRequest {
   string root = 1;
   string oid = 2;
   uint32 owner = 3;
+  // 0 = default (merge commits show combined/conflict-only changes; non-merge shows vs parent).
+  // 1..=N = diff against the 1-based parent commit.
+  uint32 parent_index = 4;
 }
 
 message GitCommitFileDiffRequest {
@@ -331,6 +334,8 @@ message GitCommitFileDiffRequest {
   string oid = 2;
   string path = 3;
   uint32 owner = 4;
+  // 0 = default (vs first parent), 1..=N = diff against the 1-based parent commit.
+  uint32 parent_index = 5;
 }
 
 message GitFormatPatchRequest {
