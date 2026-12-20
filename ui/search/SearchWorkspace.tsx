@@ -48,6 +48,7 @@ export interface SearchWorkspaceProps {
   onOpenInTab?: (handoff: SearchHandoffState, targetGroupId?: string) => void;
   onStateChange?: (handoff: SearchHandoffState) => void;
   onCompositionChange?: (composing: boolean) => void;
+  keysActive?: () => boolean;
   onClose?: () => void;
 }
 
@@ -348,15 +349,16 @@ export function SearchWorkspace(props: SearchWorkspaceProps) {
     }, activeDirScope()?.groupId);
   }
 
+  const canHandleKeys = () => !composing() && (props.keysActive ? props.keysActive() : true);
   const unbind = [
-    keymap.bind("up", () => { if (!composing()) move(-1); }, { when: "always" }),
-    keymap.bind("down", () => { if (!composing()) move(1); }, { when: "always" }),
-    keymap.bind("alt+up", () => { if (!composing()) historyCursor.step(-1); }, { when: "always" }),
-    keymap.bind("alt+down", () => { if (!composing()) historyCursor.step(1); }, { when: "always" }),
-    keymap.bind("pageup", () => { if (!composing()) move(-10); }, { when: "always" }),
-    keymap.bind("pagedown", () => { if (!composing()) move(10); }, { when: "always" }),
+    keymap.bind("up", () => { if (canHandleKeys()) move(-1); }, { when: "always" }),
+    keymap.bind("down", () => { if (canHandleKeys()) move(1); }, { when: "always" }),
+    keymap.bind("alt+up", () => { if (canHandleKeys()) historyCursor.step(-1); }, { when: "always" }),
+    keymap.bind("alt+down", () => { if (canHandleKeys()) historyCursor.step(1); }, { when: "always" }),
+    keymap.bind("pageup", () => { if (canHandleKeys()) move(-10); }, { when: "always" }),
+    keymap.bind("pagedown", () => { if (canHandleKeys()) move(10); }, { when: "always" }),
     ...(props.mode === "floating" && props.onOpenInTab
-      ? [keymap.bind("mod+enter", () => { if (!composing()) triggerOpenInTab(); }, { when: "always" })]
+      ? [keymap.bind("mod+enter", () => { if (canHandleKeys()) triggerOpenInTab(); }, { when: "always" })]
       : []),
   ];
   cleanup(() => unbind.forEach((remove) => remove()));

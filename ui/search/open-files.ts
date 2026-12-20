@@ -25,10 +25,11 @@ export function preferPrefixesForScope(
     ...all.filter((item) => item.kind === "repo" && item.groupId === active.groupId),
   ];
   const out: string[] = [];
+  const prefix = activeRoot === "/" ? "/" : `${activeRoot}/`;
   for (const item of ordered) {
     const sub = trimSlash(item.root);
-    if (sub !== activeRoot && sub.startsWith(`${activeRoot}/`)) {
-      const rel = sub.slice(activeRoot.length + 1);
+    if (sub !== activeRoot && sub.startsWith(prefix)) {
+      const rel = sub.slice(prefix.length);
       if (rel && !out.includes(rel)) out.push(rel);
     }
   }

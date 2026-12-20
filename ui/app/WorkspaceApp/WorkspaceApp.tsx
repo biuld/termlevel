@@ -440,7 +440,7 @@ export function WorkspaceApp(props: {
           }}>
             <TilingCanvas workspace={store} preview={preview} rename={actions.renameTab} newGroup={actions.newGroup}
               git={git} files={files} hostMonitor={hostMonitor} previewSurface={props.previewSurface} notify={notifications.publish} finding={finding} findQuery={findQuery}
-              renderSearchTab={(groupKey) => <WorkspaceSearchTab store={store} groupKey={groupKey} preview={preview} search={props.search} files={files} hostMonitor={hostMonitor} indicator={settings.workingIndicator()} searchActions={searchActions} searchHistory={searchHistory} report={notifications.report} />} />
+              renderSearchTab={(groupKey) => <WorkspaceSearchTab store={store} groupKey={groupKey} preview={preview} search={props.search} files={files} hostMonitor={hostMonitor} indicator={settings.workingIndicator()} searchActions={searchActions} searchHistory={searchHistory} keysActive={() => !hasModalOpen()} report={notifications.report} />} />
           </View>
         </ResizablePanel>
       </ResizablePanelGroup>

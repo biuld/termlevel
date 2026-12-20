@@ -115,12 +115,16 @@ export function createSearchPreviewTransport(files: FilesTransport): SearchPrevi
         if (range.binary) return { lines: [], startLine: 1, binary: true };
         const all = range.text.replace(/\r\n/g, "\n").split("\n");
         const start = line ? Math.max(1, line - PREVIEW_CONTEXT_BEFORE) : 1;
-        const slice = all.slice(start - 1, start - 1 + PREVIEW_MAX_LINES);
-        return {
-          lines: slice,
-          startLine: start,
-          truncated: !range.eof || all.length > start - 1 + PREVIEW_MAX_LINES,
-        };
+        // If long lines caused the 24 KiB window to end before the target line,
+        // fall back to full bounded read instead of rendering an empty preview.
+        if (!line || range.eof || all.length >= line) {
+          const slice = all.slice(start - 1, start - 1 + PREVIEW_MAX_LINES);
+          return {
+            lines: slice,
+            startLine: start,
+            truncated: !range.eof || all.length > start - 1 + PREVIEW_MAX_LINES,
+          };
+        }
       }
       const doc = await files.read(root, path);
       if (doc.binary) return { lines: [], startLine: 1, binary: true };

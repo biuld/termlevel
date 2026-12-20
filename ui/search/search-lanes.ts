@@ -147,10 +147,12 @@ export function createSearchLanes(cfg: SearchLanesConfig) {
     const transport = cfg.activeOutput();
     const hid = cfg.activeHostId();
     if (!text || !outputTabActive() || !transport) return;
-    return () => transport.query(text, hid);
+    return () => ({
+      promise: transport.query(text, hid),
+      cancel: () => transport.cancel(hid),
+    });
   }, {
     debounceMs: () => cfg.isRemoteHost() ? 180 : 120,
-    cancel: () => cfg.activeOutput()?.cancel(cfg.activeHostId()),
   });
 
   const outputHits = computed(() =>

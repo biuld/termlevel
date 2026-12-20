@@ -1,4 +1,8 @@
+import { signal } from "nsh";
 import { expect, open, test, type App } from "nsh/test";
+import { createSearchPreviewTransport } from "../../ui/search/native-search";
+import { preferPrefixesForScope } from "../../ui/search/open-files";
+import { createPathStreamLane, createQueryLane, createStreamLane } from "../../ui/search/query-lane";
 
 const options = {
   platform: "macos" as const,
@@ -404,4 +408,61 @@ test("floating search defaults to 680pt inline header and stacks scope controls 
   } finally {
     narrow.dispose();
   }
+});
+
+test("stop during debounce prevents stream and snapshot lanes from starting", async () => {
+  let textStarts = 0;
+  let pathStarts = 0;
+  const query = signal("needle");
+  const textLane = createStreamLane(() => query() ? { start: () => { textStarts += 1; return { cancel: () => {} }; } } : undefined, { debounceMs: () => 80 });
+  const pathLane = createPathStreamLane(() => query() ? { start: () => { pathStarts += 1; return { cancel: () => {} }; } } : undefined, { debounceMs: () => 80 });
+  textLane.stop();
+  pathLane.stop();
+  expect(textLane.pending()).toBe(false);
+  expect(pathLane.pending()).toBe(false);
+  await new Promise((resolve) => setTimeout(resolve, 140));
+  expect(textStarts).toBe(0);
+  expect(pathStarts).toBe(0);
+});
+
+test("createQueryLane cancels the previous host and skips pre-debounce cancels", async () => {
+  const host = signal("host-a");
+  const query = signal("a");
+  const cancelled: string[] = [];
+  createQueryLane(() => {
+    const h = host();
+    return query() ? () => ({ promise: new Promise<string>(() => {}), cancel: () => { cancelled.push(h); } }) : undefined;
+  }, { debounceMs: () => 50 });
+  query.set("ab");
+  expect(cancelled).toEqual([]);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  host.set("host-b");
+  expect(cancelled).toEqual(["host-a"]);
+});
+
+test("readSnippet falls back to full read when readRange stops before target line and root / prefixes work", async () => {
+  let fullReadCalls = 0;
+  const lines = Array.from({ length: 60 }, (_, i) => `line-${i + 1}-${"x".repeat(600)}`);
+  const transport = createSearchPreviewTransport({
+    list: async () => ({ entries: [] }),
+    read: async () => {
+      fullReadCalls += 1;
+      return { text: lines.join("\n"), binary: false, truncated: false, lossy: false, bytes: 36_000, modifiedMs: 0 };
+    },
+    readRange: async () => ({
+      text: lines.slice(0, 30).join("\n"), binary: false, eof: false, bytes: 18_000, totalBytes: 36_000, modifiedMs: 0,
+    }),
+    save: async () => { throw new Error("unused"); },
+  });
+  const snippet = await transport.readSnippet("/repo", "big.txt", 50);
+  expect(fullReadCalls).toBe(1);
+  expect(snippet.startLine).toBe(36);
+  expect(snippet.lines[14]).toContain("line-50-");
+  expect(preferPrefixesForScope(
+    { id: "g", kind: "group", label: "Root", root: "/", groupId: "g1" },
+    [
+      { id: "g", kind: "group", label: "Root", root: "/", groupId: "g1" },
+      { id: "c", kind: "terminal-cwd", label: "Sub", root: "/Users/dev/app", groupId: "g1" },
+    ],
+  )).toEqual(["Users/dev/app"]);
 });

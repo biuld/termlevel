@@ -36,12 +36,14 @@ export function createQueryLane<T>(
     if (!request) return;
 
     let current = true;
+    let started = false;
     let activeCancel: (() => void) | undefined;
     const timer = setTimeout(() => {
       if (!current) return;
-      const started = request();
-      const promise = "promise" in started ? started.promise : started;
-      if ("cancel" in started) activeCancel = started.cancel;
+      started = true;
+      const req = request();
+      const promise = "promise" in req ? req.promise : req;
+      if ("cancel" in req) activeCancel = req.cancel;
       void promise.then((value) => {
         if (current) result.set(value);
       }).catch((failure: unknown) => {
@@ -56,7 +58,7 @@ export function createQueryLane<T>(
       current = false;
       clearTimeout(timer);
       if (activeCancel) activeCancel();
-      else if (pending()) options?.cancel?.();
+      else if (started && pending()) options?.cancel?.();
     };
   });
 
@@ -123,11 +125,11 @@ export function createStreamLane(
       if (!current) return;
       if (buffered.length > 0) {
         for (const item of buffered) seenFiles.add(item.path);
-        matches = matches.concat(buffered);
+        matches.push(...buffered);
         buffered = [];
       }
       result.set({
-        matches,
+        matches: matches.slice(),
         files: done ? Math.max(finalFiles, seenFiles.size) : seenFiles.size,
         truncated,
         timedOut,
@@ -147,18 +149,19 @@ export function createStreamLane(
     };
 
     const stopKeepingResults = () => {
-      if (!current) return;
+      if (!current || done) return;
+      clearTimeout(timer);
       handle?.cancel();
       handle = null;
       activeHandle = null;
       done = true;
-      truncated = truncated || true;
+      truncated = true;
       flush();
     };
     activeStop = stopKeepingResults;
 
     const timer = setTimeout(() => {
-      if (!current) return;
+      if (!current || done) return;
       handle = starter.start({
         onChunk: (chunk) => {
           if (!current) return;
@@ -301,7 +304,8 @@ function createSnapshotStreamLane<TMatch>(
     };
 
     const stopKeepingResults = () => {
-      if (!current) return;
+      if (!current || done) return;
+      clearTimeout(timer);
       handle?.cancel();
       handle = null;
       activeHandle = null;
@@ -314,7 +318,7 @@ function createSnapshotStreamLane<TMatch>(
     activeStop = stopKeepingResults;
 
     const timer = setTimeout(() => {
-      if (!current) return;
+      if (!current || done) return;
       handle = starter.start({
         onChunk: (chunk) => {
           if (!current) return;

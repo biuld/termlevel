@@ -145,15 +145,20 @@ export function FileResultRow(props: {
   const cut = () => props.match.path.lastIndexOf("/");
   const name = () => props.match.path.slice(cut() + 1);
   const directory = () => props.match.path.slice(0, Math.max(0, cut()));
-  const lead = () => props.match.text.length - props.match.text.trimStart().length;
+  const lead = () => {
+    const ws = props.match.text.length - props.match.text.trimStart().length;
+    const firstStart = props.match.ranges[0]?.start;
+    return firstStart != null && firstStart < ws ? 0 : ws;
+  };
+  const displayText = () => props.match.text.slice(lead()).trimEnd();
   return <ContentResult testID={`search-result-${props.index}`}
     iconElement={<MaterialFileIcon path={props.match.path} size={16} />}
     active={props.active} mode={props.mode} open={props.open}
     source={props.grouped ? "" : name()} detail={directory()} sourceLabel={props.match.path} location={`:${props.match.line}`}
-    text={props.match.text.trim()}
+    text={displayText()}
     ranges={props.match.ranges.map(({ start, end }) => ({
       start: Math.max(0, start - lead()), end: Math.max(0, end - lead()),
-    })).filter(({ start, end }) => end > 0 && start < props.match.text.trim().length)} />;
+    })).filter(({ start, end }) => end > start && start < displayText().length)} />;
 }
 
 export function PathResultRow(props: {

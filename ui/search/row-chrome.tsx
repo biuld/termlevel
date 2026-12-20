@@ -58,13 +58,13 @@ export function highlightRanges(text: string, ranges: SearchRange[]) {
   const parts: JSX.Element[] = [];
   let at = 0;
   for (const range of ranges) {
-    const start = Math.min(text.length, range.start);
-    const end = Math.min(text.length, range.end);
+    const start = Math.max(at, Math.min(text.length, range.start));
+    const end = Math.max(start, Math.min(text.length, range.end));
     if (start > at) parts.push(<Text>{text.slice(at, start)}</Text>);
     if (end > start) {
       parts.push(<Text style={{ backgroundColor: token("search-match") }}>{text.slice(start, end)}</Text>);
     }
-    at = Math.max(at, end);
+    at = end;
   }
   if (at < text.length) parts.push(<Text>{text.slice(at)}</Text>);
   return parts.length ? parts : text;

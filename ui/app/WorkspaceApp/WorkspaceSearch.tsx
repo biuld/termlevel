@@ -25,7 +25,8 @@ function relativePrefix(groupRoot: string, subRoot: string): string {
   const g = trimTrailingSlash(groupRoot);
   const s = trimTrailingSlash(subRoot);
   if (g === s) return "";
-  if (s.startsWith(`${g}/`)) return s.slice(g.length + 1);
+  const prefix = g === "/" ? "/" : `${g}/`;
+  if (s.startsWith(prefix)) return s.slice(prefix.length);
   return "";
 }
 
@@ -151,8 +152,9 @@ function buildBindings(props: {
       });
 
       const primaryRoot = trimTrailingSlash(primary.cwd);
+      const primaryPrefix = primaryRoot === "/" ? "/" : `${primaryRoot}/`;
       const repoRoot = store.repositoryPreference(primary.id).selectedRoot ?? undefined;
-      if (repoRoot && trimTrailingSlash(repoRoot) !== primaryRoot && trimTrailingSlash(repoRoot).startsWith(`${primaryRoot}/`)) {
+      if (repoRoot && trimTrailingSlash(repoRoot) !== primaryRoot && trimTrailingSlash(repoRoot).startsWith(primaryPrefix)) {
         scopes.push({
           id: `repo:${primary.id}:${repoRoot}`,
           kind: "repo",
@@ -169,7 +171,7 @@ function buildBindings(props: {
         : undefined;
       if (activeCwd) {
         const cleanCwd = trimTrailingSlash(activeCwd);
-        if (cleanCwd !== primaryRoot && cleanCwd !== trimTrailingSlash(repoRoot ?? "") && cleanCwd.startsWith(`${primaryRoot}/`)) {
+        if (cleanCwd !== primaryRoot && cleanCwd !== trimTrailingSlash(repoRoot ?? "") && cleanCwd.startsWith(primaryPrefix)) {
           scopes.push({
             id: `cwd:${primary.id}:${cleanCwd}`,
             kind: "terminal-cwd",
@@ -392,6 +394,7 @@ export function WorkspaceSearchTab(props: {
   indicator: WorkingIndicatorKind;
   searchActions?: () => readonly SearchActionItem[];
   searchHistory?: SearchHistoryStore;
+  keysActive?: () => boolean;
   report: (title: string, message: string) => void;
 }) {
   const bindings = buildBindings({
@@ -419,6 +422,7 @@ export function WorkspaceSearchTab(props: {
     terminalStatus={bindings.terminalStatus}
     actions={props.searchActions}
     history={props.searchHistory}
+    keysActive={props.keysActive}
     indicator={props.indicator}
     onConnectHost={bindings.onConnectHost}
     onOpenTerminal={bindings.onOpenTerminal}

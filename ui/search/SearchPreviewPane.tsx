@@ -1,4 +1,4 @@
-import { cleanup, effect, Scroll, signal, token, View } from "nsh";
+import { cleanup, computed, effect, Scroll, signal, token, View } from "nsh";
 import { Button } from "nsh/base";
 import type { TerminalStatusInfo } from "termlevel/native";
 import { Icon } from "../shared/icons";
@@ -42,40 +42,50 @@ export function SearchPreviewPane(props: {
     }
   }
 
-  effect(() => {
+  interface PreviewTarget {
+    hostId: string;
+    root: string;
+    kind: "file" | "dir";
+    path: string;
+    line?: number;
+  }
+
+  const samePreviewTarget = (a: PreviewTarget | null, b: PreviewTarget | null) =>
+    a === b || (!!a && !!b && a.hostId === b.hostId && a.root === b.root
+      && a.kind === b.kind && a.path === b.path && a.line === b.line);
+
+  // Derive a structurally compared target so 50ms streaming row refreshes do not
+  // reset the preview debounce timer or discard in-flight snippet loads.
+  const previewTarget = computed<PreviewTarget | null>(() => {
     const row = props.row;
-    const transport = props.preview;
     const root = props.root;
     const hostId = props.hostId;
+    if (!row || !root) return null;
+    if (row.kind === "file") return { hostId, root, kind: "file", path: row.match.path, line: row.match.line };
+    if (row.kind === "symbol") return { hostId, root, kind: "file", path: row.match.path, line: row.match.line };
+    if (row.kind === "path") return { hostId, root, kind: row.match.isDir ? "dir" : "file", path: row.match.path };
+    if (row.kind === "recent-file") return { hostId, root, kind: "file", path: row.file.path };
+    return null;
+  }, { equals: samePreviewTarget });
+
+  effect(() => {
+    const target = previewTarget();
+    const transport = props.preview;
     const delay = props.isRemote ? 120 : 100;
 
     error.set("");
-    if (!row || !transport || !root) {
+    if (!target || !transport) {
       loaded.set(null);
       loading.set(false);
       return;
     }
 
-    let req: { kind: "file" | "dir"; path: string; line?: number } | null = null;
-    if (row.kind === "file") {
-      req = { kind: "file", path: row.match.path, line: row.match.line };
-    } else if (row.kind === "symbol") {
-      req = { kind: "file", path: row.match.path, line: row.match.line };
-    } else if (row.kind === "path") {
-      req = { kind: row.match.isDir ? "dir" : "file", path: row.match.path };
-    } else if (row.kind === "recent-file") {
-      req = { kind: "file", path: row.file.path };
-    }
-
-    if (!req) {
-      loaded.set(null);
-      loading.set(false);
-      return;
-    }
-
-    const cacheKey = `${hostId}\0${root}\0${req.kind}\0${req.path}\0${req.line ?? ""}`;
+    const cacheKey = `${target.hostId}\0${target.root}\0${target.kind}\0${target.path}\0${target.line ?? ""}`;
     const hit = cache.get(cacheKey);
     if (hit) {
+      // Refresh LRU recency on cache hit.
+      cache.delete(cacheKey);
+      cache.set(cacheKey, hit);
       loaded.set(hit);
       loading.set(false);
       return;
@@ -84,12 +94,12 @@ export function SearchPreviewPane(props: {
     loaded.set(null);
     loading.set(true);
     let current = true;
-    const captured = req;
+    const captured = target;
     const timer = setTimeout(() => {
       if (!current || disposed) return;
       const promise = captured.kind === "dir"
-        ? transport.listDir(root, captured.path).then((entries): CachedPreview => ({ kind: "dir", entries }))
-        : transport.readSnippet(root, captured.path, captured.line).then((data): CachedPreview => ({ kind: "file", data }));
+        ? transport.listDir(captured.root, captured.path).then((entries): CachedPreview => ({ kind: "dir", entries }))
+        : transport.readSnippet(captured.root, captured.path, captured.line).then((data): CachedPreview => ({ kind: "file", data }));
       void promise.then((value) => {
         if (!current || disposed) return;
         putCache(cacheKey, value);
