@@ -8,8 +8,7 @@ use termlevel_protocol::pb::{
     FileSymbolSpan, FileSymbolsReply, FileSymbolsRequest, SymbolMatch, SymbolSearchChunk,
     SymbolSearchRequest, file_search_service_server::FileSearchService,
 };
-use tokio::sync::mpsc;
-use tokio_stream::{Stream, wrappers::UnboundedReceiverStream};
+use tokio_stream::{Stream, StreamExt, wrappers::UnboundedReceiverStream};
 use tonic::{Request, Response, Status};
 
 use crate::{
@@ -120,35 +119,18 @@ impl FileSearchService for FileSearchSvc {
         req: Request<FileSearchRequest>,
     ) -> Result<Response<Self::QueryStreamStream>, Status> {
         let req = req.into_inner();
-        let mut rx = Search::query_stream(req.root, req.query, from_pb_search_options(req.options));
-        let (tx, out_rx) = mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    biased;
-                    () = tx.closed() => break,
-                    item = rx.recv() => {
-                        let Some(item) = item else { break };
-                        let mapped = match item {
-                            Ok(chunk) => Ok(FileSearchChunk {
-                                matches: chunk.matches.into_iter().map(to_pb_search_match).collect(),
-                                done: chunk.done,
-                                files: chunk.files,
-                                truncated: chunk.truncated,
-                                timed_out: chunk.timed_out,
-                            }),
-                            Err(error) => Err(Status::failed_precondition(error)),
-                        };
-                        if tx.send(mapped).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
+        let rx = Search::query_stream(req.root, req.query, from_pb_search_options(req.options));
+        let stream = UnboundedReceiverStream::new(rx).map(|item| match item {
+            Ok(chunk) => Ok(FileSearchChunk {
+                matches: chunk.matches.into_iter().map(to_pb_search_match).collect(),
+                done: chunk.done,
+                files: chunk.files,
+                truncated: chunk.truncated,
+                timed_out: chunk.timed_out,
+            }),
+            Err(error) => Err(Status::failed_precondition(error)),
         });
-        Ok(Response::new(Box::pin(UnboundedReceiverStream::new(
-            out_rx,
-        ))))
+        Ok(Response::new(Box::pin(stream)))
     }
 
     async fn query_paths(
@@ -187,7 +169,7 @@ impl FileSearchService for FileSearchSvc {
     ) -> Result<Response<Self::QueryPathsStreamStream>, Status> {
         let req = req.into_inner();
         let opts = req.options.unwrap_or_default();
-        let mut rx = Search::query_paths_stream(
+        let rx = Search::query_paths_stream(
             req.root,
             req.query,
             PathSearchOptions {
@@ -198,34 +180,17 @@ impl FileSearchService for FileSearchSvc {
                 prefer_prefixes: opts.prefer_prefixes,
             },
         );
-        let (tx, out_rx) = mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    biased;
-                    () = tx.closed() => break,
-                    item = rx.recv() => {
-                        let Some(item) = item else { break };
-                        let mapped = match item {
-                            Ok(chunk) => Ok(FilePathSearchChunk {
-                                matches: chunk.matches.into_iter().map(to_pb_path_match).collect(),
-                                scanned: chunk.scanned,
-                                done: chunk.done,
-                                truncated: chunk.truncated,
-                                timed_out: chunk.timed_out,
-                            }),
-                            Err(error) => Err(Status::failed_precondition(error)),
-                        };
-                        if tx.send(mapped).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
+        let stream = UnboundedReceiverStream::new(rx).map(|item| match item {
+            Ok(chunk) => Ok(FilePathSearchChunk {
+                matches: chunk.matches.into_iter().map(to_pb_path_match).collect(),
+                scanned: chunk.scanned,
+                done: chunk.done,
+                truncated: chunk.truncated,
+                timed_out: chunk.timed_out,
+            }),
+            Err(error) => Err(Status::failed_precondition(error)),
         });
-        Ok(Response::new(Box::pin(UnboundedReceiverStream::new(
-            out_rx,
-        ))))
+        Ok(Response::new(Box::pin(stream)))
     }
 
     type QuerySymbolsStreamStream =
@@ -237,7 +202,7 @@ impl FileSearchService for FileSearchSvc {
     ) -> Result<Response<Self::QuerySymbolsStreamStream>, Status> {
         let req = req.into_inner();
         let opts = req.options.unwrap_or_default();
-        let mut rx = Symbols::query_symbols_stream(
+        let rx = Symbols::query_symbols_stream(
             req.root,
             req.query,
             SymbolSearchOptions {
@@ -247,34 +212,17 @@ impl FileSearchService for FileSearchSvc {
                 prefer_prefixes: opts.prefer_prefixes,
             },
         );
-        let (tx, out_rx) = mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    biased;
-                    () = tx.closed() => break,
-                    item = rx.recv() => {
-                        let Some(item) = item else { break };
-                        let mapped = match item {
-                            Ok(chunk) => Ok(SymbolSearchChunk {
-                                matches: chunk.matches.into_iter().map(to_pb_symbol_match).collect(),
-                                scanned: chunk.scanned,
-                                done: chunk.done,
-                                truncated: chunk.truncated,
-                                timed_out: chunk.timed_out,
-                            }),
-                            Err(error) => Err(Status::failed_precondition(error)),
-                        };
-                        if tx.send(mapped).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
+        let stream = UnboundedReceiverStream::new(rx).map(|item| match item {
+            Ok(chunk) => Ok(SymbolSearchChunk {
+                matches: chunk.matches.into_iter().map(to_pb_symbol_match).collect(),
+                scanned: chunk.scanned,
+                done: chunk.done,
+                truncated: chunk.truncated,
+                timed_out: chunk.timed_out,
+            }),
+            Err(error) => Err(Status::failed_precondition(error)),
         });
-        Ok(Response::new(Box::pin(UnboundedReceiverStream::new(
-            out_rx,
-        ))))
+        Ok(Response::new(Box::pin(stream)))
     }
 
     async fn file_symbols(

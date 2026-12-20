@@ -6,7 +6,10 @@ mod score;
 #[cfg(test)]
 mod tests;
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use tokio::sync::mpsc;
 
@@ -20,6 +23,8 @@ const DEFAULT_LIMIT: usize = 50;
 const MAX_LIMIT: usize = 200;
 const MAX_QUERY_CHARS: usize = 256;
 const STREAM_EMIT_INTERVAL: Duration = Duration::from_millis(50);
+const SCORE_CHUNK_SIZE: usize = 4_096;
+const BLOCKING_OFFLOAD_THRESHOLD: usize = 512;
 
 fn normalize_prefer_prefixes(raw: &[String]) -> Vec<String> {
     let mut out = Vec::new();
@@ -58,6 +63,30 @@ fn sort_hits(hits: &mut [PathMatch]) {
     });
 }
 
+fn score_batch(
+    batch: &[Arc<scanner::PathEntry>],
+    prepared: &score::PreparedPathQuery,
+    include_dirs: bool,
+    prefer_prefixes: &[String],
+) -> Vec<PathMatch> {
+    let mut matched = Vec::new();
+    for entry in batch {
+        if entry.is_dir && !include_dirs {
+            continue;
+        }
+        if let Some((score, ranges)) = prepared.score(&entry.path, entry.is_dir) {
+            let boosted = score.saturating_add(locality_boost(&entry.path, prefer_prefixes));
+            matched.push(PathMatch {
+                path: entry.path.clone(),
+                score: boosted,
+                ranges,
+                is_dir: entry.is_dir,
+            });
+        }
+    }
+    matched
+}
+
 /// Streams ranked path snapshots incrementally as the shared background scanner
 /// discovers entries under `root`. Dropping the returned receiver stops this
 /// query immediately without cancelling the shared root scan.
@@ -77,6 +106,10 @@ pub(crate) fn query_paths_stream(
         let _ = tx.send(Err("The search text is too long.".into()));
         return rx;
     }
+    let Some(prepared) = score::PreparedPathQuery::new(&trimmed) else {
+        let _ = tx.send(Ok(empty_chunk(true)));
+        return rx;
+    };
     let canonical = match crate::paths::canonical_dir(
         &root,
         |_, _| "The group folder is unavailable.".to_owned(),
@@ -95,7 +128,8 @@ pub(crate) fn query_paths_stream(
         (options.limit as usize).min(MAX_LIMIT)
     };
     let include_dirs = options.include_dirs;
-    let prefer_prefixes = normalize_prefer_prefixes(&options.prefer_prefixes);
+    let prefer_prefixes = Arc::new(normalize_prefer_prefixes(&options.prefer_prefixes));
+    let prepared = Arc::new(prepared);
     let session = scanner::get_or_start_scan(
         pool,
         canonical,
@@ -118,30 +152,30 @@ pub(crate) fn query_paths_stream(
                 break;
             }
             let (batch, next_cursor, done, scan_truncated, scan_timed_out) =
-                session.read_since(cursor);
+                session.read_chunk(cursor, SCORE_CHUNK_SIZE);
+            let fetched_full_chunk = batch.len() == SCORE_CHUNK_SIZE;
             cursor = next_cursor;
 
             if !batch.is_empty() {
-                let mut added = false;
-                for entry in &batch {
-                    if entry.is_dir && !include_dirs {
-                        continue;
-                    }
-                    if let Some((score, ranges)) =
-                        score::score_path(&entry.path, &trimmed, entry.is_dir)
+                let mut matched = if batch.len() >= BLOCKING_OFFLOAD_THRESHOLD {
+                    let q = Arc::clone(&prepared);
+                    let prefixes = Arc::clone(&prefer_prefixes);
+                    match crate::runtime::spawn_blocking(move || {
+                        score_batch(&batch, &q, include_dirs, &prefixes)
+                    })
+                    .await
                     {
-                        let boosted =
-                            score.saturating_add(locality_boost(&entry.path, &prefer_prefixes));
-                        top_hits.push(PathMatch {
-                            path: entry.path.clone(),
-                            score: boosted,
-                            ranges,
-                            is_dir: entry.is_dir,
-                        });
-                        added = true;
+                        Ok(hits) => hits,
+                        Err(_) => break,
                     }
+                } else {
+                    score_batch(&batch, &prepared, include_dirs, &prefer_prefixes)
+                };
+                if tx.is_closed() {
+                    break;
                 }
-                if added {
+                if !matched.is_empty() {
+                    top_hits.append(&mut matched);
                     sort_hits(&mut top_hits);
                     if top_hits.len() > limit {
                         top_hits.truncate(limit);
@@ -179,12 +213,33 @@ pub(crate) fn query_paths_stream(
             if done {
                 break;
             }
-            tokio::select! {
-                biased;
-                () = tx.closed() => break,
-                res = version_rx.changed() => {
-                    if res.is_err() {
-                        break;
+            // If more buffered entries are already ready in the session, keep draining
+            // chunks cooperatively without waiting for a new watcher notification.
+            if fetched_full_chunk {
+                tokio::task::yield_now().await;
+                continue;
+            }
+
+            if dirty_matches || cursor > last_emitted_scanned {
+                let wait = STREAM_EMIT_INTERVAL.saturating_sub(last_emit.elapsed());
+                tokio::select! {
+                    biased;
+                    () = tx.closed() => break,
+                    () = tokio::time::sleep(wait) => {}
+                    res = version_rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
+                    }
+                }
+            } else {
+                tokio::select! {
+                    biased;
+                    () = tx.closed() => break,
+                    res = version_rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
                     }
                 }
             }

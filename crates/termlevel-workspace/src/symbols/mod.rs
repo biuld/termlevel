@@ -14,6 +14,7 @@ use std::{
     fs::File,
     io::Read,
     path::{Component, Path},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -34,6 +35,8 @@ const MAX_LIMIT: usize = 200;
 const MAX_QUERY_CHARS: usize = 256;
 const MAX_SINGLE_FILE_BYTES: u64 = 512 * 1024;
 const STREAM_EMIT_INTERVAL: Duration = Duration::from_millis(50);
+const SCORE_CHUNK_FILES: usize = 256;
+const BLOCKING_OFFLOAD_FILES: usize = 64;
 
 static SYMBOL_POOL: Pool = Pool::new(SLOTS);
 
@@ -169,6 +172,17 @@ impl Symbols {
                 (options.limit as usize).clamp(1, MAX_LIMIT)
             };
             let prefixes = normalize_prefer_prefixes(&options.prefer_prefixes);
+            let Some(prepared) = score::PreparedSymbolQuery::new(&trimmed, prefixes) else {
+                let _ = tx.send(Ok(SymbolSearchStreamChunk {
+                    matches: Vec::new(),
+                    scanned: 0,
+                    done: true,
+                    truncated: false,
+                    timed_out: false,
+                }));
+                return;
+            };
+            let prepared = Arc::new(prepared);
             let (session, mut version_rx) = index::get_or_start_session(
                 root_path,
                 options.include_hidden,
@@ -183,28 +197,34 @@ impl Symbols {
             let mut dirty = false;
 
             loop {
+                if tx.is_closed() {
+                    break;
+                }
                 let (new_files, next_cursor, done, truncated, timed_out) =
-                    session.read_since(cursor);
+                    session.read_chunk(cursor, SCORE_CHUNK_FILES);
+                let fetched_full_chunk = new_files.len() == SCORE_CHUNK_FILES;
                 cursor = next_cursor;
 
-                for file in new_files {
-                    for sym in &file.symbols {
-                        if let Some((sym_score, ranges)) =
-                            score::score_symbol(sym, &file.path, &trimmed, &prefixes)
+                if !new_files.is_empty() {
+                    let mut batch_hits = if new_files.len() >= BLOCKING_OFFLOAD_FILES {
+                        let q = Arc::clone(&prepared);
+                        match crate::runtime::spawn_blocking(move || {
+                            score_symbol_files(&new_files, &q)
+                        })
+                        .await
                         {
-                            hits.push(SymbolMatch {
-                                name: sym.name.clone(),
-                                kind: sym.kind.as_str().to_owned(),
-                                path: file.path.clone(),
-                                line: sym.line,
-                                column: sym.column,
-                                end_column: sym.end_column,
-                                container: sym.container.clone().unwrap_or_default(),
-                                score: sym_score,
-                                ranges,
-                            });
-                            dirty = true;
+                            Ok(found) => found,
+                            Err(_) => break,
                         }
+                    } else {
+                        score_symbol_files(&new_files, &prepared)
+                    };
+                    if tx.is_closed() {
+                        break;
+                    }
+                    if !batch_hits.is_empty() {
+                        hits.append(&mut batch_hits);
+                        dirty = true;
                     }
                 }
 
@@ -239,12 +259,31 @@ impl Symbols {
                     }
                 }
 
-                tokio::select! {
-                    biased;
-                    () = tx.closed() => break,
-                    changed = version_rx.changed() => {
-                        if changed.is_err() {
-                            break;
+                if fetched_full_chunk {
+                    tokio::task::yield_now().await;
+                    continue;
+                }
+
+                if dirty {
+                    let wait = STREAM_EMIT_INTERVAL.saturating_sub(last_emit.elapsed());
+                    tokio::select! {
+                        biased;
+                        () = tx.closed() => break,
+                        () = tokio::time::sleep(wait) => {}
+                        changed = version_rx.changed() => {
+                            if changed.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    tokio::select! {
+                        biased;
+                        () = tx.closed() => break,
+                        changed = version_rx.changed() => {
+                            if changed.is_err() {
+                                break;
+                            }
                         }
                     }
                 }
@@ -252,4 +291,29 @@ impl Symbols {
         });
         rx
     }
+}
+
+fn score_symbol_files(
+    files: &[Arc<index::IndexedFile>],
+    prepared: &score::PreparedSymbolQuery,
+) -> Vec<SymbolMatch> {
+    let mut out = Vec::new();
+    for file in files {
+        for sym in &file.symbols {
+            if let Some((sym_score, ranges)) = prepared.score(sym, &file.path) {
+                out.push(SymbolMatch {
+                    name: sym.name.clone(),
+                    kind: sym.kind.as_str().to_owned(),
+                    path: file.path.clone(),
+                    line: sym.line,
+                    column: sym.column,
+                    end_column: sym.end_column,
+                    container: sym.container.clone().unwrap_or_default(),
+                    score: sym_score,
+                    ranges,
+                });
+            }
+        }
+    }
+    out
 }

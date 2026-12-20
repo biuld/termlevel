@@ -201,6 +201,24 @@ fn fuzzy_symbol_scoring_prefers_exact_prefix_and_acronym() {
     assert_eq!(acro_ranges.len(), 2);
     assert_eq!((acro_ranges[0].start, acro_ranges[0].end), (0, 1));
     assert_eq!((acro_ranges[1].start, acro_ranges[1].end), (6, 7));
+
+    let unicode_sym = super::types::FileSymbol {
+        name: "ÜberWidget".to_owned(),
+        kind: SymbolKind::Struct,
+        line: 1,
+        def_start_line: 1,
+        def_end_line: 1,
+        column: 1,
+        end_column: 11,
+        container: None,
+    };
+    let (uni_score, uni_ranges) =
+        score_symbol(&unicode_sym, "src/lib.rs", "über", &[]).expect("Unicode case-insensitive");
+    assert!(uni_score >= 850);
+    assert_eq!(
+        uni_ranges,
+        vec![crate::search::SearchRange { start: 0, end: 4 }]
+    );
 }
 
 #[test]

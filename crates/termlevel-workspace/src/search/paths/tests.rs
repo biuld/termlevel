@@ -263,3 +263,31 @@ fn cached_scan_reads_share_arc_path_entries_across_readers() {
         assert!(std::sync::Arc::ptr_eq(a, b));
     }
 }
+
+#[test]
+fn compound_token_does_not_drop_single_char_parts() {
+    assert!(
+        super::score::score_path("ui/search/SearchPanel.tsx", "z-search-panel", false).is_none(),
+        "single-char prefix 'z' must not be silently dropped"
+    );
+    assert!(
+        super::score::score_path("ui/search/SearchPanel.tsx", "search-panel", false).is_some(),
+        "valid compound token should still match"
+    );
+}
+
+#[test]
+fn unicode_case_folding_matches_multi_char_lowercase_expansion() {
+    // Turkish capital dotted I ('İ') expands to 2 chars under `char::to_lowercase()`.
+    let hit = super::score::score_path("src/İstanbul.ts", "İstanbul", false);
+    assert!(
+        hit.is_some(),
+        "multi-char lowercase expansion must match itself"
+    );
+    let (_, ranges) = hit.unwrap();
+    // "src/" = 4 UTF-16 units; "İstanbul" = 8 UTF-16 units -> [4, 12)
+    assert_eq!(
+        ranges,
+        vec![super::super::SearchRange { start: 4, end: 12 }]
+    );
+}

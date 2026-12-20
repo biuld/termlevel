@@ -99,19 +99,30 @@ impl SymbolSession {
         self.cancel.load(Ordering::Acquire)
     }
 
+    #[cfg(test)]
     pub(crate) fn read_since(
         &self,
         cursor: usize,
     ) -> (Vec<Arc<IndexedFile>>, usize, bool, bool, bool) {
+        self.read_chunk(cursor, usize::MAX)
+    }
+
+    pub(crate) fn read_chunk(
+        &self,
+        cursor: usize,
+        max_items: usize,
+    ) -> (Vec<Arc<IndexedFile>>, usize, bool, bool, bool) {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         guard.last_used = Instant::now();
-        let slice = if cursor < guard.files.len() {
-            guard.files[cursor..].to_vec()
+        let len = guard.files.len();
+        let end = cursor.saturating_add(max_items).min(len);
+        let slice = if cursor < end {
+            guard.files[cursor..end].to_vec()
         } else {
             Vec::new()
         };
-        let next = guard.files.len();
-        (slice, next, guard.done, guard.truncated, guard.timed_out)
+        let done = guard.done && end >= len;
+        (slice, end, done, guard.truncated, guard.timed_out)
     }
 
     pub(super) fn append_batch(&self, batch: Vec<Arc<IndexedFile>>) -> bool {

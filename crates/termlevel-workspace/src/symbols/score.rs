@@ -4,131 +4,196 @@ use crate::search::SearchRange;
 
 use super::types::FileSymbol;
 
+const MAX_DP_NAME_LEN: usize = 128;
+const MAX_GAP_PENALTY_STEPS: usize = 24;
+
+/// Pre-parsed and lowercased symbol query reused across all symbols in a scan.
+#[derive(Clone)]
+pub(crate) struct PreparedSymbolQuery {
+    needle_chars: Vec<char>,
+    needle_lower: Vec<char>,
+    prefer_prefixes: Vec<String>,
+}
+
+impl PreparedSymbolQuery {
+    pub(crate) fn new(query: &str, prefer_prefixes: Vec<String>) -> Option<Self> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let needle_chars: Vec<char> = trimmed.chars().collect();
+        let needle_lower: Vec<char> = trimmed.chars().flat_map(char::to_lowercase).collect();
+        if needle_lower.is_empty() {
+            return None;
+        }
+        Some(Self {
+            needle_chars,
+            needle_lower,
+            prefer_prefixes,
+        })
+    }
+
+    pub(crate) fn score(&self, sym: &FileSymbol, path: &str) -> Option<(u32, Vec<SearchRange>)> {
+        let (base, ranges) = match_name(&sym.name, &self.needle_chars, &self.needle_lower)?;
+        let mut score = base;
+
+        // Gentle locality boost for active terminal directory / Git repo prefixes.
+        for (idx, prefix) in self.prefer_prefixes.iter().enumerate() {
+            if !prefix.is_empty() && path_has_prefix(path, prefix) {
+                score = score.saturating_add(16u32.saturating_sub((idx as u32) * 4).max(4));
+                break;
+            }
+        }
+
+        // Prefer top-level definitions slightly over deeply nested members on ties.
+        if sym.container.is_none() {
+            score = score.saturating_add(6);
+        }
+
+        // Mild tie-break favoring shorter names and shallower paths.
+        let len_penalty = (sym.name.len().min(60) as u32) / 3;
+        let depth_penalty = (path.bytes().filter(|&b| b == b'/').count().min(10) as u32) * 2;
+        score = score
+            .saturating_sub(len_penalty)
+            .saturating_sub(depth_penalty)
+            .max(1);
+
+        Some((score, ranges))
+    }
+}
+
 /// Tiered fuzzy score for a workspace symbol against `query`.
 /// Returns `(score, utf16_ranges_in_name)` or `None` when the symbol does not match.
+#[cfg(test)]
 pub(crate) fn score_symbol(
     sym: &FileSymbol,
     path: &str,
     query: &str,
     prefer_prefixes: &[String],
 ) -> Option<(u32, Vec<SearchRange>)> {
-    let needle = query.trim();
-    if needle.is_empty() {
-        return None;
-    }
-
-    let (base, ranges) = match_name(&sym.name, needle)?;
-    let mut score = base;
-
-    // Gentle locality boost for active terminal directory / Git repo prefixes.
-    for (idx, prefix) in prefer_prefixes.iter().enumerate() {
-        if !prefix.is_empty() && path_has_prefix(path, prefix) {
-            score = score.saturating_add(16u32.saturating_sub((idx as u32) * 4).max(4));
-            break;
-        }
-    }
-
-    // Prefer top-level definitions slightly over deeply nested members on ties.
-    if sym.container.is_none() {
-        score = score.saturating_add(6);
-    }
-
-    // Mild tie-break favoring shorter names and shallower paths.
-    let len_penalty = (sym.name.len().min(60) as u32) / 3;
-    let depth_penalty = (path.bytes().filter(|&b| b == b'/').count().min(10) as u32) * 2;
-    score = score
-        .saturating_sub(len_penalty)
-        .saturating_sub(depth_penalty)
-        .max(1);
-
-    Some((score, ranges))
+    PreparedSymbolQuery::new(query, prefer_prefixes.to_vec())?.score(sym, path)
 }
 
-fn match_name(name: &str, needle: &str) -> Option<(u32, Vec<SearchRange>)> {
-    let name_chars: Vec<char> = name.chars().collect();
-    let needle_chars: Vec<char> = needle.chars().collect();
-    if needle_chars.len() > name_chars.len() {
+#[derive(Clone, Copy)]
+struct NameChar {
+    raw: char,
+    lower: char,
+    utf16_start: u32,
+    utf16_end: u32,
+}
+
+fn to_name_chars(name: &str) -> Vec<NameChar> {
+    let mut out = Vec::with_capacity(name.len());
+    let mut utf16 = 0u32;
+    for raw in name.chars() {
+        let utf16_end = utf16 + raw.len_utf16() as u32;
+        if raw.is_ascii() {
+            out.push(NameChar {
+                raw,
+                lower: raw.to_ascii_lowercase(),
+                utf16_start: utf16,
+                utf16_end,
+            });
+        } else {
+            for lower in raw.to_lowercase() {
+                out.push(NameChar {
+                    raw,
+                    lower,
+                    utf16_start: utf16,
+                    utf16_end,
+                });
+            }
+        }
+        utf16 = utf16_end;
+    }
+    out
+}
+
+fn match_name(
+    name: &str,
+    needle_chars: &[char],
+    needle_lower: &[char],
+) -> Option<(u32, Vec<SearchRange>)> {
+    // Fast feasibility reject before allocating NameChar buffer.
+    if name.len() < needle_lower.len() && name.is_ascii() {
+        return None;
+    }
+    let chars = to_name_chars(name);
+    if needle_lower.len() > chars.len() {
         return None;
     }
 
-    let name_lower: Vec<char> = name_chars.iter().map(|c| c.to_ascii_lowercase()).collect();
-    let needle_lower: Vec<char> = needle_chars
-        .iter()
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
-
     // Tier 1: exact match.
-    if name_lower == needle_lower {
-        let score = if name_chars == needle_chars {
-            1000
-        } else {
-            980
-        };
-        return Some((score, vec![utf16_range(&name_chars, 0, name_chars.len())]));
+    if chars.len() == needle_lower.len() && equals_lower(&chars, 0, needle_lower) {
+        let exact_case = chars.len() == needle_chars.len()
+            && chars
+                .iter()
+                .zip(needle_chars.iter())
+                .all(|(c, &n)| c.raw == n);
+        let score = if exact_case { 1000 } else { 980 };
+        return Some((score, vec![span_utf16(&chars, 0, chars.len())]));
     }
 
     // Tier 2: prefix match.
-    if name_lower.starts_with(&needle_lower) {
-        let case_bonus = if name_chars.starts_with(&needle_chars) {
-            15
-        } else {
-            0
-        };
+    if equals_lower(&chars, 0, needle_lower) {
+        let exact_case = needle_lower.len() == needle_chars.len()
+            && chars[..needle_chars.len()]
+                .iter()
+                .zip(needle_chars.iter())
+                .all(|(c, &n)| c.raw == n);
+        let case_bonus = if exact_case { 15 } else { 0 };
         return Some((
             860 + case_bonus,
-            vec![utf16_range(&name_chars, 0, needle_chars.len())],
+            vec![span_utf16(&chars, 0, needle_lower.len())],
         ));
     }
 
     // Tier 3: contiguous substring (preferring word boundaries).
-    if let Some((best_pos, on_boundary)) =
-        find_best_substring(&name_chars, &name_lower, &needle_lower)
-    {
+    if let Some((best_pos, on_boundary)) = find_best_substring(&chars, needle_lower) {
         let base: u32 = if on_boundary { 740 } else { 640 };
         let pos_penalty = (best_pos.min(40) as u32) * 2;
         return Some((
             base.saturating_sub(pos_penalty),
-            vec![utf16_range(
-                &name_chars,
-                best_pos,
-                best_pos + needle_chars.len(),
-            )],
+            vec![span_utf16(&chars, best_pos, best_pos + needle_lower.len())],
         ));
     }
 
     // Tier 4: camelCase / snake_case word-boundary subsequence (e.g., `sw` -> `SearchWorkspace`).
-    let matched = match_subsequence(&name_chars, &name_lower, &needle_chars, &needle_lower)?;
+    let matched = match_subsequence(&chars, needle_chars, needle_lower)?;
     let boundary_hits = matched
         .iter()
-        .filter(|&&idx| is_word_boundary(&name_chars, idx))
+        .filter(|&&idx| is_word_boundary(&chars, idx))
         .count();
     let span = matched.last().copied().unwrap_or(0) - matched.first().copied().unwrap_or(0) + 1;
     let is_acronym = boundary_hits == matched.len();
     // Gate sparse scattered single-letter noise across long identifiers.
-    if !is_acronym && needle_chars.len() >= 2 && span > needle_chars.len() * 4 && boundary_hits < 2
+    if !is_acronym && needle_lower.len() >= 2 && span > needle_lower.len() * 4 && boundary_hits < 2
     {
         return None;
     }
     let base: u32 = if is_acronym { 720 } else { 480 };
     let bonus = (boundary_hits as u32) * 14;
-    let span_penalty = ((span.saturating_sub(needle_chars.len())).min(40) as u32) * 4;
+    let span_penalty = ((span.saturating_sub(needle_lower.len())).min(40) as u32) * 4;
     let score = base
         .saturating_add(bonus)
         .saturating_sub(span_penalty)
         .max(120);
-    Some((score, indices_to_utf16_ranges(&name_chars, &matched)))
+    Some((score, indices_to_utf16_ranges(&chars, &matched)))
 }
 
-fn find_best_substring(
-    name_chars: &[char],
-    name_lower: &[char],
-    needle_lower: &[char],
-) -> Option<(usize, bool)> {
+fn equals_lower(chars: &[NameChar], start: usize, needle_lower: &[char]) -> bool {
+    chars[start..start + needle_lower.len()]
+        .iter()
+        .zip(needle_lower.iter())
+        .all(|(c, &n)| c.lower == n)
+}
+
+fn find_best_substring(chars: &[NameChar], needle_lower: &[char]) -> Option<(usize, bool)> {
     let n = needle_lower.len();
     let mut best: Option<(usize, bool)> = None;
-    for pos in 0..=name_lower.len().saturating_sub(n) {
-        if &name_lower[pos..pos + n] == needle_lower {
-            let boundary = is_word_boundary(name_chars, pos);
+    for pos in 0..=chars.len().saturating_sub(n) {
+        if equals_lower(chars, pos, needle_lower) {
+            let boundary = is_word_boundary(chars, pos);
             match best {
                 None => best = Some((pos, boundary)),
                 Some((_, false)) if boundary => best = Some((pos, true)),
@@ -143,20 +208,19 @@ fn find_best_substring(
 }
 
 fn match_subsequence(
-    name_chars: &[char],
-    name_lower: &[char],
+    chars: &[NameChar],
     needle_chars: &[char],
     needle_lower: &[char],
 ) -> Option<Vec<usize>> {
     let m = needle_lower.len();
-    let n = name_lower.len();
-    if m == 0 || m > n {
+    let n = chars.len();
+    if m == 0 || m > n || n > MAX_DP_NAME_LEN {
         return None;
     }
     // Quick feasibility check.
     let mut qi = 0;
-    for &ch in name_lower {
-        if ch == needle_lower[qi] {
+    for ch in chars {
+        if ch.lower == needle_lower[qi] {
             qi += 1;
             if qi == m {
                 break;
@@ -167,74 +231,90 @@ fn match_subsequence(
         return None;
     }
 
-    // Small DP choosing optimal boundary-aligned, compact indices.
+    let same_case = |j: usize, i: usize| -> i32 {
+        if needle_chars.len() == m && chars[j].raw == needle_chars[i] {
+            4
+        } else {
+            0
+        }
+    };
+
+    // Flat DP choosing optimal boundary-aligned, compact indices with exact gap penalty.
     let neg_inf = i32::MIN / 4;
-    let mut dp = vec![vec![neg_inf; n]; m];
-    let mut prev = vec![vec![usize::MAX; n]; m];
+    let mut dp = vec![neg_inf; m * n];
+    let mut prev = vec![usize::MAX; m * n];
 
     for j in 0..n {
-        if name_lower[j] == needle_lower[0] {
-            let mut s = if is_word_boundary(name_chars, j) {
-                30
-            } else {
-                5
-            };
-            if name_chars[j] == needle_chars[0] {
-                s += 4;
-            }
+        if chars[j].lower == needle_lower[0] {
+            let mut s = if is_word_boundary(chars, j) { 30 } else { 5 };
+            s += same_case(j, 0);
             s -= (j as i32).min(30);
-            dp[0][j] = s;
+            dp[j] = s;
         }
     }
 
     for i in 1..m {
-        let mut best_prev_score = neg_inf;
-        let mut best_prev_idx = usize::MAX;
+        let prev_row = (i - 1) * n;
+        let cur_row = i * n;
+        let mut best_far_score = neg_inf;
+        let mut best_far_idx = usize::MAX;
         for j in i..n {
-            if dp[i - 1][j - 1] > best_prev_score {
-                best_prev_score = dp[i - 1][j - 1];
-                best_prev_idx = j - 1;
+            if j > MAX_GAP_PENALTY_STEPS + 1 {
+                let far_k = j - MAX_GAP_PENALTY_STEPS - 2;
+                let far_val = dp[prev_row + far_k];
+                if far_val > best_far_score {
+                    best_far_score = far_val;
+                    best_far_idx = far_k;
+                }
             }
-            if name_lower[j] == needle_lower[i] && best_prev_idx != usize::MAX {
-                let mut score = best_prev_score;
-                let adjacent = dp[i - 1][j - 1];
-                let (chosen_prev, step_score) = if adjacent != neg_inf {
-                    let adj_total = adjacent + 22;
-                    let jump_total = score
-                        + if is_word_boundary(name_chars, j) {
-                            26
-                        } else {
-                            2
-                        }
-                        - ((j - best_prev_idx - 1) as i32).min(24) * 2;
-                    if adj_total >= jump_total {
-                        (j - 1, adj_total)
-                    } else {
-                        (best_prev_idx, jump_total)
-                    }
-                } else {
-                    score += if is_word_boundary(name_chars, j) {
-                        26
-                    } else {
-                        2
-                    };
-                    score -= ((j - best_prev_idx - 1) as i32).min(24) * 2;
-                    (best_prev_idx, score)
-                };
-                let case_bonus = if name_chars[j] == needle_chars[i] {
-                    4
-                } else {
-                    0
-                };
-                dp[i][j] = step_score + case_bonus;
-                prev[i][j] = chosen_prev;
+            if chars[j].lower != needle_lower[i] {
+                continue;
+            }
+            let boundary_bonus = if is_word_boundary(chars, j) { 26 } else { 2 };
+            let mut chosen_score = neg_inf;
+            let mut chosen_prev = usize::MAX;
+
+            // Adjacent transition.
+            let adj = dp[prev_row + j - 1];
+            if adj > neg_inf {
+                let adj_total = adj + 22;
+                let adj_boundary = adj + boundary_bonus;
+                chosen_score = adj_total.max(adj_boundary);
+                chosen_prev = j - 1;
+            }
+            // Non-adjacent transition across near window and capped far tail.
+            let near_start = j.saturating_sub(MAX_GAP_PENALTY_STEPS + 1).max(i - 1);
+            for k in near_start..j.saturating_sub(1) {
+                let val = dp[prev_row + k];
+                if val <= neg_inf {
+                    continue;
+                }
+                let gap = ((j - k - 1) as i32).min(MAX_GAP_PENALTY_STEPS as i32);
+                let jump = val + boundary_bonus - gap * 2;
+                if jump > chosen_score {
+                    chosen_score = jump;
+                    chosen_prev = k;
+                }
+            }
+            if best_far_idx != usize::MAX {
+                let jump = best_far_score + boundary_bonus - (MAX_GAP_PENALTY_STEPS as i32) * 2;
+                if jump > chosen_score {
+                    chosen_score = jump;
+                    chosen_prev = best_far_idx;
+                }
+            }
+
+            if chosen_prev != usize::MAX {
+                dp[cur_row + j] = chosen_score + same_case(j, i);
+                prev[cur_row + j] = chosen_prev;
             }
         }
     }
 
+    let last_row = (m - 1) * n;
     let mut best_end = usize::MAX;
     let mut best_score = neg_inf;
-    for (j, &val) in dp[m - 1].iter().enumerate().take(n).skip(m - 1) {
+    for (j, &val) in dp[last_row..last_row + n].iter().enumerate().skip(m - 1) {
         if val > best_score {
             best_score = val;
             best_end = j;
@@ -249,57 +329,44 @@ fn match_subsequence(
     for i in (0..m).rev() {
         indices[i] = cur;
         if i > 0 {
-            cur = prev[i][cur];
+            cur = prev[i * n + cur];
         }
     }
     Some(indices)
 }
 
-fn is_word_boundary(chars: &[char], idx: usize) -> bool {
+fn is_word_boundary(chars: &[NameChar], idx: usize) -> bool {
     if idx == 0 {
         return true;
     }
-    let prev = chars[idx - 1];
-    let curr = chars[idx];
-    matches!(prev, '_' | '-' | '.' | '/' | ':')
-        || (prev.is_ascii_lowercase() && curr.is_ascii_uppercase())
+    let prev = chars[idx - 1].raw;
+    let curr = chars[idx].raw;
+    matches!(prev, '_' | '-' | '.' | '/' | ':') || (prev.is_lowercase() && curr.is_uppercase())
 }
 
-fn utf16_range(chars: &[char], start_char: usize, end_char: usize) -> SearchRange {
-    let start: u32 = chars[..start_char]
-        .iter()
-        .map(|c| c.len_utf16() as u32)
-        .sum();
-    let len: u32 = chars[start_char..end_char]
-        .iter()
-        .map(|c| c.len_utf16() as u32)
-        .sum();
-    SearchRange {
-        start,
-        end: start + len,
+fn span_utf16(chars: &[NameChar], start_char: usize, end_char: usize) -> SearchRange {
+    if start_char >= end_char || start_char >= chars.len() {
+        return SearchRange { start: 0, end: 0 };
     }
+    let start = chars[start_char].utf16_start;
+    let end = chars[end_char - 1].utf16_end;
+    SearchRange { start, end }
 }
 
-fn indices_to_utf16_ranges(chars: &[char], indices: &[usize]) -> Vec<SearchRange> {
-    let mut offsets = Vec::with_capacity(chars.len() + 1);
-    let mut acc = 0u32;
-    for &ch in chars {
-        offsets.push(acc);
-        acc += ch.len_utf16() as u32;
-    }
-    offsets.push(acc);
-
+fn indices_to_utf16_ranges(chars: &[NameChar], indices: &[usize]) -> Vec<SearchRange> {
     let mut ranges: Vec<SearchRange> = Vec::new();
     for &idx in indices {
-        let start = offsets[idx];
-        let end = offsets[idx + 1];
+        let ch = chars[idx];
         if let Some(last) = ranges.last_mut()
-            && last.end == start
+            && last.end >= ch.utf16_start
         {
-            last.end = end;
+            last.end = last.end.max(ch.utf16_end);
             continue;
         }
-        ranges.push(SearchRange { start, end });
+        ranges.push(SearchRange {
+            start: ch.utf16_start,
+            end: ch.utf16_end,
+        });
     }
     ranges
 }
