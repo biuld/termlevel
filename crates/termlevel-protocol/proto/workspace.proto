@@ -434,6 +434,48 @@ message RepoWorktrees {
   optional string error = 2;
 }
 
+message RepoWorktreeSummary {
+  string path = 1;
+  optional string branch = 2;
+  optional string head = 3;
+  bool bare = 4;
+  bool detached = 5;
+  optional string locked = 6;
+  optional string prunable = 7;
+  bool main = 8;
+  bool current = 9;
+  uint32 staged = 10;
+  uint32 unstaged = 11;
+  uint32 untracked = 12;
+  uint32 conflicted = 13;
+  optional string operation = 14;
+  uint32 ahead_main = 15;
+  uint32 behind_main = 16;
+  optional string head_subject = 17;
+  int64 head_timestamp = 18;
+  bool summary_omitted = 19;
+  optional string summary_error = 20;
+}
+
+message RepoWorktreeOverview {
+  optional string repo_root = 1;
+  optional string common_dir = 2;
+  repeated RepoWorktreeSummary worktrees = 3;
+  optional string error = 4;
+}
+
+message WorktreeWatchCommand {
+  uint64 request_id = 1;
+  string root = 2;
+}
+
+message WorktreeWatchEvent {
+  oneof payload {
+    uint64 ack_request_id = 1;
+    StringList changed = 2;
+  }
+}
+
 message RepoCommit {
   string oid = 1;
   string short = 2;
@@ -499,6 +541,8 @@ service GitService {
   rpc Branches(GitBranchesRequest) returns (RepoBranches);
   rpc BranchPage(GitBranchPageRequest) returns (RepoBranches);
   rpc Worktrees(GitRootOwnerRequest) returns (RepoWorktrees);
+  rpc WorktreeOverview(GitRootOwnerRequest) returns (RepoWorktreeOverview);
+  rpc WatchWorktrees(stream WorktreeWatchCommand) returns (stream WorktreeWatchEvent);
   rpc Log(GitLogRequest) returns (RepoLog);
   rpc ResumeHistory(GitResumeHistoryRequest) returns (BoolValue);
   rpc MatchRefs(GitMatchRefsRequest) returns (StringList);

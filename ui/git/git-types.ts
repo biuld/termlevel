@@ -68,6 +68,28 @@ export interface GitWorktrees {
   error?: string | null;
 }
 
+/** One worktree enriched with lightweight working-tree counts and main-branch delta. */
+export interface GitWorktreeSummary extends GitWorktree {
+  staged: number;
+  unstaged: number;
+  untracked: number;
+  conflicted: number;
+  operation?: string | null;
+  aheadMain: number;
+  behindMain: number;
+  headSubject?: string | null;
+  headTimestamp: number;
+  summaryOmitted: boolean;
+  summaryError?: string | null;
+}
+
+export interface GitWorktreeOverview {
+  repoRoot?: string | null;
+  commonDir?: string | null;
+  worktrees: GitWorktreeSummary[];
+  error?: string | null;
+}
+
 /** One commit in the history list. */
 export interface GitCommit {
   oid: string;
@@ -176,6 +198,11 @@ export interface GitTransport {
   diff(root: string, path: string, mode: GitDiffMode): Promise<string>;
   branches(root: string): Promise<GitBranches>;
   worktrees(root: string): Promise<GitWorktrees>;
+  worktreeOverview?(root: string): Promise<GitWorktreeOverview>;
+  worktreeWatchOpen?(): number;
+  worktreeWatchSet?(id: number, root: string): Promise<void>;
+  worktreeWatchNext?(id: number): Promise<string[]>;
+  worktreeWatchClose?(id: number): void;
   /** `scope` is a full ref, or empty for every ref. */
   log(root: string, scope: string, limit: number, skip: number): Promise<GitLog>;
   resumeHistory?(root: string, scope: string, count: number): Promise<boolean>;

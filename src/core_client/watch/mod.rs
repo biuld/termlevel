@@ -11,6 +11,7 @@
 mod bidi;
 pub(crate) mod daemon;
 pub(crate) mod fs;
+pub(crate) mod worktrees;
 #[cfg(test)]
 mod tests;
 

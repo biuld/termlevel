@@ -114,6 +114,41 @@ pub struct RepoWorktrees {
     pub error: Option<String>,
 }
 
+/// One worktree enriched with lightweight working-tree counts, commit delta
+/// relative to the main worktree, and HEAD summary.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RepoWorktreeSummary {
+    pub path: String,
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    pub bare: bool,
+    pub detached: bool,
+    pub locked: Option<String>,
+    pub prunable: Option<String>,
+    pub main: bool,
+    pub current: bool,
+    pub staged: u32,
+    pub unstaged: u32,
+    pub untracked: u32,
+    pub conflicted: u32,
+    pub operation: Option<String>,
+    pub ahead_main: u32,
+    pub behind_main: u32,
+    pub head_subject: Option<String>,
+    pub head_timestamp: i64,
+    pub summary_omitted: bool,
+    pub summary_error: Option<String>,
+}
+
+/// Aggregated status overview across all worktrees of a repository.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RepoWorktreeOverview {
+    pub repo_root: Option<String>,
+    pub common_dir: Option<String>,
+    pub worktrees: Vec<RepoWorktreeSummary>,
+    pub error: Option<String>,
+}
+
 /// One commit in the history list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RepoCommit {
@@ -242,6 +277,19 @@ impl RepoWorktrees {
         Self {
             worktrees: Vec::new(),
             error: Some(error),
+        }
+    }
+}
+
+impl RepoWorktreeOverview {
+    pub(super) fn empty() -> Self {
+        Self::default()
+    }
+
+    pub(super) fn failed(error: String) -> Self {
+        Self {
+            error: Some(error),
+            ..Self::default()
         }
     }
 }

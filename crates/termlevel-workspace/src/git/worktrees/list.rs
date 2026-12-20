@@ -1,8 +1,8 @@
 //! Worktree enumeration and porcelain output parsing.
 
-use super::*;
+use super::super::*;
 
-pub(super) fn worktrees_sync(root: &str) -> RepoWorktrees {
+pub(in crate::git) fn worktrees_sync(root: &str) -> RepoWorktrees {
     match list_worktrees(root) {
         Ok(worktrees) => RepoWorktrees {
             worktrees,
@@ -10,6 +10,51 @@ pub(super) fn worktrees_sync(root: &str) -> RepoWorktrees {
         },
         Err(error) => RepoWorktrees::failed(error),
     }
+}
+
+/// Resolves `(repo_root, common_dir)` for a directory inside a Git working tree.
+/// Returns `Ok(None)` when `group_root` is not inside a Git working tree.
+pub(crate) fn resolve_repo_dirs(
+    git: &Path,
+    group_root: &Path,
+) -> Result<Option<(PathBuf, PathBuf)>, String> {
+    let output = run_capture(
+        git,
+        Some(group_root),
+        &[
+            "rev-parse",
+            "--is-inside-work-tree",
+            "--show-toplevel",
+            "--git-common-dir",
+        ],
+        STATUS_TIMEOUT,
+        16 * 1024,
+    )?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("not a git repository") || stderr.contains("not a git work tree") {
+            return Ok(None);
+        }
+        return Err(stderr_message(&output));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut lines = text.lines();
+    if lines.next().unwrap_or("").trim() != "true" {
+        return Ok(None);
+    }
+    let top = lines.next().unwrap_or("").trim();
+    if top.is_empty() {
+        return Err("Git did not report a repository root.".into());
+    }
+    let common_raw = lines.next().unwrap_or("").trim();
+    let repo_root = canonical_path(Path::new(top));
+    let common_path = PathBuf::from(common_raw);
+    let common_dir = canonical_path(&if common_path.is_absolute() {
+        common_path
+    } else {
+        group_root.join(common_path)
+    });
+    Ok(Some((repo_root, common_dir)))
 }
 
 /// Worktrees with `current` resolved against the repository that holds `root`.
@@ -43,7 +88,7 @@ pub(crate) fn list_worktrees_in(
     Ok(worktrees)
 }
 
-pub(super) fn parse_worktrees(bytes: &[u8]) -> Vec<RepoWorktree> {
+pub(in crate::git) fn parse_worktrees(bytes: &[u8]) -> Vec<RepoWorktree> {
     let text = String::from_utf8_lossy(bytes);
     let mut worktrees = Vec::new();
     let mut block: Vec<&str> = Vec::new();

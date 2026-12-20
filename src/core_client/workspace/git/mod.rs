@@ -10,11 +10,14 @@ use crate::{
         host_client,
         transport::{RpcChannel, git_client},
     },
-    git::{RepoBlame, RepoBranches, RepoCommitDetail, RepoLog, RepoStatus, RepoWorktrees},
+    git::{
+        RepoBlame, RepoBranches, RepoCommitDetail, RepoLog, RepoStatus, RepoWorktreeOverview,
+        RepoWorktrees,
+    },
 };
 use convert::{
     from_pb_blame, from_pb_branches, from_pb_commit_detail, from_pb_log, from_pb_status,
-    from_pb_worktrees,
+    from_pb_worktree_overview, from_pb_worktrees,
 };
 use lease::{await_barriers, ensure_remote_owner, resolve_read};
 use std::future::Future;
@@ -148,6 +151,30 @@ pub(crate) async fn worktrees(root: String, owner: u32) -> RepoWorktrees {
     })
     .await
     .unwrap_or_else(RepoWorktrees::failed)
+}
+
+pub(crate) async fn worktree_overview(root: String, owner: u32) -> RepoWorktreeOverview {
+    run_git_read(
+        owner,
+        "worktree-overview",
+        move |ch, remote_owner| async move {
+            match git_client(ch)
+                .worktree_overview(GitRootOwnerRequest {
+                    root,
+                    owner: remote_owner,
+                })
+                .await
+            {
+                Ok(resp) => Ok(from_pb_worktree_overview(resp.into_inner())),
+                Err(e) if e.code() == tonic::Code::Unimplemented => {
+                    Ok(RepoWorktreeOverview::default())
+                }
+                Err(e) => Err(e.message().to_owned()),
+            }
+        },
+    )
+    .await
+    .unwrap_or_else(RepoWorktreeOverview::failed)
 }
 
 pub(crate) async fn log(root: String, scope: String, limit: u32, skip: u32, owner: u32) -> RepoLog {

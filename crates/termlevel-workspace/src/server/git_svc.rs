@@ -2,18 +2,21 @@
 //! management to `crate::git`.
 
 use super::WorkspaceHost;
-use crate::git::{self, Git, requests::GitQueries};
-use std::sync::Arc;
+use crate::git::{self, Git, requests::GitQueries, worktree_watch};
+use std::{pin::Pin, sync::Arc};
 use termlevel_protocol::pb::{
     BlameCommit, BlameSpan, BoolValue, Empty, GitBlameRequest, GitBranchPageRequest,
     GitBranchesRequest, GitCancelReadRequest, GitCommitFileDiffRequest, GitCommitRequest,
     GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest, GitMatchRefsRequest,
     GitOpenLeaseRequest, GitResumeHistoryRequest, GitRootOwnerRequest, GraphEdge, GraphRow,
     RepoBlame, RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail, RepoCommitFile, RepoEntry,
-    RepoLog, RepoStatus, RepoWorktree, RepoWorktrees, StringList, StringValue, U32Value,
-    git_service_server::GitService,
+    RepoLog, RepoStatus, RepoWorktree, RepoWorktreeOverview, RepoWorktreeSummary, RepoWorktrees,
+    StringList, StringValue, U32Value, WorktreeWatchCommand, WorktreeWatchEvent,
+    git_service_server::GitService, worktree_watch_event::Payload as WorktreeWatchPayload,
 };
-use tonic::{Request, Response, Status};
+use tokio::sync::mpsc;
+use tokio_stream::{Stream, StreamExt, wrappers::UnboundedReceiverStream};
+use tonic::{Request, Response, Status, Streaming};
 
 pub(super) struct GitSvc(pub(super) Arc<WorkspaceHost>);
 
@@ -90,6 +93,47 @@ fn to_pb_worktrees(worktrees: git::RepoWorktrees) -> RepoWorktrees {
             })
             .collect(),
         error: worktrees.error,
+    }
+}
+
+fn to_pb_worktree_overview(overview: git::RepoWorktreeOverview) -> RepoWorktreeOverview {
+    RepoWorktreeOverview {
+        repo_root: overview.repo_root,
+        common_dir: overview.common_dir,
+        worktrees: overview
+            .worktrees
+            .into_iter()
+            .map(|w| RepoWorktreeSummary {
+                path: w.path,
+                branch: w.branch,
+                head: w.head,
+                bare: w.bare,
+                detached: w.detached,
+                locked: w.locked,
+                prunable: w.prunable,
+                main: w.main,
+                current: w.current,
+                staged: w.staged,
+                unstaged: w.unstaged,
+                untracked: w.untracked,
+                conflicted: w.conflicted,
+                operation: w.operation,
+                ahead_main: w.ahead_main,
+                behind_main: w.behind_main,
+                head_subject: w.head_subject,
+                head_timestamp: w.head_timestamp,
+                summary_omitted: w.summary_omitted,
+                summary_error: w.summary_error,
+            })
+            .collect(),
+        error: overview.error,
+    }
+}
+
+struct WorktreeWatchGuard(u32);
+impl Drop for WorktreeWatchGuard {
+    fn drop(&mut self) {
+        worktree_watch::close(self.0);
     }
 }
 
@@ -195,6 +239,9 @@ fn to_pb_blame(blame: git::RepoBlame) -> RepoBlame {
 
 #[tonic::async_trait]
 impl GitService for GitSvc {
+    type WatchWorktreesStream =
+        Pin<Box<dyn Stream<Item = Result<WorktreeWatchEvent, Status>> + Send>>;
+
     async fn open_lease(
         &self,
         req: Request<GitOpenLeaseRequest>,
@@ -283,6 +330,62 @@ impl GitService for GitSvc {
         Ok(Response::new(to_pb_worktrees(
             Git::worktrees(req.root, req.owner).await,
         )))
+    }
+
+    async fn worktree_overview(
+        &self,
+        req: Request<GitRootOwnerRequest>,
+    ) -> Result<Response<RepoWorktreeOverview>, Status> {
+        let req = req.into_inner();
+        Ok(Response::new(to_pb_worktree_overview(
+            Git::worktree_overview(req.root, req.owner).await,
+        )))
+    }
+
+    async fn watch_worktrees(
+        &self,
+        req: Request<Streaming<WorktreeWatchCommand>>,
+    ) -> Result<Response<Self::WatchWorktreesStream>, Status> {
+        let host = self.0.clone();
+        let mut inbound = req.into_inner();
+        let watch_id = worktree_watch::open();
+        let (tx, rx) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let _guard = WorktreeWatchGuard(watch_id);
+            loop {
+                tokio::select! {
+                    biased;
+                    () = host.stopped() => break,
+                    () = tx.closed() => break,
+                    cmd = inbound.next() => {
+                        match cmd {
+                            Some(Ok(cmd)) => {
+                                let _ = worktree_watch::set(watch_id, cmd.root).await;
+                                let event = WorktreeWatchEvent {
+                                    payload: Some(WorktreeWatchPayload::AckRequestId(cmd.request_id)),
+                                };
+                                if tx.send(Ok(event)).is_err() {
+                                    break;
+                                }
+                            }
+                            Some(Err(_)) | None => break,
+                        }
+                    }
+                    changed = worktree_watch::next(watch_id) => {
+                        if changed.is_empty() {
+                            break;
+                        }
+                        let event = WorktreeWatchEvent {
+                            payload: Some(WorktreeWatchPayload::Changed(StringList { values: changed })),
+                        };
+                        if tx.send(Ok(event)).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        Ok(Response::new(Box::pin(UnboundedReceiverStream::new(rx))))
     }
 
     async fn log(&self, req: Request<GitLogRequest>) -> Result<Response<RepoLog>, Status> {

@@ -259,6 +259,35 @@ pub(super) fn uncancelled<R>(f: impl FnOnce() -> R) -> R {
     cancellable(Arc::new(AtomicBool::new(false)), f)
 }
 
+/// Captures the active read cancellation token so scoped helper threads share
+/// the exact same cancellation checks and child-process termination.
+#[derive(Clone)]
+pub(super) struct CancelContext {
+    token: Option<Arc<Token>>,
+    external: Option<Arc<AtomicBool>>,
+}
+
+impl CancelContext {
+    pub(super) fn capture() -> Self {
+        Self {
+            token: CURRENT.with(|current| current.borrow().clone()),
+            external: EXTERNAL.with(|current| current.borrow().clone()),
+        }
+    }
+
+    pub(super) fn run<R>(&self, f: impl FnOnce() -> R) -> R {
+        struct RestoreExternal(Option<Arc<AtomicBool>>);
+        impl Drop for RestoreExternal {
+            fn drop(&mut self) {
+                EXTERNAL.with(|slot| slot.replace(self.0.take()));
+            }
+        }
+        let _cur = Current(CURRENT.with(|slot| slot.replace(self.token.clone())));
+        let _ext = RestoreExternal(EXTERNAL.with(|slot| slot.replace(self.external.clone())));
+        f()
+    }
+}
+
 /// The catalog has its own bounded worker, but uses the same process cancellation checks.
 pub(crate) fn cancellable<R>(cancel: Arc<AtomicBool>, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<Arc<AtomicBool>>);

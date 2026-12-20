@@ -60,6 +60,7 @@ pub(crate) use refs::{canonical_path, open_repository, ref_exists, repository_ro
 pub(crate) use status::stderr_message;
 use status::*;
 pub use types::*;
+pub use worktrees::watch as worktree_watch;
 #[cfg(test)]
 pub(crate) use worktrees::list_worktrees;
 pub(crate) use worktrees::list_worktrees_in;
@@ -118,6 +119,15 @@ impl Git {
         requests::run(owner, "worktrees", move |_| worktrees_sync(&root))
             .await
             .unwrap_or_else(RepoWorktrees::failed)
+    }
+
+    /// Aggregated status overview across all worktrees of the repository holding `root`.
+    pub async fn worktree_overview(root: String, owner: u32) -> RepoWorktreeOverview {
+        requests::run(owner, "worktree-overview", move |_| {
+            worktree_overview_sync(&root)
+        })
+        .await
+        .unwrap_or_else(RepoWorktreeOverview::failed)
     }
 
     /// A page of commits. `scope` is a full ref, or empty for every ref.

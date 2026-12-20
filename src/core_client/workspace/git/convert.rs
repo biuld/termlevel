@@ -2,7 +2,8 @@
 
 use crate::git::{
     BlameCommit, BlameSpan, GraphEdge, GraphRow, RepoBlame, RepoBranch, RepoBranches, RepoCommit,
-    RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog, RepoStatus, RepoWorktree, RepoWorktrees,
+    RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog, RepoStatus, RepoWorktree,
+    RepoWorktreeOverview, RepoWorktreeSummary, RepoWorktrees,
 };
 use termlevel_protocol::pb;
 
@@ -72,6 +73,40 @@ pub(super) fn from_pb_worktrees(pb: pb::RepoWorktrees) -> RepoWorktrees {
                 prunable: w.prunable,
                 main: w.main,
                 current: w.current,
+            })
+            .collect(),
+        error: pb.error,
+    }
+}
+
+pub(super) fn from_pb_worktree_overview(pb: pb::RepoWorktreeOverview) -> RepoWorktreeOverview {
+    RepoWorktreeOverview {
+        repo_root: pb.repo_root,
+        common_dir: pb.common_dir,
+        worktrees: pb
+            .worktrees
+            .into_iter()
+            .map(|w| RepoWorktreeSummary {
+                path: w.path,
+                branch: w.branch,
+                head: w.head,
+                bare: w.bare,
+                detached: w.detached,
+                locked: w.locked,
+                prunable: w.prunable,
+                main: w.main,
+                current: w.current,
+                staged: w.staged,
+                unstaged: w.unstaged,
+                untracked: w.untracked,
+                conflicted: w.conflicted,
+                operation: w.operation,
+                ahead_main: w.ahead_main,
+                behind_main: w.behind_main,
+                head_subject: w.head_subject,
+                head_timestamp: w.head_timestamp,
+                summary_omitted: w.summary_omitted,
+                summary_error: w.summary_error,
             })
             .collect(),
         error: pb.error,
