@@ -19,6 +19,10 @@ static NEXT_WAITER: AtomicU64 = AtomicU64::new(1);
 struct State {
     active: usize,
     waiting: VecDeque<(u64, Waker)>,
+    /// Waiter IDs popped and woken by `release()` that have not polled yet.
+    /// If one is cancelled/dropped before acquiring, `remove_waiter` forwards
+    /// its wakeup to the next queued waiter so permits are never stranded.
+    notified: Vec<u64>,
 }
 
 pub(crate) struct Pool {
@@ -33,6 +37,7 @@ impl Pool {
             state: Mutex::new(State {
                 active: 0,
                 waiting: VecDeque::new(),
+                notified: Vec::new(),
             }),
         }
     }
@@ -53,6 +58,12 @@ impl Pool {
 
     pub(crate) fn try_acquire_or_queue(&self, id: u64, waker: &Waker) -> bool {
         let mut state = self.lock();
+        let was_notified = if let Some(pos) = state.notified.iter().position(|&wid| wid == id) {
+            state.notified.swap_remove(pos);
+            true
+        } else {
+            false
+        };
         if state.active < self.limit {
             state.waiting.retain(|(wid, _)| *wid != id);
             state.active += 1;
@@ -60,6 +71,8 @@ impl Pool {
         }
         if let Some((_, existing)) = state.waiting.iter_mut().find(|(wid, _)| *wid == id) {
             existing.clone_from(waker);
+        } else if was_notified {
+            state.waiting.push_front((id, waker.clone()));
         } else {
             state.waiting.push_back((id, waker.clone()));
         }
@@ -67,15 +80,37 @@ impl Pool {
     }
 
     pub(crate) fn remove_waiter(&self, id: u64) {
-        let mut state = self.lock();
-        state.waiting.retain(|(wid, _)| *wid != id);
+        let next = {
+            let mut state = self.lock();
+            state.waiting.retain(|(wid, _)| *wid != id);
+            let was_notified = if let Some(pos) = state.notified.iter().position(|&wid| wid == id) {
+                state.notified.swap_remove(pos);
+                true
+            } else {
+                false
+            };
+            if was_notified && state.active < self.limit {
+                state.waiting.pop_front().map(|(nid, waker)| {
+                    state.notified.push(nid);
+                    waker
+                })
+            } else {
+                None
+            }
+        };
+        if let Some(waker) = next {
+            waker.wake();
+        }
     }
 
     pub(crate) fn release(&self) {
         let next = {
             let mut state = self.lock();
             state.active = state.active.saturating_sub(1);
-            state.waiting.pop_front().map(|(_, waker)| waker)
+            state.waiting.pop_front().map(|(id, waker)| {
+                state.notified.push(id);
+                waker
+            })
         };
         if let Some(waker) = next {
             waker.wake();
@@ -129,5 +164,79 @@ impl Drop for Acquire {
         if self.queued {
             self.pool.remove_waiter(self.id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, atomic::AtomicUsize};
+    use std::task::Wake;
+
+    struct CountWaker(AtomicUsize);
+    impl Wake for CountWaker {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn counting_waker() -> (Arc<CountWaker>, Waker) {
+        let counter = Arc::new(CountWaker(AtomicUsize::new(0)));
+        let waker = Waker::from(Arc::clone(&counter));
+        (counter, waker)
+    }
+
+    #[test]
+    fn cancelled_notified_waiter_forwards_wakeup_to_next_waiter() {
+        static TEST_POOL: Pool = Pool::new(1);
+
+        let (c0, w0) = counting_waker();
+        let mut cx0 = Context::from_waker(&w0);
+        let mut f0 = Box::pin(TEST_POOL.acquire());
+        let Poll::Ready(p0) = f0.as_mut().poll(&mut cx0) else {
+            panic!("first acquire should succeed immediately");
+        };
+        assert_eq!(c0.0.load(Ordering::Relaxed), 0);
+
+        let (c1, w1) = counting_waker();
+        let mut cx1 = Context::from_waker(&w1);
+        let mut f1 = Box::pin(TEST_POOL.acquire());
+        assert!(matches!(f1.as_mut().poll(&mut cx1), Poll::Pending));
+
+        let (c2, w2) = counting_waker();
+        let mut cx2 = Context::from_waker(&w2);
+        let mut f2 = Box::pin(TEST_POOL.acquire());
+        assert!(matches!(f2.as_mut().poll(&mut cx2), Poll::Pending));
+
+        let (c3, w3) = counting_waker();
+        let mut cx3 = Context::from_waker(&w3);
+        let mut f3 = Box::pin(TEST_POOL.acquire());
+        assert!(matches!(f3.as_mut().poll(&mut cx3), Poll::Pending));
+
+        // Releasing p0 wakes f1.
+        drop(p0);
+        assert_eq!(c1.0.load(Ordering::Relaxed), 1);
+        assert_eq!(c2.0.load(Ordering::Relaxed), 0);
+        assert_eq!(c3.0.load(Ordering::Relaxed), 0);
+
+        // Dropping f1 before it polls must forward the wakeup to f2.
+        drop(f1);
+        assert_eq!(c2.0.load(Ordering::Relaxed), 1);
+        assert_eq!(c3.0.load(Ordering::Relaxed), 0);
+
+        // Dropping f2 before it polls must forward the wakeup to f3.
+        drop(f2);
+        assert_eq!(c3.0.load(Ordering::Relaxed), 1);
+
+        // f3 can now acquire the permit cleanly.
+        let Poll::Ready(p3) = f3.as_mut().poll(&mut cx3) else {
+            panic!("f3 should acquire permit after chained cancellations");
+        };
+        assert_eq!(TEST_POOL.stats(), (1, 0));
+        drop(p3);
+        assert_eq!(TEST_POOL.stats(), (0, 0));
     }
 }
