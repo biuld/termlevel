@@ -7,15 +7,17 @@ import type { VirtualTreeRef } from "../../shared/VirtualTree";
 import type { AsyncWatchHandle } from "../../shared/watch";
 import { watchGitHunks } from "../git";
 import { createPanelGitLens } from "../git";
-import { createEditorNavigation, OutlineSidebar } from "../navigation";
-import { createPendingAnchorTracker, openGroupMarkdownFileLink } from "../preview";
+import { createEditorNavigation } from "../navigation";
+import { createPendingAnchorTracker } from "../preview";
 import { isMarker } from "../tree";
 import { startOpenFileWatch } from "../watch";
 import {
   cloneTabId, createBufferStore, createEditorFind, createEditorLeaveGuard,
-  EditorDock, EditorStatusBar, isVirtualTab, jumpEditorToLine, previewTabId,
+  EditorDock, EditorStatusBar, isBufferTab, isVirtualTab, jumpEditorToLine,
+  parseWorktreeFileTab, previewTabId, wtFileTabId,
 } from "../editor";
 import { createWorkspaceGitBridge } from "../workspace";
+import { WorktreeContextBar } from "../worktrees";
 import { createDirectoryTreeController } from "./directory-tree";
 import { buildFilesEditorTarget } from "./editor-commands";
 import { EditorSidebar } from "./EditorSidebar";
@@ -25,6 +27,7 @@ import { createFilesPanelActions } from "./panel-actions";
 import { createPanelLayoutHelpers } from "./panel-scroll";
 import { createEditorTabOrder } from "./tab-order";
 import { createTreeRevealController } from "./tree-reveal";
+import { createPanelLocationJumper, createPanelMarkdownLinkHandler, createPanelWorktreeWiring } from "./worktree-wiring";
 
 export function FilesPanel(props: FilesPanelProps) {
   const confirmTrash = signal(false);
@@ -55,32 +58,42 @@ export function FilesPanel(props: FilesPanelProps) {
   });
 
   const scopeKey = () => `${props.groupId ?? ""}\0${props.root}`;
+  const wt = createPanelWorktreeWiring({
+    session,
+    scope: sessionScope,
+    groupRoot: () => props.root,
+    git: () => props.git,
+    preview: () => !!props.preview,
+    visible: isVisible,
+    persistedExpanded: () => props.expanded,
+    onPersistedExpanded: props.onExpanded,
+  });
+  const treeScopeKey = () => `${props.groupId ?? ""}\0${wt.effectiveRoot()}`;
+  const wtReveal = signal<{ path: string; line?: number; column?: number; nonce: number } | null>(null);
+  let wtRevealNonce = 0;
+
   let dirTree: ReturnType<typeof createDirectoryTreeController> | null = null;
   const buffers = createBufferStore({
     scopeKey,
-    openTabs: () => props.openTabs.filter((id) => !isVirtualTab(id)),
+    openTabs: () => tabOrder.allOpenTabs().filter(isBufferTab),
     activePath: tabOrder.activeFilePath,
     visible: isVisible,
-    reveal: () => props.reveal?.kind === "dir" ? null : props.reveal,
-    onRevealed: props.onRevealed,
+    reveal: () => wtReveal() ?? (props.reveal?.kind === "dir" ? null : props.reveal),
+    onRevealed: () => {
+      if (wtReveal()) wtReveal.set(null);
+      else props.onRevealed?.();
+    },
     notify: props.notify,
-    isDeleted: (path) => !!dirTree?.gitMarks().files.get(path)?.deleted,
+    isDeleted: (path) => {
+      const parsed = parseWorktreeFileTab(path);
+      if (parsed) return false;
+      return !!dirTree?.gitMarks().files.get(path)?.deleted;
+    },
     initialPreviewMode: (path) => props.previewModes?.[path],
     onPreviewModeChange: props.onPreviewModeChange,
     autoSave: props.workspace ? () => props.workspace!.settings.editorAutoSave() : undefined,
     trimTrailingWhitespace: props.workspace ? () => props.workspace!.settings.editorTrimTrailingWhitespace() : undefined,
-    io: () => ({
-      read: (path) => props.transport ? props.transport.read(props.root, path) : Promise.reject(new Error("Files are unavailable.")),
-      save: (path, value, modifiedMs, bytes) => props.transport
-        ? props.transport.save(props.root, path, value, modifiedMs, bytes)
-        : Promise.reject(new Error("Files are unavailable.")),
-      readRange: props.transport?.readRange
-        ? (path, offset, maxBytes) => props.transport!.readRange!(props.root, path, offset, maxBytes)
-        : undefined,
-      previewUrl: props.transport?.previewUrl
-        ? (path) => props.transport!.previewUrl!(props.root, path)
-        : undefined,
-    }),
+    io: () => wt.createBufferIO(() => props.transport),
   });
 
   let fileWatch: AsyncWatchHandle | null = null;
@@ -128,16 +141,27 @@ export function FilesPanel(props: FilesPanelProps) {
       virtualTabs: tabOrder.virtualTabs,
       activeTabId: tabOrder.activeTabId,
       openVirtualTab: tabOrder.openVirtualTab,
-      fileHasGitChange: (path) => !!dirTree?.gitMarks().files.has(path),
+      fileHasGitChange: (path) => {
+        const parsed = parseWorktreeFileTab(path);
+        return parsed ? true : !!dirTree?.gitMarks().files.has(path);
+      },
       gitRepoPrefix: () => dirTree?.gitMarks().prefix ?? null,
       gitRepoRoot: () => dirTree?.gitMarks().repoRoot ?? null,
+      groupRoot: () => props.root,
+      activeWorktreeRoot: wt.activeWorktree,
+      worktreeOverview: wt.overview,
+      openWorktreeFile: (wtRoot, relPath, line) => {
+        const id = wtFileTabId(wtRoot, relPath);
+        tabOrder.openVirtualTab(id, true);
+        if (line != null) wtReveal.set({ path: id, line, column: 1, nonce: ++wtRevealNonce });
+      },
     })
     : null;
 
   const treeCtrl = createDirectoryTreeController({
-    scopeKey,
-    root: () => props.root,
-    expanded: () => props.expanded,
+    scopeKey: treeScopeKey,
+    root: wt.effectiveRoot,
+    expanded: wt.treeExpanded,
     showHidden: () => props.showHidden,
     openTabs: () => props.openTabs,
     transport: () => props.transport,
@@ -146,7 +170,8 @@ export function FilesPanel(props: FilesPanelProps) {
     gitPaused: () => !isVisible() || (!!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl())),
     liveRepoStatus: () => gitBridge?.liveRepoStatus() ?? null,
     onRefreshExternalGit: debouncedWatchGit.trigger,
-    onInvalidateDirectories: (directories) => { if (!props.transport?.fileWatchOpen) buffers.invalidateDirectories(directories); },
+    onInvalidateDirectories: (directories) =>
+      wt.invalidateWatchedDirectories(directories, tabOrder.allOpenTabs(), buffers, !!props.transport?.fileWatchOpen),
     onInvalidatePreviewMedia: buffers.bumpPreviewRevision,
     onInvalidateAllBuffers: buffers.invalidateAll,
     onCloseTab: props.onCloseTab,
@@ -155,12 +180,12 @@ export function FilesPanel(props: FilesPanelProps) {
   dirTree = treeCtrl;
 
   const treeReveal = createTreeRevealController({
-    scopeKey,
+    scopeKey: treeScopeKey,
     autoFocus: () => props.autoFocus ?? props.workspace?.settings.autoFocusActiveFile() ?? true,
     treeVisible: () => isVisible() && props.treeOpen && mode() === "files" && !!props.transport && !treeCtrl.rootError(),
-    activeFilePath: tabOrder.activeFilePath,
+    activeFilePath: () => wt.activeTreeFilePath(tabOrder.activeFilePath()),
     revealNonce: tabOrder.fileRevealNonce,
-    expanded: () => props.expanded,
+    expanded: wt.treeExpanded,
     showHidden: () => props.showHidden,
     tree: treeCtrl.tree,
     hasListing: treeCtrl.hasListing,
@@ -169,7 +194,7 @@ export function FilesPanel(props: FilesPanelProps) {
       if (!props.treeOpen) props.onTreeOpen(true);
       if (mode() !== "files") props.onPanelMode?.("files");
     },
-    onExpanded: props.onExpanded,
+    onExpanded: wt.setTreeExpanded,
     onShowHidden: props.onShowHidden,
     onLoadDirectory: treeCtrl.ensureDirectory,
   });
@@ -185,7 +210,10 @@ export function FilesPanel(props: FilesPanelProps) {
     });
   });
 
-  const selectedGit = computed(() => tabOrder.activeFilePath() ? treeCtrl.gitMarks().files.get(tabOrder.activeFilePath()!) : undefined);
+  const selectedGit = computed(() => {
+    const active = wt.activeTreeFilePath(tabOrder.activeFilePath());
+    return active ? treeCtrl.gitMarks().files.get(active) : undefined;
+  });
 
   let localLastMode: EditorPanelMode | null = null;
   effect(() => {
@@ -217,7 +245,7 @@ export function FilesPanel(props: FilesPanelProps) {
 
   watchGitHunks({
     diff: props.git ? (root, path, diffMode) => props.git!.diff(root, path, diffMode) : undefined,
-    root: () => props.root,
+    root: wt.effectiveRoot,
     entry: activeEntry,
     mark: () => selectedGit(),
     prefix: () => treeCtrl.gitMarks().prefix,
@@ -227,34 +255,32 @@ export function FilesPanel(props: FilesPanelProps) {
     settings: props.workspace?.settings,
     git: () => props.git,
     fileSymbols: () => props.fileSymbols,
-    root: () => props.root,
+    root: wt.effectiveRoot,
     repoRoot: () => treeCtrl.gitMarks().repoRoot ?? null,
     repoPrefix: () => treeCtrl.gitMarks().prefix,
     activeEntry,
-    gitMarkFor: (path) => treeCtrl.gitMarks().files.get(path),
+    gitMarkFor: (path) => {
+      const rel = wt.activeTreeFilePath(path);
+      return rel ? treeCtrl.gitMarks().files.get(rel) : undefined;
+    },
     openVirtualTab: props.workspace ? tabOrder.openVirtualTab : undefined,
     notify: props.notify,
   });
 
   const nav = createEditorNavigation({
-    root: () => props.root,
+    root: wt.effectiveRoot,
     fileSymbols: () => props.fileSymbols,
     searchSymbols: () => props.searchSymbols,
     activeEntry,
-    onJumpToLocation: (loc) => {
-      if (loc.path === tabOrder.activeFilePath()) {
-        const entry = activeEntry();
-        if (entry) {
-          if (entry.previewMode()) entry.previewMode.set(false);
-          jumpEditorToLine(entry, loc.line, loc.column);
-        }
-      } else if (props.workspace && props.groupId) {
-        props.workspace.revealFileInGroup(props.groupId, loc.path, loc.line, loc.column);
-      } else {
-        tabOrder.clearActiveVirtual();
-        props.onOpenTab(loc.path);
-      }
-    },
+    onJumpToLocation: createPanelLocationJumper({
+      activeFilePath: tabOrder.activeFilePath,
+      activeEntry,
+      workspace: props.workspace,
+      groupId: props.groupId,
+      onClearVirtual: tabOrder.clearActiveVirtual,
+      onOpenTab: props.onOpenTab,
+      jumpToLine: jumpEditorToLine,
+    }),
     notify: props.notify,
   });
 
@@ -282,6 +308,7 @@ export function FilesPanel(props: FilesPanelProps) {
       refresh: () => {
         debouncedWatchGit.cancel();
         fileWatch?.ensureAlive();
+        wt.refreshWorktrees();
         const hasActiveGitBridge = !!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl());
         treeCtrl.refresh({ refreshGit: !hasActiveGitBridge });
         if (hasActiveGitBridge) gitBridge!.refreshAll();
@@ -295,18 +322,22 @@ export function FilesPanel(props: FilesPanelProps) {
     const item = treeCtrl.tree().entries.get(id);
     if (!item || item.kind === "directory") return;
     treeReveal.noteChosenInTree(id);
-    tabOrder.clearActiveVirtual();
-    props.onOpenTab(id);
+    const targetId = wt.tabIdForTreePath(id);
+    if (isVirtualTab(targetId)) tabOrder.openVirtualTab(targetId, true);
+    else { tabOrder.clearActiveVirtual(); props.onOpenTab(id); }
   }
 
   const locateActiveFile = () => {
-    const path = tabOrder.activeFilePath();
+    const path = wt.activeTreeFilePath(tabOrder.activeFilePath());
     if (path) treeReveal.revealManual(path);
   };
 
   const revealInFiles = (path: string) => {
-    if (!path || isVirtualTab(path)) return;
+    if (!path || !isBufferTab(path)) return;
+    const parsed = parseWorktreeFileTab(path);
     batch(() => {
+      wt.setActiveWorktree(parsed?.wtRoot ?? null);
+      if (parsed) { tabOrder.openVirtualTab(path, true); treeReveal.revealManual(parsed.path); return; }
       tabOrder.clearActiveVirtual();
       if (tabOrder.activeFilePath() !== path) props.onSelectTab(path);
       treeReveal.revealManual(path);
@@ -317,7 +348,7 @@ export function FilesPanel(props: FilesPanelProps) {
     isRemote, openWithDefaultApp, revealInFinder, copyPath, copyRelativePath,
     uploadFiles, uploadDropped, downloadPath, fileOps, menu, confirmMoveToTrash,
   } = createFilesPanelActions({
-    root: () => props.root,
+    root: wt.effectiveRoot,
     transport: () => props.transport,
     openTabs: () => props.openTabs,
     tree: treeCtrl.tree,
@@ -340,136 +371,84 @@ export function FilesPanel(props: FilesPanelProps) {
     return active ? pathDirname(active) : "";
   };
 
+  const emptyText = () => mode() === "changes"
+    ? (props.git ? "Select a changed file to inspect its diff." : "Git is unavailable in preview.")
+    : mode() === "history"
+      ? (props.git ? "Select a commit to inspect its details." : "Git is unavailable in preview.")
+      : (props.transport ? "Select a file to edit it." : "Files are unavailable in preview.");
+  const onRevealDirectory = (dirPath: string) => {
+    if (dirPath && props.workspace && props.groupId) props.workspace.revealDirectoryInGroup(props.groupId, dirPath);
+    else if (dirPath) treeReveal.revealManual(dirPath);
+  };
+  const leadingButton = () => !props.treeOpen
+    ? <IconButton icon="sidebar" label="Show sidebar" testID="files-toggle-tree" expanded={false} tooltipPlacement="bottom" onPress={() => props.onTreeOpen(true)} />
+    : null;
+
   return <View testID="files-panel" class="h-full min-h-0 flex-col">
     <View class="min-h-0 flex-1 flex-row">
       <If when={isVisible() && props.treeOpen}>
         <EditorSidebar
-          width={layoutHelpers.treeWidth()}
-          mode={mode()}
-          hasModeSwitcher={!!props.onPanelMode}
-          hasTransport={!!props.transport}
-          hasGit={!!props.git}
-          hasGitBridge={!!gitBridge}
-          rootPath={props.root}
-          rootError={treeCtrl.rootError()}
-          expanded={props.expanded}
-          activeFilePath={tabOrder.activeFilePath()}
-          tree={treeCtrl.tree}
-          gitMarks={treeCtrl.gitMarks()}
-          ignoredPaths={treeCtrl.ignoredPaths()}
+          width={layoutHelpers.treeWidth()} mode={mode()} hasModeSwitcher={!!props.onPanelMode}
+          hasTransport={!!props.transport} hasGit={!!props.git} hasGitBridge={!!gitBridge}
+          rootPath={wt.effectiveRoot()} rootError={treeCtrl.rootError()} expanded={wt.treeExpanded()}
+          activeFilePath={wt.activeTreeFilePath(tabOrder.activeFilePath())}
+          tree={treeCtrl.tree} gitMarks={treeCtrl.gitMarks()} ignoredPaths={treeCtrl.ignoredPaths()}
           hasGitChanges={treeCtrl.gitMarks().files.size > 0 || !!gitBridge?.hasGitChanges()}
           onHide={() => props.onTreeOpen(false)}
           onSelectMode={(next) => { props.onPanelMode?.(next); if (next === "history" && props.git && gitBridge) gitBridge.openHistoryTab(); }}
           onLocateActiveFile={locateActiveFile}
-          onCollapseAll={() => {
-            treeReveal.cancelPending();
-            props.onExpanded([]);
-          }}
+          onCollapseAll={() => { treeReveal.cancelPending(); wt.setTreeExpanded([]); }}
           onNewFile={props.transport?.createFile ? () => fileOps.open({ kind: "new-file", target: defaultNewTargetDir(), isDir: false }) : undefined}
           onNewFolder={props.transport?.createDir ? () => fileOps.open({ kind: "new-folder", target: defaultNewTargetDir(), isDir: true }) : undefined}
           onUploadFiles={isRemote() ? () => uploadFiles(defaultNewTargetDir()) : undefined}
           onDropUpload={isRemote() ? uploadDropped : undefined}
           onTreeRef={(ref) => treeRef.set(ref)}
-          onExpanded={(paths) => {
-            treeReveal.cancelPending();
-            props.onExpanded(paths);
-          }}
-          onLoadDirectory={treeCtrl.ensureDirectory}
-          onChooseFile={choose}
-          onContextMenu={menu}
+          onExpanded={(paths) => { treeReveal.cancelPending(); wt.setTreeExpanded(paths); }}
+          onLoadDirectory={treeCtrl.ensureDirectory} onChooseFile={choose} onContextMenu={menu}
+          renderWorktreeBar={() => wt.showWorktreeBar() ? <WorktreeContextBar
+            workspace={props.workspace} groupId={props.groupId} groupRoot={props.root}
+            activeWorktree={wt.activeWorktree} overview={wt.overview} git={props.git} preview={props.preview}
+            onSelectWorktree={wt.setActiveWorktree} onRefresh={wt.refreshWorktrees} onOpenTerminal={props.onOpenTerminal} /> : null}
           renderChanges={() => gitBridge?.renderChangesSidebar()}
           renderHistory={() => gitBridge?.renderHistorySidebar()}
-          renderOutline={() => <OutlineSidebar
-            activeFilePath={tabOrder.activeFilePath}
-            isVirtualTab={() => !!tabOrder.activeTabId() && isVirtualTab(tabOrder.activeTabId()!)}
-            currentLine={() => activeEntry()?.cursor().line ?? 0}
-            symbols={nav.activeSymbols}
-            loading={nav.activeSymbolsLoading}
-            onSelect={(sym, anchor) => {
-              const path = tabOrder.activeFilePath();
-              const entry = activeEntry();
-              if (!path) return;
-              if (anchor && entry?.previewMode()) {
-                pendingAnchors.set(path, anchor);
-                return;
-              }
-              nav.jumpWithHistory({ path, line: sym.line, column: 1 });
-            }} />}
-          onBeginResize={layoutHelpers.beginResize}
-          onMoveResize={layoutHelpers.moveResize}
-          onEndResize={layoutHelpers.endResize} />
+          onBeginResize={layoutHelpers.beginResize} onMoveResize={layoutHelpers.moveResize} onEndResize={layoutHelpers.endResize} />
       </If>
 
       <View class="h-full min-h-0 min-w-0 flex-1 flex-col">
         <EditorDock
-          scopeKey={scopeKey}
-          visible={isVisible}
-          initialLayout={props.dockLayout}
-          onLayoutPersist={props.onDockLayoutChange}
-          openTabs={tabOrder.allOpenTabs}
-          activePath={tabOrder.activeTabId}
+          scopeKey={scopeKey} visible={isVisible} initialLayout={props.dockLayout} onLayoutPersist={props.onDockLayoutChange}
+          openTabs={tabOrder.allOpenTabs} activePath={tabOrder.activeTabId}
           pinnedTabs={session ? () => session.pinnedTabsFor(sessionScope()) : undefined}
           onTogglePinTab={session ? (id) => session.togglePinnedTab(sessionScope(), id) : undefined}
-          buffers={buffers}
-          find={find}
-          editorPrefs={layoutHelpers.editorPrefs}
-          gitLensFor={gitLens.paneAdapter}
-          navigationFor={nav.paneAdapter}
-          onRevealDirectory={(dirPath) => {
-            if (dirPath && props.workspace && props.groupId) props.workspace.revealDirectoryInGroup(props.groupId, dirPath);
-            else if (dirPath) treeReveal.revealManual(dirPath);
-          }}
-          onGoToLine={() => goToLineOpen.set(true)}
-          testPrefix="files"
-          editorTestID="files-editor"
-          emptyText={mode() === "changes"
-            ? (props.git ? "Select a changed file to inspect its diff." : "Git is unavailable in preview.")
-            : mode() === "history"
-              ? (props.git ? "Select a commit to inspect its details." : "Git is unavailable in preview.")
-              : (props.transport ? "Select a file to edit it." : "Files are unavailable in preview.")}
-          customTab={gitBridge?.customTab}
-          leadingButton={() => !props.treeOpen
-            ? <IconButton icon="sidebar" label="Show sidebar" testID="files-toggle-tree" expanded={false} tooltipPlacement="bottom" onPress={() => props.onTreeOpen(true)} />
-            : null}
+          buffers={buffers} find={find} editorPrefs={layoutHelpers.editorPrefs}
+          gitLensFor={gitLens.paneAdapter} navigationFor={nav.paneAdapter}
+          onRevealDirectory={onRevealDirectory} onGoToLine={() => goToLineOpen.set(true)}
+          testPrefix="files" editorTestID="files-editor" emptyText={emptyText()}
+          customTab={gitBridge?.customTab} leadingButton={leadingButton}
           onSelectTab={tabOrder.selectTab}
           onOpenTab={(path) => { tabOrder.clearActiveVirtual(); props.onOpenTab(path); }}
           onOpenSidePreview={(path) => { tabOrder.openVirtualTab(previewTabId(path), false); }}
           onOpenSplitClone={(path) => { tabOrder.openVirtualTab(cloneTabId(path), false); }}
           linkSchemes={props.workspace ? () => props.workspace!.linkSchemes() : undefined}
-          pendingAnchors={pendingAnchors}
-          onLinkNotice={props.notify}
-          onOpenMarkdownFileLink={(request) => openGroupMarkdownFileLink({
-            request, root: props.root, transport: props.transport, buffers, anchors: pendingAnchors, notify: props.notify,
-            openTab: (path) => { tabOrder.clearActiveVirtual(); props.onOpenTab(path); },
-            revealFile: props.workspace && props.groupId
-              ? (path, line, col) => props.workspace!.revealFileInGroup(props.groupId!, path, line, col)
-              : undefined,
-            revealDirectory: (path) => {
-              if (path && props.workspace && props.groupId) props.workspace.revealDirectoryInGroup(props.groupId, path);
-              else if (path) treeReveal.revealManual(path);
-              else if (!props.treeOpen) props.onTreeOpen(true);
-            },
-            setPreviewMode: props.onPreviewModeChange,
-            openStandaloneFile: props.workspace
-              ? (path, line, col, preview) => {
-                if (preview) props.workspace!.setStandalonePreviewMode(path, true);
-                return props.workspace!.openEditorFile(path, line, col);
-              }
-              : undefined,
+          pendingAnchors={pendingAnchors} onLinkNotice={props.notify}
+          onOpenMarkdownFileLink={createPanelMarkdownLinkHandler({
+            root: () => props.root, transport: () => props.transport, buffers, anchors: pendingAnchors,
+            notify: props.notify, workspace: props.workspace, groupId: props.groupId,
+            treeOpen: () => props.treeOpen, onTreeOpen: props.onTreeOpen,
+            onOpenTab: props.onOpenTab, onClearVirtual: tabOrder.clearActiveVirtual,
+            onRevealDirectory: (path) => treeReveal.revealManual(path),
+            onPreviewModeChange: props.onPreviewModeChange,
           })}
           onReorderTabs={tabOrder.reorderTabs}
-          onRequestCloseTab={guard.requestCloseTab}
-          onRequestCloseTabs={guard.requestCloseTabs}
+          onRequestCloseTab={guard.requestCloseTab} onRequestCloseTabs={guard.requestCloseTabs}
           onOpenWithDefaultApp={props.transport && !isRemote() ? openWithDefaultApp : undefined}
           onRevealInFiles={props.transport ? revealInFiles : undefined}
           onRevealInFinder={props.transport && !isRemote() ? revealInFinder : undefined}
           onDownload={props.transport && isRemote() ? (path) => downloadPath(path, false) : undefined}
           onCopyPath={props.transport ? copyPath : undefined}
           onCopyRelativePath={props.transport ? copyRelativePath : undefined}
-          getPreviewScroll={layoutHelpers.getPreviewScroll}
-          onPreviewScrollChange={layoutHelpers.setPreviewScroll}
-          getEditorScroll={layoutHelpers.getEditorScroll}
-          onEditorScrollChange={layoutHelpers.setEditorScroll} />
+          getPreviewScroll={layoutHelpers.getPreviewScroll} onPreviewScrollChange={layoutHelpers.setPreviewScroll}
+          getEditorScroll={layoutHelpers.getEditorScroll} onEditorScrollChange={layoutHelpers.setEditorScroll} />
         <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} settings={props.workspace?.settings} git={selectedGit}
           blame={gitLens.statusBlame} onBlamePress={gitLens.onStatusBlamePress}
           onGoToLine={() => goToLineOpen.set(true)}
@@ -477,18 +456,9 @@ export function FilesPanel(props: FilesPanelProps) {
       </View>
     </View>
     <FilesPanelDialogs
-      buffers={buffers}
-      activeEntry={activeEntry}
-      activeFilePath={tabOrder.activeFilePath}
-      pendingAnchors={pendingAnchors}
-      guard={guard}
-      confirmTrash={confirmTrash}
-      trashPath={trashPath}
-      onConfirmTrash={confirmMoveToTrash}
-      fileOps={fileOps}
-      goToLineOpen={goToLineOpen}
-      nav={nav}
-      commitPopover={gitLens.popover}
-      onDismissCommitPopover={gitLens.dismissPopover} />
+      buffers={buffers} activeEntry={activeEntry} activeFilePath={tabOrder.activeFilePath}
+      pendingAnchors={pendingAnchors} guard={guard} confirmTrash={confirmTrash} trashPath={trashPath}
+      onConfirmTrash={confirmMoveToTrash} fileOps={fileOps} goToLineOpen={goToLineOpen}
+      nav={nav} commitPopover={gitLens.popover} onDismissCommitPopover={gitLens.dismissPopover} />
   </View>;
 }

@@ -111,9 +111,8 @@ test("capture unified Editor: Files and Outline/GitLens", async () => {
     await app.wait(150);
     await app.screenshot("docs/assets/screenshots/02-editor-files.png");
 
-    await app.press("id:editor-mode-outline");
-    await app.waitFor("id:outline-sidebar");
-    await app.waitFor("id:outline-symbol-row-0");
+    await app.press("id:breadcrumb-symbol");
+    await app.waitFor("id:symbol-outline-panel");
     await app.wait(300);
     await app.press("id:editor-status-blame");
     await app.waitFor("id:gitlens-commit-popover");

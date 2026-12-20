@@ -3,8 +3,10 @@ import { IconButton } from "../../shared/controls";
 import { pathBasename, slugifyId } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
 import { createChangesState } from "../../git/changes-state";
-import type { GitTransport } from "../../git/git-types";
+import type { GitRepository, GitTransport } from "../../git/git-types";
 import { openRepoFileInFiles } from "../../git/open-in-files";
+import { repositorySession } from "../../git/repository-session";
+import { sameWorktreePath, type GroupWorktreeOverview } from "../../git/worktrees";
 import type { Workspace } from "../../workspace/state";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import {
@@ -16,6 +18,7 @@ import {
   isHistoryTab,
   parseCommitTab,
   parseDiffTab,
+  parseWorktreeFileTab,
   type CustomStatusInfo,
   type CustomTabAdapter,
 } from "../editor";
@@ -45,6 +48,10 @@ export function createWorkspaceGitBridge(input: {
   fileHasGitChange: (relativePath: string) => boolean;
   gitRepoPrefix: () => string | null;
   gitRepoRoot: () => string | null;
+  groupRoot?: () => string;
+  activeWorktreeRoot?: () => string | null;
+  worktreeOverview?: () => GroupWorktreeOverview;
+  openWorktreeFile?: (wtRoot: string, path: string, line?: number) => void;
 }) {
   const session = input.workspace.session;
   const isVisible = () => input.visible ? input.visible() : true;
@@ -86,7 +93,32 @@ export function createWorkspaceGitBridge(input: {
     });
   });
 
-  const activeSession = computed(() => gitCtx()?.session() ?? null);
+  const activeSession = computed(() => {
+    const wtRoot = input.activeWorktreeRoot?.();
+    if (wtRoot && input.git) {
+      const overview = input.worktreeOverview?.();
+      const entry = overview?.worktrees.find((w) => sameWorktreePath(w.path, wtRoot));
+      const record: GitRepository = {
+        id: 0,
+        root: entry?.path ?? wtRoot,
+        gitDir: entry?.path ?? wtRoot,
+        commonDir: overview?.commonDir ?? overview?.repoRoot ?? wtRoot,
+        label: pathBasename(entry?.path ?? wtRoot, wtRoot),
+        kind: entry?.main ? "main" : "linked",
+      };
+      return repositorySession(input.workspace, input.scope(), record, input.git);
+    }
+    return gitCtx()?.session() ?? null;
+  });
+
+  // Bump diff refresh ticks when live worktree overview detects changes.
+  effect(() => {
+    const overview = input.worktreeOverview?.();
+    if (!overview || overview.worktrees.length === 0) return;
+    untracked(() => {
+      gitCtx()?.bumpRefreshTick();
+    });
+  });
   const changesSessionKey = computed(() => {
     if (!changesNeeded()) return "";
     const s = activeSession();
@@ -188,7 +220,32 @@ export function createWorkspaceGitBridge(input: {
     if (root && oid) input.openVirtualTab(commitTabId(root, oid, targetPath));
   }
 
+  function worktreeBadgeFor(repoRoot: string): string | undefined {
+    const overview = input.worktreeOverview?.();
+    const list = overview?.worktrees ?? [];
+    const groupRoot = input.groupRoot?.() ?? "";
+    const isLinked = groupRoot ? !sameWorktreePath(repoRoot, groupRoot) : false;
+    if (list.length <= 1 && !isLinked) return undefined;
+    const matched = list.find((w) => sameWorktreePath(w.path, repoRoot));
+    if (matched) return matched.main ? (matched.branch ?? pathBasename(matched.path, "main")) : pathBasename(matched.path, matched.path);
+    return pathBasename(repoRoot, repoRoot);
+  }
+
+  function isWorktreeRemoved(repoRoot: string): boolean {
+    const overview = input.worktreeOverview?.();
+    const list = overview?.worktrees ?? [];
+    if (list.length === 0) return false;
+    const groupRoot = input.groupRoot?.() ?? "";
+    if (groupRoot && sameWorktreePath(repoRoot, groupRoot)) return false;
+    return !list.some((w) => sameWorktreePath(w.path, repoRoot));
+  }
+
   function openDiffForRelativeFile(relativePath: string) {
+    const wtFile = parseWorktreeFileTab(relativePath);
+    if (wtFile) {
+      openDiffTab(wtFile.path, wtFile.wtRoot);
+      return;
+    }
     const s = changesState();
     const prefix = input.gitRepoPrefix();
     const gitPath = prefix ? `${prefix}/${relativePath}` : relativePath;
@@ -214,10 +271,11 @@ export function createWorkspaceGitBridge(input: {
       }
       const diff = parseDiffTab(id);
       if (diff) {
+        const wtBadge = worktreeBadgeFor(diff.repoRoot);
         return {
           title: pathBasename(diff.path, diff.path),
-          detail: "Diff",
-          tooltip: `Diff · ${diff.path}`,
+          detail: wtBadge ? `${wtBadge} · Diff` : "Diff",
+          tooltip: wtBadge ? `${wtBadge} · Diff · ${diff.path}` : `Diff · ${diff.path}`,
           icon: "diffUnified",
           filePath: diff.path,
           testID: `editor-tab-diff-${slugifyId(diff.path)}`,
@@ -259,12 +317,23 @@ export function createWorkspaceGitBridge(input: {
       }
       const diff = parseDiffTab(id);
       if (diff) {
+        const wtBadge = worktreeBadgeFor(diff.repoRoot);
+        const groupRoot = input.groupRoot?.() ?? "";
+        const isLinked = !!groupRoot && !sameWorktreePath(diff.repoRoot, groupRoot);
         return <ChangeDiffPane git={input.git}
           repoRoot={diff.repoRoot} path={diff.path}
+          worktreeLabel={wtBadge}
+          removed={() => isWorktreeRemoved(diff.repoRoot)}
           layout={diffLayout}
           ignoreWhitespace={diffIgnoreWhitespace}
           onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
-          onOpenSource={(line) => { openRepoFileInFiles(input.workspace, diff.path, diff.repoRoot, line); }}
+          onOpenSource={(line) => {
+            if (isLinked && input.openWorktreeFile) {
+              input.openWorktreeFile(diff.repoRoot, diff.path, line);
+            } else {
+              openRepoFileInFiles(input.workspace, diff.path, diff.repoRoot, line);
+            }
+          }}
           getScrollY={() => session.diffScrollFor(input.scope(), id)}
           onScrollChange={(y) => session.setDiffScroll(input.scope(), id, y)}
           mode={() => session.pinnedDiffMode(input.scope(), id)}
@@ -319,10 +388,16 @@ export function createWorkspaceGitBridge(input: {
     return <View class="min-h-0 flex-1 flex-col">
       <If when={gitCtx()}>{(ctx) =>
         <ChangesSidebar workspace={input.workspace} gitCtx={ctx()} changes={changesState} preview={input.preview}
-          onSelectChange={(path) => openDiffTab(path, changesState()?.status()?.root ?? ctx().selected())}
+          onSelectChange={(path) => openDiffTab(path, changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected())}
           onOpenSource={(path) => {
-            const root = changesState()?.status()?.root ?? ctx().selected();
-            if (root) openRepoFileInFiles(input.workspace, path, root);
+            const root = changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected();
+            if (!root) return;
+            const groupRoot = input.groupRoot?.() ?? "";
+            if (groupRoot && !sameWorktreePath(root, groupRoot) && input.openWorktreeFile) {
+              input.openWorktreeFile(root, path);
+            } else {
+              openRepoFileInFiles(input.workspace, path, root);
+            }
           }} />
       }</If>
     </View>;

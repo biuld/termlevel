@@ -6,7 +6,7 @@ import { MaterialFileIcon } from "../../../shared/material-icons";
 import { Type } from "../../../shared/type";
 import type { BufferEntry } from "../buffer-store";
 import { previewKind } from "../../preview";
-import { isCloneTab, isPreviewTab, isVirtualTab, parseCloneTab, parsePreviewTab } from "../tabs";
+import { isCloneTab, isPreviewTab, isVirtualTab, parseCloneTab, parsePreviewTab, parseWorktreeFileTab, unwrapWorktreePath } from "../tabs";
 
 export interface CustomTabInfo {
   title: string;
@@ -19,7 +19,7 @@ export interface CustomTabInfo {
 
 export function canTogglePreview(path: string, entry: BufferEntry | undefined): boolean {
   if (!entry || entry.readOnly()) return false;
-  const raw = splitHostKey(path).raw;
+  const raw = splitHostKey(unwrapWorktreePath(path)).raw;
   return ["markdown", "html", "mermaid"].includes(previewKind(raw)) || raw.toLowerCase().endsWith(".svg");
 }
 
@@ -32,10 +32,13 @@ export function describeDockTab(
 ): CustomTabInfo {
   if (isPreviewTab(id)) {
     const src = parsePreviewTab(id) ?? "";
-    const { raw } = splitHostKey(src);
+    const wt = parseWorktreeFileTab(src);
+    const { raw } = splitHostKey(wt?.path ?? src);
+    const wtName = wt ? pathBasename(wt.wtRoot, wt.wtRoot) : undefined;
     return {
       title: `${pathBasename(raw, raw)} (Preview)`,
-      tooltip: `Live preview · ${raw}`,
+      detail: wtName,
+      tooltip: wtName ? `Live preview · ${wtName} · ${raw}` : `Live preview · ${raw}`,
       filePath: raw,
       icon: "eye",
       testID: `editor-tab-preview-${slugifyId(src)}`,
@@ -43,12 +46,27 @@ export function describeDockTab(
   }
   if (isCloneTab(id)) {
     const src = parseCloneTab(id) ?? "";
-    const { raw } = splitHostKey(src);
+    const wt = parseWorktreeFileTab(src);
+    const { raw } = splitHostKey(wt?.path ?? src);
+    const wtName = wt ? pathBasename(wt.wtRoot, wt.wtRoot) : undefined;
     return {
       title: `${pathBasename(raw, raw)} (Split)`,
-      tooltip: `Split view · ${raw}`,
+      detail: wtName,
+      tooltip: wtName ? `Split view · ${wtName} · ${raw}` : `Split view · ${raw}`,
       filePath: raw,
+      icon: undefined,
       testID: `editor-tab-clone-${slugifyId(src)}`,
+    };
+  }
+  const wtFile = parseWorktreeFileTab(id);
+  if (wtFile) {
+    const wtName = pathBasename(wtFile.wtRoot, wtFile.wtRoot);
+    return {
+      title: pathBasename(wtFile.path, wtFile.path),
+      detail: wtName,
+      tooltip: `${wtName} · ${wtFile.path}`,
+      filePath: wtFile.path,
+      testID: `editor-tab-wt-${slugifyId(wtName)}-${slugifyId(wtFile.path)}`,
     };
   }
   if (isVirtualTab(id)) return describeCustom?.(id) ?? { title: "Tab" };

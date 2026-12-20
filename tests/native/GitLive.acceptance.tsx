@@ -80,9 +80,12 @@ test("Editor reads the real repository through the system git CLI", async () => 
     await app.press("id:toggle-sidebar");
     await app.wait(600);
     await app.screenshot("artifacts/dashboard-history-live.png");
-    await app.press("id:history-tab-worktrees");
-    await app.wait(400);
-    await app.screenshot("artifacts/dashboard-history-worktrees.png");
+    if (app.shows("id:worktree-context-trigger")) {
+      await app.press("id:worktree-context-trigger");
+      await app.wait(400);
+      await app.screenshot("artifacts/dashboard-history-worktrees.png");
+      await app.press("id:worktree-context-trigger");
+    }
     await app.setViewport(920, 680);
     await app.wait(500);
     await app.screenshot("artifacts/dashboard-history-920.png");

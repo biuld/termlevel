@@ -3,7 +3,7 @@ import { Menu } from "nsh/desktop";
 import { isRemoteHost, splitHostKey } from "../../hosts";
 import { Hint } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
-import { gitScopeLabel, gitStatusColor } from "../../shared/format";
+import { gitScopeLabel, gitStatusColor, pathBasename } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 import type { EditorHardTabs, EditorTabSize, SettingsStore } from "../../state";
@@ -11,6 +11,7 @@ import type { StatusBarBlameInfo } from "../git";
 import type { PathGit } from "../git";
 import type { BufferEntry, LineEnding } from "./buffer-store";
 import { languageLabel } from "./dock";
+import { parseWorktreeFileTab } from "./tabs";
 
 export interface CustomStatusInfo {
   label: string;
@@ -56,15 +57,17 @@ export function EditorStatusBar(props: {
   const parsed = computed(() => {
     const value = path();
     if (!value) return null;
-    const { hostId, raw } = splitHostKey(value);
+    const wt = parseWorktreeFileTab(value);
+    const { hostId, raw } = splitHostKey(wt?.path ?? value);
     const host = isRemoteHost(hostId) ? (props.hostLabel?.(hostId) ?? hostId) : undefined;
-    return { raw, host };
+    const worktree = wt ? pathBasename(wt.wtRoot, wt.wtRoot) : undefined;
+    return { raw, host, worktree };
   });
   const entry = () => props.entry();
   const git = () => props.git?.();
   const blame = () => props.blame?.() ?? null;
   let blameRef: ViewRef | null = null;
-  const language = computed(() => languageLabel(path()));
+  const language = computed(() => languageLabel(parsed()?.raw ?? null));
   const modeLabel = computed(() => {
     const current = entry();
     if (!current) return "";
@@ -136,6 +139,12 @@ export function EditorStatusBar(props: {
         </If>
         <If when={!!parsed()?.host}>
           <Type testID="editor-status-host" role="caption" tone="foreground" lines={1}>{parsed()!.host!}</Type>
+        </If>
+        <If when={!!parsed()?.worktree}>
+          <View testID="editor-status-worktree" class="flex-row items-center gap-1">
+            <Icon name="gitWorktree" size={11} color={token("primary")} />
+            <Type role="caption" family="mono" tone="foreground" lines={1}>{parsed()!.worktree!}</Type>
+          </View>
         </If>
         <If when={!!git()}>
           <Text testID="files-git-status" style={{

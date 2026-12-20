@@ -21,5 +21,4 @@ export {
   type FlatSymbolTreeRow,
   type SymbolTreeNode,
 } from "./symbols";
-export { OutlineSidebar } from "./OutlineSidebar";
 export { SymbolOutlinePanel } from "./symbols";

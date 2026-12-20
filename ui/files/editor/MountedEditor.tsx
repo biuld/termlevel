@@ -13,6 +13,7 @@ import {
 import type { EditorNavigationPaneAdapter } from "../navigation";
 import type { BufferEntry } from "./buffer-store";
 import { MAX_FIND_SEED_LENGTH, type EditorFindState } from "./EditorFindBar";
+import { unwrapWorktreePath } from "./tabs";
 
 export interface EditorDisplayPrefs {
   softWrap: () => boolean;
@@ -171,7 +172,7 @@ export function MountedEditor(props: {
       lens?.dismissPopover();
     }}>
     <Editor testID={props.testID}
-      class="min-h-0 flex-1" defaultValue={initialText} language={splitHostKey(props.id).raw}
+      class="min-h-0 flex-1" defaultValue={initialText} language={splitHostKey(unwrapWorktreePath(props.id)).raw}
       ref={(ref) => {
         mounted = ref;
         const latest = untracked(target.text);

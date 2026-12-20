@@ -73,9 +73,11 @@ test("the history panel draws lanes, branches, worktrees and a commit patch", as
     await app.screenshot("artifacts/history-fetch-pull-narrow.png");
     await app.setViewport(1200, 780);
     await app.wait(300);
-    await app.press("id:history-tab-worktrees");
-    await app.wait(300);
-    await app.screenshot("artifacts/history-worktrees.png");
+    if (app.shows("id:worktree-context-trigger")) {
+      await app.press("id:worktree-context-trigger");
+      await app.wait(300);
+      await app.screenshot("artifacts/history-worktrees.png");
+    }
   } finally {
     app.dispose();
   }

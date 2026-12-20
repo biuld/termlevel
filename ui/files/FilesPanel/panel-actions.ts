@@ -2,7 +2,7 @@ import { Clipboard, type Signal } from "nsh";
 import { errorMessage, pathDirname } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
 import type { BufferStore } from "../editor";
-import { matchesPathOrPrefix } from "../editor";
+import { matchesPathOrPrefix, parseWorktreeFileTab } from "../editor";
 import type { JumpHistory } from "../navigation";
 import type { FileTree } from "../tree";
 import { promptAndDownload, promptAndUploadFiles, promptAndUploadFolder, uploadDroppedFiles } from "../../transfers";
@@ -58,28 +58,38 @@ export function createFilesPanelActions(input: {
     if (hostId) uploadDroppedFiles({ hostId, root: input.root(), targetDir, uris, notify: input.notify });
   };
 
+  const resolveTarget = (id: string) => {
+    const wt = parseWorktreeFileTab(id);
+    return wt ? { root: wt.wtRoot, path: wt.path } : { root: input.root(), path: id };
+  };
+
   const downloadPath = (path: string, isDir = false) => {
     const hostId = remoteHostId();
-    if (hostId) void promptAndDownload({ hostId, root: input.root(), remotePath: path, isDir, notify: input.notify });
+    const target = resolveTarget(path);
+    if (hostId) void promptAndDownload({ hostId, root: target.root, remotePath: target.path, isDir, notify: input.notify });
   };
 
   const openWithDefaultApp = (path: string) => {
     const t = input.transport();
-    if (t && !isRemote()) void run("Could not open file", () => t.openWithDefaultApp(input.root(), path));
+    const target = resolveTarget(path);
+    if (t && !isRemote()) void run("Could not open file", () => t.openWithDefaultApp(target.root, target.path));
   };
 
   const revealInFinder = (path: string) => {
     const t = input.transport();
-    if (t && !isRemote()) void run("Could not reveal file", () => t.reveal(input.root(), path));
+    const target = resolveTarget(path);
+    if (t && !isRemote()) void run("Could not reveal file", () => t.reveal(target.root, target.path));
   };
 
   const copyPath = (path: string) => {
     const t = input.transport();
-    if (t) void run("Could not copy path", async () => { await Clipboard.writeText(await t.absolute(input.root(), path)); });
+    const target = resolveTarget(path);
+    if (t) void run("Could not copy path", async () => { await Clipboard.writeText(await t.absolute(target.root, target.path)); });
   };
 
   const copyRelativePath = (path: string) => {
-    void run("Could not copy relative path", async () => { await Clipboard.writeText(path); });
+    const target = resolveTarget(path);
+    void run("Could not copy relative path", async () => { await Clipboard.writeText(target.path); });
   };
 
   const closeAffectedTabs = (target: string) => {

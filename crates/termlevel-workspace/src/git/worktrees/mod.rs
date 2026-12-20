@@ -9,7 +9,9 @@ pub mod watch;
 mod tests;
 
 #[cfg(test)]
+pub(crate) use list::list_worktrees;
+#[cfg(test)]
 pub(super) use list::parse_worktrees;
-pub(crate) use list::{list_worktrees, list_worktrees_in};
+pub(crate) use list::list_worktrees_in;
 pub(super) use list::worktrees_sync;
 pub(super) use overview::worktree_overview_sync;

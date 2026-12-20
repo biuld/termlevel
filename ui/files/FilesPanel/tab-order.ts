@@ -1,6 +1,6 @@
 import { computed, effect, signal, untracked } from "nsh";
 import type { TabOrderState } from "../../state";
-import { isVirtualTab } from "../editor";
+import { isBufferTab, isVirtualTab } from "../editor";
 
 function reconcile(current: readonly string[], real: readonly string[]): string[] {
   const realSet = new Set(real);
@@ -58,7 +58,7 @@ export function createEditorTabOrder(input: {
   const activeTabId = computed(() => activeVirtual() ?? input.selectedReal());
   const activeFilePath = computed(() => {
     const id = activeTabId();
-    return id && !isVirtualTab(id) ? id : null;
+    return id && isBufferTab(id) ? id : null;
   });
 
   let lastSelected = untracked(input.selectedReal);

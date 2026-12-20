@@ -48,21 +48,16 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     expect(app.shows("id:editor-tab-src")).toBe(false);
 
     // Open a file and make an unsaved edit; verify left and right second-layer sub-headers align at 28 pt,
-    // and the 4th Outline sidebar tab displays the file's symbol/heading hierarchy.
+    // and floating symbol outline opens from the breadcrumb trigger (Outline is no longer a sidebar mode tab).
     await app.waitFor("id:file-README-md");
     await app.press("id:file-README-md");
     await app.waitFor("id:files-editor");
     await app.waitFor("id:editor-breadcrumbs");
+    expect(app.shows("id:editor-mode-outline")).toBe(false);
     const leftSubheader = app.layout("id:files-subheader")!;
     const rightBreadcrumbs = app.layout("id:editor-breadcrumbs")!;
     expect(Math.abs(leftSubheader.height - rightBreadcrumbs.height)).toBeLessThanOrEqual(1);
     expect(Math.abs(leftSubheader.y - rightBreadcrumbs.y)).toBeLessThanOrEqual(1);
-    await app.press("id:editor-mode-outline");
-    await app.waitFor("id:outline-sidebar");
-    const outlineSubheader = app.layout("id:outline-subheader")!;
-    expect(Math.abs(outlineSubheader.height - rightBreadcrumbs.height)).toBeLessThanOrEqual(1);
-    await app.press("id:editor-mode-files");
-    await app.waitFor("id:files-subheader");
     await app.type("id:files-editor", "draft ");
     expect(app.value("id:files-editor")).toContain("draft ");
 
@@ -150,9 +145,8 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.waitFor("id:history-filter-branch >> text:main");
     await app.press("id:history-filter-clear");
 
-    await app.press("id:history-tab-worktrees");
-    await app.waitFor("id:history-worktree-list");
-    await app.press("id:history-tab-branches");
+    // History sidebar focuses on Branches & Tags; worktrees are managed via the unified Worktree context bar.
+    expect(app.shows("id:history-tab-worktrees")).toBe(false);
 
     // Floating History search overlay matches the top-right find bar pattern and filters commits.
     await app.press("id:history-search-open");

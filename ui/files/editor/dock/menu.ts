@@ -2,7 +2,7 @@ import type { DockAreaLayout } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import type { BufferStore } from "../buffer-store";
 import { groupsOf } from "./layout";
-import { isVirtualTab } from "../tabs";
+import { isBufferTab } from "../tabs";
 
 export interface EditorTabMenuInput {
   id: string;
@@ -45,7 +45,7 @@ export function openEditorTabMenu(input: EditorTabMenuInput) {
   const otherTabs = panels.filter((panel) => panel !== id && !pinned.has(panel));
   const allTabs = panels.filter((panel) => !pinned.has(panel));
   const canSplit = panels.length >= 2;
-  const virtual = isVirtualTab(id);
+  const virtual = !isBufferTab(id);
   const entry = virtual ? undefined : buffers.entry(id);
   const canSplitClone = !canSplit && !virtual && !!input.onSplitClone && !!entry && !entry.readOnly();
   void Menu.popup([

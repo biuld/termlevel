@@ -1,6 +1,7 @@
 import { effect, signal } from "nsh";
 import type { DockAreaLayout, DockNode } from "nsh/base";
 import { Sessions } from "termlevel/native";
+import { createWorktreeSessionState } from "./worktree-session";
 
 export const STANDALONE_EDITOR_SCOPE = "\0standalone";
 
@@ -50,6 +51,7 @@ export function createSessionStore() {
   const editorScrollOffsets = new Map<string, Map<string, EditorScrollOffset>>();
   const diffScrollOffsets = new Map<string, Map<string, number>>();
   const closedTabs = new Map<string, string[]>();
+  const worktrees = createWorktreeSessionState();
   const MAX_CLOSED_TABS = 20;
 
   function prefsFor(scope: string): DockPreferences {
@@ -358,6 +360,7 @@ export function createSessionStore() {
   }
 
   function forgetScope(scope: string) {
+    worktrees.forgetScope(scope);
     dockLayouts.delete(scope);
     tabOrders.delete(scope);
     lastPanelModes.delete(scope);
@@ -418,6 +421,15 @@ export function createSessionStore() {
     popClosedTab,
     renameScopePrefix,
     forgetScope,
+    activeWorktreeFor: worktrees.activeWorktreeFor,
+    setActiveWorktree: worktrees.setActiveWorktree,
+    worktreeOverviewFor: worktrees.worktreeOverviewFor,
+    setWorktreeOverview: worktrees.setWorktreeOverview,
+    worktreeExpandedFor: worktrees.worktreeExpandedFor,
+    setWorktreeExpanded: worktrees.setWorktreeExpanded,
+    registerWorktreeObserver: worktrees.registerWorktreeObserver,
+    hasWorktreeObserver: worktrees.hasWorktreeObserver,
+    refreshWorktrees: worktrees.refreshWorktrees,
   };
 }
 

@@ -1,0 +1,83 @@
+import { pathBasename } from "../../shared/format";
+import type { GitWorktreeSummary } from "../git-types";
+
+/** Worktree summary enriched with client-observed activity timestamp. */
+export interface WorktreeEntry extends GitWorktreeSummary {
+  /** Epoch ms when dirty counts, HEAD, or operation last changed (0 = unchanged since initial load). */
+  lastChangedAt: number;
+}
+
+export interface GroupWorktreeOverview {
+  repoRoot: string | null;
+  commonDir: string | null;
+  worktrees: WorktreeEntry[];
+  loading: boolean;
+  error: string;
+}
+
+export const EMPTY_WORKTREE_OVERVIEW: GroupWorktreeOverview = {
+  repoRoot: null,
+  commonDir: null,
+  worktrees: [],
+  loading: false,
+  error: "",
+};
+
+/** Short display name for a worktree (branch name if linked and concise, else folder basename). */
+export function worktreeDisplayName(wt: Pick<GitWorktreeSummary, "path" | "branch" | "main" | "detached">): string {
+  const folder = pathBasename(wt.path, wt.path);
+  if (wt.main) return wt.branch ? wt.branch : folder;
+  return folder || wt.branch || (wt.detached ? "detached" : "worktree");
+}
+
+/** Compact secondary label showing branch or detached HEAD. */
+export function worktreeRefLabel(wt: Pick<GitWorktreeSummary, "branch" | "head" | "detached" | "bare">): string {
+  if (wt.bare) return "bare";
+  if (wt.branch) return wt.branch;
+  if (wt.detached) return wt.head ? `HEAD@${wt.head.slice(0, 7)}` : "detached";
+  return "—";
+}
+
+/** Total uncommitted change count reported by lightweight porcelain-v2 counts. */
+export function worktreeDirtyCount(wt: Pick<GitWorktreeSummary, "staged" | "unstaged" | "untracked" | "conflicted">): number {
+  return wt.staged + wt.unstaged + wt.untracked + wt.conflicted;
+}
+
+/** Compact review status summary (e.g. `+2 · 3M`, `clean`, `rebase · 1U`, `prunable`). */
+export function formatWorktreeStatus(wt: GitWorktreeSummary): string {
+  if (wt.prunable) return "prunable";
+  if (wt.bare) return "bare";
+  if (wt.summaryError) return "error";
+  if (wt.summaryOmitted) return "…";
+  const parts: string[] = [];
+  if (wt.operation) parts.push(wt.operation);
+  if (!wt.main && wt.aheadMain > 0) parts.push(`+${wt.aheadMain}`);
+  if (wt.conflicted > 0) {
+    parts.push(`${wt.conflicted}U`);
+  } else {
+    const tracked = wt.staged + wt.unstaged;
+    if (tracked > 0) parts.push(`${tracked}M`);
+    if (wt.untracked > 0) parts.push(`${wt.untracked}?`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : "clean";
+}
+
+/** Whether a worktree has notable changes or alerts worth highlighting for human review. */
+export function worktreeHasReviewAttention(wt: GitWorktreeSummary): boolean {
+  return !!wt.prunable || !!wt.operation || wt.conflicted > 0 || worktreeDirtyCount(wt) > 0 || (!wt.main && wt.aheadMain > 0);
+}
+
+/** Whether a worktree changed recently (within 30 seconds). */
+export function isWorktreeRecentlyActive(wt: WorktreeEntry, now = Date.now()): boolean {
+  return wt.lastChangedAt > 0 && now - wt.lastChangedAt < 30_000;
+}
+
+/** Normalize a path for reliable cross-comparison (strips trailing slashes). */
+export function normalizeWorktreePath(path: string): string {
+  return path.replace(/\/+$/, "") || "/";
+}
+
+export function sameWorktreePath(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  return normalizeWorktreePath(a) === normalizeWorktreePath(b);
+}

@@ -20,7 +20,7 @@ import { EditorPaneContent } from "./EditorPaneContent";
 import type { EditorDisplayPrefs } from "./MountedEditor";
 import { SidePreviewPane } from "./SidePreviewPane";
 import { SplitClonePane } from "./SplitClonePane";
-import { cloneTabId, isCloneTab, isPreviewTab, isVirtualTab, parseCloneTab, parsePreviewTab, previewTabId } from "./tabs";
+import { cloneTabId, isBufferTab, isCloneTab, isPreviewTab, isVirtualTab, parseCloneTab, parsePreviewTab, previewTabId } from "./tabs";
 
 export type { CustomTabInfo };
 
@@ -212,7 +212,7 @@ export function EditorDock(props: EditorDockProps) {
       onSplit: applySplit,
       onSplitClone: props.onOpenSplitClone ? openSplitClone : undefined,
       onOpenSidePreview: props.onOpenSidePreview ? openSidePreview : undefined,
-      canSidePreview: !isVirtualTab(id) && canTogglePreview(id, props.buffers.entry(id)),
+      canSidePreview: isBufferTab(id) && canTogglePreview(id, props.buffers.entry(id)),
       onMergeGroup: applyCloseGroup,
       onRevealInFiles: props.onRevealInFiles, onRevealInFinder: props.onRevealInFinder,
       canRevealInFinder: props.canRevealInFinder, onOpenWithDefaultApp: props.onOpenWithDefaultApp,
@@ -226,7 +226,7 @@ export function EditorDock(props: EditorDockProps) {
 
   function renderTab(tab: DockTab) {
     const id = tab.panel;
-    const virtual = isVirtualTab(id);
+    const isFileBuffer = isBufferTab(id);
     const slug = slugifyId(id);
     let node: ViewRef | undefined;
     effect(() => {
@@ -237,7 +237,7 @@ export function EditorDock(props: EditorDockProps) {
     );
     const isActive = computed(() => props.activePath() === id);
     const isPinned = computed(() => pinnedSet().has(id));
-    const entry = computed(() => virtual ? undefined : props.buffers.entry(id));
+    const entry = computed(() => isFileBuffer ? props.buffers.entry(id) : undefined);
     const isDirty = computed(() => !!entry()?.dirty());
 
     return <View ref={(ref) => { node = ref; }}
@@ -278,13 +278,13 @@ export function EditorDock(props: EditorDockProps) {
 
   function renderToolbar(tab: DockTab) {
     const id = tab.panel;
-    const virtual = isVirtualTab(id);
+    const customVirtual = !isBufferTab(id);
     const slug = slugifyId(id);
     const isActive = () => props.activePath() === id;
     const isTopRight = () => !!topRight()?.panels.includes(id);
 
     return <View class="ml-auto shrink-0 flex-row items-center gap-1 px-2">
-      <If when={virtual}>
+      <If when={customVirtual}>
         {props.customTab?.renderToolbar?.(id)}
       </If>
       <IconButton icon="more" label="Tab actions" hasPopup
@@ -327,7 +327,7 @@ export function EditorDock(props: EditorDockProps) {
         </If>
       </View>;
     }
-    if (isVirtualTab(id)) {
+    if (!isBufferTab(id)) {
       return <View class="h-full min-h-0 flex-col bg-terminal-background"
         onTouchStartCapture={() => { if (props.activePath() !== id) props.onSelectTab(id); }}>
         <If when={panelVisible()}>

@@ -3,8 +3,10 @@ import { splitHostKey } from "../../hosts";
 import type { FileSymbolSpan } from "../../search/types";
 import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
+import { pathBasename } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
+import { parseWorktreeFileTab } from "../editor";
 import { enclosingSymbolAtLine, symbolKindBadge } from "./symbols";
 
 /**
@@ -26,7 +28,8 @@ export function EditorBreadcrumbs(props: {
   hasActions?: () => boolean;
   children?: JSX.Element;
 }) {
-  const raw = () => splitHostKey(props.path).raw;
+  const wtInfo = () => parseWorktreeFileTab(props.path);
+  const raw = () => splitHostKey(wtInfo()?.path ?? props.path).raw;
   const segments = computed(() => {
     const clean = raw().replace(/^\/+/, "");
     const parts = clean.split("/").filter(Boolean);
@@ -49,6 +52,15 @@ export function EditorBreadcrumbs(props: {
   return <View testID="editor-breadcrumbs"
     class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border bg-terminal-background px-2">
     <View class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden">
+      <If when={!!wtInfo()}>
+        <View testID="breadcrumb-worktree" class="shrink-0 flex-row items-center gap-1 rounded-(--radius-control) border border-border bg-chrome px-1.5 py-0.5">
+          <Icon name="gitWorktree" size={10} color={token("primary")} />
+          <Type role="caption" family="mono" tone="foreground" lines={1}>
+            {pathBasename(wtInfo()!.wtRoot, wtInfo()!.wtRoot)}
+          </Type>
+        </View>
+        <Icon name="chevron" size={9} color={token("subtle-foreground")} />
+      </If>
       <Each of={segments()}>{(seg, idx) => <>
         <If when={idx() > 0}>
           <Icon name="chevron" size={9} color={token("subtle-foreground")} />

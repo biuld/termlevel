@@ -3,6 +3,7 @@ import { Button, DiffView, Toggle, type DiffLayout, type DiffViewRef } from "nsh
 import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { errorMessage } from "../../shared/format";
+import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import type { GitTransport } from "../../git/git-types";
@@ -24,6 +25,8 @@ export function ChangeDiffPane(props: {
   mode?: () => "head" | "unstaged" | "staged";
   onMode?: (mode: "head" | "unstaged" | "staged") => void;
   isUntracked?: () => boolean;
+  worktreeLabel?: string;
+  removed?: () => boolean;
   refreshTick: () => number;
   active: () => boolean;
 }) {
@@ -49,6 +52,11 @@ export function ChangeDiffPane(props: {
     const requestMode = effectiveMode();
     const tick = props.refreshTick();
     const isActive = props.active();
+    const isRemoved = props.removed?.() ?? false;
+    if (isRemoved) {
+      untracked(() => { loading.set(false); });
+      return;
+    }
     // Skip periodic background refreshes for inactive diff tabs; catch up once activated.
     if (!isActive && loadedKey !== "") return;
     const nextKey = `${requestMode}:${tick}`;
@@ -68,6 +76,7 @@ export function ChangeDiffPane(props: {
         error.set("");
       }).catch((err) => {
         if (disposed || tokenId !== gen) return;
+        if (props.removed?.()) return;
         patch.set("");
         error.set(errorMessage(err, "Git diff failed."));
       }).finally(() => {
@@ -78,6 +87,12 @@ export function ChangeDiffPane(props: {
 
   return <View class="h-full min-h-0 flex-col">
     <View class="h-7 shrink-0 flex-row items-center gap-2 border-b border-border px-3">
+      <If when={!!props.worktreeLabel}>
+        <View testID="changes-diff-worktree-badge" class="shrink-0 flex-row items-center gap-1 rounded-(--radius-control) border border-border bg-chrome px-1.5 py-0.5">
+          <Icon name="gitWorktree" size={10} color={token("primary")} />
+          <Type role="caption" family="mono" tone="foreground" lines={1}>{props.worktreeLabel!}</Type>
+        </View>
+      </If>
       <MaterialFileIcon path={props.path} size={14} />
       <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
         overflow="ellipsis-middle">{props.path}</Type>
@@ -111,7 +126,13 @@ export function ChangeDiffPane(props: {
           onPress={() => props.onOpenSource?.()} />
       </If>
     </View>
-    <If when={!!error()}>
+    <If when={!!props.removed?.()}>
+      <View testID="changes-diff-worktree-removed" class="shrink-0 flex-row items-center gap-2 border-b border-border bg-notification-warning-muted px-3 py-1.5">
+        <Icon name="alert" size={12} color={token("notification-warning")} />
+        <Type role="caption" tone="foreground">This worktree was removed. Showing the last loaded diff.</Type>
+      </View>
+    </If>
+    <If when={!!error() && !props.removed?.()}>
       <View class="flex-1 items-center justify-center px-6">
         <Type role="body" tone="muted-foreground" class="text-center">{error()}</Type>
       </View>

@@ -18,6 +18,7 @@ import { EditorConflictBanner } from "./EditorConflictBanner";
 import { EditorFindBar, type EditorFindState, type PreviewFindTarget } from "./EditorFindBar";
 import { LargeFileViewer } from "./LargeFileViewer";
 import { MountedEditor, type EditorDisplayPrefs } from "./MountedEditor";
+import { unwrapWorktreePath } from "./tabs";
 
 export interface EditorPaneContentProps {
   id: string;
@@ -53,7 +54,7 @@ export interface EditorPaneContentProps {
 /** Renders the body of one real-file tab inside `EditorDock` (loading, note, preview, or source editor). */
 export function EditorPaneContent(props: EditorPaneContentProps) {
   const id = props.id;
-  const { hostId: tabHostId, raw: rawPath } = splitHostKey(id);
+  const { hostId: tabHostId, raw: rawPath } = splitHostKey(unwrapWorktreePath(id));
   const slug = slugifyId(id);
   const entry = computed(() => props.buffers.entry(id));
   const isActive = () => props.activePath() === id;

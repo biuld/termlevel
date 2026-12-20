@@ -12,8 +12,9 @@ import { fileGitTone, isPathIgnored, type GitOverlay } from "../git";
 import { isMarker, rememberExpanded, rowTitle, type FileTree } from "../tree";
 
 /**
- * Collapsible 4-mode left sidebar for the unified group Editor:
- * Files tree, Git Changes, Git History, and Symbol Outline.
+ * Collapsible 3-mode left sidebar for the unified group Editor:
+ * Files tree, Git Changes, and Git History, with an optional compact
+ * Worktree context bar when the repository has linked worktrees.
  */
 export function EditorSidebar(props: {
   width: number;
@@ -43,9 +44,9 @@ export function EditorSidebar(props: {
   onLoadDirectory: (directory: string) => void;
   onChooseFile: (id: string) => void;
   onContextMenu: (path: string, at?: { x: number; y: number }) => void;
+  renderWorktreeBar?: () => JSX.Element | null | undefined;
   renderChanges: () => JSX.Element | null | undefined;
   renderHistory: () => JSX.Element | null | undefined;
-  renderOutline?: () => JSX.Element | null | undefined;
   onBeginResize: (event: GestureResponderEvent) => void;
   onMoveResize: (event: GestureResponderEvent) => void;
   onEndResize: () => void;
@@ -170,13 +171,13 @@ export function EditorSidebar(props: {
           </View>
           <IconButton icon="gitCommit" label="History" testID="editor-mode-history" tooltipPlacement="bottom" selected={props.mode === "history"}
             onPress={() => props.onSelectMode("history")} />
-          <IconButton icon="outline" label="Outline" testID="editor-mode-outline" tooltipPlacement="bottom" selected={props.mode === "outline"}
-            onPress={() => props.onSelectMode("outline")} />
         </View>
       </If>
       <View class="flex-1" />
       <IconButton icon="sidebar" label="Hide sidebar" testID="files-toggle-tree" expanded={true} tooltipPlacement="bottom" onPress={props.onHide} />
     </View>
+
+    {() => props.renderWorktreeBar?.() ?? null}
 
     <If when={props.mode === "files"}>
       <If when={!props.hasTransport}>
@@ -294,10 +295,6 @@ export function EditorSidebar(props: {
       <If when={props.hasGit && props.hasGitBridge}>
         {() => props.renderHistory() ?? null}
       </If>
-    </If>
-
-    <If when={props.mode === "outline"}>
-      {() => props.renderOutline?.() ?? null}
     </If>
 
     <View role="adjustable" accessibilityLabel="Resize files and editor"

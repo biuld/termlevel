@@ -46,6 +46,37 @@ export function parseCloneTab(id: string): string | null {
   return id.startsWith("\0clone\0") ? id.slice("\0clone\0".length) || null : null;
 }
 
+/**
+ * Ephemeral file tab belonging to a linked worktree (`wtRoot !== group.cwd`).
+ * Starts with `\0` so workspace snapshots never persist temporary agent worktree
+ * files, while still behaving as a full editable buffer inside `DockArea`.
+ */
+export function isWorktreeFileTab(id: string): boolean {
+  return id.startsWith("\0wt\0");
+}
+
+export function wtFileTabId(wtRoot: string, path: string): string {
+  return `\0wt\0${wtRoot}\0${path}`;
+}
+
+export function parseWorktreeFileTab(id: string): { wtRoot: string; path: string } | null {
+  if (!id.startsWith("\0wt\0")) return null;
+  const rest = id.slice("\0wt\0".length);
+  const sep = rest.indexOf("\0");
+  if (sep <= 0) return null;
+  return { wtRoot: rest.slice(0, sep), path: rest.slice(sep + 1) };
+}
+
+/** True when `id` is backed by a `BufferEntry` (main-root file or linked-worktree file). */
+export function isBufferTab(id: string): boolean {
+  return !isVirtualTab(id) || isWorktreeFileTab(id);
+}
+
+/** Strips any `\0wt\0<wtRoot>\0` wrapper so language/preview helpers see the relative path. */
+export function unwrapWorktreePath(id: string): string {
+  return parseWorktreeFileTab(id)?.path ?? id;
+}
+
 export function diffTabId(repoRoot: string, path: string): string {
   return `\0diff\0${repoRoot}\0${path}`;
 }

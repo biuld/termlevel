@@ -176,9 +176,12 @@ test("the history view renders branches, worktrees, commits and a patch", async 
   expect(app.texts().some((text) => text === "Tyler Chan")).toBe(true);
   expect(app.texts().some((text) => text === "Hash")).toBe(true);
 
-  await app.press("id:history-tab-worktrees");
+  // Worktrees live in the unified Worktree context bar when the repo has multiple worktrees.
+  await app.waitFor("id:worktree-context-trigger");
+  await app.press("id:worktree-context-trigger");
+  await app.waitFor("id:worktree-switcher-popover");
   await app.waitUntil(() => app.texts().some((text) => text === "feature/history"));
-  await app.press("id:history-tab-branches");
+  await app.press("id:worktree-context-trigger");
   await app.waitFor("id:history-checkout");
 
   await app.press("id:history-new-branch");
@@ -199,14 +202,18 @@ test("the history view renders branches, worktrees, commits and a patch", async 
   await app.press("id:history-new-branch-checkout");
   await app.press("id:history-create-branch");
   await app.waitFor("id:history-branch-refs-heads-feature-wt");
-  await app.press("id:history-tab-worktrees");
-  await app.press("id:history-new-worktree");
+  await app.press("id:history-branch-worktree");
   await app.waitFor("id:history-new-worktree-path");
   await app.press("id:history-create-worktree");
+  await app.press("id:worktree-context-trigger");
+  await app.waitFor("id:worktree-switcher-popover");
+  await app.press("id:worktree-refresh");
   await app.waitUntil(() => app.texts().some((text) => text === "feature-wt"));
-  await app.press("id:history-worktree-remove");
-  await app.waitFor("id:history-remove-worktree");
-  await app.press("id:history-remove-worktree");
+  await app.rightClick("id:worktree-switch-feature-wt");
+  await app.chooseMenuItem("Remove worktree…");
+  await app.waitFor("id:worktree-remove-confirm");
+  await app.press("id:worktree-remove-confirm");
+  await app.press("id:worktree-context-trigger");
   await app.waitUntil(() => !app.texts().some((text) => text === "feature-wt"));
   app.dispose();
 });
