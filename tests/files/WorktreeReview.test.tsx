@@ -25,6 +25,15 @@ test("sidebar auto-expands live agent worktrees and inspects diffs and source in
     await app.waitFor("id:changes-diff-worktree-badge");
     await app.waitFor("id:changes-diff-unified");
 
+    // Switching Changes to `vs main` shows commits ahead and cumulative files against main.
+    await app.waitFor("id:changes-mode-base");
+    await app.press("id:changes-mode-base");
+    await app.waitFor("id:changes-compare-section");
+    await app.waitFor("id:compare-commit-ccccccc");
+    await app.waitFor("id:compare-change-file-src-auth-ts");
+    await app.press("id:compare-change-file-src-auth-ts");
+    await app.waitFor("id:diff-scope-base");
+
     // Opening source from the linked worktree Diff opens an editable tab inside the same DockArea.
     await app.press("id:changes-open-file");
     await app.waitFor("id:files-editor");

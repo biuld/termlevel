@@ -145,6 +145,26 @@ impl RepoWorktreeOverview {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub struct RepoWorktreeCompare {
+    pub base_oid: String,
+    pub commits: Vec<RepoCommit>,
+    pub files: Vec<RepoCommitFile>,
+    pub additions: u32,
+    pub deletions: u32,
+    pub truncated: bool,
+    pub error: Option<String>,
+}
+
+impl RepoWorktreeCompare {
+    pub(crate) fn failed(error: String) -> Self {
+        Self {
+            error: Some(error),
+            ..Default::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct RepoCommit {
     pub oid: String,

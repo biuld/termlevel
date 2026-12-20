@@ -11,20 +11,20 @@ use crate::{
         transport::{RpcChannel, git_client},
     },
     git::{
-        RepoBlame, RepoBranches, RepoCommitDetail, RepoLog, RepoStatus, RepoWorktreeOverview,
-        RepoWorktrees,
+        RepoBlame, RepoBranches, RepoCommitDetail, RepoLog, RepoStatus, RepoWorktreeCompare,
+        RepoWorktreeOverview, RepoWorktrees,
     },
 };
 use convert::{
     from_pb_blame, from_pb_branches, from_pb_commit_detail, from_pb_log, from_pb_status,
-    from_pb_worktree_overview, from_pb_worktrees,
+    from_pb_worktree_compare, from_pb_worktree_overview, from_pb_worktrees,
 };
 use lease::{await_barriers, ensure_remote_owner, resolve_read};
 use std::future::Future;
 use termlevel_protocol::pb::{
     GitBlameRequest, GitBranchPageRequest, GitBranchesRequest, GitCommitFileDiffRequest,
     GitCommitRequest, GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest,
-    GitMatchRefsRequest, GitResumeHistoryRequest, GitRootOwnerRequest,
+    GitMatchRefsRequest, GitResumeHistoryRequest, GitRootOwnerRequest, GitWorktreeCompareRequest,
 };
 
 async fn run_git_read<T, F, Fut>(owner: u32, channel: &'static str, f: F) -> Result<T, String>
@@ -175,6 +175,35 @@ pub(crate) async fn worktree_overview(root: String, owner: u32) -> RepoWorktreeO
     )
     .await
     .unwrap_or_else(RepoWorktreeOverview::failed)
+}
+
+pub(crate) async fn worktree_compare(
+    root: String,
+    base_ref: String,
+    owner: u32,
+) -> RepoWorktreeCompare {
+    run_git_read(
+        owner,
+        "worktree-compare",
+        move |ch, remote_owner| async move {
+            match git_client(ch)
+                .worktree_compare(GitWorktreeCompareRequest {
+                    root,
+                    base_ref,
+                    owner: remote_owner,
+                })
+                .await
+            {
+                Ok(resp) => Ok(from_pb_worktree_compare(resp.into_inner())),
+                Err(e) if e.code() == tonic::Code::Unimplemented => {
+                    Ok(RepoWorktreeCompare::default())
+                }
+                Err(e) => Err(e.message().to_owned()),
+            }
+        },
+    )
+    .await
+    .unwrap_or_else(RepoWorktreeCompare::failed)
 }
 
 pub(crate) async fn log(root: String, scope: String, limit: u32, skip: u32, owner: u32) -> RepoLog {

@@ -44,6 +44,51 @@ pub(super) fn diff_sync(root: &str, path: &str, mode: &str) -> Result<String, St
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         }
         "untracked" => untracked_patch(&repo_root, &path),
+        other if other.starts_with("base:") => {
+            let base = &other["base:".len()..];
+            if !(7..=64).contains(&base.len()) || !base.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err("Invalid base revision.".into());
+            }
+            let effective_base = run_capture(
+                &git,
+                Some(&repo_root),
+                &["merge-base", base, "HEAD"],
+                STATUS_TIMEOUT,
+                4096,
+            )
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+            .filter(|oid| !oid.is_empty())
+            .unwrap_or_else(|| base.to_string());
+            let args = [
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--unified=3",
+                "--submodule=short",
+                effective_base.as_str(),
+                "--",
+                path.as_str(),
+            ];
+            let output = run_capture(&git, Some(&repo_root), &args, DIFF_TIMEOUT, MAX_DIFF_BYTES)?;
+            if !output.status.success() {
+                if is_untracked_file(&git, &repo_root, &path) {
+                    return untracked_patch(&repo_root, &path);
+                }
+                return Err(stderr_message(&output));
+            }
+            if output.truncated {
+                return Err(
+                    "Diff is too large to display (over 2 MB). Open it in the terminal.".into(),
+                );
+            }
+            if output.stdout.is_empty() && is_untracked_file(&git, &repo_root, &path) {
+                return untracked_patch(&repo_root, &path);
+            }
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        }
         _ => Err("Unknown diff mode.".into()),
     }
 }

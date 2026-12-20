@@ -1,7 +1,7 @@
 //! Unit and real-Git integration tests for worktree overview and watching.
 
 use super::overview::{count_porcelain_v2, parse_left_right_count, resolve_worktree_git_dir};
-use super::{worktree_overview_sync, watch};
+use super::{worktree_compare_sync, worktree_overview_sync, watch};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -189,4 +189,53 @@ fn watch_detects_dynamic_worktree_creation() {
         assert!(!events.is_empty());
         watch::close(id);
     });
+}
+
+#[test]
+fn compare_aggregates_commits_working_tree_and_untracked_files_against_main() {
+    let base = TempDir::new("wt-compare");
+    let main_dir = base.0.join("repo");
+    let wt_dir = base.0.join("wt-agent");
+    std::fs::create_dir_all(&main_dir).unwrap();
+
+    run_git(&main_dir, &["init", "-b", "main"]);
+    std::fs::write(main_dir.join("README.md"), "line1\n").unwrap();
+    run_git(&main_dir, &["add", "README.md"]);
+    run_git(&main_dir, &["commit", "-m", "Initial commit"]);
+
+    run_git(
+        &main_dir,
+        &["worktree", "add", "-b", "agent-compare", wt_dir.to_str().unwrap()],
+    );
+
+    // 1 commit in the linked worktree modifying README.md and adding committed.txt.
+    std::fs::write(wt_dir.join("README.md"), "line1\nline2\n").unwrap();
+    std::fs::write(wt_dir.join("committed.txt"), "hello\nworld\n").unwrap();
+    run_git(&wt_dir, &["add", "README.md", "committed.txt"]);
+    run_git(&wt_dir, &["commit", "-m", "Agent committed change"]);
+
+    // Plus 1 unstaged edit and 1 untracked file.
+    std::fs::write(wt_dir.join("README.md"), "line1\nline2\nline3\n").unwrap();
+    std::fs::write(wt_dir.join("untracked.md"), "draft\n").unwrap();
+
+    let cmp = worktree_compare_sync(wt_dir.to_str().unwrap(), "main");
+    assert!(cmp.error.is_none(), "error: {:?}", cmp.error);
+    assert!(!cmp.base_oid.is_empty());
+    assert_eq!(cmp.commits.len(), 1);
+    assert_eq!(cmp.commits[0].subject, "Agent committed change");
+    let paths: Vec<&str> = cmp.files.iter().map(|f| f.path.as_str()).collect();
+    assert!(paths.contains(&"README.md"));
+    assert!(paths.contains(&"committed.txt"));
+    assert!(paths.contains(&"untracked.md"));
+    assert!(cmp.additions >= 4);
+
+    // Verify `base:<oid>` diff mode returns cumulative diff (both committed + unstaged lines).
+    let patch = crate::git::diff::diff_sync(
+        wt_dir.to_str().unwrap(),
+        "README.md",
+        &format!("base:{}", cmp.base_oid),
+    )
+    .expect("base diff should succeed");
+    assert!(patch.contains("+line2"));
+    assert!(patch.contains("+line3"));
 }

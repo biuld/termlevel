@@ -346,16 +346,21 @@ fn add_worktree_in(
 ) -> Result<String, String> {
     let branch = branch.trim();
     validate_branch(git, repo_root, branch)?;
-    let branch_ref = format!("refs/heads/{branch}");
-    if !git::ref_exists(git, repo_root, &branch_ref)? {
-        return Err(format!("{branch} is not a local branch."));
-    }
     let path = worktree_path(repo_root, path)?;
     if path.exists() {
         return Err(format!("{} already exists.", path.display()));
     }
     let path_text = path.to_string_lossy().into_owned();
-    run(git, repo_root, &["worktree", "add", &path_text, branch])?;
+    let branch_ref = format!("refs/heads/{branch}");
+    if git::ref_exists(git, repo_root, &branch_ref)? {
+        run(git, repo_root, &["worktree", "add", &path_text, branch])?;
+    } else {
+        run(
+            git,
+            repo_root,
+            &["worktree", "add", "-b", branch, &path_text, "HEAD"],
+        )?;
+    }
     crate::search::paths::invalidate_cache(Some(repo_root));
     crate::search::paths::invalidate_cache(Some(&path));
     crate::symbols::invalidate_cache(Some(repo_root));

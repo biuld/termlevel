@@ -1,4 +1,5 @@
 import { cleanup, computed, token, untracked, View, type JSX } from "nsh";
+import { Clipboard } from "nsh";
 import { Editor, type EditorBlock, type EditorRef } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { splitHostKey } from "../../hosts";
@@ -286,6 +287,14 @@ export function MountedEditor(props: {
         void Menu.popup([
           { label: "Cut", shortcut: "mod+x", onSelect: () => ref.run("cut") },
           { label: "Copy", shortcut: "mod+c", onSelect: () => ref.run("copy") },
+          {
+            label: "Copy Reference (path:line)",
+            onSelect: () => {
+              const rel = splitHostKey(unwrapWorktreePath(props.id)).raw;
+              const line = position.line + 1;
+              void Clipboard.writeText(`${rel}:${line}`);
+            },
+          },
           { label: "Paste", shortcut: "mod+v", onSelect: () => ref.run("paste") },
           { label: "Select All", shortcut: "mod+a", onSelect: () => ref.run("selectAll") },
           { type: "separator" as const },

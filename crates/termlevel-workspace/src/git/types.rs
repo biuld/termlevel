@@ -149,6 +149,18 @@ pub struct RepoWorktreeOverview {
     pub error: Option<String>,
 }
 
+/// Cumulative comparison of a worktree (commits + working tree) against a base ref.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RepoWorktreeCompare {
+    pub base_oid: String,
+    pub commits: Vec<RepoCommit>,
+    pub files: Vec<RepoCommitFile>,
+    pub additions: u32,
+    pub deletions: u32,
+    pub truncated: bool,
+    pub error: Option<String>,
+}
+
 /// One commit in the history list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RepoCommit {
@@ -286,6 +298,15 @@ impl RepoWorktreeOverview {
         Self::default()
     }
 
+    pub(super) fn failed(error: String) -> Self {
+        Self {
+            error: Some(error),
+            ..Self::default()
+        }
+    }
+}
+
+impl RepoWorktreeCompare {
     pub(super) fn failed(error: String) -> Self {
         Self {
             error: Some(error),

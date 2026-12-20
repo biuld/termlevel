@@ -476,6 +476,22 @@ message WorktreeWatchEvent {
   }
 }
 
+message GitWorktreeCompareRequest {
+  string root = 1;
+  string base_ref = 2;
+  uint32 owner = 3;
+}
+
+message RepoWorktreeCompare {
+  string base_oid = 1;
+  repeated RepoCommit commits = 2;
+  repeated RepoCommitFile files = 3;
+  uint32 additions = 4;
+  uint32 deletions = 5;
+  bool truncated = 6;
+  optional string error = 7;
+}
+
 message RepoCommit {
   string oid = 1;
   string short = 2;
@@ -542,6 +558,7 @@ service GitService {
   rpc BranchPage(GitBranchPageRequest) returns (RepoBranches);
   rpc Worktrees(GitRootOwnerRequest) returns (RepoWorktrees);
   rpc WorktreeOverview(GitRootOwnerRequest) returns (RepoWorktreeOverview);
+  rpc WorktreeCompare(GitWorktreeCompareRequest) returns (RepoWorktreeCompare);
   rpc WatchWorktrees(stream WorktreeWatchCommand) returns (stream WorktreeWatchEvent);
   rpc Log(GitLogRequest) returns (RepoLog);
   rpc ResumeHistory(GitResumeHistoryRequest) returns (BoolValue);

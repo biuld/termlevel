@@ -3,7 +3,7 @@
 use crate::git::{
     BlameCommit, BlameSpan, GraphEdge, GraphRow, RepoBlame, RepoBranch, RepoBranches, RepoCommit,
     RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog, RepoStatus, RepoWorktree,
-    RepoWorktreeOverview, RepoWorktreeSummary, RepoWorktrees,
+    RepoWorktreeCompare, RepoWorktreeOverview, RepoWorktreeSummary, RepoWorktrees,
 };
 use termlevel_protocol::pb;
 
@@ -109,6 +109,29 @@ pub(super) fn from_pb_worktree_overview(pb: pb::RepoWorktreeOverview) -> RepoWor
                 summary_error: w.summary_error,
             })
             .collect(),
+        error: pb.error,
+    }
+}
+
+pub(super) fn from_pb_worktree_compare(pb: pb::RepoWorktreeCompare) -> RepoWorktreeCompare {
+    RepoWorktreeCompare {
+        base_oid: pb.base_oid,
+        commits: pb.commits.into_iter().map(from_pb_commit).collect(),
+        files: pb
+            .files
+            .into_iter()
+            .map(|f| RepoCommitFile {
+                path: f.path,
+                old_path: f.old_path,
+                status: f.status,
+                additions: f.additions,
+                deletions: f.deletions,
+                binary: f.binary,
+            })
+            .collect(),
+        additions: pb.additions,
+        deletions: pb.deletions,
+        truncated: pb.truncated,
         error: pb.error,
     }
 }

@@ -231,6 +231,24 @@ export function createWorkspaceGitBridge(input: {
     return pathBasename(repoRoot, repoRoot);
   }
 
+  const mainWorktreeBase = computed<{ ref: string; label: string } | null>(() => {
+    const overview = input.worktreeOverview?.();
+    const list = overview?.worktrees ?? [];
+    const mainWt = list.find((w) => w.main && !w.bare) ?? list.find((w) => !w.bare);
+    if (!mainWt?.head) return null;
+    return { ref: mainWt.head, label: mainWt.branch ?? "main" };
+  });
+
+  function compareBaseForRoot(repoRoot: string | null | undefined): { ref: string; label: string } | null {
+    if (!repoRoot) return null;
+    const base = mainWorktreeBase();
+    if (!base) return null;
+    const overview = input.worktreeOverview?.();
+    const mainWt = overview?.worktrees.find((w) => w.main && !w.bare);
+    if (mainWt && sameWorktreePath(mainWt.path, repoRoot)) return null;
+    return base;
+  }
+
   function isWorktreeRemoved(repoRoot: string): boolean {
     const overview = input.worktreeOverview?.();
     const list = overview?.worktrees ?? [];
@@ -323,6 +341,8 @@ export function createWorkspaceGitBridge(input: {
         return <ChangeDiffPane git={input.git}
           repoRoot={diff.repoRoot} path={diff.path}
           worktreeLabel={wtBadge}
+          baseOid={() => compareBaseForRoot(diff.repoRoot)?.ref ?? null}
+          baseLabel={() => compareBaseForRoot(diff.repoRoot)?.label ?? "main"}
           removed={() => isWorktreeRemoved(diff.repoRoot)}
           layout={diffLayout}
           ignoreWhitespace={diffIgnoreWhitespace}
@@ -387,8 +407,20 @@ export function createWorkspaceGitBridge(input: {
   function renderChangesSidebar() {
     return <View class="min-h-0 flex-1 flex-col">
       <If when={gitCtx()}>{(ctx) =>
-        <ChangesSidebar workspace={input.workspace} gitCtx={ctx()} changes={changesState} preview={input.preview}
+        <ChangesSidebar workspace={input.workspace} gitCtx={ctx()} git={input.git} changes={changesState} preview={input.preview}
+          compareBase={() => compareBaseForRoot(changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected())}
           onSelectChange={(path) => openDiffTab(path, changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected())}
+          onSelectCompareChange={(path) => {
+            const root = changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected();
+            if (!root) return;
+            const id = diffTabId(root, path);
+            session.setPinnedDiffMode(input.scope(), id, "base");
+            input.openVirtualTab(id);
+          }}
+          onSelectCompareCommit={(oid) => {
+            const root = changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected();
+            if (root) input.openVirtualTab(commitTabId(root, oid));
+          }}
           onOpenSource={(path) => {
             const root = changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected();
             if (!root) return;

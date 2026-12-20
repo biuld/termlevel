@@ -130,6 +130,19 @@ impl Git {
         .unwrap_or_else(RepoWorktreeOverview::failed)
     }
 
+    /// Cumulative commits and working-tree diff of a worktree against `base_ref`.
+    pub async fn worktree_compare(
+        root: String,
+        base_ref: String,
+        owner: u32,
+    ) -> RepoWorktreeCompare {
+        requests::run(owner, "worktree-compare", move |_| {
+            worktree_compare_sync(&root, &base_ref)
+        })
+        .await
+        .unwrap_or_else(RepoWorktreeCompare::failed)
+    }
+
     /// A page of commits. `scope` is a full ref, or empty for every ref.
     pub async fn log(root: String, scope: String, limit: u32, skip: u32, owner: u32) -> RepoLog {
         requests::run(owner, "log", move |owner| {

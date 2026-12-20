@@ -1,6 +1,7 @@
 //! Worktree enumeration, lightweight cross-worktree status overview, and
 //! `.git/worktrees` watching.
 
+mod compare;
 mod list;
 mod overview;
 pub mod watch;
@@ -13,5 +14,6 @@ pub(crate) use list::list_worktrees;
 #[cfg(test)]
 pub(super) use list::parse_worktrees;
 pub(crate) use list::list_worktrees_in;
+pub(super) use compare::worktree_compare_sync;
 pub(super) use list::worktrees_sync;
 pub(super) use overview::worktree_overview_sync;

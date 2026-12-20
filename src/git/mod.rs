@@ -84,6 +84,15 @@ impl Git {
         rpc::worktree_overview(root, owner).await
     }
 
+    /// Cumulative commits and working-tree diff of a worktree against `base_ref`.
+    pub async fn worktree_compare(
+        root: String,
+        base_ref: String,
+        owner: u32,
+    ) -> RepoWorktreeCompare {
+        rpc::worktree_compare(root, base_ref, owner).await
+    }
+
     /// Opens a bidirectional watch subscription for `.git/worktrees` changes.
     pub fn worktree_watch_open(host_id: Option<String>) -> u32 {
         worktree_watch::open(host_id)

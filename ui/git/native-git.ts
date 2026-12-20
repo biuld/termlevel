@@ -111,6 +111,7 @@ export function createNativeGit(hostId?: string | null): GitTransport {
     branches: (root) => loadBranches(root, true),
     worktrees: (root) => readResult((id) => Git.worktrees(root, id)),
     worktreeOverview: (root) => readResult((id) => Git.worktreeOverview(root, id)),
+    worktreeCompare: (root, baseRef) => readResult((id) => Git.worktreeCompare(root, baseRef, id)),
     worktreeWatchOpen: () => Git.worktreeWatchOpen(host),
     worktreeWatchSet: (id, root) => Git.worktreeWatchSet(id, root),
     worktreeWatchNext: (id) => Git.worktreeWatchNext(id),

@@ -8,11 +8,12 @@ use termlevel_protocol::pb::{
     BlameCommit, BlameSpan, BoolValue, Empty, GitBlameRequest, GitBranchPageRequest,
     GitBranchesRequest, GitCancelReadRequest, GitCommitFileDiffRequest, GitCommitRequest,
     GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest, GitMatchRefsRequest,
-    GitOpenLeaseRequest, GitResumeHistoryRequest, GitRootOwnerRequest, GraphEdge, GraphRow,
-    RepoBlame, RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail, RepoCommitFile, RepoEntry,
-    RepoLog, RepoStatus, RepoWorktree, RepoWorktreeOverview, RepoWorktreeSummary, RepoWorktrees,
-    StringList, StringValue, U32Value, WorktreeWatchCommand, WorktreeWatchEvent,
-    git_service_server::GitService, worktree_watch_event::Payload as WorktreeWatchPayload,
+    GitOpenLeaseRequest, GitResumeHistoryRequest, GitRootOwnerRequest, GitWorktreeCompareRequest,
+    GraphEdge, GraphRow, RepoBlame, RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail,
+    RepoCommitFile, RepoEntry, RepoLog, RepoStatus, RepoWorktree, RepoWorktreeCompare,
+    RepoWorktreeOverview, RepoWorktreeSummary, RepoWorktrees, StringList, StringValue, U32Value,
+    WorktreeWatchCommand, WorktreeWatchEvent, git_service_server::GitService,
+    worktree_watch_event::Payload as WorktreeWatchPayload,
 };
 use tokio::sync::mpsc;
 use tokio_stream::{Stream, StreamExt, wrappers::UnboundedReceiverStream};
@@ -134,6 +135,29 @@ struct WorktreeWatchGuard(u32);
 impl Drop for WorktreeWatchGuard {
     fn drop(&mut self) {
         worktree_watch::close(self.0);
+    }
+}
+
+fn to_pb_worktree_compare(compare: git::RepoWorktreeCompare) -> RepoWorktreeCompare {
+    RepoWorktreeCompare {
+        base_oid: compare.base_oid,
+        commits: compare.commits.into_iter().map(to_pb_commit).collect(),
+        files: compare
+            .files
+            .into_iter()
+            .map(|f| RepoCommitFile {
+                path: f.path,
+                old_path: f.old_path,
+                status: f.status,
+                additions: f.additions,
+                deletions: f.deletions,
+                binary: f.binary,
+            })
+            .collect(),
+        additions: compare.additions,
+        deletions: compare.deletions,
+        truncated: compare.truncated,
+        error: compare.error,
     }
 }
 
@@ -339,6 +363,16 @@ impl GitService for GitSvc {
         let req = req.into_inner();
         Ok(Response::new(to_pb_worktree_overview(
             Git::worktree_overview(req.root, req.owner).await,
+        )))
+    }
+
+    async fn worktree_compare(
+        &self,
+        req: Request<GitWorktreeCompareRequest>,
+    ) -> Result<Response<RepoWorktreeCompare>, Status> {
+        let req = req.into_inner();
+        Ok(Response::new(to_pb_worktree_compare(
+            Git::worktree_compare(req.root, req.base_ref, req.owner).await,
         )))
     }
 

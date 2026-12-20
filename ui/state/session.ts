@@ -5,7 +5,7 @@ import { createWorktreeSessionState } from "./worktree-session";
 
 export const STANDALONE_EDITOR_SCOPE = "\0standalone";
 
-export type PinnedDiffMode = "head" | "unstaged" | "staged";
+export type PinnedDiffMode = "head" | "unstaged" | "staged" | "base";
 
 export interface EditorScrollOffset {
   x: number;

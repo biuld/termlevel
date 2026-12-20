@@ -6,7 +6,8 @@ import { errorMessage } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
-import type { GitTransport } from "../../git/git-types";
+import type { GitDiffMode, GitTransport } from "../../git/git-types";
+import type { PinnedDiffMode } from "../../state";
 import { scopedGit } from "../../git/scoped-git";
 import { createDiffScrollTracker } from "./diff-scroll";
 
@@ -22,24 +23,37 @@ export function ChangeDiffPane(props: {
   getScrollY?: () => number;
   onScrollChange?: (y: number) => void;
   diffRef?: (ref: DiffViewRef) => void;
-  mode?: () => "head" | "unstaged" | "staged";
-  onMode?: (mode: "head" | "unstaged" | "staged") => void;
+  mode?: () => PinnedDiffMode;
+  onMode?: (mode: PinnedDiffMode) => void;
   isUntracked?: () => boolean;
   worktreeLabel?: string;
+  baseOid?: () => string | null;
+  baseLabel?: () => string;
   removed?: () => boolean;
   refreshTick: () => number;
   active: () => boolean;
 }) {
   const git = props.git ? scopedGit(props.git) : undefined;
   const scroll = createDiffScrollTracker({ getScrollY: props.getScrollY, onScrollChange: props.onScrollChange });
-  const localMode = signal<"head" | "unstaged" | "staged">("head");
+  const localMode = signal<PinnedDiffMode>("head");
   const mode = () => props.mode ? props.mode() : localMode();
   const untrackedFile = () => props.isUntracked?.() ?? false;
-  const effectiveMode = () => (untrackedFile() && mode() !== "staged") ? "untracked" : mode();
-  const setMode = (next: "head" | "unstaged" | "staged") => {
+  const resolvedBase = () => props.baseOid?.() ?? null;
+  const effectiveMode = (): GitDiffMode => {
+    const current = mode();
+    if (current === "base") {
+      const oid = resolvedBase();
+      if (oid) return `base:${oid}`;
+      return untrackedFile() ? "untracked" : "head";
+    }
+    return (untrackedFile() && current !== "staged") ? "untracked" : current;
+  };
+  const setMode = (next: PinnedDiffMode) => {
     if (props.onMode) props.onMode(next);
     else localMode.set(next);
   };
+  const availableModes = (): readonly PinnedDiffMode[] =>
+    resolvedBase() ? ["base", "head", "unstaged", "staged"] : ["head", "unstaged", "staged"];
   const patch = signal("");
   const loading = signal(true);
   const error = signal("");
@@ -111,12 +125,18 @@ export function ChangeDiffPane(props: {
         </Toggle>
       </If>
       <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
-        <Each of={["head", "unstaged", "staged"] as const}>{(item) =>
+        <Each of={availableModes()}>{(item) =>
           <Button testID={`diff-scope-${item()}`} selected={mode() === item()} onPress={() => setMode(item())}
             class="h-5 items-center justify-center rounded-(--radius-control) px-2"
             classList={{ "bg-sidebar": mode() === item() }}>
             <Type role="caption" tone={mode() === item() ? "foreground" : "muted-foreground"}>
-              {item() === "head" ? "HEAD" : item() === "unstaged" ? "Unstaged" : "Staged"}
+              {item() === "base"
+                ? `vs ${props.baseLabel?.() ?? "main"}`
+                : item() === "head"
+                  ? "HEAD"
+                  : item() === "unstaged"
+                    ? "Unstaged"
+                    : "Staged"}
             </Type>
           </Button>}</Each>
       </View>

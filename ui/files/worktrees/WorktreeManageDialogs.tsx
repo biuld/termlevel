@@ -22,7 +22,7 @@ export function WorktreeManageDialogs(props: {
   return <>
     <AppDialog open={props.createOpen()} label="New worktree" title="New worktree" frame="w-[440px]"
       dismiss={props.onCloseCreate} closeLabel="Cancel new worktree">
-      <Type role="caption" tone="muted-foreground">Branch name (existing local branch not checked out in another worktree)</Type>
+      <Type role="caption" tone="muted-foreground">Branch name (existing local branch, or a new branch created from HEAD)</Type>
       <Input testID="worktree-new-branch" value={props.newBranch()}
         onChange={({ value }) => props.onNewBranch(value)} placeholder="Branch name"
         accessibilityLabel="Worktree branch" autoFocus

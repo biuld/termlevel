@@ -315,7 +315,7 @@ pub(super) fn commit_file_diff_sync(root: &str, oid: &str, path: &str) -> Result
 }
 
 /// Parses combined `git show --raw --numstat -z --find-renames` output in one pass.
-pub(super) fn parse_raw_and_numstat_z(bytes: &[u8]) -> Vec<RepoCommitFile> {
+pub(in crate::git) fn parse_raw_and_numstat_z(bytes: &[u8]) -> Vec<RepoCommitFile> {
     let mut files = Vec::new();
     let mut stats = std::collections::HashMap::new();
     let mut parts = bytes.split(|byte| *byte == 0);

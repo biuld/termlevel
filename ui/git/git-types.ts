@@ -27,7 +27,7 @@ export interface GitRepoStatus {
   error?: string | null;
 }
 
-export type GitDiffMode = "staged" | "unstaged" | "head" | "untracked";
+export type GitDiffMode = "staged" | "unstaged" | "head" | "untracked" | `base:${string}`;
 
 /** One local branch, remote-tracking branch or tag. */
 export interface GitBranch {
@@ -87,6 +87,16 @@ export interface GitWorktreeOverview {
   repoRoot?: string | null;
   commonDir?: string | null;
   worktrees: GitWorktreeSummary[];
+  error?: string | null;
+}
+
+export interface GitWorktreeCompare {
+  baseOid: string;
+  commits: GitCommit[];
+  files: GitCommitFile[];
+  additions: number;
+  deletions: number;
+  truncated: boolean;
   error?: string | null;
 }
 
@@ -199,6 +209,7 @@ export interface GitTransport {
   branches(root: string): Promise<GitBranches>;
   worktrees(root: string): Promise<GitWorktrees>;
   worktreeOverview?(root: string): Promise<GitWorktreeOverview>;
+  worktreeCompare?(root: string, baseRef: string): Promise<GitWorktreeCompare>;
   worktreeWatchOpen?(): number;
   worktreeWatchSet?(id: number, root: string): Promise<void>;
   worktreeWatchNext?(id: number): Promise<string[]>;

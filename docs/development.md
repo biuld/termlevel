@@ -29,7 +29,7 @@ Ownership is defined at the directory level. The code tree is the authoritative 
 | `src/search/` | NSH `Search` and `OutputSearch` modules forwarding file and terminal output search queries to `termleveld`. |
 | `src/gestures/` | Platform-independent modifier double-tap detection. |
 | `src/git_discovery.rs` | NSH `GitDiscovery` module forwarding repository catalog subscriptions to `termleveld`. |
-| `src/git.rs` | NSH `Git` and `GitQueries` modules forwarding read-only Git queries and read leases to `termleveld`, plus the local patch export save dialog. |
+| `src/git/` | NSH `Git` and `GitQueries` modules forwarding read-only Git queries, worktree overview/compare/watch streams and read leases to `termleveld`, plus the local patch export save dialog. |
 | `src/git_ops.rs` | NSH `GitOps` module forwarding explicit Git mutations to `termleveld`. |
 | `src/sessions.rs` | NSH `Sessions` module forwarding explicit session operations to `termleveld`. |
 | `src/terminal.rs` | Client viewport snapshot types (`GridRun`, `SearchHit`, `FrameMeta`, `WindowSnap`). |

@@ -1,4 +1,4 @@
-import { computed, Text, token, View } from "nsh";
+import { computed, signal, Text, token, View } from "nsh";
 import { Button, type TreeEntry } from "nsh/base";
 import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
@@ -8,8 +8,10 @@ import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
 import { VirtualTree } from "../../shared/VirtualTree";
 import type { createChangesState } from "../../git/changes-state";
+import type { GitTransport } from "../../git/git-types";
 import { RepositoryPicker } from "../../git/RepositoryPicker";
 import type { Workspace } from "../../workspace/state";
+import { ChangesCompareSection } from "./ChangesCompareSection";
 import type { GroupGitContext } from "./git-context";
 
 export type ChangesState = ReturnType<typeof createChangesState>;
@@ -18,12 +20,19 @@ export type ChangesState = ReturnType<typeof createChangesState>;
 export function ChangesSidebar(props: {
   workspace: Workspace;
   gitCtx: GroupGitContext;
+  git?: GitTransport;
   changes: () => ChangesState | null;
   preview: boolean;
+  compareBase?: () => { ref: string; label: string } | null;
   onSelectChange: (path: string) => void;
+  onSelectCompareChange?: (path: string, baseOid: string) => void;
+  onSelectCompareCommit?: (oid: string) => void;
   onOpenSource: (path: string) => void;
 }) {
   const ctx = props.gitCtx;
+  const viewMode = signal<"working" | "compare">("working");
+  const canCompare = () => !props.preview && !!props.git?.worktreeCompare && !!props.compareBase?.();
+  const effectiveViewMode = () => canCompare() ? viewMode() : "working";
   const showPicker = () =>
     ctx.catalog.scanning()
     || ctx.catalog.repositories().length > 1
@@ -115,47 +124,84 @@ export function ChangesSidebar(props: {
           </If>
         </View>
 
-        <If when={!s.status() && s.loading()}>
-          <View class="flex-1 items-center justify-center px-4">
-            <Type role="body" tone="muted-foreground">Loading changes…</Type>
+        <If when={canCompare()}>
+          <View testID="changes-review-mode-bar" class="h-7 shrink-0 flex-row items-center border-b border-border px-2">
+            <View class="flex-row rounded-(--radius-tab) bg-chrome p-0.5">
+              <Button testID="changes-mode-working" selected={effectiveViewMode() === "working"}
+                onPress={() => viewMode.set("working")}
+                class="h-5 items-center justify-center rounded-(--radius-control) px-2"
+                classList={{ "bg-sidebar": effectiveViewMode() === "working" }}>
+                <Type role="caption" tone={effectiveViewMode() === "working" ? "foreground" : "muted-foreground"}>
+                  {`Working${s.changes().length > 0 ? ` (${s.changes().length})` : ""}`}
+                </Type>
+              </Button>
+              <Button testID="changes-mode-base" selected={effectiveViewMode() === "compare"}
+                onPress={() => viewMode.set("compare")}
+                class="h-5 items-center justify-center rounded-(--radius-control) px-2"
+                classList={{ "bg-sidebar": effectiveViewMode() === "compare" }}>
+                <Type role="caption" tone={effectiveViewMode() === "compare" ? "foreground" : "muted-foreground"}>
+                  {`vs ${props.compareBase?.()?.label ?? "main"}`}
+                </Type>
+              </Button>
+            </View>
           </View>
         </If>
-        <If when={!!s.failure()}>
-          <View class="flex-1 items-center justify-center gap-2 px-4">
-            <Icon name="alert" size={18} color={token("destructive")} />
-            <Type role="body" tone="muted-foreground" class="text-center">{s.failure()}</Type>
-            <IconButton icon="refresh" label="Retry Git" onPress={s.refresh} />
-          </View>
+
+        <If when={effectiveViewMode() === "compare" && !!props.compareBase?.()}>
+          <ChangesCompareSection
+            git={props.git}
+            repoRoot={() => s.status()?.root ?? ctx.selected() ?? ""}
+            baseRef={() => props.compareBase?.()?.ref ?? ""}
+            baseLabel={() => props.compareBase?.()?.label ?? "main"}
+            refreshTick={ctx.refreshTick}
+            onSelectFile={(path, baseOid) => props.onSelectCompareChange?.(path, baseOid)}
+            onOpenSource={props.onOpenSource}
+            onSelectCommit={(oid) => props.onSelectCompareCommit?.(oid)} />
         </If>
-        <If when={!s.failure() && s.status() && !s.status()!.repo}>
-          <View class="flex-1 items-center justify-center gap-2 px-4">
-            <Icon name="folder" size={18} />
-            <Type role="body" tone="muted-foreground" class="text-center">No Git working tree in this folder.</Type>
-          </View>
-        </If>
-        <If when={!s.failure() && !!s.status()?.repo && s.clean()}>
-          <View class="flex-1 items-center justify-center gap-2 px-4">
-            <Icon name="check" size={18} color={token("group-green")} />
-            <Type role="body" tone="muted-foreground">Working tree clean.</Type>
-          </View>
-        </If>
-        <If when={!s.failure() && !!s.status()?.repo && !s.clean()}>
-          <VirtualTree class="min-h-0 flex-1" listClass="py-1"
-            accessibilityLabel="Changed files"
-            items={s.tree().items} expanded={s.expanded()} selected={s.selected()}
-            itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
-            renderItem={renderItem(s, expandedSet)}
-            onExpandedChange={({ expanded: next }) => s.expanded.set(next)}
-            onSelectedChange={({ selected: id }) => {
-              const item = s.tree().changes.get(id);
-              if (!item) return;
-              s.select(id);
-              props.onSelectChange(item.path);
-            }}
-            onAction={({ id }) => {
-              const item = s.tree().changes.get(id);
-              if (item) props.onOpenSource(item.path);
-            }} />
+
+        <If when={effectiveViewMode() === "working"}>
+          <If when={!s.status() && s.loading()}>
+            <View class="flex-1 items-center justify-center px-4">
+              <Type role="body" tone="muted-foreground">Loading changes…</Type>
+            </View>
+          </If>
+          <If when={!!s.failure()}>
+            <View class="flex-1 items-center justify-center gap-2 px-4">
+              <Icon name="alert" size={18} color={token("destructive")} />
+              <Type role="body" tone="muted-foreground" class="text-center">{s.failure()}</Type>
+              <IconButton icon="refresh" label="Retry Git" onPress={s.refresh} />
+            </View>
+          </If>
+          <If when={!s.failure() && s.status() && !s.status()!.repo}>
+            <View class="flex-1 items-center justify-center gap-2 px-4">
+              <Icon name="folder" size={18} />
+              <Type role="body" tone="muted-foreground" class="text-center">No Git working tree in this folder.</Type>
+            </View>
+          </If>
+          <If when={!s.failure() && !!s.status()?.repo && s.clean()}>
+            <View class="flex-1 items-center justify-center gap-2 px-4">
+              <Icon name="check" size={18} color={token("group-green")} />
+              <Type role="body" tone="muted-foreground">Working tree clean.</Type>
+            </View>
+          </If>
+          <If when={!s.failure() && !!s.status()?.repo && !s.clean()}>
+            <VirtualTree class="min-h-0 flex-1" listClass="py-1"
+              accessibilityLabel="Changed files"
+              items={s.tree().items} expanded={s.expanded()} selected={s.selected()}
+              itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
+              renderItem={renderItem(s, expandedSet)}
+              onExpandedChange={({ expanded: next }) => s.expanded.set(next)}
+              onSelectedChange={({ selected: id }) => {
+                const item = s.tree().changes.get(id);
+                if (!item) return;
+                s.select(id);
+                props.onSelectChange(item.path);
+              }}
+              onAction={({ id }) => {
+                const item = s.tree().changes.get(id);
+                if (item) props.onOpenSource(item.path);
+              }} />
+          </If>
         </If>
       </View>;
     }}</Each>
