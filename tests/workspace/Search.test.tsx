@@ -444,15 +444,14 @@ test("readSnippet falls back to full read when readRange stops before target lin
   let fullReadCalls = 0;
   const lines = Array.from({ length: 60 }, (_, i) => `line-${i + 1}-${"x".repeat(600)}`);
   const transport = createSearchPreviewTransport({
-    list: async () => ({ entries: [] }),
+    list: async () => ({ entries: [], truncated: false }),
     read: async () => {
       fullReadCalls += 1;
       return { text: lines.join("\n"), binary: false, truncated: false, lossy: false, bytes: 36_000, modifiedMs: 0 };
     },
     readRange: async () => ({
-      text: lines.slice(0, 30).join("\n"), binary: false, eof: false, bytes: 18_000, totalBytes: 36_000, modifiedMs: 0,
+      text: lines.slice(0, 30).join("\n"), binary: false, eof: false, offset: 0, nextOffset: 18_000, bytes: 18_000, totalBytes: 36_000, modifiedMs: 0,
     }),
-    save: async () => { throw new Error("unused"); },
   });
   const snippet = await transport.readSnippet("/repo", "big.txt", 50);
   expect(fullReadCalls).toBe(1);

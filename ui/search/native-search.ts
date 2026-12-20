@@ -107,7 +107,9 @@ export function createNativeSearch(hostId?: string | null): SearchTransport {
 export const nativeSearch: SearchTransport = createNativeSearch();
 
 /** Adapts a host-scoped `FilesTransport` for bounded read-only search previews. */
-export function createSearchPreviewTransport(files: FilesTransport): SearchPreviewTransport {
+export function createSearchPreviewTransport(
+  files: Pick<FilesTransport, "list" | "read" | "readRange">,
+): SearchPreviewTransport {
   return {
     readSnippet: async (root, path, line) => {
       if (files.readRange && (!line || line <= 60)) {
