@@ -26,7 +26,7 @@ export function ToolTabs(props: { store: Workspace; id: string; expanded: boolea
   const store = props.store;
   const id = props.id;
   const filesShown = () => filesTabVisible(store, id, props.expanded);
-  const filesActive = () => store.workspaceKey() === id && store.filesShowing();
+  const filesActive = () => store.workspaceKey() === id && store.filesShowing() && !store.session.activeWorktreeFor(id);
   const filesDirty = () => store.groupHasUnsaved(id);
   const searchShown = () => searchTabVisible(store, id, props.expanded);
   const searchActive = () => store.workspaceKey() === id && store.searchShowing();
@@ -38,7 +38,7 @@ export function ToolTabs(props: { store: Workspace; id: string; expanded: boolea
         onAuxClick={(event) => { if (event.button === "middle") store.closeFiles(id); }}>
         <Button testID={`files-tab-${id}`} role="tab" selected={filesActive()}
           accessibilityLabel={`Editor in ${store.groupTitle(id)}${filesDirty() ? ", unsaved changes" : ""}`}
-          onPress={() => store.openFiles(id)}
+          onPress={() => { store.session.setActiveWorktree(id, null); store.openFiles(id); }}
           tooltip={<Hint>{`Editor · ${store.groupTitle(id)}${filesDirty() ? " (unsaved changes)" : ""}`}</Hint>}
           class="h-full min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-tab) focus-visible:ring-2 ring-sidebar-ring"
           style={{ justifyContent: props.expanded ? "flex-start" : "center", paddingHorizontal: props.expanded ? 7 : 0 }}>

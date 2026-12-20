@@ -467,7 +467,7 @@ export function WorkspaceApp(props: {
       }}>
       <Sidebar workspace={store} actions={actions} groupEditor={editingGroup} position={settings.sidebarPosition()}
         expanded={sidebarOpen} indicator={settings.workingIndicator} tabDropAction={settings.tabDropAction}
-        preview={preview} hostMonitor={hostMonitor} selectedHostId={selectedHostId}
+        preview={preview} git={git} hostMonitor={hostMonitor} selectedHostId={selectedHostId}
         hostRefreshTick={hostRefreshTick}
         showPet={settings.sidebarPet}
         petId={settings.sidebarPetId}

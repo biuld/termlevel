@@ -140,7 +140,7 @@ export function createWorkspaceGitBridge(input: {
     const git = input.git;
     untracked(() => {
       const ctx = gitCtx();
-      const session = ctx?.session();
+      const session = activeSession();
       if (!ctx || !session) return;
       const changesBase = git.fork?.() ?? git;
       if (changesBase !== git) cleanup(() => changesBase.dispose?.());
@@ -184,7 +184,7 @@ export function createWorkspaceGitBridge(input: {
     }
     untracked(() => {
       const ctx = gitCtx();
-      const session = ctx?.session();
+      const session = activeSession();
       if (!ctx || !session) return;
       const history = createHistoryController({
         workspace: input.workspace,

@@ -155,6 +155,7 @@ export function createGlobalRefresh(options: {
         onHostsRefresh();
         notifications.refresh();
         syncSessionsSafe(store);
+        store.session.refreshWorktrees(store.workspaceKey());
       }
 
       if (store.filesShowing() || store.editorShowing()) {

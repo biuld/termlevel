@@ -1,6 +1,7 @@
 import { computed, effect, keymap, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button } from "nsh/base";
 import { groupHostId, resolveTabHostId, sessionHostId, workspaceGroupId } from "../../hosts";
+import type { GitTransport } from "../../git/git-types";
 import { createScrollTooltipHandler, dismissTooltipsOnScroll } from "../../shared/controls";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
@@ -35,6 +36,7 @@ export function Sidebar(props: {
   indicator: () => WorkingIndicatorKind;
   tabDropAction: Signal<TabDropAction>;
   preview?: boolean;
+  git?: GitTransport;
   hostMonitor?: HostStatusMonitor;
   selectedHostId?: Signal<string>;
   hostRefreshTick?: () => number;
@@ -310,7 +312,7 @@ export function Sidebar(props: {
             position={props.position} expanded={props.expanded} indicator={props.indicator}
             tabDropAction={props.tabDropAction} renameTab={actions.renameTab}
             closeGroup={actions.closeGroup} members={members} splitSessions={splitSessions}
-            hostMonitor={hostMonitor} />
+            hostMonitor={hostMonitor} preview={preview} git={props.git} notify={props.notify} />
         }</Each>
 
         <If when={props.expanded() && isEmptyRemoteHost()}>
