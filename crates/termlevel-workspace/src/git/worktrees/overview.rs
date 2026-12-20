@@ -193,12 +193,7 @@ fn probe_one(
     match run_capture(
         git,
         Some(wt_path),
-        &[
-            "status",
-            "--porcelain=v2",
-            "-z",
-            "--untracked-files=normal",
-        ],
+        &["status", "--porcelain=v2", "-z", "--untracked-files=normal"],
         STATUS_TIMEOUT,
         MAX_STATUS_BYTES,
     ) {
@@ -275,7 +270,7 @@ fn fetch_head_metadata(
         return HashMap::new();
     }
     let mut args = vec!["show", "-s", "--no-walk", "--format=%H%x1f%ct%x1f%s"];
-    args.extend(oids.into_iter());
+    args.extend(oids);
     let Ok(output) = run_capture(git, Some(repo_root), &args, STATUS_TIMEOUT, 64 * 1024) else {
         return HashMap::new();
     };

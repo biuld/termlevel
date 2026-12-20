@@ -253,7 +253,7 @@ fn match_subsequence(
         }
     }
 
-    for i in 1..m {
+    for (i, &target_ch) in needle_lower.iter().enumerate().take(m).skip(1) {
         let prev_row = (i - 1) * n;
         let cur_row = i * n;
         let mut best_far_score = neg_inf;
@@ -267,7 +267,7 @@ fn match_subsequence(
                     best_far_idx = far_k;
                 }
             }
-            if chars[j].lower != needle_lower[i] {
+            if chars[j].lower != target_ch {
                 continue;
             }
             let boundary_bonus = if is_word_boundary(chars, j) { 26 } else { 2 };

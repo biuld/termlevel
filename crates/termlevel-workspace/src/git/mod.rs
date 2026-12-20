@@ -60,10 +60,10 @@ pub(crate) use refs::{canonical_path, open_repository, ref_exists, repository_ro
 pub(crate) use status::stderr_message;
 use status::*;
 pub use types::*;
-pub use worktrees::watch as worktree_watch;
 #[cfg(test)]
 pub(crate) use worktrees::list_worktrees;
 pub(crate) use worktrees::list_worktrees_in;
+pub use worktrees::watch as worktree_watch;
 use worktrees::*;
 
 /// Read-only background queries from the system Git CLI.

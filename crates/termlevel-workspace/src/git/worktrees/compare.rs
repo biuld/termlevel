@@ -169,10 +169,7 @@ fn read_commits_ahead(git: &Path, repo_root: &Path, base_oid: &str) -> Vec<RepoC
         commits.push(RepoCommit {
             oid: oid.to_string(),
             short: parts[1].trim().to_string(),
-            parents: parts[2]
-                .split_whitespace()
-                .map(ToOwned::to_owned)
-                .collect(),
+            parents: parts[2].split_whitespace().map(ToOwned::to_owned).collect(),
             author: parts[3].to_string(),
             email: parts[4].to_string(),
             timestamp: parts[5].trim().parse().unwrap_or(0),

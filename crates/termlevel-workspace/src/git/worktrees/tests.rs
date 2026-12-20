@@ -1,7 +1,7 @@
 //! Unit and real-Git integration tests for worktree overview and watching.
 
 use super::overview::{count_porcelain_v2, parse_left_right_count, resolve_worktree_git_dir};
-use super::{worktree_compare_sync, worktree_overview_sync, watch};
+use super::{watch, worktree_compare_sync, worktree_overview_sync};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -14,10 +14,8 @@ impl TempDir {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "termlevel-{prefix}-{}-{nanos}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("termlevel-{prefix}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
     }
@@ -205,7 +203,13 @@ fn compare_aggregates_commits_working_tree_and_untracked_files_against_main() {
 
     run_git(
         &main_dir,
-        &["worktree", "add", "-b", "agent-compare", wt_dir.to_str().unwrap()],
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "agent-compare",
+            wt_dir.to_str().unwrap(),
+        ],
     );
 
     // 1 commit in the linked worktree modifying README.md and adding committed.txt.

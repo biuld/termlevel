@@ -266,7 +266,8 @@ fn reports_a_real_repository() {
     assert!(combined.contains("Subject: [PATCH] second"));
     assert!(combined.find("init").unwrap() < combined.find("second").unwrap());
 
-    let single = commit_file_diff_sync(dir.to_str().unwrap(), &newest.oid, "tracked.txt", 0).unwrap();
+    let single =
+        commit_file_diff_sync(dir.to_str().unwrap(), &newest.oid, "tracked.txt", 0).unwrap();
     assert!(
         single.contains("+three"),
         "unexpected single diff: {single}"

@@ -9,9 +9,9 @@
 
 use super::super::*;
 use super::list::resolve_repo_dirs;
-use crate::fs_watch::{EventQueue, PathWatcher, SlotRegistry, lock};
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use crate::fs_watch::{self, FileIdentity, WatchEvent, WatchEventKind};
+use crate::fs_watch::{EventQueue, PathWatcher, SlotRegistry, lock};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -248,21 +248,23 @@ fn is_relevant_event(event: &WatchEvent, common_dir: &Path, worktrees_dir: &Path
                 if path == common_dir || path == worktrees_dir || path.starts_with(worktrees_dir) {
                     return true;
                 }
-                path.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
-                    matches!(
-                        name,
-                        "worktrees"
-                            | "HEAD"
-                            | "index"
-                            | "MERGE_HEAD"
-                            | "CHERRY_PICK_HEAD"
-                            | "REVERT_HEAD"
-                            | "BISECT_LOG"
-                            | "rebase-merge"
-                            | "rebase-apply"
-                            | "packed-refs"
-                    )
-                })
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|name| {
+                        matches!(
+                            name,
+                            "worktrees"
+                                | "HEAD"
+                                | "index"
+                                | "MERGE_HEAD"
+                                | "CHERRY_PICK_HEAD"
+                                | "REVERT_HEAD"
+                                | "BISECT_LOG"
+                                | "rebase-merge"
+                                | "rebase-apply"
+                                | "packed-refs"
+                        )
+                    })
             })
         }
     }
@@ -274,11 +276,12 @@ fn needs_rearm(event: &WatchEvent, common_dir: &Path, worktrees_dir: &Path) -> b
         WatchEventKind::Create { .. }
         | WatchEventKind::Remove { .. }
         | WatchEventKind::Rename
-        | WatchEventKind::Rescan => event.paths.is_empty()
-            || event
-                .paths
-                .iter()
-                .any(|p| p == common_dir || p == worktrees_dir || p.parent() == Some(worktrees_dir)),
+        | WatchEventKind::Rescan => {
+            event.paths.is_empty()
+                || event.paths.iter().any(|p| {
+                    p == common_dir || p == worktrees_dir || p.parent() == Some(worktrees_dir)
+                })
+        }
         _ => false,
     }
 }

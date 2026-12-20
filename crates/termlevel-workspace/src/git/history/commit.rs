@@ -29,7 +29,7 @@ fn commit_parents(git: &Path, repo_root: &Path, oid: &str) -> Result<Vec<String>
         .collect())
 }
 
-fn resolve_parent<'a>(parents: &'a [String], parent_index: u32) -> Result<&'a str, String> {
+fn resolve_parent(parents: &[String], parent_index: u32) -> Result<&str, String> {
     let idx = parent_index
         .checked_sub(1)
         .ok_or_else(|| "Invalid parent index.".to_string())? as usize;

@@ -11,9 +11,9 @@
 mod bidi;
 pub(crate) mod daemon;
 pub(crate) mod fs;
-pub(crate) mod worktrees;
 #[cfg(test)]
 mod tests;
+pub(crate) mod worktrees;
 
 pub(crate) use bidi::{BidiResource, BidiWatchRegistry};
 

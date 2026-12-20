@@ -36,7 +36,7 @@ pub(super) fn best_segment_subsequence(
     let mut dp = vec![neg_inf; m * n];
     let mut prev = vec![usize::MAX; m * n];
 
-    for j in 0..n {
+    for (j, slot) in dp.iter_mut().enumerate().take(n) {
         let idx = seg.start + j;
         if chars[idx].lower == needle[0] {
             let boundary = j == 0 || is_boundary(chars, idx);
@@ -48,11 +48,11 @@ pub(super) fn best_segment_subsequence(
                 0
             };
             s -= (j as i32).min(16);
-            dp[j] = s;
+            *slot = s;
         }
     }
 
-    for i in 1..m {
+    for (i, &target_ch) in needle.iter().enumerate().take(m).skip(1) {
         let prev_row = (i - 1) * n;
         let cur_row = i * n;
         let mut best_far_score = neg_inf;
@@ -67,7 +67,7 @@ pub(super) fn best_segment_subsequence(
                 }
             }
             let idx = seg.start + j;
-            if chars[idx].lower != needle[i] {
+            if chars[idx].lower != target_ch {
                 continue;
             }
             let boundary = is_boundary(chars, idx);
