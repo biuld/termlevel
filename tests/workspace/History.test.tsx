@@ -176,7 +176,11 @@ test("the history view renders branches, worktrees, commits and a patch", async 
   expect(app.texts().some((text) => text === "Tyler Chan")).toBe(true);
   expect(app.texts().some((text) => text === "Hash")).toBe(true);
 
-  // Worktrees live in the unified Worktree context bar when the repo has multiple worktrees.
+  // Worktrees live in the unified Worktree context bar when the repo has multiple worktrees,
+  // and local branches held by a linked worktree show a tooltipped worktree indicator in the branch tree.
+  await app.waitFor("id:history-branch-worktree-refs-heads-feature-history");
+  await app.hover("id:history-branch-worktree-refs-heads-feature-history");
+  await app.waitUntil(() => app.texts().includes("Checked out in worktree history"));
   await app.waitFor("id:worktree-context-trigger");
   await app.press("id:worktree-context-trigger");
   await app.waitFor("id:worktree-switcher-popover");

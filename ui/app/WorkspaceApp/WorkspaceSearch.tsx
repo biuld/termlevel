@@ -276,29 +276,33 @@ function buildBindings(props: {
   const onOpenFile = (_hostId: string, scope: SearchDirectoryScope | undefined, path: string, line: number, column: number) => {
     const groupId = scope?.groupId;
     const group = groupId ? store.group(groupId) : undefined;
-    if (groupId && group) {
-      const prefix = scope?.root ? relativePrefix(group.cwd, scope.root) : "";
-      const rel = joinRelative(prefix, path);
-      if (revealInFiles(store, groupId, rel, line, column)) {
-        props.close?.();
-        return;
-      }
+    if (!groupId || !group) {
+      props.report("Could not open search result", "Select a group to open files in Editor.");
+      return;
     }
-    props.report("Could not open search result", "Select a group to open files in Editor.");
+    const prefix = scope?.root ? relativePrefix(group.cwd, scope.root) : "";
+    const rel = joinRelative(prefix, path);
+    if (revealInFiles(store, groupId, rel, line, column)) {
+      props.close?.();
+      return;
+    }
+    props.report("Could not open search result", `Unable to open ${rel || path} in Editor.`);
   };
 
   const onOpenDir = (_hostId: string, scope: SearchDirectoryScope | undefined, path: string) => {
     const groupId = scope?.groupId;
     const group = groupId ? store.group(groupId) : undefined;
-    if (groupId && group) {
-      const prefix = scope?.root ? relativePrefix(group.cwd, scope.root) : "";
-      const rel = joinRelative(prefix, path);
-      if (revealDirectoryInFiles(store, groupId, rel)) {
-        props.close?.();
-        return;
-      }
+    if (!groupId || !group) {
+      props.report("Could not reveal folder", "Select a group to reveal folders in Editor.");
+      return;
     }
-    props.report("Could not reveal folder", "Select a group to reveal folders in Editor.");
+    const prefix = scope?.root ? relativePrefix(group.cwd, scope.root) : "";
+    const rel = joinRelative(prefix, path);
+    if (revealDirectoryInFiles(store, groupId, rel)) {
+      props.close?.();
+      return;
+    }
+    props.report("Could not reveal folder", `Unable to reveal ${rel || path} in Editor.`);
   };
 
   const onConnectHost = (hostId: string) => {

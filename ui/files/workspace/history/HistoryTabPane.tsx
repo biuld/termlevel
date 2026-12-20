@@ -37,7 +37,7 @@ export function HistoryTabPane(props: {
       const {
         cwd, status, commits, detail, selectedFile, detailLoading, exporting,
         query, searchOpen, loading, logLoading, failure, repo, filtered, opError,
-        selectedRefs, selectedRefCount, commitStats,
+        selectedRefs, selectedRefCount, refKinds, commitStats,
       } = state;
       const { refresh, loadDetail } = data;
       const { exportSelectedPatch } = actions;
@@ -190,7 +190,7 @@ export function HistoryTabPane(props: {
                         </View>
                         <If when={selectedRefs().length > 0}>
                           <View class="flex-row flex-wrap items-center gap-1">
-                            <Each of={selectedRefs().slice(0, 8)}>{(ref) => <RefChip label={ref()} />}</Each>
+                            <Each of={selectedRefs().slice(0, 8)}>{(ref) => <RefChip label={ref()} kind={refKinds().get(ref())} />}</Each>
                             <If when={selectedRefCount() > 8}>
                               <Type role="caption" tone="subtle-foreground">{`+${selectedRefCount() - 8}`}</Type>
                             </If>

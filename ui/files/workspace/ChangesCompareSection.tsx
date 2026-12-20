@@ -96,8 +96,7 @@ export function ChangesCompareSection(props: {
     }
     const item = () => tree().byId.get(entry.id);
     return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-      style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}>
-      <View style={{ width: 10 }} />
+      style={{ paddingLeft: 8 + visualDepth * 12 + 16, paddingRight: 8 }}>
       <MaterialFileIcon path={item()?.path ?? entry.label} size={15} />
       <Type role="body" class="min-w-0 flex-1" lines={1} overflow="ellipsis">{entry.label}</Type>
       <If when={!!item()}>

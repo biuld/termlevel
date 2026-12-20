@@ -1,5 +1,7 @@
+import { token } from "nsh";
 import { expect, test } from "nsh/test";
 import { layoutCommits } from "../../ui/git/commit-graph";
+import { refColor } from "../../ui/git/HistoryPanel";
 import type { GitCommit } from "../../ui/git/git-types";
 
 function commit(oid: string, parents: string[], refs: string[] = []): GitCommit {
@@ -57,4 +59,15 @@ test("unrelated tips have no incoming line and wide graph payloads stay bounded"
   expect(layout.clipped).toBe(true);
   expect(layout.maxLanes).toBe(25);
   expect(layout.rows.every(row => !row.incoming && row.through.length <= 24)).toBe(true);
+});
+
+test("refColor distinguishes slash-named local branches from remote branches when kind is provided", () => {
+  expect(refColor("HEAD -> exp/simplify-eval-copilot", "local")).toBe(token("primary"));
+  expect(refColor("feat/judge-harness-packages", "local")).toBe(token("group-green"));
+  expect(refColor("origin/exp/simplify-eval-copilot", "remote")).toBe(token("group-purple"));
+  expect(refColor("tag: v0.1", "tag")).toBe(token("notification-warning"));
+  expect(refColor("release/v1", "tag")).toBe(token("notification-warning"));
+  // Heuristic fallback when kind is omitted.
+  expect(refColor("origin/main")).toBe(token("group-purple"));
+  expect(refColor("main")).toBe(token("group-green"));
 });

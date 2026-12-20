@@ -1,7 +1,7 @@
 import { batch, type Signal } from "nsh";
 import { Application } from "nsh/desktop";
 import type { SearchHandoffState } from "../../search/types";
-import type { SettingsStore } from "../../state";
+import type { SessionStore, SettingsStore } from "../../state";
 import type { EditorPanelMode, GitView } from "../workspace-snapshot";
 import type { createFiles } from "./files";
 import type { SearchTabsController } from "./search-tabs";
@@ -25,12 +25,13 @@ export function createViewActions(deps: {
   fileViews: FilesController;
   standalone: StandaloneController;
   searchTabs: SearchTabsController;
+  session: SessionStore;
   settings: SettingsStore;
   group: (id: string) => TabGroup | undefined;
   patchGroup: (id: string, patch: Partial<Omit<TabGroup, "id">>) => void;
   closeTabDirect: (id: string) => void;
 }) {
-  const { workspaceKey, filesShowing, editorShowing, fileViews, standalone, searchTabs, settings, group, patchGroup, closeTabDirect } = deps;
+  const { workspaceKey, filesShowing, editorShowing, fileViews, standalone, searchTabs, session, settings, group, patchGroup, closeTabDirect } = deps;
   let closeTabGuard: ((id: string) => void) | null = null;
 
   function registerCloseTabGuard(guard: ((id: string) => void) | null) {
@@ -128,6 +129,7 @@ export function createViewActions(deps: {
         standalone.hide();
         searchTabs.hide(id);
         if (!fileViews.openRelative(id, relative, line, column)) return;
+        session.setActiveWorktree(id, null);
         if (relative.split("/").some((part) => part.startsWith("."))) {
           settings.showHiddenFiles.set(true);
         }
@@ -147,6 +149,7 @@ export function createViewActions(deps: {
         standalone.hide();
         searchTabs.hide(id);
         if (!fileViews.revealDirectory(id, relative)) return;
+        session.setActiveWorktree(id, null);
         if (relative.split("/").some((part) => part.startsWith("."))) {
           settings.showHiddenFiles.set(true);
         }

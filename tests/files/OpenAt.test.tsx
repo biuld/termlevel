@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { FileLink } from "termlevel/native";
 import { languageLabel, tabDisplayNames } from "../../ui/files/editor";
-import { openFileAt, revealInFiles } from "../../ui/files/open-at";
+import { openFileAt, revealDirectoryInFiles, revealInFiles } from "../../ui/files/open-at";
 import type { FilesTransport } from "../../ui/files/types";
 import { createWorkspace } from "../../ui/workspace/state";
 
@@ -91,6 +91,35 @@ test("a path whose ancestors exceed the expansion cap is rejected", async () => 
   const store = createWorkspace();
   const deep = Array.from({ length: 130 }, (_, index) => `d${index}`).join("/");
   expect(await openFileAt(store, transport(async () => deep), "prototype", fileLink("/proj/deep"))).toBe(false);
+});
+
+test("revealing a folder or file succeeds when expanded directories are already at the cap and clears worktree scope", () => {
+  const store = createWorkspace();
+  const saturated = Array.from({ length: 128 }, (_, index) => `old-${index}`);
+  store.patchFiles("termlevel", { expanded: saturated });
+  store.session.setActiveWorktree("termlevel", "/proj-wt/side");
+
+  expect(revealDirectoryInFiles(store, "termlevel", "packages/judge/src")).toBe(true);
+  const afterDir = store.files()["termlevel"];
+  expect(afterDir.showing).toBe(true);
+  expect(afterDir.treeOpen).toBe(true);
+  expect(afterDir.panelMode).toBe("files");
+  expect(afterDir.expanded.length).toBe(128);
+  expect(afterDir.expanded).toContain("packages");
+  expect(afterDir.expanded).toContain("packages/judge");
+  expect(afterDir.expanded).toContain("packages/judge/src");
+  expect(store.session.activeWorktreeFor("termlevel")).toBeNull();
+  expect(store.filesRevealState()?.kind).toBe("dir");
+  expect(store.filesRevealState()?.path).toBe("packages/judge/src");
+
+  store.session.setActiveWorktree("termlevel", "/proj-wt/side");
+  expect(revealInFiles(store, "termlevel", "fresh/nested/file.ts", 4, 2)).toBe(true);
+  const afterFile = store.files()["termlevel"];
+  expect(afterFile.selected).toBe("fresh/nested/file.ts");
+  expect(afterFile.expanded.length).toBe(128);
+  expect(afterFile.expanded).toContain("fresh");
+  expect(afterFile.expanded).toContain("fresh/nested");
+  expect(store.session.activeWorktreeFor("termlevel")).toBeNull();
 });
 
 test("a search result reveals a relative path without a transport", () => {

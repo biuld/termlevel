@@ -4,7 +4,7 @@ import { monoFont } from "../../shared/fonts";
 import { errorMessage as formatError, gitStatusColor, pathBasename } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
 import type { GraphRow } from "../commit-graph";
-import type { GitCommit, GitCommitDetail, GitCommitFile, GitTransport } from "../git-types";
+import type { GitBranch, GitCommit, GitCommitDetail, GitCommitFile, GitTransport } from "../git-types";
 import type { RepositorySession } from "../repository-session";
 import type { Workspace } from "../../workspace/state";
 
@@ -41,9 +41,11 @@ export function shortRef(ref: string) {
   return ref;
 }
 
-export function refColor(ref: string) {
+export function refColor(ref: string, kind?: GitBranch["kind"]) {
   if (ref.startsWith("HEAD")) return token("primary");
-  if (ref.startsWith("tag: ")) return token("notification-warning");
+  if (ref.startsWith("tag: ") || kind === "tag") return token("notification-warning");
+  if (kind === "local") return token("group-green");
+  if (kind === "remote") return token("group-purple");
   if (ref.includes("/")) return token("group-purple");
   return token("group-green");
 }
@@ -266,8 +268,8 @@ export function drawGraph(
   cx.fill();
 }
 
-export function RefChip(props: { label: string; compact?: boolean }) {
-  const color = () => refColor(props.label);
+export function RefChip(props: { label: string; kind?: GitBranch["kind"]; compact?: boolean }) {
+  const color = () => refColor(props.label, props.kind);
   return <View class={`min-w-0 shrink rounded-(--radius-tab) border px-1 ${props.compact ? "max-w-(--width-git-ref)" : "max-w-(--width-git-ref-detail)"}`}
     tooltip={<RefHint label={props.label} />} accessibilityLabel={props.label} style={{ borderColor: color() }}>
     <Text class="min-w-0" style={{

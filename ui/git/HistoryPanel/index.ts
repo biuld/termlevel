@@ -14,6 +14,7 @@ export {
   patchLineStats,
   pathName,
   RefChip,
+  refColor,
   RefHint,
   ROW_HEIGHT,
   statusColor,

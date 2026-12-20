@@ -118,7 +118,7 @@ export function EditorSidebar(props: {
       class={dropActive
         ? "relative h-(--height-tree-row) w-full flex-row items-center gap-1.5 rounded-(--radius-tab) bg-primary/15 border border-ring"
         : "relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"}
-      style={{ paddingLeft: 8 + entry.depth * 14, paddingRight: 8 }}
+      style={{ paddingLeft: 8 + entry.depth * 14 + (!entry.folder || marker ? 16 : 0), paddingRight: 8 }}
       onFileDragEnter={!marker && props.onDropUpload ? () => dropTarget.set(rowTargetDir) : undefined}
       onFileDragLeave={!marker && props.onDropUpload ? () => { if (dropTarget() === rowTargetDir) dropTarget.set(null); } : undefined}
       onFileDrop={!marker && props.onDropUpload ? (event) => {
@@ -141,11 +141,8 @@ export function EditorSidebar(props: {
           opacity={iconOpacity}
           size={15} />
       </If>
-      <If when={!entry.folder || marker}>
-        <View style={{ width: 10 }} />
-        <If when={!marker}>
-          <MaterialFileIcon path={name} opacity={iconOpacity} size={15} />
-        </If>
+      <If when={!entry.folder && !marker}>
+        <MaterialFileIcon path={name} opacity={iconOpacity} size={15} />
       </If>
       <Type role="body" class="min-w-0 flex-1" lines={1}
         testID={marker ? undefined : `file-label-${slug}`}

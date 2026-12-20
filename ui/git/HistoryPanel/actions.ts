@@ -11,11 +11,11 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
   const {
     props, store, groupId, cwd, status, branches, worktrees, commits, commitsByOid, visibleGraph,
     selectedOid, selectedOids, selectionAnchor, selectedOidsOrdered, exporting, detail, detailLoading,
-    scope, query, authorFilter, dateFilter, noMerges, railTab, selectedBranch,
-    selectedWorktree, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
-    removeDialog, newBranchName, newBranchCheckout, branchStart, newWorktreePath,
-    newWorktreeBranch, removeTarget, deleteTarget, repo, selectedBranchInfo, canCheckout,
-    canDeleteBranch, selectedWorktreeInfo,
+    scope, query, authorFilter, dateFilter, noMerges, selectedBranch,
+    opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
+    newBranchName, newBranchCheckout, branchStart, newWorktreePath,
+    newWorktreeBranch, deleteTarget, repo, selectedBranchInfo, canCheckout,
+    canDeleteBranch,
   } = state;
   const { reloadLog, load, loadDetail } = data;
   async function updateRemote(action: "fetch" | "pull" | "push") {
@@ -79,7 +79,9 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
   function checkoutBranch(fullName: string) {
     const branch = branches().find((item) => item.fullName === fullName);
     if (!branch || branch.current || branch.kind === "tag" || props.preview) return;
-    const holder = worktrees().find((worktree) => worktree.branch === branch.name);
+    const holder = branch.kind === "local"
+      ? worktrees().find((worktree) => worktree.branch === branch.name)
+      : undefined;
     if (holder && !holder.current) return;
     void runOp(async () => {
       await props.git.checkout(cwd(), branch.name);
@@ -146,29 +148,6 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     worktreeDialog.set(true);
   }
 
-  function openRemoveDialog() {
-    const worktree = selectedWorktreeInfo();
-    if (!worktree || props.preview) return;
-    removeTarget.set(worktree.path);
-    opError.set("");
-    removeDialog.set(true);
-  }
-
-  function openWorktree(path: string) {
-    if (props.preview) return;
-    store.addGroup(path, store.group(groupId())?.hostId);
-  }
-
-  function toggleWorktreeLock() {
-    const worktree = selectedWorktreeInfo();
-    if (!worktree || worktree.main || props.preview) return;
-    void runOp(async () => {
-      if (worktree.locked) await props.git.unlockWorktree(cwd(), worktree.path);
-      else await props.git.lockWorktree(cwd(), worktree.path);
-      await load();
-    });
-  }
-
   async function runOp(action: () => Promise<void>) {
     if (busy()) return;
     busy.set(true);
@@ -206,22 +185,8 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
       return;
     }
     void runOp(async () => {
-      const created = await props.git.addWorktree(cwd(), path, newWorktreeBranch());
+      await props.git.addWorktree(cwd(), path, newWorktreeBranch());
       worktreeDialog.set(false);
-      batch(() => {
-        railTab.set("worktrees");
-        selectedWorktree.set(created);
-      });
-      await load();
-      selectedWorktree.set(created);
-    });
-  }
-
-  function removeWorktree() {
-    void runOp(async () => {
-      await props.git.removeWorktree(cwd(), removeTarget());
-      removeDialog.set(false);
-      selectedWorktree.set(null);
       await load();
     });
   }
@@ -349,8 +314,8 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
 
   return {
     updateRemote, selectBranchItem, setHistoryScope, clearHistoryFilters, checkoutBranch, checkoutSelected, openBranchDialog,
-    openDeleteDialog, deleteBranch, openWorktreeDialog, openRemoveDialog, openWorktree,
-    toggleWorktreeLock, runOp, createBranch, createWorktree, removeWorktree,
+    openDeleteDialog, deleteBranch, openWorktreeDialog,
+    runOp, createBranch, createWorktree,
     selectCommit, toggleCommitSelection, clearMultiSelection,
     exportSelectedPatch, copySelectedPatch, openHistoryFile,
   };

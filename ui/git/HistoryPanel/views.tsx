@@ -7,7 +7,6 @@ import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
 
 import type { GraphRow } from "../commit-graph";
-import type { GitWorktree } from "../git-types";
 import { COMPACT_ROW_HEIGHT, ROW_HEIGHT, pathName, formatDate, drawGraph, RefChip } from "./common";
 import type { HistoryState } from "./state";
 import type { HistoryData } from "./data";
@@ -15,9 +14,9 @@ import type { HistoryActions } from "./actions";
 
 export function createHistoryViews(state: HistoryState, data: HistoryData, actions: HistoryActions) {
   const {
-    props, branchesByRef, worktreesByBranch, commits, hasMore, logTruncated,
+    props, branchesByRef, refKinds, worktreesByBranch, commits, hasMore, logTruncated,
     selectedOid, selectedOids, selectedOidSet, exporting,
-    commitWidth, scrollOffset, hasContentFilter, query, selectedWorktree, expanded, logLoading, loadingMore,
+    commitWidth, scrollOffset, hasContentFilter, query, expanded, logLoading, loadingMore,
     logError, graphClipped, visibleGraph, columnWidths,
   } = state;
   const { loadMore } = data;
@@ -55,8 +54,8 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
     const fullName = entry.id.slice("branch:".length);
     const branch = () => branchesByRef().get(fullName);
     const holder = () => {
-      const name = branch()?.name;
-      return name ? worktreesByBranch().get(name) : undefined;
+      const current = branch();
+      return current?.kind === "local" ? worktreesByBranch().get(current.name) : undefined;
     };
     const openBranchMenu = (at?: { x: number; y: number }) => {
       const b = branch();
@@ -111,13 +110,12 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
     };
     return <View testID={`history-branch-${slugifyId(fullName)}`}
       class="relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-      style={{ paddingLeft: 8 + visualDepth * 14, paddingRight: 8 }}
+      style={{ paddingLeft: 8 + visualDepth * 14 + 16, paddingRight: 8 }}
       onContextMenu={(event) => openBranchMenu(event.pagePosition)}>
       <Each of={guides}>{(level) =>
         <View class="absolute bottom-0 top-0 w-px bg-sidebar-border/60"
           style={{ left: 12 + level() * 14, pointerEvents: "none" }} />
       }</Each>
-      <View style={{ width: 10 }} />
       <Icon name={branch()?.kind === "tag" ? "gitTag" : "gitBranch"} size={12}
         color={token(branch()?.current ? "primary" : "icon")} />
       <Type role="body"
@@ -126,32 +124,14 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
         {entry.label}
       </Type>
       <If when={!!branch()?.current}><Icon name="check" size={11} color={token("primary")} /></If>
-      <If when={!branch()?.current && !!holder()}><Icon name="gitWorktree" size={11} color={token("subtle-foreground")} /></If>
+      <If when={!branch()?.current && !!holder()}>
+        <View testID={`history-branch-worktree-${slugifyId(fullName)}`} class="shrink-0"
+          tooltip={<Hint>{`Checked out in worktree ${pathName(holder()!.path)}`}</Hint>}>
+          <Icon name="gitWorktree" size={11} color={token("subtle-foreground")} />
+        </View>
+      </If>
     </View>;
   };
-
-  function WorktreeRowView(rowProps: { worktree: () => GitWorktree }) {
-    const worktree = rowProps.worktree;
-    const active = () => selectedWorktree() === worktree().path;
-    return <Button testID={`worktree-${pathName(worktree().path)}`} accessibilityLabel={worktree().path}
-      selected={active()}
-      onPress={() => selectedWorktree.set(worktree().path)}
-      class="h-[46px] flex-col justify-center rounded-(--radius-tab) px-2 hover:bg-tab-selected focus-visible:ring-2 ring-sidebar-ring">
-      <View class="w-full flex-row items-center gap-1.5">
-        <Icon name="gitWorktree" size={12} color={token("icon")} />
-        <Type role="body" class="min-w-0 flex-1" lines={1}>{pathName(worktree().path)}</Type>
-        <If when={worktree().current}><Icon name="check" size={11} color={token("primary")} /></If>
-        <If when={!!worktree().locked}><Icon name="lock" size={10} color={token("subtle-foreground")} /></If>
-      </View>
-      <View class="w-full flex-row items-center gap-1.5 pl-[18px]">
-        <Icon name="gitBranch" size={10} color={token("subtle-foreground")} />
-        <Type role="caption" family="mono" tone="subtle-foreground" class="min-w-0 flex-1" lines={1}>
-          {worktree().branch ?? (worktree().detached ? "detached" : "—")}
-        </Type>
-        <If when={worktree().main}><Type role="caption" tone="subtle-foreground">main</Type></If>
-      </View>
-    </Button>;
-  }
 
   function commitMenu(row: GraphRow, event: { pagePosition: { x: number; y: number } }) {
     const inSelection = selectedOidSet().has(row.commit.oid);
@@ -221,7 +201,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
               <View class="min-w-0 flex-row items-center gap-1.5">
                 <If when={row().commit.refs.length > 0}>
                   <View class="min-w-0 shrink flex-row items-center gap-1">
-                    <Each of={row().commit.refs.slice(0, 2)}>{(ref) => <RefChip label={ref()} />}</Each>
+                    <Each of={row().commit.refs.slice(0, 2)}>{(ref) => <RefChip label={ref()} kind={refKinds().get(ref())} />}</Each>
                     <If when={extraRefs() > 0}>
                       <Type role="caption" tone="subtle-foreground" class="shrink-0"
                         tooltip={<Hint>{extraRefsHint()}</Hint>}>{`+${extraRefs()}`}</Type>
@@ -240,7 +220,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
             <View class="min-w-0 flex-1 flex-row items-center gap-1.5 px-2">
               <Type role="body" class="min-w-0 flex-1" lines={1}>{row().commit.subject}</Type>
               <View class="min-w-0 max-w-[45%] shrink flex-row items-center gap-1">
-                <Each of={row().commit.refs.slice(0, 2)}>{(ref) => <RefChip label={ref()} compact />}</Each>
+                <Each of={row().commit.refs.slice(0, 2)}>{(ref) => <RefChip label={ref()} kind={refKinds().get(ref())} compact />}</Each>
                 <If when={extraRefs() > 0}>
                   <Type role="caption" tone="subtle-foreground" class="shrink-0"
                     tooltip={<Hint>{extraRefsHint()}</Hint>}>{`+${extraRefs()}`}</Type>
@@ -359,5 +339,5 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
     </View>;
   }
 
-  return { renderBranchItem, WorktreeRowView, CommitPane };
+  return { renderBranchItem, CommitPane };
 }

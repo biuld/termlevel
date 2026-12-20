@@ -377,7 +377,7 @@ export function FilesPanel(props: FilesPanelProps) {
       ? (props.git ? "Select a commit to inspect its details." : "Git is unavailable in preview.")
       : (props.transport ? "Select a file to edit it." : "Files are unavailable in preview.");
   const onRevealDirectory = (dirPath: string) => {
-    if (dirPath && props.workspace && props.groupId) props.workspace.revealDirectoryInGroup(props.groupId, dirPath);
+    if (dirPath && !wt.activeWorktree() && props.workspace && props.groupId) props.workspace.revealDirectoryInGroup(props.groupId, dirPath);
     else if (dirPath) treeReveal.revealManual(dirPath);
   };
   const leadingButton = () => !props.treeOpen

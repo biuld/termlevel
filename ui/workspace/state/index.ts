@@ -200,7 +200,7 @@ export function createWorkspace(transport?: SessionTransport, options: Workspace
     closeEditor, closeFiles, closeGitView, openSearchTab, showSearchTab,
     closeSearchTab, updateSearchTab,
   } = createViewActions({
-    workspaceKey, filesShowing, editorShowing, fileViews, standalone, searchTabs, settings, group, patchGroup,
+    workspaceKey, filesShowing, editorShowing, fileViews, standalone, searchTabs, session, settings, group, patchGroup,
     closeTabDirect: (id: string) => closeTab(id),
   });
 

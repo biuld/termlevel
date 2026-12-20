@@ -6,9 +6,9 @@ import type { HistoryState } from "./state";
 
 export function createHistoryData(state: HistoryState) {
   const {
-    props, cached, sessionVersion, scrollOffset, searchOpen, railTab, expanded, cwd, status, branches, branchTree, worktrees, commits, graphRows, graphMaxLanes, graphClipped,
+    props, cached, sessionVersion, scrollOffset, searchOpen, expanded, cwd, status, branches, branchTree, worktrees, commits, graphRows, graphMaxLanes, graphClipped,
     hasMore, logTruncated, selectedOid, selectedOids, selectionAnchor, detail, selectedFile, scope, query, authorFilter, dateFilter, noMerges, refMatches, selectedBranch,
-    selectedWorktree, loading, logLoading, loadingMore, detailLoading, error, logError, busy, epoch,
+    loading, logLoading, loadingMore, detailLoading, error, logError, busy, epoch,
   } = state;
   let disposed = false;
   let syncing = false;
@@ -33,8 +33,8 @@ export function createHistoryData(state: HistoryState) {
       graphRows: graphRows(), graphMaxLanes: graphMaxLanes(), graphClipped: graphClipped(), hasMore: hasMore(),
       logTruncated: logTruncated(), detail: currentDetail && !currentDetail.error ? currentDetail : null,
       scope: scope(), query: query(), searchOpen: searchOpen(),
-      selectedOid: selectedOid(), selectedFile: selectedFile(), selectedBranch: selectedBranch(), selectedWorktree: selectedWorktree(),
-      expanded: expanded(), railTab: railTab(), scrollOffset: scrollOffset(),
+      selectedOid: selectedOid(), selectedFile: selectedFile(), selectedBranch: selectedBranch(),
+      expanded: expanded(), scrollOffset: scrollOffset(),
       refsKey: lastRefs, branchVersion: lastBranches, treeVersion: lastWorktrees,
     });
   }));
@@ -128,7 +128,7 @@ export function createHistoryData(state: HistoryState) {
       lastRefs = lastBranches = lastWorktrees = "";
       knownBranchFolders.clear();
       batch(() => {
-        scope.set(""); selectedBranch.set(null); selectedWorktree.set(null);
+        scope.set(""); selectedBranch.set(null);
         expanded.set(["group:local", "group:remote", "group:tags"]);
         selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); detail.set(null); selectedFile.set(null);
         query.set(""); authorFilter.set(""); dateFilter.set("all"); noMerges.set(false);

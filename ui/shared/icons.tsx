@@ -44,7 +44,7 @@ const paths = {
   gitCommit: "M12 8A4 4 0 1 0 12 16A4 4 0 1 0 12 8 M12 3V8 M12 16V21",
   history: "M4 12A8 8 0 1 0 5.07 8 M5 4V8H9 M12 8V12L15 14",
   gitTag: "M4 4H11L20 13L13 20L4 11Z M8 8V8.5",
-  gitWorktree: "M6 4V20 M6 4A2 2 0 1 0 6 8A2 2 0 1 0 6 4 M6 13H13A4 4 0 0 0 17 9V8 M17 8A2 2 0 1 0 17 4A2 2 0 1 0 17 8 M6 16A2 2 0 1 0 6 20A2 2 0 1 0 6 16",
+  gitWorktree: "M3 9H8.5L10.5 11H17V20H3Z M7 9V5H12.5L14.5 7H21V16H17",
   trash: "M4 7H20 M9 7V4H15V7 M6 7L7 21H17L18 7 M10 11V17 M14 11V17",
   file: "M6 3H14L19 8V21H6Z M14 3V8H19",
   filePlus: "M6 3H14L19 8V21H6Z M14 3V8H19 M12.5 11.5V17.5 M9.5 14.5H15.5",
@@ -94,7 +94,7 @@ function iconPath(name: IconName): Path2D {
 
 export function Icon(props: { name: IconName; size?: number; color?: string }) {
   return <Canvas
-    style={{ width: props.size ?? 18, height: props.size ?? 18, pointerEvents: "none" }}
+    style={{ width: props.size ?? 18, height: props.size ?? 18, flexShrink: 0, pointerEvents: "none" }}
     draw={(cx, { width }) => {
       cx.scale(width / 24, width / 24);
       cx.strokeStyle = props.color ?? token("icon");

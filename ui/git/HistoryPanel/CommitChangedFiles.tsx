@@ -111,13 +111,12 @@ export function CommitChangedFiles(props: {
       : entry.label;
     return <View testID={`${prefix}-${slug}`}
       class="group relative h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-      style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}
+      style={{ paddingLeft: 8 + visualDepth * 12 + 16, paddingRight: 8 }}
       onContextMenu={(event) => props.onContextMenu?.(file, event)}>
       <Each of={guides}>{(level) =>
         <View class="absolute bottom-0 top-0 w-px bg-sidebar-border/60"
           style={{ left: 12 + level() * 12, pointerEvents: "none" }} />
       }</Each>
-      <View style={{ width: 10 }} />
       <MaterialFileIcon path={file.path} size={15} />
       <Text style={{
         width: 12, textAlign: "center", fontFamily: monoFont(),

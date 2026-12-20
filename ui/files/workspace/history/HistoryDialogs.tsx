@@ -5,14 +5,14 @@ import { Icon } from "../../../shared/icons";
 import { Type } from "../../../shared/type";
 import type { HistoryActions, HistoryState } from "../../../git/HistoryPanel";
 
-/** Shared Git History modal dialogs (branch create/delete and worktree add/remove). */
+/** Shared Git History modal dialogs (branch create/delete and worktree creation). */
 export function HistoryDialogs(props: { state: HistoryState; actions: HistoryActions }) {
   const {
-    branchDialog, deleteDialog, worktreeDialog, removeDialog,
+    branchDialog, deleteDialog, worktreeDialog,
     newBranchName, newBranchCheckout, newWorktreePath, newWorktreeBranch,
-    removeTarget, deleteTarget, startLabel, opError, busy,
+    deleteTarget, startLabel, opError, busy,
   } = props.state;
-  const { createBranch, deleteBranch, createWorktree, removeWorktree } = props.actions;
+  const { createBranch, deleteBranch, createWorktree } = props.actions;
 
   return <>
     <AppDialog open={branchDialog()} label="New branch" title="New branch" frame="w-[380px]"
@@ -59,17 +59,6 @@ export function HistoryDialogs(props: { state: HistoryState; actions: HistoryAct
       <DialogActions>
         <Action onPress={() => worktreeDialog.set(false)}>Cancel</Action>
         <Action primary testID="history-create-worktree" onPress={createWorktree}>{busy() ? "Creating…" : "Create worktree"}</Action>
-      </DialogActions>
-    </AppDialog>
-
-    <AppDialog open={removeDialog()} label="Remove worktree" role="alertdialog"
-      title="Remove this worktree?" description="Git refuses when the worktree has uncommitted changes. Its folder is removed, not the branch. Close any group using this folder first."
-      frame="w-[420px]" dismiss={() => removeDialog.set(false)}>
-      <Type role="body" family="mono" tone="muted-foreground" lines={2}>{removeTarget()}</Type>
-      <If when={!!opError()}><Type role="caption" tone="foreground">{opError()}</Type></If>
-      <DialogActions>
-        <Action onPress={() => removeDialog.set(false)}>Cancel</Action>
-        <Action destructive testID="history-remove-worktree" onPress={removeWorktree}>{busy() ? "Removing…" : "Remove"}</Action>
       </DialogActions>
     </AppDialog>
   </>;

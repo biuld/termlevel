@@ -6,16 +6,16 @@ import type { EditorPanelMode } from "../workspace-snapshot";
 const MAX_EXPANDED = 128;
 const MAX_OPEN_TABS = 32;
 
-function mergeExpanded(previous: readonly string[], next: readonly string[]): string[] {
+function mergeExpanded(previous: readonly string[], required: readonly string[]): string[] {
   const seen = new Set<string>();
   const kept: string[] = [];
-  for (const item of previous) {
-    if (next.includes(item) && !seen.has(item)) {
+  for (const item of required) {
+    if (!seen.has(item)) {
       seen.add(item);
       kept.push(item);
     }
   }
-  for (const item of next) {
+  for (const item of previous) {
     if (!seen.has(item)) {
       seen.add(item);
       kept.push(item);
@@ -176,7 +176,7 @@ export function createFiles(
       const state = current(id);
       const parents = parentDirectories(relative);
       if (parents.length > MAX_EXPANDED) return false;
-      const expanded = mergeExpanded(state.expanded, [...state.expanded, ...parents]);
+      const expanded = mergeExpanded(state.expanded, parents);
       if (!parents.every((parent) => expanded.includes(parent))) return false;
       const openTabs = addCappedTab(state.openTabs, relative, groupDirtyPaths(id), MAX_OPEN_TABS, new Set(session.pinnedTabsFor(id)));
       write(id, {
@@ -199,7 +199,7 @@ export function createFiles(
       const state = current(id);
       const parents = [...parentDirectories(clean), clean];
       if (parents.length > MAX_EXPANDED) return false;
-      const expanded = mergeExpanded(state.expanded, [...state.expanded, ...parents]);
+      const expanded = mergeExpanded(state.expanded, parents);
       if (!parents.every((parent) => expanded.includes(parent))) return false;
       write(id, {
         ...state,

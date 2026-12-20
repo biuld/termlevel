@@ -5,8 +5,7 @@ import { gitOperation } from "./operation-gate";
 
 export interface HistoryPreferences {
   scope: string; query: string; searchOpen: boolean; selectedOid: string | null; selectedFile: string | null;
-  selectedBranch: string | null; selectedWorktree: string | null; expanded: string[];
-  railTab: "branches" | "worktrees"; scrollOffset: number;
+  selectedBranch: string | null; expanded: string[]; scrollOffset: number;
 }
 export interface HistoryCache extends HistoryPreferences {
   version: number; status: GitRepoStatus | null; branches: GitBranch[]; worktrees: GitWorktree[];
@@ -127,8 +126,8 @@ function createStore(workspace: Workspace) {
         root: repository.root, group, resourceKey: repository.commonDir || repository.root, version: 0,
         source, git: source, base: null, used: 0, mounts: 0, destroyed: false,
         saveHistory(value) {
-          const { scope, query, searchOpen, selectedOid, selectedFile, selectedBranch, selectedWorktree, expanded, railTab, scrollOffset } = value;
-          this.historyPreferences = { scope, query, searchOpen, selectedOid, selectedFile, selectedBranch, selectedWorktree, expanded, railTab, scrollOffset };
+          const { scope, query, searchOpen, selectedOid, selectedFile, selectedBranch, expanded, scrollOffset } = value;
+          this.historyPreferences = { scope, query, searchOpen, selectedOid, selectedFile, selectedBranch, expanded, scrollOffset };
           if (value.version === this.version && this.base && value.commits.length <= 5000 && value.branches.length <= 32000) this.history = value;
           else {
             this.history = undefined;

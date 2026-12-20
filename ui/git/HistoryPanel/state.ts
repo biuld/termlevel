@@ -52,9 +52,7 @@ export function createHistoryState(props: HistoryProps) {
   const noMerges = signal(false);
   const refMatches = signal<Set<string>>(new Set());
   const searchOpen = signal(cached?.searchOpen ?? saved?.searchOpen ?? false);
-  const railTab = signal<"branches" | "worktrees">(cached?.railTab ?? saved?.railTab ?? "branches");
   const selectedBranch = signal<string | null>(cached?.selectedBranch ?? saved?.selectedBranch ?? null);
-  const selectedWorktree = signal<string | null>(cached?.selectedWorktree ?? saved?.selectedWorktree ?? null);
   const expanded = signal<string[]>(cached?.expanded ?? saved?.expanded ?? ["group:local", "group:remote", "group:tags"]);
   const loading = signal(true);
   const logLoading = signal(false);
@@ -68,13 +66,11 @@ export function createHistoryState(props: HistoryProps) {
   const branchDialog = signal(false);
   const deleteDialog = signal(false);
   const worktreeDialog = signal(false);
-  const removeDialog = signal(false);
   const newBranchName = signal("");
   const newBranchCheckout = signal(true);
   const branchStart = signal("");
   const newWorktreePath = signal("");
   const newWorktreeBranch = signal("");
-  const removeTarget = signal("");
   const deleteTarget = signal("");
   const epoch = signal(0);
 
@@ -165,7 +161,6 @@ export function createHistoryState(props: HistoryProps) {
     const file = selectedFileInfo();
     return item && file ? fileLineStats(file, item.patch) : null;
   });
-  const selectedWorktreeIndex = computed(() => worktrees().findIndex((worktree) => worktree.path === selectedWorktree()));
   const worktreesByBranch = computed(() => {
     const map = new Map<string, GitWorktree>();
     for (const worktree of worktrees()) {
@@ -176,7 +171,7 @@ export function createHistoryState(props: HistoryProps) {
   const selectedBranchInfo = computed(() => branches().find((branch) => branch.fullName === selectedBranch()));
   const selectedBranchWorktree = computed(() => {
     const branch = selectedBranchInfo();
-    return branch ? worktreesByBranch().get(branch.name) : undefined;
+    return branch?.kind === "local" ? worktreesByBranch().get(branch.name) : undefined;
   });
   const canCheckout = computed(() => {
     const branch = selectedBranchInfo();
@@ -188,11 +183,6 @@ export function createHistoryState(props: HistoryProps) {
     const branch = selectedBranchInfo();
     if (!branch || branch.kind !== "local" || branch.current) return false;
     return !selectedBranchWorktree();
-  });
-  const selectedWorktreeInfo = computed(() => worktrees().find((worktree) => worktree.path === selectedWorktree()));
-  const canRemoveWorktree = computed(() => {
-    const worktree = selectedWorktreeInfo();
-    return !!worktree && !worktree.main && !worktree.current && !worktree.locked;
   });
   const scopeLabel = computed(() => {
     const full = scope();
@@ -209,6 +199,15 @@ export function createHistoryState(props: HistoryProps) {
   const visibleGraphWidth = computed(() => hasContentFilter() ? 32 : Math.max(28, GRAPH_LEFT + Math.max(1, visibleGraph().maxLanes) * LANE_GAP + 4));
 
   const branchesByRef = computed(() => new Map(branches().map(branch => [branch.fullName, branch])));
+  const refKinds = computed(() => {
+    const map = new Map<string, GitBranch["kind"]>();
+    for (const branch of branches()) {
+      if (branch.kind === "local" || !map.has(branch.name)) {
+        map.set(branch.name, branch.kind);
+      }
+    }
+    return map;
+  });
   const branchTree = computed(() => buildBranchTree(branches()));
   const branchItems = computed(() => branchTree().items);
 
@@ -230,16 +229,16 @@ export function createHistoryState(props: HistoryProps) {
   return {
     props, sessionVersion, cached, scrollOffset, store, groupId, group, cwd, status, branches, worktrees, commits, graphRows, graphMaxLanes, graphClipped, hasMore, logTruncated,
     selectedOid, selectedOids, selectionAnchor, exporting, selectedOidSet, selectedOidsOrdered, suggestedPatchName,
-    detail, selectedFile, commitWidth, scope, query, authorFilter, dateFilter, noMerges, refMatches, searchOpen, railTab,
-    selectedBranch, selectedWorktree, expanded, loading, logLoading, loadingMore, detailLoading,
+    detail, selectedFile, commitWidth, scope, query, authorFilter, dateFilter, noMerges, refMatches, searchOpen,
+    selectedBranch, expanded, loading, logLoading, loadingMore, detailLoading,
     error, logError, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
-    removeDialog, newBranchName, newBranchCheckout, branchStart, newWorktreePath,
-    newWorktreeBranch, removeTarget, deleteTarget, epoch, failure, repo, hasContentFilter, hasAnyFilter, authorOptions, filtered, visibleGraph,
+    newBranchName, newBranchCheckout, branchStart, newWorktreePath,
+    newWorktreeBranch, deleteTarget, epoch, failure, repo, hasContentFilter, hasAnyFilter, authorOptions, filtered, visibleGraph,
     commitsByOid, selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, selectedFileIndex,
     commitStats, selectedFileStats,
-    selectedWorktreeIndex, worktreesByBranch, selectedBranchInfo, selectedBranchWorktree, canCheckout,
-    canDeleteBranch, selectedWorktreeInfo, canRemoveWorktree, scopeLabel, startLabel,
-    visibleGraphWidth, branchTree, branchItems, branchesByRef, columnWidths, wide,
+    worktreesByBranch, selectedBranchInfo, selectedBranchWorktree, canCheckout,
+    canDeleteBranch, scopeLabel, startLabel,
+    visibleGraphWidth, branchTree, branchItems, branchesByRef, refKinds, columnWidths, wide,
   };
 }
 
