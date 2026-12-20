@@ -22,20 +22,59 @@ struct Focus {
     last_size: Option<(u16, u16)>,
 }
 
+pub struct ExtractedLine {
+    text: String,
+    spans: Vec<Span>,
+}
+
+impl ExtractedLine {
+    /// Run regex matching outside the emulator mutex and return the first span
+    /// to track alongside the full text and match ranges.
+    pub fn find_matches(&self, regex: &Regex) -> Option<(u16, usize, String, Vec<Range<usize>>)> {
+        let ranges: Vec<_> = regex.find_iter(&self.text).map(|hit| hit.range()).collect();
+        let first = ranges.first()?;
+        let span = self.span_at(first.start)?;
+        let byte_start = span.byte;
+        let byte_end = self.byte_end_at(first.end);
+        Some((
+            span.col,
+            span.row,
+            self.text[byte_start..byte_end].to_owned(),
+            ranges,
+        ))
+    }
+
+    pub fn into_text(self) -> String {
+        self.text
+    }
+
+    fn span_at(&self, byte: usize) -> Option<&Span> {
+        let end = self.spans.partition_point(|span| span.byte <= byte);
+        self.spans.get(end.checked_sub(1)?)
+    }
+
+    fn byte_end_at(&self, range_end: usize) -> usize {
+        let next = self.spans.partition_point(|span| span.byte < range_end);
+        self.spans
+            .get(next)
+            .map_or(self.text.len(), |span| span.byte)
+    }
+}
+
+pub enum OutputLineStep {
+    Line {
+        rows: usize,
+        cut: bool,
+        line: ExtractedLine,
+    },
+    Done,
+    Unavailable,
+}
+
 pub struct OutputLine {
     pub text: String,
     pub ranges: Vec<Range<usize>>,
     pub key: u64,
-}
-
-pub enum OutputScan {
-    Line {
-        rows: usize,
-        cut: bool,
-        hit: Option<OutputLine>,
-    },
-    Done,
-    Unavailable,
 }
 
 struct Span {
@@ -84,18 +123,6 @@ impl LogicalLine {
                 });
             }
         }
-    }
-
-    fn span_at(&self, byte: usize) -> Option<&Span> {
-        let end = self.spans.partition_point(|span| span.byte <= byte);
-        self.spans.get(end.checked_sub(1)?)
-    }
-
-    fn byte_end_at(&self, range_end: usize) -> usize {
-        let next = self.spans.partition_point(|span| span.byte < range_end);
-        self.spans
-            .get(next)
-            .map_or(self.text.len(), |span| span.byte)
     }
 
     fn hits_before(&self, end: usize, retained_start: usize) -> Vec<SearchHit> {
@@ -167,22 +194,24 @@ impl GhosttyEmulator {
         }
     }
 
-    pub fn scan_output_line(&self, regex: &Regex, key: u64) -> OutputScan {
+    /// Extract the next logical line under the emulator lock so regex matching
+    /// can execute without blocking PTY ingestion or viewport rendering.
+    pub fn next_output_line(&self) -> OutputLineStep {
         let mut state = self.state.borrow_mut();
         if !state.searchable() {
-            return OutputScan::Unavailable;
+            return OutputLineStep::Unavailable;
         }
         let Ok(Some((_, last))) = state.terminal.search_point(CURSOR) else {
-            return OutputScan::Done;
+            return OutputLineStep::Done;
         };
         if !state.range.contains(&last) {
-            return OutputScan::Done;
+            return OutputLineStep::Done;
         }
         let mut rows = Vec::new();
         let mut first = last;
         let cut = loop {
             let Ok(text_row) = state.terminal.screen_search_row(first) else {
-                return OutputScan::Unavailable;
+                return OutputLineStep::Unavailable;
             };
             let continued = text_row.continued;
             rows.push((first, text_row));
@@ -201,7 +230,7 @@ impl GhosttyEmulator {
                 .track_search_point(CURSOR, 0, first - 1)
                 .is_err()
             {
-                return OutputScan::Unavailable;
+                return OutputLineStep::Unavailable;
             }
         } else {
             state.terminal.forget_search_point(CURSOR);
@@ -211,30 +240,27 @@ impl GhosttyEmulator {
             line.append(row, &text_row, None);
         }
         line.text.truncate(line.text.trim_end().len());
-        let ranges: Vec<_> = regex.find_iter(&line.text).map(|hit| hit.range()).collect();
-        let hit = ranges.first().cloned().and_then(|range| {
-            let span = line.span_at(range.start)?;
-            let byte_start = span.byte;
-            let byte_end = line.byte_end_at(range.end);
-            state
-                .terminal
-                .track_search_point(key, span.col, span.row)
-                .ok()?;
-            state
-                .output
-                .matches
-                .insert(key, line.text[byte_start..byte_end].to_owned());
-            Some(OutputLine {
-                text: line.text,
-                ranges,
-                key,
-            })
-        });
-        OutputScan::Line {
+        OutputLineStep::Line {
             rows: count,
             cut,
-            hit,
+            line: ExtractedLine {
+                text: line.text,
+                spans: line.spans,
+            },
         }
+    }
+
+    /// Track one matched output hit under a brief emulator lock after off-lock matching.
+    pub fn track_output_hit(&self, key: u64, col: u16, row: usize, expected: String) -> bool {
+        let mut state = self.state.borrow_mut();
+        if !state.searchable() || !state.range.contains(&row) {
+            return false;
+        }
+        if state.terminal.track_search_point(key, col, row).is_err() {
+            return false;
+        }
+        state.output.matches.insert(key, expected);
+        true
     }
 
     pub fn stop_output_scan(&self) {

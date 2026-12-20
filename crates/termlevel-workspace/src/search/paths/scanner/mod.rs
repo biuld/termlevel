@@ -87,6 +87,7 @@ impl ScanSession {
         self.version_tx.receiver_count() > 0
     }
 
+    #[cfg(test)]
     pub(in crate::search::paths) fn read_since(
         &self,
         cursor: usize,

@@ -2,7 +2,7 @@
 
 use crate::{
     sessions::{Session, SessionManager},
-    terminal::output::{OutputLine, OutputScan},
+    terminal::output::{OutputLine, OutputLineStep},
 };
 use regex::RegexBuilder;
 use std::{
@@ -56,6 +56,9 @@ impl OutputSearcher {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut result = OutputResults::default();
+        if self.generation.load(Ordering::Relaxed) != run {
+            return Ok(result);
+        }
         let regex = RegexBuilder::new(&regex::escape(query))
             .case_insensitive(true)
             .build()
@@ -65,7 +68,7 @@ impl OutputSearcher {
         }
         let deadline = Instant::now() + TIME;
         let cursors = {
-            let manager = manager.lock().unwrap();
+            let manager = manager.lock().unwrap_or_else(|p| p.into_inner());
             result.partial = ids.len() > SESSIONS;
             ids.into_iter()
                 .take(SESSIONS)
@@ -84,13 +87,17 @@ impl OutputSearcher {
         let (mut rows, mut hits) = (0, 0);
         let mut remaining = cursors.len();
         for cursor in &cursors {
-            cursor.session.emulator.lock().unwrap().start_output_scan();
+            cursor
+                .session
+                .emulator
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .start_output_scan();
         }
         let mut guard = ScanGuard { cursors };
         'rounds: while remaining > 0 {
             for cursor in guard.cursors.iter_mut().filter(|cursor| !cursor.done) {
                 let turn_start = cursor.rows;
-                let emulator = cursor.session.emulator.lock().unwrap();
                 while cursor.rows - turn_start < TURN_ROWS {
                     if self.generation.load(Ordering::Relaxed) != run {
                         break 'rounds;
@@ -107,28 +114,55 @@ impl OutputSearcher {
                         cursor.done = true;
                         break;
                     }
-                    let key = self.key.fetch_add(1, Ordering::Relaxed) + 1;
-                    match emulator.scan_output_line(&regex, key) {
-                        OutputScan::Done => {
+                    // Extract one logical line under a brief lock, then run regex
+                    // matching off-lock so PTY ingestion and rendering stay responsive.
+                    let step = {
+                        let emulator = cursor
+                            .session
+                            .emulator
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner());
+                        emulator.next_output_line()
+                    };
+                    match step {
+                        OutputLineStep::Done => {
                             cursor.done = true;
                             break;
                         }
-                        OutputScan::Unavailable => {
+                        OutputLineStep::Unavailable => {
                             result.partial = true;
                             cursor.done = true;
                             break;
                         }
-                        OutputScan::Line {
+                        OutputLineStep::Line {
                             rows: count,
                             cut,
-                            hit,
+                            line,
                         } => {
                             cursor.rows += count;
                             rows += count;
                             result.partial |= cut;
-                            if let Some(hit) = hit {
-                                cursor.hits.push(excerpt(&cursor.id, hit));
-                                hits += 1;
+                            if let Some((col, row, expected, ranges)) = line.find_matches(&regex) {
+                                let key = self.key.fetch_add(1, Ordering::Relaxed) + 1;
+                                let tracked = {
+                                    let emulator = cursor
+                                        .session
+                                        .emulator
+                                        .lock()
+                                        .unwrap_or_else(|p| p.into_inner());
+                                    emulator.track_output_hit(key, col, row, expected)
+                                };
+                                if tracked {
+                                    cursor.hits.push(excerpt(
+                                        &cursor.id,
+                                        OutputLine {
+                                            text: line.into_text(),
+                                            ranges,
+                                            key,
+                                        },
+                                    ));
+                                    hits += 1;
+                                }
                             }
                         }
                     }
@@ -145,11 +179,11 @@ impl OutputSearcher {
     }
 
     pub fn reveal(manager: &Mutex<SessionManager>, id: &str, hit: &str) -> Result<(), String> {
-        let session = manager.lock().unwrap().get(id)?;
+        let session = manager.lock().unwrap_or_else(|p| p.into_inner()).get(id)?;
         let key = hit
             .parse()
             .map_err(|_| "Invalid output result.".to_owned())?;
-        let emulator = session.emulator.lock().unwrap();
+        let emulator = session.emulator.lock().unwrap_or_else(|p| p.into_inner());
         emulator.queue_output_reveal(key, session.input_epoch.load(Ordering::Acquire))?;
         drop(emulator);
         session.bump_screen();
