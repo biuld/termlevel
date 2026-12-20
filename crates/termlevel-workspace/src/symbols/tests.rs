@@ -393,3 +393,81 @@ fn file_symbols_attaches_leading_attributes_decorators_and_doc_comments() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn invalidate_cache_wakes_symbol_subscribers_without_hanging() {
+    let dir = make_temp_dir("cancel-wake");
+    fs::write(dir.join("a.rs"), "pub fn first_sym() {}\n").unwrap();
+    let canonical = fs::canonicalize(&dir).unwrap();
+
+    // Hold a dedicated 1-slot pool permit so the background index task stays queued.
+    static BLOCKED_POOL: crate::admission::Pool = crate::admission::Pool::new(1);
+    let rt = crate::runtime::runtime();
+    rt.block_on(async {
+        let _held = BLOCKED_POOL.acquire().await;
+        let (session, mut rx) =
+            super::index::get_or_start_session(canonical.clone(), false, false, &BLOCKED_POOL);
+
+        // Invalidate while the background task is still queued on the pool.
+        super::invalidate_cache(Some(&canonical));
+
+        // Subscriber must wake immediately instead of hanging forever.
+        tokio::time::timeout(std::time::Duration::from_secs(1), rx.changed())
+            .await
+            .expect("subscriber should wake on cancel")
+            .expect("watch channel stays open");
+        let (_, _, done, truncated, _) = session.read_since(0);
+        assert!(done, "cancelled session must report done");
+        assert!(truncated, "cancelled session must report truncated");
+    });
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn invalidate_file_respects_hidden_and_ignored_cache_flags() {
+    let dir = make_temp_dir("invalidate-visibility");
+    fs::write(dir.join(".gitignore"), "ignored/\n").unwrap();
+    fs::create_dir_all(dir.join("ignored")).unwrap();
+    fs::write(dir.join("visible.rs"), "pub fn visible_fn() {}\n").unwrap();
+    fs::write(dir.join(".hidden.rs"), "pub fn secret_hidden_fn() {}\n").unwrap();
+    fs::write(
+        dir.join("ignored/gen.rs"),
+        "pub fn secret_ignored_fn() {}\n",
+    )
+    .unwrap();
+
+    let root = dir.to_string_lossy().into_owned();
+    let rt = crate::runtime::runtime();
+    let collect = |q: &str| {
+        let mut rx = Symbols::query_symbols_stream(
+            root.clone(),
+            q.to_owned(),
+            SymbolSearchOptions::default(),
+        );
+        let mut last = None;
+        rt.block_on(async {
+            while let Some(item) = rx.recv().await {
+                let chunk = item.unwrap();
+                let done = chunk.done;
+                last = Some(chunk);
+                if done {
+                    break;
+                }
+            }
+        });
+        last.expect("final chunk")
+    };
+
+    assert_eq!(collect("visible_fn").matches.len(), 1);
+    assert!(collect("secret_").matches.is_empty());
+
+    // Saving hidden or gitignored files must not leak them into the default cache.
+    super::invalidate_file(&dir.join(".hidden.rs"));
+    super::invalidate_file(&dir.join("ignored/gen.rs"));
+    assert!(collect("secret_hidden_fn").matches.is_empty());
+    assert!(collect("secret_ignored_fn").matches.is_empty());
+
+    super::invalidate_cache(Some(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -114,28 +114,39 @@ impl SymbolSession {
         (slice, next, guard.done, guard.truncated, guard.timed_out)
     }
 
-    pub(super) fn append_batch(&self, batch: Vec<Arc<IndexedFile>>) {
+    pub(super) fn append_batch(&self, batch: Vec<Arc<IndexedFile>>) -> bool {
         if batch.is_empty() {
-            return;
+            return false;
         }
-        let added_bytes: usize = batch.iter().map(|e| e.approx_bytes()).sum();
-        {
+        let hit_budget = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            guard.files.extend(batch);
-            guard.approx_bytes = guard.approx_bytes.saturating_add(added_bytes);
+            let mut hit_budget = false;
+            for item in batch {
+                let bytes = item.approx_bytes();
+                if guard.approx_bytes.saturating_add(bytes) > MAX_CACHE_BYTES {
+                    hit_budget = true;
+                    break;
+                }
+                guard.approx_bytes = guard.approx_bytes.saturating_add(bytes);
+                guard.files.push(item);
+            }
             guard.last_used = Instant::now();
-        }
+            hit_budget
+        };
         let next = self.version_tx.borrow().wrapping_add(1);
         let _ = self.version_tx.send(next);
+        hit_budget
     }
 
     fn finish(&self, truncated: bool, timed_out: bool) {
         {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             guard.done = true;
-            guard.truncated = truncated;
-            guard.timed_out = timed_out;
-            guard.completed_at = Some(Instant::now());
+            guard.truncated |= truncated;
+            guard.timed_out |= timed_out;
+            if guard.completed_at.is_none() {
+                guard.completed_at = Some(Instant::now());
+            }
             guard.last_used = Instant::now();
         }
         let next = self.version_tx.borrow().wrapping_add(1);
@@ -162,6 +173,7 @@ impl SymbolSession {
 
     fn cancel(&self) {
         self.cancel.store(true, Ordering::Release);
+        self.finish(true, false);
     }
 }
 
@@ -176,52 +188,93 @@ pub(crate) fn cache_entries() -> usize {
 }
 
 pub(crate) fn invalidate_cache(root: Option<&Path>) {
-    let mut guard = cache().lock().unwrap_or_else(|e| e.into_inner());
-    match root {
-        Some(path) => {
-            let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-            guard.retain(|key, session| {
-                let overlaps = key.root.starts_with(&canonical) || canonical.starts_with(&key.root);
-                if overlaps {
-                    session.cancel();
+    let removed: Vec<Arc<SymbolSession>> = {
+        let mut guard = cache().lock().unwrap_or_else(|e| e.into_inner());
+        let mut evicted = Vec::new();
+        match root {
+            Some(path) => {
+                let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+                guard.retain(|key, session| {
+                    let overlaps =
+                        key.root.starts_with(&canonical) || canonical.starts_with(&key.root);
+                    if overlaps {
+                        evicted.push(Arc::clone(session));
+                    }
+                    !overlaps
+                });
+            }
+            None => {
+                for (_, session) in guard.drain() {
+                    evicted.push(session);
                 }
-                !overlaps
-            });
-        }
-        None => {
-            for (_, session) in guard.drain() {
-                session.cancel();
             }
         }
+        evicted
+    };
+    for session in removed {
+        session.cancel();
     }
+}
+
+fn has_hidden_component(rel: &str) -> bool {
+    rel.split('/').any(|seg| seg.starts_with('.'))
+}
+
+fn is_ignored_file(root: &Path, canonical: &Path) -> bool {
+    let target = canonical.to_path_buf();
+    let mut builder = ignore::WalkBuilder::new(root);
+    builder
+        .hidden(false)
+        .require_git(false)
+        .follow_links(false)
+        .filter_entry(move |entry| {
+            entry.depth() == 0
+                || (entry.file_name() != std::ffi::OsStr::new(".git")
+                    && target.starts_with(entry.path()))
+        });
+    !builder
+        .build()
+        .any(|entry| entry.ok().is_some_and(|e| e.path() == canonical))
 }
 
 /// Update or drop a single saved file inside any warm symbol session covering it.
 pub(crate) fn invalidate_file(file: &Path) {
     let canonical = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
-    let mut guard = cache().lock().unwrap_or_else(|e| e.into_inner());
-    let matching: Vec<(PathBuf, Arc<SymbolSession>)> = guard
-        .iter()
-        .filter(|(k, _)| canonical.starts_with(&k.root))
-        .map(|(k, s)| (k.root.clone(), Arc::clone(s)))
-        .collect();
+    let matching: Vec<(CacheKey, Arc<SymbolSession>)> = {
+        let guard = cache().lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .iter()
+            .filter(|(k, _)| canonical.starts_with(&k.root))
+            .map(|(k, s)| (k.clone(), Arc::clone(s)))
+            .collect()
+    };
     if matching.is_empty() {
         return;
     }
     let Some(lang) = SupportedLanguage::from_path(&canonical) else {
         return;
     };
+    // Perform disk I/O and tree-sitter parsing outside the global cache mutex.
     let parsed = read_and_extract(&canonical, lang);
-    for (root, session) in matching {
-        let Ok(rel) = canonical.strip_prefix(&root) else {
+
+    for (key, session) in matching {
+        let Ok(rel) = canonical.strip_prefix(&key.root) else {
             continue;
         };
         let rel_str = rel.to_string_lossy().replace('\\', "/");
         let mut st = session.state.lock().unwrap_or_else(|e| e.into_inner());
         if !st.done {
             drop(st);
+            {
+                let mut guard = cache().lock().unwrap_or_else(|e| e.into_inner());
+                if guard
+                    .get(&key)
+                    .is_some_and(|cur| Arc::ptr_eq(cur, &session))
+                {
+                    guard.remove(&key);
+                }
+            }
             session.cancel();
-            guard.retain(|k, _| k.root != root);
             continue;
         }
         if let Some(pos) = st.files.iter().position(|f| f.path == rel_str) {
@@ -241,12 +294,28 @@ pub(crate) fn invalidate_file(file: &Path) {
         } else if let Some(symbols) = &parsed
             && !symbols.is_empty()
         {
+            if !key.include_hidden && has_hidden_component(&rel_str) {
+                continue;
+            }
+            if !key.include_ignored {
+                drop(st);
+                if is_ignored_file(&key.root, &canonical) {
+                    continue;
+                }
+                st = session.state.lock().unwrap_or_else(|e| e.into_inner());
+                if !st.done || st.files.iter().any(|f| f.path == rel_str) {
+                    continue;
+                }
+            }
             let added = Arc::new(IndexedFile {
                 path: rel_str,
                 symbols: symbols.clone(),
             });
-            st.approx_bytes = st.approx_bytes.saturating_add(added.approx_bytes());
-            st.files.push(added);
+            let bytes = added.approx_bytes();
+            if st.approx_bytes.saturating_add(bytes) <= MAX_CACHE_BYTES {
+                st.approx_bytes = st.approx_bytes.saturating_add(bytes);
+                st.files.push(added);
+            }
         }
         st.last_used = Instant::now();
     }
@@ -264,31 +333,53 @@ pub(crate) fn get_or_start_session(
         include_ignored,
     };
     let now = Instant::now();
-    let mut guard = cache().lock().unwrap_or_else(|e| e.into_inner());
-    guard.retain(|_, s| !s.is_expired(now));
+    let (session, rx, evicted) = {
+        let mut guard = cache().lock().unwrap_or_else(|e| e.into_inner());
+        let mut evicted = Vec::new();
+        guard.retain(|_, s| {
+            if s.is_expired(now) {
+                evicted.push(Arc::clone(s));
+                false
+            } else {
+                true
+            }
+        });
 
-    if let Some(existing) = guard.get(&key) {
-        if !existing.is_cancelled() {
-            let rx = existing.subscribe();
-            return (Arc::clone(existing), rx);
+        if let Some(existing) = guard.get(&key) {
+            if !existing.is_cancelled() {
+                let rx = existing.subscribe();
+                let res = Arc::clone(existing);
+                drop(guard);
+                for old in evicted {
+                    old.cancel();
+                }
+                return (res, rx);
+            }
+            if let Some(removed) = guard.remove(&key) {
+                evicted.push(removed);
+            }
         }
-        guard.remove(&key);
-    }
 
-    evict_lru(
-        &mut guard,
-        MAX_CACHED_ROOTS.saturating_sub(1),
-        MAX_CACHE_BYTES,
-    );
-    let session = Arc::new(SymbolSession::new());
-    let rx = session.subscribe();
-    guard.insert(key.clone(), Arc::clone(&session));
-    drop(guard);
+        evicted.extend(evict_lru(
+            &mut guard,
+            MAX_CACHED_ROOTS.saturating_sub(1),
+            MAX_CACHE_BYTES,
+            None,
+        ));
+        let session = Arc::new(SymbolSession::new());
+        let rx = session.subscribe();
+        guard.insert(key.clone(), Arc::clone(&session));
+        (session, rx, evicted)
+    };
+    for old in evicted {
+        old.cancel();
+    }
 
     let bg = Arc::clone(&session);
     crate::runtime::runtime().spawn(async move {
         let permit = pool.acquire().await;
         if bg.is_cancelled() {
+            bg.finish(true, false);
             return;
         }
         let walk_session = Arc::clone(&bg);
@@ -300,14 +391,23 @@ pub(crate) fn get_or_start_session(
         .await;
         match result {
             Ok((truncated, timed_out, abandoned)) => {
+                let cancelled = bg.is_cancelled();
                 if abandoned {
                     let mut guard = cache().lock().unwrap_or_else(|e| e.into_inner());
                     if guard.get(&key).is_some_and(|cur| Arc::ptr_eq(cur, &bg)) {
                         guard.remove(&key);
                     }
+                    drop(guard);
                     bg.finish(true, false);
                 } else {
-                    bg.finish(truncated, timed_out);
+                    bg.finish(truncated || cancelled, timed_out);
+                    let evicted = {
+                        let mut guard = cache().lock().unwrap_or_else(|e| e.into_inner());
+                        evict_lru(&mut guard, MAX_CACHED_ROOTS, MAX_CACHE_BYTES, Some(&key))
+                    };
+                    for old in evicted {
+                        old.cancel();
+                    }
                 }
             }
             Err(_) => {
@@ -323,7 +423,9 @@ fn evict_lru(
     map: &mut HashMap<CacheKey, Arc<SymbolSession>>,
     max_entries: usize,
     max_bytes: usize,
-) {
+    keep: Option<&CacheKey>,
+) -> Vec<Arc<SymbolSession>> {
+    let mut evicted = Vec::new();
     loop {
         let total_bytes: usize = map.values().map(|s| s.stats().1).sum();
         if map.len() <= max_entries && total_bytes <= max_bytes {
@@ -331,12 +433,13 @@ fn evict_lru(
         }
         let oldest = map
             .iter()
-            .filter(|(_, s)| !s.has_subscribers())
+            .filter(|(k, s)| keep != Some(*k) && !s.has_subscribers())
             .min_by_key(|(_, s)| s.stats().0)
             .map(|(k, _)| k.clone());
         let Some(victim) = oldest else { break };
         if let Some(removed) = map.remove(&victim) {
-            removed.cancel();
+            evicted.push(removed);
         }
     }
+    evicted
 }

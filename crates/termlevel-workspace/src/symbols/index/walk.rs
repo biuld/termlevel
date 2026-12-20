@@ -3,7 +3,8 @@
 
 use std::{
     ffi::OsStr,
-    fs,
+    fs::{self, File},
+    io::Read,
     path::Path,
     sync::{
         Arc,
@@ -20,7 +21,7 @@ use super::{
 };
 
 pub(super) const MAX_INDEXED_FILES: usize = 50_000;
-const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_FILE_BYTES: u64 = 512 * 1024;
 const SHALLOW_DEPTH: usize = 3;
 const SAFETY_TIMEOUT: Duration = Duration::from_secs(45);
 const UNSUBSCRIBED_GRACE_MS: u64 = 2_500;
@@ -32,8 +33,16 @@ pub(crate) fn read_and_extract(path: &Path, lang: SupportedLanguage) -> Option<V
     if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_FILE_BYTES {
         return None;
     }
-    let bytes = fs::read(path).ok()?;
-    if bytes.contains(&0) {
+    let mut file = File::open(path).ok()?;
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.by_ref()
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.is_empty()
+        || bytes.len() as u64 > MAX_FILE_BYTES
+        || bytes.iter().take(8192).any(|&b| b == 0)
+    {
         return None;
     }
     let text = std::str::from_utf8(&bytes).ok()?;
@@ -139,12 +148,15 @@ fn run_walk_phase(
     walker.run(|| {
         struct BatchFlusher<'a> {
             session: &'a SymbolSession,
+            truncated: Arc<AtomicBool>,
             batch: Vec<Arc<IndexedFile>>,
         }
         impl Drop for BatchFlusher<'_> {
             fn drop(&mut self) {
-                if !self.batch.is_empty() {
-                    self.session.append_batch(std::mem::take(&mut self.batch));
+                if !self.batch.is_empty()
+                    && self.session.append_batch(std::mem::take(&mut self.batch))
+                {
+                    self.truncated.store(true, Ordering::Release);
                 }
             }
         }
@@ -156,11 +168,12 @@ fn run_walk_phase(
         let unsub_since_ms = Arc::clone(unsub_since_ms);
         let mut flusher = BatchFlusher {
             session,
+            truncated: Arc::clone(&truncated),
             batch: Vec::with_capacity(FLUSH_BATCH_SIZE),
         };
 
         Box::new(move |result| {
-            if session.is_cancelled() {
+            if session.is_cancelled() || truncated.load(Ordering::Acquire) {
                 return WalkState::Quit;
             }
             if !session.has_subscribers() {
@@ -199,14 +212,14 @@ fn run_walk_phase(
             let Some(lang) = SupportedLanguage::from_path(path) else {
                 return WalkState::Continue;
             };
-            let Some(symbols) = read_and_extract(path, lang) else {
-                return WalkState::Continue;
-            };
             let prev = count.fetch_add(1, Ordering::Relaxed);
             if prev >= MAX_INDEXED_FILES {
                 truncated.store(true, Ordering::Release);
                 return WalkState::Quit;
             }
+            let Some(symbols) = read_and_extract(path, lang) else {
+                return WalkState::Continue;
+            };
             if !symbols.is_empty() {
                 let rel = path
                     .strip_prefix(root)
@@ -216,10 +229,13 @@ fn run_walk_phase(
                 flusher
                     .batch
                     .push(Arc::new(IndexedFile { path: rel, symbols }));
-                if flusher.batch.len() >= FLUSH_BATCH_SIZE {
-                    flusher
+                if flusher.batch.len() >= FLUSH_BATCH_SIZE
+                    && flusher
                         .session
-                        .append_batch(std::mem::take(&mut flusher.batch));
+                        .append_batch(std::mem::take(&mut flusher.batch))
+                {
+                    truncated.store(true, Ordering::Release);
+                    return WalkState::Quit;
                 }
             }
             WalkState::Continue

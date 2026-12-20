@@ -123,7 +123,7 @@ pub(crate) fn search_streaming(
         walker.require_git(false);
     }
     if options.include_hidden {
-        walker.filter_entry(|entry| entry.file_name() != OsStr::new(".git"));
+        walker.filter_entry(|entry| entry.depth() == 0 || entry.file_name() != OsStr::new(".git"));
     }
     if !options.include_globs.is_empty() || !options.exclude_globs.is_empty() {
         let mut overrides = OverrideBuilder::new(&root);
