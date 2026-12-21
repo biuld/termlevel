@@ -2,24 +2,30 @@ import { expect, open, test } from "nsh/test";
 
 const options = { width: 1280, height: 820, colorScheme: "dark" as const };
 
-test("sidebar auto-expands live agent worktrees and inspects diffs and source in one shared Editor", async () => {
+test("editor worktree switcher inspects linked worktree diffs, vs-main review, and source in one shared DockArea", async () => {
   const app = await open("./fixtures/WorktreeReviewFixture.tsx", options);
   try {
-    // Even while viewing a Terminal (before opening Editor), linked worktrees auto-expand in the sidebar.
-    await app.waitFor("id:sidebar-worktrees-group-1");
-    await app.waitFor("id:sidebar-worktree-group-1-wt-auth");
-    await app.waitFor("id:sidebar-worktree-group-1-wt-ui");
+    // Workspace sidebar stays focused on sessions and the single group Editor entry.
+    expect(app.shows("id:sidebar-worktrees-group-1")).toBe(false);
+
+    // Opening Editor reveals the compact 1-row Worktree context switcher for multi-worktree repos.
+    await app.press("id:titlebar-editor");
+    await app.waitFor("id:files-panel");
+    await app.waitFor("id:worktree-context-bar");
+    await app.press("id:worktree-context-trigger");
+    await app.waitFor("id:worktree-switcher-popover");
+    await app.waitFor("id:worktree-switch-wt-auth");
+    await app.waitFor("id:worktree-switch-wt-ui");
     expect(app.texts()).toContain("+2 · 1M · 1?");
     expect(app.texts()).toContain("+1");
 
-    // Clicking a linked worktree in the sidebar opens the group's unified Editor directly in Changes mode.
-    await app.press("id:sidebar-worktree-group-1-wt-auth");
-    await app.waitFor("id:files-panel");
-    await app.waitFor("id:worktree-context-bar");
+    // Selecting a linked worktree scopes Changes to that worktree without duplicating the branch header.
+    await app.press("id:worktree-switch-wt-auth");
+    await app.press("id:editor-mode-changes");
     await app.waitFor("id:changes-sidebar");
     await app.waitFor("id:change-file-src-auth-ts");
 
-    // Clicking a changed file opens its Diff tab tagged with the worktree badge.
+    // Clicking a changed file opens its Diff tab tagged with the linked worktree prefix.
     await app.press("id:change-file-src-auth-ts");
     await app.waitFor("id:editor-tab-diff-src-auth-ts");
     await app.waitFor("id:changes-diff-worktree-badge");

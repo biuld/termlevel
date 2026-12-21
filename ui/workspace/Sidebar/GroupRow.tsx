@@ -7,12 +7,10 @@ import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
 import { GroupEditor } from "../GroupEditor";
 import type { Tab, Workspace } from "../state";
 import { filesTabVisible, hiddenToolCount, ToolTabs } from "../ToolTabs";
-import type { GitTransport } from "../../git/git-types";
 import type { SidebarPosition, TabDropAction } from "../workspace-snapshot";
 import type { SidebarDrag } from "./drag";
 import type { HostStatusMonitor } from "./host-status";
 import { TabRow } from "./TabRow";
-import { createGroupWorktreeObserver, SidebarWorktrees } from "./WorktreeRows";
 
 export function SplitCard(props: {
   groupId: string | null;
@@ -25,9 +23,6 @@ export function SplitCard(props: {
   members: (groupId: string | null) => Tab[];
   splitSessions: (groupId: string | null) => string[];
   hostMonitor?: HostStatusMonitor;
-  preview?: boolean;
-  git?: GitTransport;
-  notify?: (level: "info" | "success" | "error", title: string, body: string) => void;
 }) {
   const { store } = props;
   const ids = () => {
@@ -66,9 +61,6 @@ export function GroupRow(props: {
   members: (groupId: string | null) => Tab[];
   splitSessions: (groupId: string | null) => string[];
   hostMonitor?: HostStatusMonitor;
-  preview?: boolean;
-  git?: GitTransport;
-  notify?: (level: "info" | "success" | "error", title: string, body: string) => void;
 }) {
   const { id, store, drag } = props;
   const group = () => store.group(id);
@@ -113,15 +105,7 @@ export function GroupRow(props: {
     props.groupEditor.set(null);
     if (restoreFocus) trigger?.focus();
   };
-  const worktreeObserver = createGroupWorktreeObserver({
-    groupId: id,
-    store,
-    preview: props.preview,
-    git: props.git,
-    hostMonitor: props.hostMonitor,
-  });
   const visibleFiles = () => filesTabVisible(store, id, props.expanded());
-  const hasLinkedWorktrees = () => worktreeObserver.linkedWorktrees().length > 0;
   const shownSplit = () => {
     const all = props.splitSessions(id);
     if (all.length < 2) return [];
@@ -196,7 +180,7 @@ export function GroupRow(props: {
           workspace={store} close={close} deleteGroup={() => props.closeGroup(id)} />
       </If>
     </View>
-    <If when={shownSplit().length > 0 || visibleMembers().length > 0 || visibleFiles() || (!group()?.collapsed && hasLinkedWorktrees()) || (!props.expanded() && hasLinkedWorktrees())}>
+    <If when={shownSplit().length > 0 || visibleMembers().length > 0 || visibleFiles()}>
       <View style={{
         marginLeft: props.expanded() ? 10 : 0,
         paddingLeft: props.expanded() ? token("gap-group-guide") : 4,
@@ -205,15 +189,6 @@ export function GroupRow(props: {
         borderColor: groupLine(group()?.color),
       }}>
         <ToolTabs store={store} id={id} expanded={props.expanded()} />
-        <SidebarWorktrees
-          groupId={id}
-          store={store}
-          observer={worktreeObserver}
-          expanded={props.expanded}
-          collapsed={() => !!group()?.collapsed}
-          editorOpen={visibleFiles}
-          preview={props.preview}
-          notify={props.notify} />
         <If when={shownSplit().length > 0}>
           <SplitCard groupId={id} store={store} drag={drag} expanded={props.expanded}
             indicator={props.indicator} tabDropAction={props.tabDropAction}
