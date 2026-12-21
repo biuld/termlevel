@@ -100,11 +100,12 @@ export function ChangeDiffPane(props: {
   });
 
   return <View class="h-full min-h-0 flex-col">
-    <View class="h-7 shrink-0 flex-row items-center gap-2 border-b border-border px-3">
+    <View class="h-7 shrink-0 flex-row items-center gap-1.5 border-b border-border px-3">
       <If when={!!props.worktreeLabel}>
-        <View testID="changes-diff-worktree-badge" class="shrink-0 flex-row items-center gap-1 rounded-(--radius-control) border border-border bg-chrome px-1.5 py-0.5">
-          <Icon name="gitWorktree" size={10} color={token("primary")} />
-          <Type role="caption" family="mono" tone="foreground" lines={1}>{props.worktreeLabel!}</Type>
+        <View testID="changes-diff-worktree-badge" class="shrink-0 flex-row items-center gap-1">
+          <Icon name="gitBranch" size={11} color={token("primary")} />
+          <Type role="caption" family="mono" tone="muted-foreground" lines={1}>{props.worktreeLabel!}</Type>
+          <Type role="caption" tone="subtle-foreground">/</Type>
         </View>
       </If>
       <MaterialFileIcon path={props.path} size={14} />

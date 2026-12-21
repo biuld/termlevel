@@ -225,11 +225,12 @@ export function createWorkspaceGitBridge(input: {
     const overview = input.worktreeOverview?.();
     const list = overview?.worktrees ?? [];
     const groupRoot = input.groupRoot?.() ?? "";
-    const isLinked = groupRoot ? !sameWorktreePath(repoRoot, groupRoot) : false;
-    if (list.length <= 1 && !isLinked) return undefined;
     const matched = list.find((w) => sameWorktreePath(w.path, repoRoot));
-    if (matched) return matched.main ? (matched.branch ?? pathBasename(matched.path, "main")) : pathBasename(matched.path, matched.path);
-    return pathBasename(repoRoot, repoRoot);
+    // Never tag the main / group's own worktree — only linked worktrees need a disambiguation badge.
+    if (matched?.current || matched?.main || (groupRoot && sameWorktreePath(repoRoot, groupRoot))) {
+      return undefined;
+    }
+    return pathBasename(matched?.path ?? repoRoot, repoRoot);
   }
 
   const mainWorktreeBase = computed<{ ref: string; label: string } | null>(() => {
@@ -408,9 +409,11 @@ export function createWorkspaceGitBridge(input: {
   }
 
   function renderChangesSidebar() {
+    const hasWorktreeBar = () => (input.worktreeOverview?.().worktrees.length ?? 0) > 1 || !!input.activeWorktreeRoot?.();
     return <View class="min-h-0 flex-1 flex-col">
       <If when={gitCtx()}>{(ctx) =>
         <ChangesSidebar workspace={input.workspace} gitCtx={ctx()} git={input.git} changes={changesState} preview={input.preview}
+          hideBranchHeader={hasWorktreeBar}
           compareBase={() => compareBaseForRoot(changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected())}
           onSelectChange={(path) => openDiffTab(path, changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected())}
           onSelectCompareChange={(path) => {

@@ -53,9 +53,9 @@ export function EditorBreadcrumbs(props: {
     class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border bg-terminal-background px-2">
     <View class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden">
       <If when={!!wtInfo()}>
-        <View testID="breadcrumb-worktree" class="shrink-0 flex-row items-center gap-1 rounded-(--radius-control) border border-border bg-chrome px-1.5 py-0.5">
-          <Icon name="gitWorktree" size={10} color={token("primary")} />
-          <Type role="caption" family="mono" tone="foreground" lines={1}>
+        <View testID="breadcrumb-worktree" class="shrink-0 flex-row items-center gap-1 px-0.5">
+          <Icon name="gitBranch" size={11} color={token("primary")} />
+          <Type role="caption" family="mono" tone="muted-foreground" lines={1}>
             {pathBasename(wtInfo()!.wtRoot, wtInfo()!.wtRoot)}
           </Type>
         </View>

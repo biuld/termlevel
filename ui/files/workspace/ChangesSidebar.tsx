@@ -23,6 +23,7 @@ export function ChangesSidebar(props: {
   git?: GitTransport;
   changes: () => ChangesState | null;
   preview: boolean;
+  hideBranchHeader?: () => boolean;
   compareBase?: () => { ref: string; label: string } | null;
   onSelectChange: (path: string) => void;
   onSelectCompareChange?: (path: string, baseOid: string) => void;
@@ -96,32 +97,35 @@ export function ChangesSidebar(props: {
     <Each of={props.changes() ? [props.changes()!] : []} key={(state) => state.instanceId}>{(state) => {
       const s = state();
       const expandedSet = computed(() => new Set(s.expanded()));
+      const showBranchHeader = () => !(props.hideBranchHeader?.() && !!s.status()?.repo && !s.failure());
       return <View class="min-h-0 flex-1 flex-col">
-        <View class="h-7 shrink-0 flex-row items-center gap-1.5 border-b border-border px-2.5">
-          <Icon name="gitBranch" size={12} color={token("icon")} />
-          <If when={!!s.status()?.repo}>
-            <Type role="caption" family="mono" tone="foreground" class="min-w-0 flex-1" lines={1}
-              overflow="ellipsis-middle"
-              tooltip={s.status()?.root ? <Hint placement="bottom">{`Repository: ${s.status()!.root!}`}</Hint> : undefined}>
-              {s.status()?.detached ? `HEAD@${s.status()?.branch ?? ""}` : s.status()?.branch ?? "—"}
-            </Type>
-            <If when={(s.status()?.ahead ?? 0) > 0 || (s.status()?.behind ?? 0) > 0}>
-              <Type role="caption" tone="subtle-foreground">{`↑${s.status()?.ahead ?? 0} ↓${s.status()?.behind ?? 0}`}</Type>
+        <If when={showBranchHeader()}>
+          <View class="h-7 shrink-0 flex-row items-center gap-1.5 border-b border-border px-2.5">
+            <Icon name="gitBranch" size={12} color={token("icon")} />
+            <If when={!!s.status()?.repo}>
+              <Type role="caption" family="mono" tone="foreground" class="min-w-0 flex-1" lines={1}
+                overflow="ellipsis-middle"
+                tooltip={s.status()?.root ? <Hint placement="bottom">{`Repository: ${s.status()!.root!}`}</Hint> : undefined}>
+                {s.status()?.detached ? `HEAD@${s.status()?.branch ?? ""}` : s.status()?.branch ?? "—"}
+              </Type>
+              <If when={(s.status()?.ahead ?? 0) > 0 || (s.status()?.behind ?? 0) > 0}>
+                <Type role="caption" tone="subtle-foreground">{`↑${s.status()?.ahead ?? 0} ↓${s.status()?.behind ?? 0}`}</Type>
+              </If>
+              <If when={!s.clean()}>
+                <Type role="mono" tone="muted-foreground">{`${s.changes().length}`}</Type>
+              </If>
             </If>
-            <If when={!s.clean()}>
-              <Type role="mono" tone="muted-foreground">{`${s.changes().length}`}</Type>
+            <If when={!!s.status() && !s.status()!.repo && !s.failure()}>
+              <Type role="caption" tone="muted-foreground" class="min-w-0 flex-1">No Git repository</Type>
             </If>
-          </If>
-          <If when={!!s.status() && !s.status()!.repo && !s.failure()}>
-            <Type role="caption" tone="muted-foreground" class="min-w-0 flex-1">No Git repository</Type>
-          </If>
-          <If when={!!s.failure()}>
-            <Type role="caption" tone="destructive" class="min-w-0 flex-1">Git unavailable</Type>
-          </If>
-          <If when={props.preview}>
-            <Type role="caption" tone="subtle-foreground">Preview</Type>
-          </If>
-        </View>
+            <If when={!!s.failure()}>
+              <Type role="caption" tone="destructive" class="min-w-0 flex-1">Git unavailable</Type>
+            </If>
+            <If when={props.preview}>
+              <Type role="caption" tone="subtle-foreground">Preview</Type>
+            </If>
+          </View>
+        </If>
 
         <If when={canCompare()}>
           <View testID="changes-review-mode-bar" class="h-7 shrink-0 flex-row items-center border-b border-border px-2">

@@ -23,10 +23,16 @@ export const EMPTY_WORKTREE_OVERVIEW: GroupWorktreeOverview = {
   error: "",
 };
 
-/** Short display name for a worktree (branch name if linked and concise, else folder basename). */
-export function worktreeDisplayName(wt: Pick<GitWorktreeSummary, "path" | "branch" | "main" | "detached">): string {
+/** Short display name for a worktree; avoids repeating the parent group title when a branch name is clearer. */
+export function worktreeDisplayName(
+  wt: Pick<GitWorktreeSummary, "path" | "branch" | "main" | "detached">,
+  parentLabel?: string,
+): string {
   const folder = pathBasename(wt.path, wt.path);
   if (wt.main) return wt.branch ? wt.branch : folder;
+  if (parentLabel && folder.toLowerCase() === parentLabel.toLowerCase() && wt.branch) {
+    return wt.branch;
+  }
   return folder || wt.branch || (wt.detached ? "detached" : "worktree");
 }
 
@@ -43,9 +49,9 @@ export function worktreeDirtyCount(wt: Pick<GitWorktreeSummary, "staged" | "unst
   return wt.staged + wt.unstaged + wt.untracked + wt.conflicted;
 }
 
-/** Compact review status summary (e.g. `+2 · 3M`, `clean`, `rebase · 1U`, `prunable`). */
-export function formatWorktreeStatus(wt: GitWorktreeSummary): string {
-  if (wt.prunable) return "prunable";
+/** Compact review status summary (e.g. `+2 · 3M`, `rebase · 1U`, `missing`), or empty string when clean. */
+export function formatWorktreeStatus(wt: GitWorktreeSummary, options?: { showClean?: boolean }): string {
+  if (wt.prunable) return "missing";
   if (wt.bare) return "bare";
   if (wt.summaryError) return "error";
   if (wt.summaryOmitted) return "…";
@@ -59,7 +65,8 @@ export function formatWorktreeStatus(wt: GitWorktreeSummary): string {
     if (tracked > 0) parts.push(`${tracked}M`);
     if (wt.untracked > 0) parts.push(`${wt.untracked}?`);
   }
-  return parts.length > 0 ? parts.join(" · ") : "clean";
+  if (parts.length > 0) return parts.join(" · ");
+  return options?.showClean ? "clean" : "";
 }
 
 /** Whether a worktree has notable changes or alerts worth highlighting for human review. */

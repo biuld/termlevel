@@ -18,10 +18,10 @@ import { Type } from "../../shared/type";
 import type { Workspace } from "../../workspace/state";
 import { WorktreeManageDialogs } from "./WorktreeManageDialogs";
 
-function statusTone(wt: WorktreeEntry): "destructive" | "git-modified" | "git-added" | "muted-foreground" {
-  if (wt.prunable || wt.conflicted > 0 || wt.summaryError) return "destructive";
-  if (wt.operation || wt.staged + wt.unstaged > 0) return "git-modified";
-  if (wt.untracked > 0 || (!wt.main && wt.aheadMain > 0)) return "git-added";
+function statusTone(wt: WorktreeEntry): "destructive" | "git-modified" | "muted-foreground" | "subtle-foreground" {
+  if (wt.conflicted > 0 || wt.summaryError) return "destructive";
+  if (wt.operation) return "git-modified";
+  if (wt.prunable) return "subtle-foreground";
   return "muted-foreground";
 }
 
@@ -227,10 +227,10 @@ export function WorktreeContextBar(props: {
           hasPopup expanded={open()}
           tooltip={<Hint placement="bottom">{currentEntry()?.path ?? selectedRoot() ?? props.groupRoot}</Hint>}
           class="h-[22px] min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 hover:bg-control-hover">
-          <Icon name="gitWorktree" size={12}
+          <Icon name="gitBranch" size={12}
             color={token(removedActive() ? "destructive" : isLinkedActive() ? "primary" : "icon")} />
           <Type role="caption" family="mono" tone={removedActive() ? "destructive" : "foreground"}
-            class="min-w-0 shrink font-medium" lines={1} overflow="ellipsis-middle">
+            class="min-w-0 shrink" lines={1} overflow="ellipsis-middle">
             {headerName()}
           </Type>
           <If when={!!headerStatus()}>
@@ -282,7 +282,7 @@ export function WorktreeContextBar(props: {
               onContextMenu={(event) => openRowMenu(wt(), event.pagePosition)}
               class="w-full flex-col gap-0.5 rounded-(--radius-tab) px-2 py-1.5 hover:bg-tab-hover selected:bg-tab-selected">
               <View class="w-full flex-row items-center gap-1.5">
-                <Icon name="gitWorktree" size={12} color={token(active() ? "primary" : "icon")} />
+                <Icon name="gitBranch" size={12} color={token(active() ? "primary" : "icon")} />
                 <Type role="body" class="min-w-0 flex-1 font-medium" lines={1} overflow="ellipsis-middle">
                   {worktreeDisplayName(wt())}
                 </Type>
@@ -295,9 +295,11 @@ export function WorktreeContextBar(props: {
                 <If when={!!wt().locked}>
                   <Icon name="lock" size={10} color={token("subtle-foreground")} />
                 </If>
-                <Type role="caption" tone={statusTone(wt())} class="shrink-0" lines={1}>
-                  {status()}
-                </Type>
+                <If when={!!status()}>
+                  <Type role="caption" tone={statusTone(wt())} class="shrink-0" lines={1}>
+                    {status()}
+                  </Type>
+                </If>
                 <If when={active()}>
                   <Icon name="check" size={11} color={token("primary")} />
                 </If>
