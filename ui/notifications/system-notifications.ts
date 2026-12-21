@@ -4,12 +4,16 @@ import {
   type ShowNotificationOptions,
 } from "nsh";
 import type { Notice } from "termlevel/native";
-import { gitNoticeContext } from "../shared/notify";
+import { gitNoticeContext, programAppName, programNoticeCategory, programNoticeFallback } from "../shared/notify";
 
 export interface SystemNoticeSessionContext {
   title?: string;
   customTitle?: boolean;
   detail?: string;
+}
+
+function sameText(a?: string | null, b?: string | null): boolean {
+  return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
 /** Formats title and body for macOS UserNotifications with live tab/group context. */
@@ -18,13 +22,41 @@ export function formatSystemNotice(
   hostLabel?: string,
   session?: SystemNoticeSessionContext,
 ): { title: string; body: string } {
-  let title = notice.title || "Termlevel";
-  if (notice.program && session?.title && (session.customTitle || !notice.sourceTitle)) {
-    const sep = title.indexOf(" · ");
-    if (sep > 0) title = `${title.slice(0, sep)} · ${session.title}`;
+  if (notice.program) {
+    const category = programNoticeCategory(notice.level, notice.program.kind);
+    const sep = notice.title.indexOf(" · ");
+    const fallbackSource = sep > 0 ? notice.title.slice(sep + 3) : "";
+    const sourceName = (session?.title && (session.customTitle || !notice.sourceTitle))
+      ? session.title
+      : notice.sourceTitle || fallbackSource || "Terminal";
+    const title = `${category} · ${sourceName}`;
+
+    const appName = programAppName(notice.program.app);
+    const message = notice.program.message?.trim() || "";
+    const taskTitle = notice.program.title?.trim() || "";
+    const hasCustomText = !!(message || taskTitle);
+    const primary = message || taskTitle || programNoticeFallback(notice.level, notice.program.kind, notice.program.app);
+    const secondaryTitle = message && taskTitle && !sameText(taskTitle, message) ? taskTitle : "";
+    const showApp = hasCustomText && !!appName
+      && !sameText(appName, sourceName)
+      && !sameText(notice.program.app, sourceName)
+      && !sameText(appName, primary)
+      && !sameText(appName, secondaryTitle);
+    const detail = session?.detail
+      && !sameText(session.detail, sourceName)
+      && !sameText(session.detail, session?.title)
+      && !title.endsWith(session.detail)
+      ? session.detail
+      : "";
+    const body = [primary, secondaryTitle, showApp ? appName : "", hostLabel, detail]
+      .filter(Boolean)
+      .join(" · ");
+    return { title, body };
   }
+
+  const title = notice.title || "Termlevel";
   const gitContext = notice.git ? gitNoticeContext(notice.git) : "";
-  const sessionTag = !notice.program && session?.title && session.title !== title ? session.title : "";
+  const sessionTag = session?.title && session.title !== title ? session.title : "";
   const detail = session?.detail && session.detail !== session?.title && !title.endsWith(session.detail)
     ? session.detail
     : "";

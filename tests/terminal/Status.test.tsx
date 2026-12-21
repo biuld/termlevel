@@ -72,7 +72,7 @@ test("OSC 9;4 draws the title-column progress line and remove clears it", async 
     await app.waitUntil(() => !app.shows("label:Terminal 1, Terminal progress 42%"));
     expect(app.shows("label:Terminal progress unknown")).toBe(false);
     await emit(app, "printf '\\033]7501;state=working:app=grok\\007\\033]9;4;1;-1\\007'");
-    await app.waitFor("label:Terminal 1, Working, grok");
+    await app.waitFor("label:Terminal 1, Working, Grok");
     expect(app.shows("label:Terminal progress unknown")).toBe(false);
     expect(app.shows("label:Terminal progress 50%")).toBe(false);
     await emit(app, "printf '\\033]9;4;0\\007'");

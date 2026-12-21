@@ -5,6 +5,7 @@ import { Hint } from "../shared/controls";
 import { interfaceFont } from "../shared/fonts";
 import { Icon, type IconName } from "../shared/icons";
 import { MaterialFileIcon } from "../shared/material-icons";
+import { programAppName } from "../shared/notify";
 import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon } from "../shared/TerminalStatusIcon";
 import { Type } from "../shared/type";
 import type { WorkingIndicatorKind } from "../shared/WorkingIndicator";
@@ -59,7 +60,7 @@ export function TerminalResultRow(props: {
   };
   const task = () => {
     const current = status();
-    return [current?.app, current?.detail, current?.pendingCount ? `+${current.pendingCount} pending` : ""]
+    return [programAppName(current?.app), current?.detail, current?.pendingCount ? `+${current.pendingCount} pending` : ""]
       .filter(Boolean).join(" · ");
   };
   const groupContext = () => props.hit.host ? `${props.hit.group} · ${props.hit.host}` : props.hit.group;

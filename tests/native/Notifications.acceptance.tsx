@@ -20,8 +20,8 @@ for (const colorScheme of ["dark", "light"] as const) {
       await app.waitFor("id:notifications-unread");
       await app.press("id:notifications");
       await app.waitUntil(() => app.texts().some(text => text.includes("3 / 100")));
-      await app.waitFor(colorScheme === "dark" ? "label:Task failed" : "label:Sign in required");
-      expect(app.shows(colorScheme === "dark" ? "label:Needs approval" : "label:Needs answer")).toBe(true);
+      await app.waitFor(colorScheme === "dark" ? "label:Task failed" : "label:Sign-in required");
+      expect(app.shows(colorScheme === "dark" ? "label:Needs approval" : "label:Needs an answer")).toBe(true);
       await app.screenshot(`artifacts/native-notifications-${colorScheme}.png`);
       await app.setViewport(640, 420);
       await app.screenshot(`artifacts/native-notifications-${colorScheme}-compact.png`);

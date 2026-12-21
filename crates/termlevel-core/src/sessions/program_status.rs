@@ -122,14 +122,33 @@ impl Session {
             } else {
                 &raw_title
             };
-            let body = [
-                activity.app.as_deref(),
-                activity.message.as_deref().or(activity.title.as_deref()),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ");
+            let app_label = activity.app.as_deref().map(app_display_name);
+            let show_app = app_label.filter(|label| {
+                !label.eq_ignore_ascii_case(terminal)
+                    && activity
+                        .app
+                        .as_deref()
+                        .is_none_or(|raw| !raw.eq_ignore_ascii_case(terminal))
+            });
+            let body = match (activity.message.as_deref(), activity.title.as_deref()) {
+                (Some(msg), Some(title)) if !title.eq_ignore_ascii_case(msg) => {
+                    [Some(msg), Some(title), show_app]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                }
+                (Some(text), _) | (None, Some(text)) => [Some(text), show_app]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+                (None, None) => program_notice_fallback(
+                    &activity.state,
+                    activity.kind.as_deref(),
+                    activity.app.as_deref(),
+                ),
+            };
             self.notifications.record_program(
                 &session_id,
                 ProgramNotice {
@@ -293,7 +312,63 @@ mod tests {
         );
         let list2 = notifications.list();
         assert_eq!(list2.len(), 2);
-        assert_eq!(list2[0].title, "Needs answer · Terminal");
+        assert_eq!(list2[0].title, "Needs an answer · Terminal");
+        assert_eq!(list2[0].body, "Which branch? · Codex");
+
+        session.close();
+    }
+
+    #[test]
+    fn program_notice_formats_fallbacks_multiline_text_and_subtask_titles() {
+        let notifications = Arc::new(NotificationStore::default());
+        let session = test_session(notifications.clone());
+
+        // Missing message and title falls back to a readable prompt with friendly app name.
+        session.apply_program_status(ProgramStatusReport {
+            state: ProgramStatusState::Blocked,
+            kind: ProgramStatusKind::Permission,
+            percent: None,
+            id: "a".into(),
+            app: "claude-code".into(),
+            title: String::new(),
+            message: String::new(),
+        });
+        // Missing app as well produces a clean generic prompt.
+        session.apply_program_status(ProgramStatusReport {
+            state: ProgramStatusState::Blocked,
+            kind: ProgramStatusKind::Auth,
+            percent: None,
+            id: "b".into(),
+            app: String::new(),
+            title: String::new(),
+            message: String::new(),
+        });
+        // Both title and multiline message preserve subtask title and collapse newlines to spaces.
+        session.apply_program_status(ProgramStatusReport {
+            state: ProgramStatusState::Error,
+            kind: ProgramStatusKind::None,
+            percent: None,
+            id: "c".into(),
+            app: "terraform".into(),
+            title: "us-east".into(),
+            message: "Apply failed:\nmissing credentials\r\n".into(),
+        });
+
+        let list = notifications.list();
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[2].title, "Needs approval · Terminal");
+        assert_eq!(list[2].body, "Claude Code needs your approval");
+        assert_eq!(list[1].title, "Sign-in required · Terminal");
+        assert_eq!(list[1].body, "Sign-in required to continue");
+        assert_eq!(list[0].title, "Task failed · Terminal");
+        assert_eq!(
+            list[0].body,
+            "Apply failed: missing credentials · us-east · terraform"
+        );
+        assert_eq!(
+            list[0].program.as_ref().and_then(|p| p.message.as_deref()),
+            Some("Apply failed: missing credentials")
+        );
 
         session.close();
     }

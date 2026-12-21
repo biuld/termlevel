@@ -1,3 +1,4 @@
+import { programAppName } from "../../../shared/notify";
 import type { Tab, TabRuntime } from "../../state";
 
 export type PetMood = "idle" | "working" | "paused" | "blocked" | "done" | "error";
@@ -86,7 +87,8 @@ function progressStateFromResolved(state?: string | null): PetProgressState | nu
 function formatDetail(runtime: TabRuntime): string | null {
   const status = runtime.status;
   const parts: string[] = [];
-  if (status?.app) parts.push(status.app);
+  const app = programAppName(status?.app);
+  if (app) parts.push(app);
   if (status?.detail) parts.push(status.detail);
   else if (runtime.error) parts.push(runtime.error);
   else if (runtime.comment) parts.push(runtime.comment);
@@ -120,7 +122,7 @@ function candidateForSession(
       sourceTabId: tab.id,
       sourceTitle: tab.title,
       sourceContext: context,
-      label: status?.label || "Terminal failed",
+      label: status?.label || "Terminal error",
       detail,
       progress: null,
       progressState: null,
@@ -138,7 +140,7 @@ function candidateForSession(
       sourceTabId: tab.id,
       sourceTitle: tab.title,
       sourceContext: context,
-      label: status?.label || "Needs attention",
+      label: status?.label || "Needs input",
       detail,
       progress,
       progressState,

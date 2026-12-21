@@ -362,7 +362,7 @@ test("visible terminal rows still reflect live OSC 7501 transitions while search
 
     await app.keyboard.press("mod+shift+2");
     await app.waitFor("text:Needs approval");
-    await app.waitFor("text:codex · Apply patch? · +1 pending");
+    await app.waitFor("text:Codex · Apply patch? · +1 pending");
 
     await app.keyboard.press("mod+shift+3");
     await app.waitFor("text:Done");

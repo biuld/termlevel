@@ -107,10 +107,30 @@ test("program notifications lead with the request and expose semantic icons", as
     expect(app.texts()).toContain("Terminal · agent · Needs approval");
     expect(app.texts()).toContain("Terminal 1");
     expect(app.texts().some(text => text.startsWith("Needs approval ·"))).toBe(false);
-    await app.press("label:Open source of Needs approval · Terminal");
+    await app.press("label:Open source of Needs approval · Terminal 1");
     expect(app.shows("id:notification-panel")).toBe(false);
     // Opening the source acknowledges the reminder, but does not resolve it.
     await app.waitFor("label:Terminal 1, Needs approval, agent · Apply?");
+  } finally { await close(app); }
+});
+
+test("program notifications without message or title show readable fallbacks and friendly agent names", async () => {
+  const app = await open("./fixtures/NotificationFixture.tsx", options);
+  try {
+    await app.type(
+      "id:session-panel",
+      "printf '\\033]7501;id=p1:state=blocked:kind=permission:app=claude-code\\007\\033]7501;id=p2:state=blocked:kind=auth\\007'",
+    );
+    await app.keyboard.press("enter");
+    await app.waitFor("id:notifications-unread");
+    await app.press("id:notifications");
+    await app.waitFor("label:Sign-in required");
+    expect(app.texts()).toContain("Terminal · Claude Code · Needs approval");
+    expect(app.texts()).toContain("Claude Code needs your approval");
+    expect(app.texts()).toContain("Terminal · Sign-in required");
+    expect(app.texts()).toContain("Sign-in required to continue");
+    expect(app.texts().some(text => text === "claude-code")).toBe(false);
+    expect(app.texts().some(text => text.startsWith("Sign-in required ·"))).toBe(false);
   } finally { await close(app); }
 });
 
@@ -213,7 +233,7 @@ test("formatSystemNotice enriches banners with custom tab names, project context
     level: "warning",
     sessionId: "s-1",
     title: "Needs approval · Terminal",
-    body: "codex · Apply patch?",
+    body: "Apply patch? · Codex",
     createdAt: 1,
     unread: true,
     count: 1,
@@ -228,10 +248,11 @@ test("formatSystemNotice enriches banners with custom tab names, project context
     },
   };
 
-  // Fallback tab name replaces generic "Terminal" when OSC 0/2 title was empty.
+  // Fallback tab name replaces generic "Terminal" when OSC 0/2 title was empty,
+  // and the program message leads before friendly app and directory context.
   expect(formatSystemNotice(baseProgram, undefined, { title: "Terminal 2", customTitle: false, detail: "api-server" })).toEqual({
     title: "Needs approval · Terminal 2",
-    body: "api-server · codex · Apply patch?",
+    body: "Apply patch? · Codex · api-server",
   });
 
   // Explicit custom rename overrides even an OSC 0/2 title on the same session.
@@ -241,16 +262,71 @@ test("formatSystemNotice enriches banners with custom tab names, project context
     { title: "Backend Agent", customTitle: true, detail: "api · Services" },
   )).toEqual({
     title: "Needs approval · Backend Agent",
-    body: "devbox · api · Services · codex · Apply patch?",
+    body: "Apply patch? · Codex · devbox · api · Services",
   });
 
-  // Without custom rename, an explicit OSC 0/2 title stays intact while adding directory/group context.
+  // Without custom rename, an explicit OSC 0/2 title stays intact and avoids repeating app name.
   expect(formatSystemNotice(
     { ...baseProgram, title: "Needs approval · codex", sourceTitle: "codex" },
     undefined,
     { title: "codex", customTitle: false, detail: "frontend" },
   )).toEqual({
     title: "Needs approval · codex",
-    body: "frontend · codex · Apply patch?",
+    body: "Apply patch? · frontend",
+  });
+
+  // Subtask title is preserved alongside message in system banners.
+  expect(formatSystemNotice(
+    {
+      ...baseProgram,
+      program: {
+        ...baseProgram.program,
+        app: "terraform",
+        title: "us-east",
+        message: "Apply changes?",
+      },
+    },
+    undefined,
+    { title: "Terminal 2", customTitle: false, detail: "infra" },
+  )).toEqual({
+    title: "Needs approval · Terminal 2",
+    body: "Apply changes? · us-east · terraform · infra",
+  });
+
+  // Omitted message and title fall back to readable phrasing with friendly app names.
+  expect(formatSystemNotice(
+    {
+      ...baseProgram,
+      program: {
+        ...baseProgram.program,
+        kind: "question",
+        app: "claude-code",
+        title: undefined,
+        message: undefined,
+      },
+    },
+    undefined,
+    { title: "Terminal 1", customTitle: false, detail: "repo" },
+  )).toEqual({
+    title: "Needs an answer · Terminal 1",
+    body: "Claude Code needs an answer · repo",
+  });
+
+  expect(formatSystemNotice(
+    {
+      ...baseProgram,
+      program: {
+        ...baseProgram.program,
+        kind: "auth",
+        app: undefined,
+        title: undefined,
+        message: undefined,
+      },
+    },
+    undefined,
+    { title: "Terminal 1", customTitle: false },
+  )).toEqual({
+    title: "Sign-in required · Terminal 1",
+    body: "Sign-in required to continue",
   });
 });

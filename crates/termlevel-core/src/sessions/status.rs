@@ -45,11 +45,34 @@ pub(super) fn is_agent_app(app: &str) -> bool {
     )
 }
 
+pub(super) fn app_display_name(app: &str) -> &str {
+    match app {
+        "codex" => "Codex",
+        "claude-code" => "Claude Code",
+        "grok" | "grok-build" => "Grok",
+        "pi" => "Pi",
+        "opencode" => "OpenCode",
+        "antigravity" => "Antigravity",
+        _ => app,
+    }
+}
+
 pub(super) fn clean_status_text(text: &str, limit: usize) -> String {
-    text.chars()
-        .filter(|ch| !ch.is_control())
-        .filter(|ch| {
-            !matches!(
+    let mut out = String::new();
+    let mut count = 0;
+    let mut pending_space = false;
+    for ch in text.chars() {
+        if count >= limit {
+            break;
+        }
+        if matches!(ch, '\n' | '\r' | '\t') {
+            if !out.is_empty() {
+                pending_space = true;
+            }
+            continue;
+        }
+        if ch.is_control()
+            || matches!(
                 ch,
                 '\u{200b}'..='\u{200f}'
                     | '\u{202a}'..='\u{202e}'
@@ -57,9 +80,26 @@ pub(super) fn clean_status_text(text: &str, limit: usize) -> String {
                     | '\u{2066}'..='\u{2069}'
                     | '\u{feff}'
             )
-        })
-        .take(limit)
-        .collect()
+        {
+            continue;
+        }
+        if pending_space {
+            if ch == ' ' {
+                continue;
+            }
+            if !out.ends_with(' ') {
+                if count + 1 >= limit {
+                    break;
+                }
+                out.push(' ');
+                count += 1;
+            }
+            pending_space = false;
+        }
+        out.push(ch);
+        count += 1;
+    }
+    out
 }
 
 fn status_rank(state: ProgramStatusState) -> u8 {
@@ -186,9 +226,33 @@ fn measured_progress(progress: &ProgressInfo) -> Option<ProgressInfo> {
 pub(super) fn blocked_label(kind: Option<&str>) -> &'static str {
     match kind {
         Some("permission") => "Needs approval",
-        Some("question") => "Needs answer",
-        Some("auth") => "Sign in required",
+        Some("question") => "Needs an answer",
+        Some("auth") => "Sign-in required",
         _ => "Needs input",
+    }
+}
+
+pub(super) fn program_notice_fallback(
+    state: &str,
+    kind: Option<&str>,
+    app: Option<&str>,
+) -> String {
+    let app = app.filter(|name| !name.is_empty()).map(app_display_name);
+    if state == "error" {
+        return match app {
+            Some(name) => format!("{name} task failed"),
+            None => "Task failed in terminal".into(),
+        };
+    }
+    match (kind, app) {
+        (Some("permission"), Some(name)) => format!("{name} needs your approval"),
+        (Some("permission"), None) => "Waiting for your approval".into(),
+        (Some("question"), Some(name)) => format!("{name} needs an answer"),
+        (Some("question"), None) => "Waiting for your answer".into(),
+        (Some("auth"), Some(name)) => format!("{name} requires sign-in"),
+        (Some("auth"), None) => "Sign-in required to continue".into(),
+        (_, Some(name)) => format!("{name} needs your input"),
+        (_, None) => "Waiting for your input".into(),
     }
 }
 

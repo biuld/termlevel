@@ -46,9 +46,9 @@ mod work_check;
 use input_queue::InputQueue;
 pub use manager::{SessionManager, default_shell, expand_home, home_directory};
 use status::{
-    AgentSource, STATUS_RECORD_LIMIT, StatusRecord, StatusState, aggregate, blocked_label,
-    clean_status_text, clear_status_subtree, is_agent_app, progress_name, record_activity,
-    result_state,
+    AgentSource, STATUS_RECORD_LIMIT, StatusRecord, StatusState, aggregate, app_display_name,
+    blocked_label, clean_status_text, clear_status_subtree, is_agent_app, program_notice_fallback,
+    progress_name, record_activity, result_state,
 };
 
 #[derive(Default)]

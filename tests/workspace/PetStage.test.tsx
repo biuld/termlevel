@@ -48,7 +48,7 @@ test("resolvePetSignal ranks OSC 7501, 9;4, bell and host errors by priority", (
   const hostErr = sample("s4", "broken", {
     state: "error",
     error: "PTY closed",
-    status: { state: "hostError", label: "Terminal failed", pendingCount: 0 },
+    status: { state: "hostError", label: "Terminal error", pendingCount: 0 },
   });
 
   const whileWorking = resolvePetSignal([idle, working]);
@@ -192,7 +192,7 @@ test("multi-agent PetTracker uses global recency instead of per-session statusRe
   const tabCRead = sample("s-c", "claude", {
     statusRevision: 10,
     activity: { state: "blocked", id: "", version: 10, unread: false, pendingCount: 0 },
-    status: { state: "blocked", label: "Needs answer", app: "claude-code", detail: "Pick?", pendingCount: 0 },
+    status: { state: "blocked", label: "Needs an answer", app: "claude-code", detail: "Pick?", pendingCount: 0 },
   }, false, "project-c");
   advancePetTracker(tracker, [tabARead, tabBRead, tabCRead]);
   const sig3 = resolvePetSignal([tabARead, tabBRead, tabCRead], trackerResolveOptions(tracker));

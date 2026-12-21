@@ -1,6 +1,7 @@
 import { computed, reduceMotion, Text, token, View, type Signal } from "nsh";
 import { Button, Progress } from "nsh/base";
 import { DetailHint, IconButton } from "../../shared/controls";
+import { programAppName } from "../../shared/notify";
 import { idleTerminalAgent, terminalStatusColor, TerminalStatusIcon, type RemoteConnectionState } from "../../shared/TerminalStatusIcon";
 import { Type } from "../../shared/type";
 import type { WorkingIndicatorKind } from "../../shared/WorkingIndicator";
@@ -106,7 +107,7 @@ export function TabRow(props: {
     return `$ ${text}${exit != null ? ` (exit ${exit})` : ""}`;
   };
   const detail = () => [
-    iconName(), contextLabel(), rt().comment, vars(), command(), agent()?.name ?? status()?.app, status()?.detail,
+    iconName(), contextLabel(), rt().comment, vars(), command(), agent()?.name ?? programAppName(status()?.app), status()?.detail,
     status()?.pendingCount ? `${status()!.pendingCount} more need attention` : "",
   ].filter(Boolean).join(" · ");
   const tabLabel = () => [summary(), detail(), rt().bell ? "terminal bell" : ""].filter(Boolean).join(", ");

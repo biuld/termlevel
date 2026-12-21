@@ -1,6 +1,7 @@
 import { colorScheme, Image, View, token } from "nsh";
 import type { TerminalStatusInfo } from "termlevel/native";
 import { Icon, type IconName } from "./icons";
+import { programAppName } from "./notify";
 import { groupColor, type GroupColor } from "./theme";
 import { WorkingIndicator, type WorkingIndicatorKind } from "./WorkingIndicator";
 import codex from "../../resources/agents/codex.svg";
@@ -11,19 +12,20 @@ import opencodeDark from "../../resources/agents/opencode-dark.svg";
 import opencodeLight from "../../resources/agents/opencode-light.svg";
 import antigravity from "../../resources/agents/antigravity.svg";
 
-const agents = {
-  codex: { name: "Codex", image: codex },
-  "claude-code": { name: "Claude Code", image: claude },
-  grok: { name: "Grok", image: grok },
-  "grok-build": { name: "Grok", image: grok },
-  pi: { name: "Pi", image: pi },
-  opencode: { name: "OpenCode", image: opencodeDark },
-  antigravity: { name: "Antigravity", image: antigravity },
+const agentImages = {
+  codex,
+  "claude-code": claude,
+  grok,
+  "grok-build": grok,
+  pi,
+  opencode: opencodeDark,
+  antigravity,
 } as const;
 
 function agentForApp(app?: string | null) {
-  return app && Object.prototype.hasOwnProperty.call(agents, app)
-    ? agents[app as keyof typeof agents] : null;
+  if (!app || !Object.prototype.hasOwnProperty.call(agentImages, app)) return null;
+  const key = app as keyof typeof agentImages;
+  return { name: programAppName(app) ?? app, image: agentImages[key] };
 }
 
 function AgentIcon(props: { app: string; size: number }) {

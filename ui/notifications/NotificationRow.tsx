@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import type { Notice } from "termlevel/native";
 import { Icon, type IconName } from "../shared/icons";
 import { IconButton } from "../shared/controls";
+import { programAppName, programNoticeCategory, programNoticeFallback } from "../shared/notify";
 import { Type } from "../shared/type";
 
 /** Bounded text previews never discard the full history payload. */
@@ -25,15 +26,8 @@ export function NotificationRow(props: {
   const program = () => props.entry.program;
   const git = () => props.entry.git;
   const category = () => {
-    if (props.entry.level === "error") return program() ? "Task failed" : "Error";
-    if (program()) {
-      switch (program()?.kind) {
-        case "permission": return "Needs approval";
-        case "question": return "Needs answer";
-        case "auth": return "Sign in required";
-        default: return "Needs input";
-      }
-    }
+    if (program()) return programNoticeCategory(props.entry.level, program()?.kind);
+    if (props.entry.level === "error") return "Error";
     if (props.entry.level === "success") return "Success";
     return props.entry.level === "warning" ? "Warning" : "Notification";
   };
@@ -69,17 +63,23 @@ export function NotificationRow(props: {
   // stays as context. The host's empty-title placeholder adds no information.
   const directTitle = () => props.entry.source === "git"
     || (props.entry.source === "app" && (props.entry.level === "info" || props.entry.level === "success"));
+  const programApp = () => programAppName(program()?.app);
   const headline = () => directTitle() ? props.entry.title
-    : program()?.message || program()?.title || props.entry.body || props.entry.title;
+    : program()
+      ? program()?.message || program()?.title || programNoticeFallback(props.entry.level, program()?.kind, program()?.app)
+      : props.entry.body || props.entry.title;
   const body = () => directTitle() ? props.entry.body
-    : program() ? (program()?.message && program()?.title !== headline() ? program()?.title ?? "" : "")
+    : program() ? (program()?.message && program()?.title && program()?.title !== headline() ? program()!.title! : "")
     : props.entry.body && props.entry.title !== "Terminal notification" && props.entry.title !== headline() ? props.entry.title : "";
   const canExpand = () => excerpt(headline(), 100) !== headline() || excerpt(body(), 160) !== body();
   const origin = () => {
     const base = props.entry.source === "git" ? "Git"
-      : [props.entry.source === "app" ? "Termlevel" : "Terminal", program()?.app].filter(Boolean).join(" · ");
+      : [props.entry.source === "app" ? "Termlevel" : "Terminal", programApp()].filter(Boolean).join(" · ");
     return props.hostLabel ? `${props.hostLabel} · ${base}` : base;
   };
+  const actionTitle = () => program()
+    ? [category(), props.sourceTitle || props.entry.sourceTitle || "Terminal"].filter(Boolean).join(" · ")
+    : props.entry.title;
   const hasSource = () => props.entry.sessionId != null || git() != null;
   const hasFooter = () => hasSource() || canExpand();
   const sourceLabel = () => {
@@ -100,7 +100,7 @@ export function NotificationRow(props: {
         </If>
         <Type role="caption" tone="subtle-foreground">{new Date(props.entry.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</Type>
         <If when={!hasFooter()}>
-          <IconButton icon="close" label={`Dismiss ${props.entry.title} notification`} testID={`dismiss-${props.entry.id}`} onPress={props.dismiss} />
+          <IconButton icon="close" label={`Dismiss ${actionTitle()} notification`} testID={`dismiss-${props.entry.id}`} onPress={props.dismiss} />
         </If>
       </View>
       <Type testID={`notification-content-${props.entry.id}`} role="body" class={`min-w-0 ${expanded() && excerpt(headline(), 100) !== headline() ? "" : "font-semibold"}`} tone="popover-foreground">
@@ -110,7 +110,7 @@ export function NotificationRow(props: {
       <If when={hasFooter()}>
         <View class="mt-1 min-w-0 flex-row items-center gap-1">
           <If when={hasSource()}>
-            <Button testID={`source-${props.entry.id}`} accessibilityLabel={`Open source of ${props.entry.title}`}
+            <Button testID={`source-${props.entry.id}`} accessibilityLabel={`Open source of ${actionTitle()}`}
               disabled={!props.sourceOpen} onPress={() => { if (props.sourceOpen) props.select(); }}
               class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden rounded-(--radius-control) px-1.5 py-1 hover:bg-control-hover focus-visible:ring-2 ring-ring">
               <Icon name={git() ? "gitBranch" : "terminal"} size={12} />
@@ -119,13 +119,13 @@ export function NotificationRow(props: {
             </Button>
           </If>
           <If when={canExpand()}>
-            <Button testID={`expand-${props.entry.id}`} expanded={expanded()} accessibilityLabel={`${expanded() ? "Collapse" : "Expand"} ${props.entry.title} notification`}
+            <Button testID={`expand-${props.entry.id}`} expanded={expanded()} accessibilityLabel={`${expanded() ? "Collapse" : "Expand"} ${actionTitle()} notification`}
               onPress={() => expanded.set(!expanded())} class="shrink-0 rounded-(--radius-control) px-1.5 py-1 hover:bg-control-hover focus-visible:ring-2 ring-ring">
               <Type role="caption">{expanded() ? "Show less" : "Show more"}</Type>
             </Button>
           </If>
           <If when={!hasSource()}><View class="flex-1" /></If>
-          <IconButton icon="close" label={`Dismiss ${props.entry.title} notification`} testID={`dismiss-${props.entry.id}`} onPress={props.dismiss} />
+          <IconButton icon="close" label={`Dismiss ${actionTitle()} notification`} testID={`dismiss-${props.entry.id}`} onPress={props.dismiss} />
         </View>
       </If>
     </View>
