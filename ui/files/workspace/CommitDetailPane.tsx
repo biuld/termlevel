@@ -5,7 +5,7 @@ import { monoFont } from "../../shared/fonts";
 import { errorMessage } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { Type } from "../../shared/type";
-import type { GitCommitDetail, GitTransport } from "../../git/git-types";
+import type { GitCommitDetail, GitDiffContent, GitTransport } from "../../git/git-types";
 import { scopedGit } from "../../git/scoped-git";
 import { fileLineStats, LineDelta, patchForFile, patchLineStats, statusColor } from "../../git/HistoryPanel";
 import { createDiffScrollTracker } from "./diff-scroll";
@@ -13,7 +13,7 @@ import { createDiffScrollTracker } from "./diff-scroll";
 const COMMIT_DETAIL_CACHE_CAP = 16;
 const COMMIT_FILE_DIFF_CACHE_CAP = 32;
 const commitDetailCache = new Map<string, Promise<GitCommitDetail>>();
-const commitFileDiffCache = new Map<string, Promise<string>>();
+const commitFileContentCache = new Map<string, Promise<GitDiffContent>>();
 
 function hostKey(git: GitTransport): string {
   return git.hostId ?? "local";
@@ -48,9 +48,17 @@ function loadCachedCommit(git: GitTransport, repoRoot: string, oid: string, pare
   return lruGetOrLoad(commitDetailCache, COMMIT_DETAIL_CACHE_CAP, key, () => git.commit(repoRoot, oid, parentIndex));
 }
 
-function loadCachedCommitFileDiff(git: GitTransport, repoRoot: string, oid: string, path: string, parentIndex = 0): Promise<string> {
+function loadCachedCommitFileContent(git: GitTransport, repoRoot: string, oid: string, path: string, parentIndex = 0): Promise<GitDiffContent> {
   const key = `${hostKey(git)}\0${repoRoot}\0${oid}\0${parentIndex}\0${path}`;
-  return lruGetOrLoad(commitFileDiffCache, COMMIT_FILE_DIFF_CACHE_CAP, key, () => git.commitFileDiff!(repoRoot, oid, path, parentIndex));
+  return lruGetOrLoad(commitFileContentCache, COMMIT_FILE_DIFF_CACHE_CAP, key, () =>
+    git.commitFileContent
+      ? git.commitFileContent(repoRoot, oid, path, parentIndex)
+      : git.commitFileDiff!(repoRoot, oid, path, parentIndex).then((patch): GitDiffContent => ({
+        patch,
+        oldText: null,
+        newText: null,
+      })),
+  );
 }
 
 function isBinaryPatch(patch: string): boolean {
@@ -76,9 +84,9 @@ export function CommitDetailPane(props: {
 }) {
   const git = props.git ? scopedGit(props.git) : undefined;
   const scroll = createDiffScrollTracker({ getScrollY: props.getScrollY, onScrollChange: props.onScrollChange });
-  const useSingleFileRpc = !!props.path && !!git?.commitFileDiff;
+  const useSingleFileRpc = !!props.path && !!(git?.commitFileContent || git?.commitFileDiff);
   const detail = signal<GitCommitDetail | null>(null);
-  const singlePatch = signal<string | null>(null);
+  const singleContent = signal<GitDiffContent | null>(null);
   const loading = signal(true);
   const error = signal("");
   let disposed = false;
@@ -94,9 +102,9 @@ export function CommitDetailPane(props: {
       loading.set(true);
       const parentIdx = props.parentIndex ?? 0;
       if (useSingleFileRpc && props.path) {
-        void loadCachedCommitFileDiff(git, props.repoRoot, props.oid, props.path, parentIdx).then((nextPatch) => {
+        void loadCachedCommitFileContent(git, props.repoRoot, props.oid, props.path, parentIdx).then((nextContent) => {
           if (disposed) return;
-          singlePatch.set(nextPatch);
+          singleContent.set(nextContent);
           error.set("");
         }).catch((err) => {
           if (disposed) return;
@@ -119,13 +127,13 @@ export function CommitDetailPane(props: {
     });
   });
 
-  const ready = computed(() => useSingleFileRpc ? singlePatch() !== null : detail() !== null);
+  const ready = computed(() => useSingleFileRpc ? singleContent() !== null : detail() !== null);
   const shortOid = computed(() => detail()?.commit.short ?? props.oid.slice(0, 7));
   const targetPath = computed(() => props.path ?? detail()?.files[0]?.path ?? null);
   const targetFile = computed(() => detail()?.files.find((f) => f.path === targetPath()) ?? null);
   const patch = computed(() => {
     if (useSingleFileRpc) {
-      const raw = singlePatch() ?? "";
+      const raw = singleContent()?.patch ?? "";
       return isBinaryPatch(raw) ? "" : raw;
     }
     const item = detail();
@@ -133,9 +141,15 @@ export function CommitDetailPane(props: {
     if (!item) return "";
     return path ? patchForFile(item.patch, path) : item.patch;
   });
+  const fullTexts = computed(() => {
+    if (!useSingleFileRpc || !patch()) return null;
+    const item = singleContent();
+    if (!item || item.oldText == null || item.newText == null) return null;
+    return { oldText: item.oldText, newText: item.newText };
+  });
   const stats = computed(() => {
     if (useSingleFileRpc) {
-      const raw = singlePatch();
+      const raw = singleContent()?.patch ?? null;
       if (raw === null || !raw) return null;
       if (isBinaryPatch(raw)) return { additions: 0, deletions: 0, binary: true };
       const counts = patchLineStats(raw);
@@ -200,10 +214,14 @@ export function CommitDetailPane(props: {
       <View class="min-h-0 flex-1 flex-col">
         <If when={!!patch()}>
           <View class="min-h-0 flex-1 flex-col" onWheel={scroll.onWheel}>
-            <Each of={[`${props.oid}:${targetPath() ?? ""}:${props.layout()}`]} key={(v) => v}>{() =>
+            <Each of={[`${props.oid}:${targetPath() ?? ""}:${props.layout()}:${fullTexts() ? "full" : "patch"}`]} key={(v) => v}>{() =>
               <DiffView testID={`commit-diff-${props.layout()}`}
                 ref={(node) => { scroll.attachRef(node); props.diffRef?.(node); }}
-                patch={patch()} layout={props.layout()}
+                oldValue={fullTexts()?.oldText}
+                newValue={fullTexts()?.newText}
+                language={fullTexts() ? (targetPath() ?? undefined) : undefined}
+                patch={fullTexts() ? undefined : patch()}
+                layout={props.layout()}
                 ignoreWhitespace={props.ignoreWhitespace?.() ?? false}
                 softWrap contextLines={3}
                 onLineNumberPress={props.onOpenFile ? ({ line }) => { if (line.number > 0) props.onOpenFile?.(line.number); } : undefined}

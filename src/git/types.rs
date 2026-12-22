@@ -238,6 +238,13 @@ pub struct RepoCommitFile {
     pub binary: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub struct RepoDiffContent {
+    pub patch: String,
+    pub old_text: Option<String>,
+    pub new_text: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct RepoCommitDetail {
     pub commit: RepoCommit,

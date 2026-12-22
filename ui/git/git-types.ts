@@ -29,6 +29,13 @@ export interface GitRepoStatus {
 
 export type GitDiffMode = "staged" | "unstaged" | "head" | "untracked" | `base:${string}`;
 
+/** Unified patch plus optional bounded full before/after file texts for syntax-accurate diff rendering. */
+export interface GitDiffContent {
+  patch: string;
+  oldText?: string | null;
+  newText?: string | null;
+}
+
 /** One local branch, remote-tracking branch or tag. */
 export interface GitBranch {
   /** The short name: `main`, `origin/main` or a tag name. */
@@ -206,6 +213,7 @@ export interface GitTransport {
   /** Subset of group-relative paths ignored by Git rules. Directories may end with `/`. */
   ignored?(root: string, paths: string[]): Promise<string[]>;
   diff(root: string, path: string, mode: GitDiffMode): Promise<string>;
+  diffContent?(root: string, path: string, mode: GitDiffMode): Promise<GitDiffContent>;
   branches(root: string): Promise<GitBranches>;
   worktrees(root: string): Promise<GitWorktrees>;
   worktreeOverview?(root: string): Promise<GitWorktreeOverview>;
@@ -221,6 +229,7 @@ export interface GitTransport {
   /** `parentIndex`: `0`/omitted = default (combined conflict-only for merge commits); `1..=N` = 1-based parent diff. */
   commit(root: string, oid: string, parentIndex?: number): Promise<GitCommitDetail>;
   commitFileDiff?(root: string, oid: string, path: string, parentIndex?: number): Promise<string>;
+  commitFileContent?(root: string, oid: string, path: string, parentIndex?: number): Promise<GitDiffContent>;
   blame?(root: string, path: string, ignoreWhitespace?: boolean): Promise<GitBlame>;
   formatPatch?(root: string, oids: string[]): Promise<string>;
   exportPatch?(root: string, oids: string[], suggestedName: string): Promise<string | null>;

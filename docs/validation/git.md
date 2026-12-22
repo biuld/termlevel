@@ -15,6 +15,8 @@
 | 2026-11-17 | Multi-repository directories, selection and runtime cache |
 | 2026-11-17 | Git large-repository isolation, commit lanes and long names |
 | 2026-11-18 | Open a changed file in Files |
+| 2026-11-26 | Branch fixtures and history at scale |
+| 2026-12-23 | Full-text DiffView content and EditorDock bare-tabs teardown workaround |
 
 ## 2026-11-16 · Branch marker update for same-SHA commits after push
 
@@ -194,3 +196,24 @@ Uncommitted changes on `4b49c56`, with the separate terminal link-hover fix and 
 ### Manual GUI acceptance
 
 Manual use with an external repository and cold-cache performance were not exercised.
+
+## 2026-12-23 · Full-text DiffView content and EditorDock bare-tabs teardown workaround
+
+Uncommitted changes based on `master` / `04b9802` (`v0.3.1`), NSH CLI and crates pinned at `0.10.1`. See the [Git architecture](../architecture/git.md) for the `GitService.DiffContent` / `GitService.CommitFileContent` data path.
+
+### Scope and upstream findings
+
+- Added bounded (512 KiB per side) `GitService.DiffContent` and `GitService.CommitFileContent` RPCs with transparent fallback to legacy `Diff` / `CommitFileDiff` on `UNIMPLEMENTED`, so `ChangeDiffPane` and `CommitDetailPane` pass `oldValue` / `newValue` / `language` to NSH `DiffView` instead of patch-only mode when full before/after texts are available. This prevents multiline syntax bleed (such as a Python module docstring closing in hunk 1 leading context) and enables hidden context expansion. Upstream patch-mode syntax bleed between hunks was already closed after `v0.10.1` in `longbridge/nsh#6831` (PR `#6835`), and the `DiffView` gutter missing-rows defect was already closed after `v0.10.1` in `longbridge/nsh#6790` (PR `#6797`).
+- Investigated blank middle tabs in `EditorDock` (`DockArea`) using headless Rust `Core` (`content_culling = true`) and native macOS AppKit (`nsh test --target macos`) diagnostic tests with four mounted `DiffView` panels. Neither directly reproduced blank middle tabs (note `nsh test --target macos` forces `content_culling = false`), but the diagnostics exposed a deterministic `nsh-base` 0.10.1 `DockArea` defect: a controlled layout with bare `center: { type: "tabs" }` allocates a fresh root `Split` ID on every update and tears down/rebuilds the entire `TabGroup`, `tab_strip` `Scroll`, and all `panel_slot`s on every tab switch (filed as `longbridge/nsh#7361`). `EditorDock` now wraps bare `"tabs"` `center` in a single-child `split` container and drops the redundant `node?.reveal` effect inside `renderTab`.
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`: passed (exit 0).
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed (exit 0).
+- `./scripts/nsh build && ./scripts/nsh check`: passed (exit 0, no type errors).
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace`: **383 passed, 0 failed, 1 ignored** (`live_iroh_p2p_pair_authorize_and_stream_grpc_pty`), including `module_structure` (5/5) and `termlevel-workspace::git::diff_tests::diff_content_returns_full_texts_and_falls_back_for_binary` (covering `head`, `base:<oid>`, `staged`, `untracked`, binary fallback, normal commit, and root commit).
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml`: **779 passed, 1 failed, 1 skipped** out of 781 on the initial run (`tests/files/DiffView.test.tsx › ChangeDiffPane renders full old/new file texts via diffContent with expandable context` expected `"lines"` while NSH renders `"⋯ 7"` for collapsed context). After updating the assertion to verify `"Line 8."`, press `"⋯ 7"`, and confirm `"Module docstring opening on line 1."` expands, `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/DiffView.test.tsx` passed **3/3**; the full 781-test suite was not rerun after that test-only assertion fix.
+
+### Unverified items
+
+- Manual GUI acceptance in a live `nsh run` / packaged `.app` window (where `content_culling = true` is enabled on macOS AppKit, unlike `nsh test --target macos`) was not performed for either full-text Python docstring diffs or sustained multi-tab `DiffView` switching in `EditorDock`.

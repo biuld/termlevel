@@ -11,8 +11,8 @@ use crate::{
         transport::{RpcChannel, git_client},
     },
     git::{
-        RepoBlame, RepoBranches, RepoCommitDetail, RepoLog, RepoStatus, RepoWorktreeCompare,
-        RepoWorktreeOverview, RepoWorktrees,
+        RepoBlame, RepoBranches, RepoCommitDetail, RepoDiffContent, RepoLog, RepoStatus,
+        RepoWorktreeCompare, RepoWorktreeOverview, RepoWorktrees,
     },
 };
 use convert::{
@@ -102,6 +102,46 @@ pub(crate) async fn diff(
             .await
             .map(|r| r.into_inner().value)
             .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn diff_content(
+    root: String,
+    path: String,
+    mode: String,
+    owner: u32,
+) -> Result<RepoDiffContent, String> {
+    run_git_read(owner, "diff", move |ch, remote_owner| async move {
+        let req = GitDiffRequest {
+            root,
+            path,
+            mode,
+            owner: remote_owner,
+        };
+        match git_client(ch.clone()).diff_content(req.clone()).await {
+            Ok(resp) => {
+                let inner = resp.into_inner();
+                Ok(RepoDiffContent {
+                    patch: inner.patch,
+                    old_text: inner.old_text,
+                    new_text: inner.new_text,
+                })
+            }
+            Err(e) if e.code() == tonic::Code::Unimplemented => {
+                let patch = git_client(ch)
+                    .diff(req)
+                    .await
+                    .map(|r| r.into_inner().value)
+                    .map_err(|err| err.message().to_owned())?;
+                Ok(RepoDiffContent {
+                    patch,
+                    old_text: None,
+                    new_text: None,
+                })
+            }
+            Err(e) => Err(e.message().to_owned()),
+        }
     })
     .await
 }
@@ -298,6 +338,51 @@ pub(crate) async fn commit_file_diff(
             .await
             .map(|r| r.into_inner().value)
             .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn commit_file_content(
+    root: String,
+    oid: String,
+    path: String,
+    parent_index: u32,
+    owner: u32,
+) -> Result<RepoDiffContent, String> {
+    run_git_read(owner, "commit-diff", move |ch, remote_owner| async move {
+        let req = GitCommitFileDiffRequest {
+            root,
+            oid,
+            path,
+            owner: remote_owner,
+            parent_index,
+        };
+        match git_client(ch.clone())
+            .commit_file_content(req.clone())
+            .await
+        {
+            Ok(resp) => {
+                let inner = resp.into_inner();
+                Ok(RepoDiffContent {
+                    patch: inner.patch,
+                    old_text: inner.old_text,
+                    new_text: inner.new_text,
+                })
+            }
+            Err(e) if e.code() == tonic::Code::Unimplemented => {
+                let patch = git_client(ch)
+                    .commit_file_diff(req)
+                    .await
+                    .map(|r| r.into_inner().value)
+                    .map_err(|err| err.message().to_owned())?;
+                Ok(RepoDiffContent {
+                    patch,
+                    old_text: None,
+                    new_text: None,
+                })
+            }
+            Err(e) => Err(e.message().to_owned()),
+        }
     })
     .await
 }

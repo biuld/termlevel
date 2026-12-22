@@ -64,6 +64,16 @@ impl Git {
         rpc::diff(root, path, mode, owner).await
     }
 
+    /// Unified patch plus bounded full before/after texts for syntax-accurate diff rendering.
+    pub async fn diff_content(
+        root: String,
+        path: String,
+        mode: String,
+        owner: u32,
+    ) -> Result<RepoDiffContent, String> {
+        rpc::diff_content(root, path, mode, owner).await
+    }
+
     /// Local branches, remote-tracking branches and tags.
     pub async fn branches(root: String, revision: String, owner: u32) -> RepoBranches {
         rpc::branches(root, revision, owner).await
@@ -149,6 +159,17 @@ impl Git {
         owner: u32,
     ) -> Result<String, String> {
         rpc::commit_file_diff(root, oid, path, parent_index, owner).await
+    }
+
+    /// Unified diff plus bounded full before/after texts for one file in a commit.
+    pub async fn commit_file_content(
+        root: String,
+        oid: String,
+        path: String,
+        parent_index: u32,
+        owner: u32,
+    ) -> Result<RepoDiffContent, String> {
+        rpc::commit_file_content(root, oid, path, parent_index, owner).await
     }
 
     /// Generate a `git format-patch` document for one or more commits (oldest first).

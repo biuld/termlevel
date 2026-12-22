@@ -25,6 +25,7 @@ const MAX_LOG_PAGE: u32 = 500;
 const VERSION_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_STATUS_BYTES: usize = 2 * 1024 * 1024;
 const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
+const MAX_DIFF_FULL_TEXT_BYTES: usize = 512 * 1024;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 const MAX_UNTRACKED_BYTES: u64 = 512 * 1024;
 const MAX_UNTRACKED_LINES: usize = 5000;
@@ -34,6 +35,8 @@ mod blame;
 mod cli;
 mod decorations;
 mod diff;
+#[cfg(test)]
+mod diff_tests;
 mod graph;
 mod history;
 mod patch;
@@ -94,6 +97,19 @@ impl Git {
         owner: u32,
     ) -> Result<String, String> {
         requests::run(owner, "diff", move |_| diff_sync(&root, &path, &mode)).await?
+    }
+
+    /// Unified patch plus bounded full before/after texts for syntax-accurate diff rendering.
+    pub async fn diff_content(
+        root: String,
+        path: String,
+        mode: String,
+        owner: u32,
+    ) -> Result<RepoDiffContent, String> {
+        requests::run(owner, "diff", move |_| {
+            diff_content_sync(&root, &path, &mode)
+        })
+        .await?
     }
 
     /// Local branches, remote-tracking branches and tags.
@@ -217,6 +233,20 @@ impl Git {
     ) -> Result<String, String> {
         requests::run(owner, "commit-diff", move |_| {
             commit_file_diff_sync(&root, &oid, &path, parent_index)
+        })
+        .await?
+    }
+
+    /// Unified diff plus bounded full before/after texts for one file in a commit.
+    pub async fn commit_file_content(
+        root: String,
+        oid: String,
+        path: String,
+        parent_index: u32,
+        owner: u32,
+    ) -> Result<RepoDiffContent, String> {
+        requests::run(owner, "commit-diff", move |_| {
+            commit_file_content_sync(&root, &oid, &path, parent_index)
         })
         .await?
     }

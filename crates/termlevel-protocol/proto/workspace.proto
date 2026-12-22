@@ -288,6 +288,12 @@ message GitDiffRequest {
   uint32 owner = 4;
 }
 
+message GitDiffContent {
+  string patch = 1;
+  optional string old_text = 2;
+  optional string new_text = 3;
+}
+
 message GitBranchesRequest {
   string root = 1;
   string revision = 2;
@@ -559,6 +565,7 @@ service GitService {
   rpc Status(GitRootOwnerRequest) returns (RepoStatus);
   rpc Ignored(GitIgnoredRequest) returns (StringList);
   rpc Diff(GitDiffRequest) returns (StringValue);
+  rpc DiffContent(GitDiffRequest) returns (GitDiffContent);
   rpc Branches(GitBranchesRequest) returns (RepoBranches);
   rpc BranchPage(GitBranchPageRequest) returns (RepoBranches);
   rpc Worktrees(GitRootOwnerRequest) returns (RepoWorktrees);
@@ -570,6 +577,7 @@ service GitService {
   rpc MatchRefs(GitMatchRefsRequest) returns (StringList);
   rpc Commit(GitCommitRequest) returns (RepoCommitDetail);
   rpc CommitFileDiff(GitCommitFileDiffRequest) returns (StringValue);
+  rpc CommitFileContent(GitCommitFileDiffRequest) returns (GitDiffContent);
   rpc FormatPatch(GitFormatPatchRequest) returns (StringValue);
   rpc Blame(GitBlameRequest) returns (RepoBlame);
 }

@@ -45,22 +45,7 @@ pub(super) fn diff_sync(root: &str, path: &str, mode: &str) -> Result<String, St
         }
         "untracked" => untracked_patch(&repo_root, &path),
         other if other.starts_with("base:") => {
-            let base = &other["base:".len()..];
-            if !(7..=64).contains(&base.len()) || !base.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err("Invalid base revision.".into());
-            }
-            let effective_base = run_capture(
-                &git,
-                Some(&repo_root),
-                &["merge-base", base, "HEAD"],
-                STATUS_TIMEOUT,
-                4096,
-            )
-            .ok()
-            .filter(|out| out.status.success())
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
-            .filter(|oid| !oid.is_empty())
-            .unwrap_or_else(|| base.to_string());
+            let effective_base = resolve_base_oid(&git, &repo_root, &other["base:".len()..])?;
             let args = [
                 "diff",
                 "--no-ext-diff",
@@ -91,6 +76,223 @@ pub(super) fn diff_sync(root: &str, path: &str, mode: &str) -> Result<String, St
         }
         _ => Err("Unknown diff mode.".into()),
     }
+}
+
+pub(super) fn diff_content_sync(
+    root: &str,
+    path: &str,
+    mode: &str,
+) -> Result<RepoDiffContent, String> {
+    let patch = diff_sync(root, path, mode)?;
+    if patch.is_empty() || !patch_has_text_hunks(&patch) {
+        return Ok(RepoDiffContent {
+            patch,
+            old_text: None,
+            new_text: None,
+        });
+    }
+    let (git, repo_root) = open_repository(root)?;
+    let path = safe_relative(path)?;
+    let Some((old_path, old_missing, new_missing)) = patch_side_paths(&patch, &path) else {
+        return Ok(RepoDiffContent {
+            patch,
+            old_text: None,
+            new_text: None,
+        });
+    };
+    let (old_text, new_text) = match mode {
+        "untracked" => (
+            Some(String::new()),
+            read_worktree_text(&repo_root, &path, Some(MAX_UNTRACKED_LINES)),
+        ),
+        "unstaged" => {
+            let old = if old_missing {
+                Some(String::new())
+            } else {
+                read_git_blob(&git, &repo_root, &format!(":{old_path}"))
+            };
+            let new = if new_missing {
+                Some(String::new())
+            } else {
+                read_worktree_text(&repo_root, &path, None)
+            };
+            (old, new)
+        }
+        "staged" => {
+            let old = if old_missing {
+                Some(String::new())
+            } else {
+                read_git_blob(&git, &repo_root, &format!("HEAD:{old_path}"))
+            };
+            let new = if new_missing {
+                Some(String::new())
+            } else {
+                read_git_blob(&git, &repo_root, &format!(":{path}"))
+            };
+            (old, new)
+        }
+        "head" => {
+            let old = if old_missing {
+                Some(String::new())
+            } else {
+                read_git_blob(&git, &repo_root, &format!("HEAD:{old_path}"))
+            };
+            let new = if new_missing {
+                Some(String::new())
+            } else {
+                read_worktree_text(&repo_root, &path, None)
+            };
+            (old, new)
+        }
+        other if other.starts_with("base:") => {
+            let old = if old_missing {
+                Some(String::new())
+            } else {
+                resolve_base_oid(&git, &repo_root, &other["base:".len()..])
+                    .ok()
+                    .and_then(|base_oid| {
+                        read_git_blob(&git, &repo_root, &format!("{base_oid}:{old_path}"))
+                    })
+            };
+            let new = if new_missing {
+                Some(String::new())
+            } else {
+                read_worktree_text(&repo_root, &path, None)
+            };
+            (old, new)
+        }
+        _ => (None, None),
+    };
+    match (old_text, new_text) {
+        (Some(old), Some(new)) if old != new => Ok(RepoDiffContent {
+            patch,
+            old_text: Some(old),
+            new_text: Some(new),
+        }),
+        _ => Ok(RepoDiffContent {
+            patch,
+            old_text: None,
+            new_text: None,
+        }),
+    }
+}
+
+fn resolve_base_oid(git: &Path, repo_root: &Path, base: &str) -> Result<String, String> {
+    if !(7..=64).contains(&base.len()) || !base.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Invalid base revision.".into());
+    }
+    Ok(run_capture(
+        git,
+        Some(repo_root),
+        &["merge-base", base, "HEAD"],
+        STATUS_TIMEOUT,
+        4096,
+    )
+    .ok()
+    .filter(|out| out.status.success())
+    .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    .filter(|oid| !oid.is_empty())
+    .unwrap_or_else(|| base.to_string()))
+}
+
+pub(super) fn patch_has_text_hunks(patch: &str) -> bool {
+    if patch.starts_with("Binary files ")
+        || patch.contains("\nBinary files ")
+        || patch.contains("\nGIT binary patch")
+        || patch.contains("\nSubproject commit ")
+    {
+        return false;
+    }
+    patch.starts_with("@@ ") || patch.contains("\n@@ ")
+}
+
+/// Extracts `(old_path, old_missing, new_missing)` from unified diff headers before the first hunk.
+/// Returns `None` for Git-quoted paths so callers fall back safely to patch mode.
+pub(super) fn patch_side_paths(patch: &str, fallback: &str) -> Option<(String, bool, bool)> {
+    let mut old_path = fallback.to_string();
+    let mut old_missing = false;
+    let mut new_missing = false;
+    for line in patch.lines() {
+        let line = line.trim_end_matches('\r');
+        if line.starts_with("@@ ") {
+            break;
+        }
+        if let Some(rest) = line.strip_prefix("--- ") {
+            let trimmed = rest.split('\t').next().unwrap_or(rest);
+            if trimmed == "/dev/null" {
+                old_missing = true;
+            } else if trimmed.starts_with('"') {
+                return None;
+            } else if let Some(path) = trimmed.strip_prefix("a/") {
+                old_path = path.to_string();
+            }
+        } else if let Some(rest) = line.strip_prefix("+++ ") {
+            let trimmed = rest.split('\t').next().unwrap_or(rest);
+            if trimmed == "/dev/null" {
+                new_missing = true;
+            } else if trimmed.starts_with('"') {
+                return None;
+            }
+        }
+    }
+    Some((old_path, old_missing, new_missing))
+}
+
+pub(super) fn read_git_blob(git: &Path, repo_root: &Path, spec: &str) -> Option<String> {
+    let output = run_capture(
+        git,
+        Some(repo_root),
+        &["cat-file", "-p", spec],
+        DIFF_TIMEOUT,
+        MAX_DIFF_FULL_TEXT_BYTES + 1,
+    )
+    .ok()?;
+    if !output.status.success()
+        || output.truncated
+        || output.stdout.len() > MAX_DIFF_FULL_TEXT_BYTES
+        || is_binary_bytes(&output.stdout)
+    {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn read_worktree_text(repo_root: &Path, path: &str, max_lines: Option<usize>) -> Option<String> {
+    let canonical_root = canonical_path(repo_root);
+    let file = canonical_root.join(path);
+    if let Some(parent) = file.parent() {
+        let canonical_parent = parent.canonicalize().ok()?;
+        if !crate::paths::within(&canonical_root, &canonical_parent) {
+            return None;
+        }
+    }
+    let metadata = std::fs::symlink_metadata(&file).ok()?;
+    if metadata.file_type().is_symlink()
+        || !metadata.is_file()
+        || metadata.len() > MAX_DIFF_FULL_TEXT_BYTES as u64
+    {
+        return None;
+    }
+    let opened = std::fs::File::open(&file).ok()?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    opened
+        .take(MAX_DIFF_FULL_TEXT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > MAX_DIFF_FULL_TEXT_BYTES || is_binary_bytes(&bytes) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    if let Some(limit) = max_lines
+        && text.lines().nth(limit).is_some()
+    {
+        return None;
+    }
+    Some(text)
+}
+
+fn is_binary_bytes(bytes: &[u8]) -> bool {
+    bytes.iter().take(8192).any(|byte| *byte == 0)
 }
 
 fn is_untracked_file(git: &Path, repo_root: &Path, path: &str) -> bool {

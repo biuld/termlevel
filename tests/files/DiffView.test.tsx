@@ -38,6 +38,25 @@ test("ChangeDiffPane toggles ignoreWhitespace and preserves scroll via DiffView.
   }
 });
 
+test("ChangeDiffPane renders full old/new file texts via diffContent with expandable context", async () => {
+  const app = await open("./fixtures/DiffViewFixture.tsx", options);
+  try {
+    await app.waitFor("id:changes-diff-unified");
+    await app.press("id:diff-toggle-python");
+    await app.waitFor("text:src/views.py");
+    await app.waitFor("id:changes-diff-unified");
+    // Full-text DiffView renders an expandable separator ("⋯ 7") for the hidden docstring lines above hunk 1
+    // (patch-only mode starts at line 9 and cannot expand hidden lines outside the unified diff hunk).
+    await app.waitUntil(() => app.texts().some((text) => text.includes("Literal")));
+    await app.waitFor("text:Line 8.");
+    await app.waitFor("text:⋯ 7");
+    await app.press("text:⋯ 7");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("Module docstring opening on line 1.")));
+  } finally {
+    app.dispose();
+  }
+});
+
 test("DiffView.stats reports added, deleted, and hunk counts without mounting", () => {
   const stats = DiffView.stats("one\ntwo\nthree\n", "one\ntwo-edited\nthree\nfour\n");
   expect(stats.added).toBe(2);

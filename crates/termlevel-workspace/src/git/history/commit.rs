@@ -347,3 +347,59 @@ pub(in crate::git) fn commit_file_diff_sync(
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
+
+/// Unified patch plus bounded full before/after file texts for one file in a commit.
+pub(in crate::git) fn commit_file_content_sync(
+    root: &str,
+    oid: &str,
+    path: &str,
+    parent_index: u32,
+) -> Result<RepoDiffContent, String> {
+    let patch = commit_file_diff_sync(root, oid, path, parent_index)?;
+    if patch.is_empty() || !patch_has_text_hunks(&patch) {
+        return Ok(RepoDiffContent {
+            patch,
+            old_text: None,
+            new_text: None,
+        });
+    }
+    let (git, repo_root) = open_repository(root)?;
+    let path = safe_relative(path)?;
+    let Some((old_path, old_missing, new_missing)) = patch_side_paths(&patch, &path) else {
+        return Ok(RepoDiffContent {
+            patch,
+            old_text: None,
+            new_text: None,
+        });
+    };
+    let parents = commit_parents(&git, &repo_root, oid).unwrap_or_default();
+    let parent = if parent_index > 0 {
+        resolve_parent(&parents, parent_index).ok()
+    } else {
+        parents.first().map(String::as_str)
+    };
+    let old_text = if old_missing {
+        Some(String::new())
+    } else if let Some(parent_oid) = parent {
+        read_git_blob(&git, &repo_root, &format!("{parent_oid}:{old_path}"))
+    } else {
+        Some(String::new())
+    };
+    let new_text = if new_missing {
+        Some(String::new())
+    } else {
+        read_git_blob(&git, &repo_root, &format!("{oid}:{path}"))
+    };
+    match (old_text, new_text) {
+        (Some(old), Some(new)) if old != new => Ok(RepoDiffContent {
+            patch,
+            old_text: Some(old),
+            new_text: Some(new),
+        }),
+        _ => Ok(RepoDiffContent {
+            patch,
+            old_text: None,
+            new_text: None,
+        }),
+    }
+}

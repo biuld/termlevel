@@ -1,4 +1,4 @@
-import { computed, effect, signal, Text, token, untracked, View, type AuxClickEvent, type ContextMenuEvent, type JSX, type Signal, type ViewRef } from "nsh";
+import { computed, effect, signal, Text, token, untracked, View, type AuxClickEvent, type ContextMenuEvent, type JSX } from "nsh";
 import { DockArea, type DockAreaLayout, type DockTab } from "nsh/base";
 import { Hint, IconButton, splitHandleClass } from "../../shared/controls";
 import { slugifyId } from "../../shared/format";
@@ -114,6 +114,18 @@ export function EditorDock(props: EditorDockProps) {
   const displayedPanels = computed(() =>
     new Set(groupsOf(layout().center).map((g) => g.panels[g.activeIndex ?? 0]).filter((id): id is string => !!id)),
   );
+  // NSH 0.10.1 (`longbridge/nsh#7361`): a controlled `layout.center` of type `"tabs"`
+  // gets wrapped in a new root Split NodeId on every update, tearing down the TabGroup,
+  // tab strip scroll view, and panel slots. Always pass a `"split"` center root so
+  // `DockArea`'s `keeping_ids_of` preserves the root split identity across tab switches.
+  const dockLayout = computed<DockAreaLayout>(() => {
+    const current = layout();
+    if (current.center.type === "split") return current;
+    return {
+      ...current,
+      center: { type: "split", axis: "horizontal", children: [current.center], sizes: [null] },
+    };
+  });
 
   effect(() => {
     const scope = props.scopeKey?.() ?? "";
@@ -228,10 +240,6 @@ export function EditorDock(props: EditorDockProps) {
     const id = tab.panel;
     const isFileBuffer = isBufferTab(id);
     const slug = slugifyId(id);
-    let node: ViewRef | undefined;
-    effect(() => {
-      if (props.activePath() === id) node?.reveal({ horizontal: "nearest", animated: false });
-    });
     const info = computed<CustomTabInfo>(() =>
       describeDockTab(id, fileLabels(), props.hostLabel, props.customTab ? (tabId) => props.customTab!.describe(tabId) : undefined),
     );
@@ -240,7 +248,7 @@ export function EditorDock(props: EditorDockProps) {
     const entry = computed(() => isFileBuffer ? props.buffers.entry(id) : undefined);
     const isDirty = computed(() => !!entry()?.dirty());
 
-    return <View ref={(ref) => { node = ref; }}
+    return <View
       testID={info().testID ?? `editor-tab-${slug}`}
       accessibilityLabel={info().tooltip ?? info().title}
       tooltip={<Hint placement="bottom">{info().tooltip ?? info().title}</Hint>}
@@ -390,7 +398,7 @@ export function EditorDock(props: EditorDockProps) {
     <If when={props.openTabs().length > 0 && (dockVisible() || props.buffers.hasDirty())}>
       <DockArea testID="editor-dock" class="min-h-0 flex-1 bg-terminal-background"
         compact={false}
-        layout={layout()}
+        layout={dockLayout()}
         onLayoutChange={({ layout: rawNext }) => {
           const next = orderPinnedPanels(rawNext, pinnedSet());
           commitLayout(next);

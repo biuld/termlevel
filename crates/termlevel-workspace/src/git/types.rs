@@ -220,6 +220,14 @@ pub struct RepoCommitFile {
     pub binary: bool,
 }
 
+/// Unified patch plus optional full before/after file texts for syntax-accurate diff rendering.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RepoDiffContent {
+    pub patch: String,
+    pub old_text: Option<String>,
+    pub new_text: Option<String>,
+}
+
 /// One commit's metadata, changed paths and patch.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RepoCommitDetail {

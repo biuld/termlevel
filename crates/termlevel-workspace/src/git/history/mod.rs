@@ -3,7 +3,7 @@ mod parse;
 #[cfg(test)]
 mod tests;
 
-pub(super) use commit::{commit_file_diff_sync, commit_sync};
+pub(super) use commit::{commit_file_content_sync, commit_file_diff_sync, commit_sync};
 #[cfg(test)]
 pub(super) use parse::parse_name_status;
 pub(in crate::git) use parse::parse_raw_and_numstat_z;

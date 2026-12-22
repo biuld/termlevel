@@ -6,7 +6,7 @@ import { errorMessage } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
 import { Type } from "../../shared/type";
-import type { GitDiffMode, GitTransport } from "../../git/git-types";
+import type { GitDiffContent, GitDiffMode, GitTransport } from "../../git/git-types";
 import type { PinnedDiffMode } from "../../state";
 import { scopedGit } from "../../git/scoped-git";
 import { createDiffScrollTracker } from "./diff-scroll";
@@ -54,7 +54,9 @@ export function ChangeDiffPane(props: {
   };
   const availableModes = (): readonly PinnedDiffMode[] =>
     resolvedBase() ? ["base", "head", "unstaged", "staged"] : ["head", "unstaged", "staged"];
-  const patch = signal("");
+  const content = signal<GitDiffContent>({ patch: "", oldText: null, newText: null });
+  const patch = () => content().patch;
+  const hasFullText = () => content().oldText != null && content().newText != null;
   const loading = signal(true);
   const error = signal("");
   let disposed = false;
@@ -84,14 +86,21 @@ export function ChangeDiffPane(props: {
     const tokenId = ++gen;
     untracked(() => {
       loading.set(true);
-      void git.diff(props.repoRoot, props.path, requestMode).then((value) => {
+      const request = git.diffContent
+        ? git.diffContent(props.repoRoot, props.path, requestMode)
+        : git.diff(props.repoRoot, props.path, requestMode).then((value): GitDiffContent => ({
+          patch: value,
+          oldText: null,
+          newText: null,
+        }));
+      void request.then((value) => {
         if (disposed || tokenId !== gen) return;
-        patch.set(value);
+        content.set(value);
         error.set("");
       }).catch((err) => {
         if (disposed || tokenId !== gen) return;
         if (props.removed?.()) return;
-        patch.set("");
+        content.set({ patch: "", oldText: null, newText: null });
         error.set(errorMessage(err, "Git diff failed."));
       }).finally(() => {
         if (!disposed && tokenId === gen) loading.set(false);
@@ -174,10 +183,14 @@ export function ChangeDiffPane(props: {
     </If>
     <If when={!error() && !!patch()}>
       <View class="min-h-0 flex-1 flex-col" onWheel={scroll.onWheel}>
-        <Each of={[`${props.path}:${effectiveMode()}:${props.layout()}`]} key={(v) => v}>{() =>
+        <Each of={[`${props.path}:${effectiveMode()}:${props.layout()}:${hasFullText() ? "full" : "patch"}`]} key={(v) => v}>{() =>
           <DiffView testID={`changes-diff-${props.layout()}`}
             ref={(node) => { scroll.attachRef(node); props.diffRef?.(node); }}
-            patch={patch()} layout={props.layout()}
+            oldValue={hasFullText() ? content().oldText! : undefined}
+            newValue={hasFullText() ? content().newText! : undefined}
+            language={hasFullText() ? props.path : undefined}
+            patch={hasFullText() ? undefined : patch()}
+            layout={props.layout()}
             ignoreWhitespace={props.ignoreWhitespace?.() ?? false}
             softWrap contextLines={3}
             onLineNumberPress={props.onOpenSource ? ({ line }) => { if (line.number > 0) props.onOpenSource?.(line.number); } : undefined}

@@ -18,12 +18,69 @@ const samplePatch = [
   "",
 ].join("\n");
 
+const pyOld = [
+  '"""Module docstring opening on line 1.',
+  "Line 2.",
+  "Line 3.",
+  "Line 4.",
+  "Line 5.",
+  "Line 6.",
+  "Line 7.",
+  "Line 8.",
+  '"""',
+  "",
+  "from typing import ClassVar, Protocol",
+  "",
+  "class View:",
+  "    value: int = 1",
+  "",
+].join("\n");
+
+const pyNew = [
+  '"""Module docstring opening on line 1.',
+  "Line 2.",
+  "Line 3.",
+  "Line 4.",
+  "Line 5.",
+  "Line 6.",
+  "Line 7.",
+  "Line 8.",
+  '"""',
+  "",
+  "from typing import ClassVar, Literal, Protocol",
+  "",
+  "class View:",
+  "    value: int = 2",
+  "",
+].join("\n");
+
+const pyPatch = [
+  "diff --git a/src/views.py b/src/views.py",
+  "--- a/src/views.py",
+  "+++ b/src/views.py",
+  '@@ -9,6 +9,6 @@',
+  ' """',
+  " ",
+  "-from typing import ClassVar, Protocol",
+  "+from typing import ClassVar, Literal, Protocol",
+  " ",
+  " class View:",
+  "-    value: int = 1",
+  "+    value: int = 2",
+  "",
+].join("\n");
+
 const git: GitTransport = {
   status: async () => ({
     repo: true, root: "/repo", branch: "main", detached: false, ahead: 0, behind: 0,
     changes: [], truncated: false,
   }),
-  diff: async () => samplePatch,
+  diff: async (_root, path) => (path.endsWith(".py") ? pyPatch : samplePatch),
+  diffContent: async (_root, path) => (
+    path.endsWith(".py")
+      ? { patch: pyPatch, oldText: pyOld, newText: pyNew }
+      : { patch: samplePatch, oldText: null, newText: null }
+  ),
   log: async () => ({ commits: [], hasMore: false, truncated: false }),
   commit: async () => { throw new Error("unused"); },
   branches: async () => ({ branches: [] }),
@@ -44,6 +101,7 @@ const git: GitTransport = {
 mount(() => {
   const ignoreWhitespace = signal(false);
   const mounted = signal(true);
+  const useFullPython = signal(false);
   const savedY = signal(0);
   const observedY = signal(-1);
   let diffRef: DiffViewRef | null = null;
@@ -54,6 +112,7 @@ mount(() => {
         diffRef?.setScrollOffset({ x: 0, y: 240 });
       }}>Scroll diff</Button>
       <Button class="h-7 px-2" testID="diff-toggle-mount" onPress={() => mounted.update((v) => !v)}>Toggle mount</Button>
+      <Button class="h-7 px-2" testID="diff-toggle-python" onPress={() => useFullPython.update((v) => !v)}>Toggle python</Button>
       <Button class="h-7 px-2" testID="diff-read-offset" onPress={() => {
         void diffRef?.scrollOffset().then((offset) => observedY.set(Math.round(offset.y)));
       }}>Read offset</Button>
@@ -62,18 +121,20 @@ mount(() => {
       <Text testID="diff-observed-y">{`observed-y:${observedY()}`}</Text>
     </View>
     <If when={mounted()}>
-      <ChangeDiffPane
-        git={git}
-        repoRoot="/repo"
-        path="src/demo.ts"
-        layout={() => "unified"}
-        ignoreWhitespace={ignoreWhitespace}
-        onToggleIgnoreWhitespace={() => ignoreWhitespace.update((v) => !v)}
-        getScrollY={() => savedY()}
-        onScrollChange={(y) => savedY.set(y)}
-        diffRef={(ref) => { diffRef = ref; }}
-        refreshTick={() => 0}
-        active={() => true} />
+      <Each of={[useFullPython() ? "src/views.py" : "src/demo.ts"]} key={(v) => v}>{(filePath) =>
+        <ChangeDiffPane
+          git={git}
+          repoRoot="/repo"
+          path={filePath()}
+          layout={() => "unified"}
+          ignoreWhitespace={ignoreWhitespace}
+          onToggleIgnoreWhitespace={() => ignoreWhitespace.update((v) => !v)}
+          getScrollY={() => savedY()}
+          onScrollChange={(y) => savedY.set(y)}
+          diffRef={(ref) => { diffRef = ref; }}
+          refreshTick={() => 0}
+          active={() => true} />
+      }</Each>
     </If>
   </View>;
 });
