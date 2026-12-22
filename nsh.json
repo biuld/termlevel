@@ -1,8 +1,8 @@
 {
   "name": "Termlevel",
   "id": "app.termlevel.desktop",
-  "version": "0.3.1",
-  "build": 7,
+  "version": "0.3.2",
+  "build": 8,
   "icon": "resources/brand/termlevel-icon-v1.png",
   "rust": ".",
   "appearance": "system",
