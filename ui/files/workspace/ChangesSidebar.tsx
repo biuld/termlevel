@@ -1,5 +1,6 @@
-import { computed, signal, Text, token, View } from "nsh";
+import { Clipboard, computed, signal, Text, token, View } from "nsh";
 import { Button, type TreeEntry } from "nsh/base";
+import { Menu } from "nsh/desktop";
 import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { gitStatusColor, pathBasename, slugifyId } from "../../shared/format";
@@ -30,6 +31,8 @@ export function ChangesSidebar(props: {
   onSelectCompareChange?: (path: string, baseOid: string) => void;
   onSelectCompareCommit?: (oid: string) => void;
   onOpenSource: (path: string) => void;
+  onShowFileHistory?: (path: string) => void;
+  onCompareWithBranch?: (path: string) => void;
 }) {
   const ctx = props.gitCtx;
   const viewMode = signal<"working" | "compare">("working");
@@ -56,8 +59,21 @@ export function ChangesSidebar(props: {
       </View>;
     }
     const item = () => state.tree().changes.get(entry.id);
+    const openRowMenu = (at?: { x: number; y: number }) => {
+      const target = item();
+      if (!target) return;
+      void Menu.popup([
+        { label: "Open Diff", symbol: "doc.text.magnifyingglass", onSelect: () => { state.select(entry.id); props.onSelectChange(target.path); } },
+        { label: "Open Source File", symbol: "doc.text", onSelect: () => props.onOpenSource(target.path) },
+        ...(props.onShowFileHistory ? [{ label: "Show File History", symbol: "clock.arrow.circlepath", onSelect: () => props.onShowFileHistory!(target.path) }] : []),
+        ...(props.onCompareWithBranch ? [{ label: "Compare with Branch or Tag…", symbol: "arrow.triangle.branch", onSelect: () => props.onCompareWithBranch!(target.path) }] : []),
+        { type: "separator" as const },
+        { label: "Copy Relative Path", symbol: "doc.on.doc", onSelect: () => { void Clipboard.writeText(target.path); } },
+      ], at);
+    };
     return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-      style={{ paddingLeft: 8 + visualDepth * 12 + 16, paddingRight: 8 }}>
+      style={{ paddingLeft: 8 + visualDepth * 12 + 16, paddingRight: 8 }}
+      onContextMenu={(event) => openRowMenu(event.pagePosition)}>
       <MaterialFileIcon path={item()?.path ?? entry.label} size={15} />
       <Type role="body" class="min-w-0 flex-1" lines={1} overflow="ellipsis">{entry.label}</Type>
       <If when={!!item()}>
@@ -102,6 +118,15 @@ export function ChangesSidebar(props: {
       const s = state();
       const expandedSet = computed(() => new Set(s.expanded()));
       const showBranchHeader = () => !(props.hideBranchHeader?.() && !!s.status()?.repo && !s.failure());
+      const conflictCount = () => s.changes().filter((c) => c.conflicted).length;
+      const operationBannerText = () => {
+        const op = s.status()?.operation;
+        const conflicts = conflictCount();
+        if (!op && conflicts === 0) return "";
+        const opLabel = op ? `${op.charAt(0).toUpperCase()}${op.slice(1)} in progress` : "";
+        const conflictLabel = conflicts > 0 ? `${conflicts} conflicted ${conflicts === 1 ? "file" : "files"}` : "";
+        return [opLabel, conflictLabel].filter(Boolean).join(" · ");
+      };
       return <View class="min-h-0 flex-1 flex-col">
         <If when={showBranchHeader()}>
           <View class="h-7 shrink-0 flex-row items-center gap-1.5 border-b border-border px-2.5">
@@ -128,6 +153,16 @@ export function ChangesSidebar(props: {
             <If when={props.preview}>
               <Type role="caption" tone="subtle-foreground">Preview</Type>
             </If>
+          </View>
+        </If>
+
+        <If when={!!operationBannerText()}>
+          <View testID="git-operation-banner"
+            class="shrink-0 flex-row items-center gap-1.5 border-b border-border bg-notification-warning-muted px-2.5 py-1">
+            <Icon name="alert" size={12} color={token("notification-warning")} />
+            <Type role="caption" tone="foreground" class="min-w-0 flex-1 font-medium" lines={1}>
+              {operationBannerText()}
+            </Type>
           </View>
         </If>
 

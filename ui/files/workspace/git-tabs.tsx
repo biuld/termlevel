@@ -47,6 +47,7 @@ export function createGitDockAdapter(input: {
   openVirtualTab: (id: string) => void;
   openCommitDiffTab: (path?: string, parentIndex?: number) => void;
   openCompareTab: (target: CompareTabTarget) => void;
+  openHistoryForPath?: (gitPath: string) => void;
   openWorktreeFile?: (wtRoot: string, path: string, line?: number) => void;
   compareBaseForRoot: (repoRoot: string | null | undefined) => { ref: string; label: string } | null;
   inspectorOpen: () => boolean;
@@ -161,7 +162,18 @@ export function createGitDockAdapter(input: {
               headLabel: headOid.slice(0, 7),
               path,
             });
-          }} />;
+          }}
+          onOpenSourceFile={(path) => {
+            const root = input.historyCtrl()?.state.status()?.root ?? input.gitCtx()?.selected();
+            if (!root) return;
+            const groupRoot = input.groupRoot?.() ?? "";
+            if (groupRoot && !isOwnWorktree(root) && input.openWorktreeFile) {
+              input.openWorktreeFile(root, path);
+            } else {
+              openRepoFileInFiles(input.workspace, path, root, undefined, input.scope());
+            }
+          }}
+          onShowFileHistory={input.openHistoryForPath ? (path) => input.openHistoryForPath!(path) : undefined} />;
       }
       const diff = parseDiffTab(id);
       if (diff) {

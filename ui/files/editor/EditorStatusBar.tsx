@@ -1,4 +1,4 @@
-import { computed, Text, token, View, type ViewRef } from "nsh";
+import { computed, Text, token, View, type JSX, type ViewRef } from "nsh";
 import { Menu } from "nsh/desktop";
 import { isRemoteHost, splitHostKey } from "../../hosts";
 import { Hint } from "../../shared/controls";
@@ -45,6 +45,7 @@ export function EditorStatusBar(props: {
   entry: () => BufferEntry | undefined;
   settings?: SettingsStore;
   git?: () => PathGit | undefined;
+  branchSlot?: () => JSX.Element | null;
   blame?: () => StatusBarBlameInfo | null;
   onBlamePress?: (anchor: ViewRef) => void;
   custom?: () => CustomStatusInfo | null;
@@ -53,6 +54,7 @@ export function EditorStatusBar(props: {
   testID?: string;
 }) {
   const custom = computed(() => props.custom?.() ?? null);
+  const branchWidget = () => props.branchSlot?.() ?? null;
   const path = () => props.path();
   const parsed = computed(() => {
     const value = path();
@@ -114,7 +116,11 @@ export function EditorStatusBar(props: {
   };
 
   return <View testID={props.testID ?? "editor-statusbar"}
-    class="h-(--height-statusbar) shrink-0 flex-row items-center gap-3 border-t border-border bg-editor-statusbar px-3">
+    class="h-(--height-statusbar) shrink-0 flex-row items-center gap-2.5 border-t border-border bg-editor-statusbar px-3">
+    <If when={!!branchWidget()}>
+      {branchWidget}
+      <View class="h-3.5 w-px bg-border/80" />
+    </If>
     <If when={!!custom()}>
       <View class="min-w-0 flex-1 flex-row items-center gap-2">
         <Type testID="editor-status-path" role="caption" family="mono" tone="muted-foreground"

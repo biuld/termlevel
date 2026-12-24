@@ -268,6 +268,7 @@ export function createWorkspaceGitBridge(input: {
     openVirtualTab: input.openVirtualTab,
     openCommitDiffTab: nav.openCommitDiffTab,
     openCompareTab: nav.openCompareTab,
+    openHistoryForPath: (path) => nav.openHistoryForPath(path),
     openWorktreeFile: input.openWorktreeFile,
     compareBaseForRoot,
     inspectorOpen,
@@ -305,7 +306,14 @@ export function createWorkspaceGitBridge(input: {
             } else {
               openRepoFileInFiles(input.workspace, path, root, undefined, input.scope());
             }
-          }} />
+          }}
+          onShowFileHistory={(path) => nav.openHistoryForPath(path)}
+          onCompareWithBranch={input.git?.compareFileContent
+            ? (path) => {
+              const root = changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected();
+              if (root) nav.openBranchCompareDialog(root, path);
+            }
+            : undefined} />
       }</If>
     </View>;
   }

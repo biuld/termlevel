@@ -1,5 +1,6 @@
 import { cleanup, Clipboard, computed, effect, Scroll, signal, token, untracked, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { Menu } from "nsh/desktop";
 import { Action, createScrollTooltipHandler, dismissTooltipsOnScroll, IconButton, resizeHandleClass } from "../../../shared/controls";
 import { FloatingFilterBar } from "../../../shared/FindBar";
 import { errorMessage } from "../../../shared/format";
@@ -25,6 +26,8 @@ export function HistoryTabPane(props: {
   onCloseInspector: () => void;
   onInspectFileDiff: (path: string, parentIndex?: number) => void;
   onInspectCompareDiff?: (baseOid: string, headOid: string, path: string) => void;
+  onOpenSourceFile?: (path: string) => void;
+  onShowFileHistory?: (path: string) => void;
 }) {
   const graphWidth = signal(0);
 
@@ -254,6 +257,15 @@ export function HistoryTabPane(props: {
                               onOpenDiff={(path) => {
                                 compareSelectedFile.set(path);
                                 props.onInspectCompareDiff?.(pair[0], pair[1], path);
+                              }}
+                              onContextMenu={(file, event) => {
+                                void Menu.popup([
+                                  { label: "Open Compare Diff", onSelect: () => { compareSelectedFile.set(file.path); props.onInspectCompareDiff?.(pair[0], pair[1], file.path); } },
+                                  ...(props.onOpenSourceFile ? [{ label: "Open Current Source File", onSelect: () => props.onOpenSourceFile!(file.path) }] : []),
+                                  ...(props.onShowFileHistory ? [{ label: "Show File History", onSelect: () => props.onShowFileHistory!(file.path) }] : []),
+                                  { type: "separator" as const },
+                                  { label: "Copy Relative Path", onSelect: () => { void Clipboard.writeText(file.path); } },
+                                ], event.pagePosition);
                               }} />
                           </View>
                         </If>
@@ -340,6 +352,15 @@ export function HistoryTabPane(props: {
                           onOpenDiff={(path) => {
                             selectedFile.set(path);
                             props.onInspectFileDiff(path, mergeParentIndex());
+                          }}
+                          onContextMenu={(file, event) => {
+                            void Menu.popup([
+                              { label: "Open Commit Diff", onSelect: () => { selectedFile.set(file.path); props.onInspectFileDiff(file.path, mergeParentIndex()); } },
+                              ...(props.onOpenSourceFile ? [{ label: "Open Current Source File", onSelect: () => props.onOpenSourceFile!(file.path) }] : []),
+                              ...(props.onShowFileHistory ? [{ label: "Show File History", onSelect: () => props.onShowFileHistory!(file.path) }] : []),
+                              { type: "separator" as const },
+                              { label: "Copy Relative Path", onSelect: () => { void Clipboard.writeText(file.path); } },
+                            ], event.pagePosition);
                           }} />
                       </View>
                     </View>

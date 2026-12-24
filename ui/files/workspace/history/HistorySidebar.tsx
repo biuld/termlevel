@@ -1,6 +1,7 @@
 import { token, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import { IconButton } from "../../../shared/controls";
+import { interfaceFont } from "../../../shared/fonts";
 import { Icon } from "../../../shared/icons";
 import { Type } from "../../../shared/type";
 import { VirtualTree } from "../../../shared/VirtualTree";
@@ -88,7 +89,7 @@ export function HistorySidebar(props: {
     <Each of={props.history() ? [props.history()!] : []} key={(ctrl) => ctrl.instanceId}>{(ctrl) => {
       const { state, data, actions, views } = ctrl();
       const {
-        cwd, status, expanded, selectedBranch,
+        cwd, status, expanded, effectiveBranchExpanded, branchFilterOpen, branchFilterQuery, selectedBranch,
         loading, opError, networkAction, busy, failure, repo,
         selectedBranchInfo, selectedBranchWorktree, canCheckout, canDeleteBranch,
         branchItems,
@@ -157,15 +158,51 @@ export function HistorySidebar(props: {
 
           <View class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border px-2">
             <Type role="caption" tone="muted-foreground" class="min-w-0 flex-1 pl-0.5">Branches &amp; Tags</Type>
+            <IconButton compact icon="search" label={branchFilterOpen() ? "Close branch filter" : "Filter branches & tags"}
+              testID="history-branches-search-toggle"
+              selected={branchFilterOpen()}
+              onPress={() => {
+                if (branchFilterOpen()) {
+                  branchFilterOpen.set(false);
+                  branchFilterQuery.set("");
+                } else {
+                  branchFilterOpen.set(true);
+                }
+              }} />
             <IconButton compact icon="plus" label="New branch" testID="history-new-branch"
               disabled={props.preview} onPress={() => openBranchDialog()} />
           </View>
 
+          <If when={branchFilterOpen()}>
+            <View class="shrink-0 border-b border-border px-2 py-1.5">
+              <View class="h-6 flex-row items-center gap-1.5 rounded-(--radius-control) border border-border bg-search-field px-2">
+                <Icon name="search" size={11} color={token("search-icon")} />
+                <Input testID="history-branches-search"
+                  accessibilityLabel="Filter branches and tags"
+                  value={branchFilterQuery()}
+                  placeholder="Filter branches & tags…"
+                  autoFocus
+                  onChange={({ value }) => branchFilterQuery.set(value)}
+                  class="h-full min-w-0 flex-1 bg-transparent text-(length:--text-caption) text-foreground"
+                  style={{ fontFamily: interfaceFont() }} />
+                <If when={!!branchFilterQuery()}>
+                  <Button accessibilityLabel="Clear branch filter"
+                    onPress={() => branchFilterQuery.set("")}
+                    class="h-4 w-4 items-center justify-center rounded-(--radius-control) hover:bg-control-hover">
+                    <Icon name="close" size={9} color={token("search-icon")} />
+                  </Button>
+                </If>
+              </View>
+            </View>
+          </If>
+
           <VirtualTree class="min-h-0 flex-1" listClass="py-1" accessibilityLabel="Branches and tags"
-            items={branchItems()} expanded={expanded()} selected={selectedBranch() ? `branch:${selectedBranch()}` : null}
+            items={branchItems()} expanded={effectiveBranchExpanded()} selected={selectedBranch() ? `branch:${selectedBranch()}` : null}
             itemClass="mx-1 rounded-(--radius-tab) hover:bg-tab-hover selected:bg-tab-selected"
             renderItem={renderBranchItem}
-            onExpandedChange={({ expanded: next }) => expanded.set(next)}
+            onExpandedChange={({ expanded: next }) => {
+              if (!branchFilterQuery().trim()) expanded.set(next);
+            }}
             onSelectedChange={({ selected }) => selectBranchItem(selected)}
             onAction={({ id }) => { if (id.startsWith("branch:")) checkoutBranch(id.slice("branch:".length)); }} />
           <View testID="history-branch-actions" class="shrink-0 flex-row items-center gap-1 border-t border-border px-2 py-1">

@@ -249,6 +249,30 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.press("id:branch-compare-item-refs-remotes-origin-main");
     await app.waitFor("id:editor-tab-compare-origin-main-README-md");
     await app.waitFor("id:revision-compare-range >> text:Working Tree");
+
+    // Status bar hosts the IDEA-style clickable Git branch switcher widget from any Editor mode.
+    await app.waitFor("id:editor-status-branch");
+    expect(app.shows("id:editor-status-branch >> text:main")).toBe(true);
+    await app.press("id:editor-status-branch");
+    await app.waitFor("id:status-branch-popover");
+    await app.waitFor("id:status-branch-search");
+    await app.waitFor("id:status-branch-item-refs-heads-main");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:status-branch-popover"));
+
+    // Changes tree context menu supports Show File History, and History sidebar supports branch search filtering.
+    await app.press("id:editor-mode-changes");
+    await app.waitFor("id:change-file-src-app-ts");
+    await app.rightClick("id:change-file-src-app-ts");
+    await app.chooseMenuItem("Show File History");
+    await app.waitFor("id:history-filter-path >> text:app.ts");
+    await app.press("id:editor-mode-history");
+    await app.waitFor("id:history-branches-search-toggle");
+    await app.press("id:history-branches-search-toggle");
+    await app.waitFor("id:history-branches-search");
+    await app.type("id:history-branches-search", "origin");
+    await app.waitFor("id:history-branch-refs-remotes-origin-main");
+    expect(app.shows("id:history-branch-refs-heads-main")).toBe(false);
   } finally {
     app.dispose();
   }

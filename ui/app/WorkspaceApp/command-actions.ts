@@ -5,6 +5,7 @@ import type { SettingsPage } from "../../settings/SettingsDialog";
 import type { SettingsStore } from "../../state";
 import type { SidebarActions } from "../../workspace/Sidebar";
 import type { Workspace } from "../../workspace/state";
+import { buildGitCommandActions } from "./git-command-actions";
 
 export interface WorkspaceActionContext {
   store: Workspace;
@@ -458,6 +459,7 @@ export function buildWorkspaceActions(ctx: WorkspaceActionContext): SearchAction
           run: () => ctx.openPortForwards?.(),
         }]
       : []),
+    ...buildGitCommandActions({ store, settings, inEditor, inHome, groupId }),
   );
 
   return items;

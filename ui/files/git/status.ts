@@ -29,6 +29,14 @@ export interface GitOverlay {
   prefix: string | null;
   /** Canonical repository root when the group lives inside a Git repository. */
   repoRoot?: string | null;
+  /** Current branch name (or short OID when detached). */
+  branch?: string | null;
+  detached?: boolean;
+  ahead?: number;
+  behind?: number;
+  /** Active repository operation (`merge`, `rebase`, `cherry-pick`, `revert`, `bisect`). */
+  operation?: string | null;
+  conflictCount?: number;
 }
 
 export function emptyGitOverlay(): GitOverlay {
@@ -109,6 +117,25 @@ export function gitOverlay(changes: readonly GitChange[], repoRoot: string, grou
   return { files, folders, folderStatus, prefix, repoRoot: repoRoot || null };
 }
 
+function gitOverlayFromStatus(repo: GitRepoStatus, groupPath: string): GitOverlay {
+  if (!repo.repo || repo.error) return emptyGitOverlay();
+  const base = gitOverlay(repo.changes, repo.root ?? "", groupPath);
+  if (base.prefix === null) return base;
+  let conflictCount = 0;
+  for (const change of repo.changes) {
+    if (change.conflicted) conflictCount++;
+  }
+  return {
+    ...base,
+    branch: repo.branch ?? null,
+    detached: repo.detached,
+    ahead: repo.ahead,
+    behind: repo.behind,
+    operation: repo.operation ?? null,
+    conflictCount,
+  };
+}
+
 /** Poll Git status for the file tree. A missing status call leaves the tree unmarked. */
 export function startGitStatus(input: {
   status?: (root: string) => Promise<GitRepoStatus>;
@@ -147,7 +174,7 @@ export function startGitStatus(input: {
     const root = input.root();
     void resolveAbsolute(root).then((groupPath) => {
       if (stopped || token !== generation || input.root() !== root) return;
-      publish(!repo.repo || repo.error ? emptyGitOverlay() : gitOverlay(repo.changes, repo.root ?? "", groupPath));
+      publish(gitOverlayFromStatus(repo, groupPath));
     }).catch(() => {});
   };
   const load = () => {
@@ -155,7 +182,7 @@ export function startGitStatus(input: {
     const root = input.root();
     void Promise.all([status(root), resolveAbsolute(root)]).then(([repo, groupPath]) => {
       if (stopped || token !== generation || input.root() !== root) return;
-      publish(!repo.repo || repo.error ? emptyGitOverlay() : gitOverlay(repo.changes, repo.root ?? "", groupPath));
+      publish(gitOverlayFromStatus(repo, groupPath));
     }).catch(() => {
       // Keep the last marks. The file tree stays usable.
     });
@@ -197,7 +224,8 @@ export function startGitStatus(input: {
 
 function overlaySignature(overlay: GitOverlay): string {
   const prefixTag = overlay.prefix === null ? "none" : `repo:${overlay.prefix}`;
-  if (overlay.files.size === 0 && overlay.folderStatus.size === 0) return `${prefixTag}\0`;
+  const metaTag = `${overlay.branch ?? ""}:${overlay.detached ? 1 : 0}:${overlay.ahead ?? 0}:${overlay.behind ?? 0}:${overlay.operation ?? ""}:${overlay.conflictCount ?? 0}`;
+  if (overlay.files.size === 0 && overlay.folderStatus.size === 0) return `${prefixTag}\0${metaTag}\0`;
   const files = [...overlay.files.entries()]
     .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
     .map(([path, mark]) => `${path}:${mark.status}:${mark.staged ? 1 : 0}:${mark.unstaged ? 1 : 0}:${mark.untracked ? 1 : 0}:${mark.conflicted ? 1 : 0}:${mark.deleted ? 1 : 0}`)
@@ -206,7 +234,7 @@ function overlaySignature(overlay: GitOverlay): string {
     .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
     .map(([path, status]) => `${path}:${status}`)
     .join("\n");
-  return `${prefixTag}\0${files}\n${folders}`;
+  return `${prefixTag}\0${metaTag}\0${files}\n${folders}`;
 }
 
 function groupPathOf(prefix: string, gitPath: string): string | null {

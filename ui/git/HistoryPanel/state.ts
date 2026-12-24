@@ -63,6 +63,8 @@ export function createHistoryState(props: HistoryProps) {
   const pendingRevealOid = signal<string | null>(null);
   const refMatches = signal<Set<string>>(new Set());
   const searchOpen = signal(cached?.searchOpen ?? saved?.searchOpen ?? false);
+  const branchFilterOpen = signal(false);
+  const branchFilterQuery = signal("");
   const selectedBranch = signal<string | null>(cached?.selectedBranch ?? saved?.selectedBranch ?? null);
   const expanded = signal<string[]>(cached?.expanded ?? saved?.expanded ?? ["group:local", "group:remote", "group:tags"]);
   const loading = signal(true);
@@ -287,8 +289,18 @@ export function createHistoryState(props: HistoryProps) {
     }
     return map;
   });
-  const branchTree = computed(() => buildBranchTree(branches()));
+  const filteredBranchesForTree = computed(() => {
+    const needle = branchFilterQuery().trim().toLowerCase();
+    if (!needle) return branches();
+    return branches().filter((b) =>
+      b.name.toLowerCase().includes(needle) || b.fullName.toLowerCase().includes(needle),
+    );
+  });
+  const branchTree = computed(() => buildBranchTree(filteredBranchesForTree()));
   const branchItems = computed(() => branchTree().items);
+  const effectiveBranchExpanded = computed(() =>
+    branchFilterQuery().trim() ? branchTree().folders : expanded(),
+  );
 
   const columnWidths = computed(() => {
     const width = commitWidth() || store.canvasSize().width || 1200;
@@ -311,7 +323,7 @@ export function createHistoryState(props: HistoryProps) {
     detail, mergeParentIndex, selectedFile, commitWidth, scope, query, debouncedServerQuery,
     pickaxeMode, pathFilter, lineRangeFilter, authorFilter, dateFilter, dateCutoffUnix, noMerges,
     knownAuthors, currentAuthorOptions, pendingRevealOid, activeLogFilter, hasPathFilter, filterCountText,
-    refMatches, searchOpen,
+    refMatches, searchOpen, branchFilterOpen, branchFilterQuery, effectiveBranchExpanded,
     selectedBranch, expanded, loading, logLoading, loadingMore, detailLoading,
     error, logError, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     newBranchName, newBranchCheckout, branchStart, newWorktreePath,

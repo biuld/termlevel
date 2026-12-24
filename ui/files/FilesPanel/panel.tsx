@@ -16,7 +16,7 @@ import {
   EditorDock, EditorStatusBar, isBufferTab, isVirtualTab, jumpEditorToLine,
   parseWorktreeFileTab, previewTabId, wtFileTabId,
 } from "../editor";
-import { createWorkspaceGitBridge } from "../workspace";
+import { createWorkspaceGitBridge, StatusBranchWidget } from "../workspace";
 import { WorktreeContextBar } from "../worktrees";
 import { createDirectoryTreeController } from "./directory-tree";
 import { buildFilesEditorTarget } from "./editor-commands";
@@ -451,6 +451,27 @@ export function FilesPanel(props: FilesPanelProps) {
           getPreviewScroll={layoutHelpers.getPreviewScroll} onPreviewScrollChange={layoutHelpers.setPreviewScroll}
           getEditorScroll={layoutHelpers.getEditorScroll} onEditorScrollChange={layoutHelpers.setEditorScroll} />
         <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} settings={props.workspace?.settings} git={selectedGit}
+          branchSlot={props.git ? () => {
+            const live = gitBridge?.liveRepoStatus();
+            const marks = treeCtrl.gitMarks();
+            const root = live?.root ?? marks.repoRoot ?? null;
+            return <StatusBranchWidget
+              git={props.git}
+              preview={!!props.preview}
+              repoRoot={() => root}
+              branch={() => live ? (live.branch ?? null) : (marks.branch ?? null)}
+              detached={() => live ? live.detached : !!marks.detached}
+              ahead={() => live ? live.ahead : (marks.ahead ?? 0)}
+              behind={() => live ? live.behind : (marks.behind ?? 0)}
+              operation={() => live ? (live.operation ?? null) : (marks.operation ?? null)}
+              notify={props.notify}
+              onMutated={() => {
+                wt.refreshWorktrees();
+                treeCtrl.refresh({ refreshGit: !gitBridge?.ownsLiveStatus() });
+                gitBridge?.refreshAll();
+              }}
+              onOpenHistory={gitBridge ? () => { props.onPanelMode?.("history"); gitBridge!.openHistoryTab(); } : undefined} />;
+          } : undefined}
           blame={gitLens.statusBlame} onBlamePress={gitLens.onStatusBlamePress}
           onGoToLine={() => goToLineOpen.set(true)}
           custom={() => gitBridge?.statusFor(tabOrder.activeTabId()) ?? null} />
