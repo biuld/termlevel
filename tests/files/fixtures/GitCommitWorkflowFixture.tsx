@@ -9,6 +9,7 @@ import type {
   GitCommitDetail,
   GitDiffContent,
   GitRepoStatus,
+  GitStash,
   GitTransport,
   GitWorktree,
 } from "../../../ui/git/git-types";
@@ -113,7 +114,12 @@ function diffContentFor(path: string, mode: string): GitDiffContent {
 
 const branches: GitBranch[] = [
   { name: "main", fullName: "refs/heads/main", kind: "local", current: true, upstream: "origin/main", target: commits[0]!.oid },
+  { name: "feature", fullName: "refs/heads/feature", kind: "local", current: false, upstream: null, target: commits[0]!.oid },
 ];
+
+const stashes: Array<{ message: string; files: Map<string, string> }> = [];
+let currentBranch = "main";
+let activeOperation: string | null = null;
 
 const worktrees: GitWorktree[] = [
   { path: root, branch: "main", head: commits[0]!.oid, bare: false, detached: false, main: true, current: true },
@@ -125,20 +131,32 @@ function createMockGit(): GitTransport {
     status: async (): Promise<GitRepoStatus> => ({
       repo: true,
       root,
-      branch: "main",
+      branch: currentBranch,
       detached: false,
       upstream: "origin/main",
       ahead: 0,
       behind: 0,
-      operation: null,
+      operation: activeOperation,
       changes: computeChanges(),
       truncated: false,
       error: null,
     }),
     diff: async (_r, path, mode) => diffContentFor(path, mode).patch,
     diffContent: async (_r, path, mode) => diffContentFor(path, mode),
-    branches: async () => ({ branches, error: null }),
-    worktrees: async () => ({ worktrees, error: null }),
+    stashes: async () => ({
+      stashes: stashes.map((s, index): GitStash => ({
+        index,
+        reference: `stash@{${index}}`,
+        message: s.message || `WIP on ${currentBranch}`,
+        timestamp: 1_763_602_000,
+      })),
+      error: null,
+    }),
+    branches: async () => ({ branches: [...branches], error: null }),
+    worktrees: async () => ({
+      worktrees: [{ ...worktrees[0]!, branch: currentBranch }],
+      error: null,
+    }),
     log: async () => ({ commits: [...commits], hasMore: false, truncated: false, error: null }),
     commit: async (_r, oid): Promise<GitCommitDetail> => {
       const found = commits.find((c) => c.oid === oid) ?? commits[0]!;
@@ -154,9 +172,50 @@ function createMockGit(): GitTransport {
     fetch: async () => "Fetch complete.",
     pull: async () => "Pull complete.",
     push: async () => "Push complete.",
-    checkout: async () => "Checked out.",
-    createBranch: async () => "Created branch.",
-    deleteBranch: async () => "Deleted branch.",
+    checkout: async (_r, name) => {
+      if (computeChanges().length > 0) {
+        throw new Error("error: Your local changes to the following files would be overwritten by checkout");
+      }
+      currentBranch = name;
+      for (const b of branches) b.current = b.kind === "local" && b.name === name;
+      return `Checked out ${name}.`;
+    },
+    smartCheckout: async (_r, name) => {
+      currentBranch = name;
+      for (const b of branches) b.current = b.kind === "local" && b.name === name;
+      return `Checked out ${name} and restored local changes.`;
+    },
+    createBranch: async (_r, name, _start, checkout) => {
+      branches.push({
+        name,
+        fullName: `refs/heads/${name}`,
+        kind: "local",
+        current: checkout,
+        upstream: null,
+        target: commits[0]!.oid,
+      });
+      if (checkout) {
+        currentBranch = name;
+        for (const b of branches) if (b.name !== name) b.current = false;
+      }
+      return `Created ${name}.`;
+    },
+    renameBranch: async (_r, oldName, newName) => {
+      const hit = branches.find((b) => b.kind === "local" && b.name === oldName);
+      if (!hit) throw new Error(`${oldName} not found`);
+      hit.name = newName;
+      hit.fullName = `refs/heads/${newName}`;
+      if (currentBranch === oldName) currentBranch = newName;
+      return `Renamed ${oldName} to ${newName}.`;
+    },
+    deleteBranch: async (_r, name, force) => {
+      if (!force && name === "unmerged") {
+        throw new Error(`The branch '${name}' is not fully merged.`);
+      }
+      const idx = branches.findIndex((b) => b.kind === "local" && b.name === name);
+      if (idx >= 0) branches.splice(idx, 1);
+      return `Deleted ${name}.`;
+    },
     addWorktree: async () => "Added worktree.",
     removeWorktree: async () => "Removed worktree.",
     lockWorktree: async () => "Locked worktree.",
@@ -232,6 +291,81 @@ function createMockGit(): GitTransport {
       commitBodies.set(oid, body);
       branches[0] = { ...branches[0]!, target: oid };
       return `Committed ${short} ${subjectLine}`;
+    },
+    stashPush: async (_r, message) => {
+      stashes.unshift({ message, files: new Map(worktreeFiles) });
+      worktreeFiles.clear();
+      for (const [k, v] of headFiles) {
+        indexFiles.set(k, v);
+        worktreeFiles.set(k, v);
+      }
+      return message ? `Stashed: ${message}` : "Stashed local changes.";
+    },
+    stashPop: async (_r, index) => {
+      const entry = stashes.splice(index, 1)[0];
+      if (entry) {
+        worktreeFiles.clear();
+        for (const [k, v] of entry.files) worktreeFiles.set(k, v);
+      }
+      return `Popped stash@{${index}}.`;
+    },
+    stashApply: async (_r, index) => {
+      const entry = stashes[index];
+      if (entry) {
+        worktreeFiles.clear();
+        for (const [k, v] of entry.files) worktreeFiles.set(k, v);
+      }
+      return `Applied stash@{${index}}.`;
+    },
+    stashDrop: async (_r, index) => {
+      stashes.splice(index, 1);
+      return `Dropped stash@{${index}}.`;
+    },
+    createTag: async (_r, name) => {
+      branches.push({
+        name,
+        fullName: `refs/tags/${name}`,
+        kind: "tag",
+        current: false,
+        upstream: null,
+        target: commits[0]!.oid,
+      });
+      return `Created tag ${name}.`;
+    },
+    deleteTag: async (_r, name) => {
+      const idx = branches.findIndex((b) => b.kind === "tag" && b.name === name);
+      if (idx >= 0) branches.splice(idx, 1);
+      return `Deleted tag ${name}.`;
+    },
+    pushTag: async (_r, name) => `Pushed tag ${name}.`,
+    cherryPick: async (_r, oid) => {
+      if (oid === commits[commits.length - 1]?.oid) {
+        activeOperation = "cherry-pick";
+        throw new Error("CONFLICT (content): Merge conflict during cherry-pick");
+      }
+      return `Cherry-picked ${oid.slice(0, 7)}.`;
+    },
+    revertCommit: async (_r, oid) => {
+      const short = oid.slice(0, 7);
+      const revOid = "9".repeat(40);
+      commits.unshift({
+        oid: revOid,
+        short: revOid.slice(0, 7),
+        parents: commits[0] ? [commits[0].oid] : [],
+        author: "Avery",
+        email: "avery@example.com",
+        timestamp: 1_763_603_000,
+        refs: [`HEAD -> ${currentBranch}`],
+        subject: `Revert "${short}"`,
+      });
+      const curBranchObj = branches.find((b) => b.kind === "local" && b.name === currentBranch);
+      if (curBranchObj) curBranchObj.target = revOid;
+      return `Reverted ${short}.`;
+    },
+    abortOperation: async () => {
+      const prev = activeOperation ?? "operation";
+      activeOperation = null;
+      return `Aborted ${prev}.`;
     },
   };
 }

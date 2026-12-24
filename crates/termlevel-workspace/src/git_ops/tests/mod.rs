@@ -4,6 +4,7 @@ use std::{
     process::Command,
 };
 
+mod stash_history;
 mod working_tree;
 
 pub(super) fn temp_repo(name: &str) -> PathBuf {
@@ -72,7 +73,7 @@ fn create_branch_sync(
 
 fn delete_branch_sync(root: &str, name: &str) -> Result<String, String> {
     let (git, repo_root) = git::open_repository(root)?;
-    delete_branch_in(&git, &repo_root, name)
+    delete_branch_in(&git, &repo_root, name, false)
 }
 
 fn add_worktree_sync(root: &str, path: &str, branch: &str) -> Result<String, String> {

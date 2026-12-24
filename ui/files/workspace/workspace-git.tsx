@@ -225,6 +225,7 @@ export function createWorkspaceGitBridge(input: {
         notify: input.notify,
         onCommitChosen: () => setInspectorOpen(true),
         onOpenHistoryTab: nav.openHistoryTab,
+        onMutated: () => handleRepoMutated(target.root, undefined, "history"),
       });
       historyCtrl.set(history);
       cleanup(() => {
@@ -251,12 +252,16 @@ export function createWorkspaceGitBridge(input: {
     return base;
   }
 
-  const handleRepoMutated = (repoRoot: string | null, repoPaths?: readonly string[]) => {
-    changesState()?.refresh({ rescan: false });
-    historyCtrl()?.data.refresh({ rescan: false });
+  function handleRepoMutated(
+    repoRoot: string | null,
+    repoPaths?: readonly string[],
+    source?: "changes" | "history",
+  ) {
+    if (source !== "changes") changesState()?.refresh({ rescan: false });
+    if (source !== "history") historyCtrl()?.data.refresh({ rescan: false });
     gitCtx()?.bumpRefreshTick();
     input.onGitMutated?.(repoRoot, repoPaths);
-  };
+  }
 
   const { customTab, statusFor } = createGitDockAdapter({
     workspace: input.workspace,
@@ -296,7 +301,11 @@ export function createWorkspaceGitBridge(input: {
           activeWorktreeRoot={input.activeWorktreeRoot}
           hideBranchHeader={hasWorktreeBar}
           compareBase={() => compareBaseForRoot(changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected())}
-          onMutated={(paths) => handleRepoMutated(changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected(), paths)}
+          onMutated={(paths) => handleRepoMutated(
+            changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected(),
+            paths,
+            "changes",
+          )}
           onSelectChange={(path) => nav.openDiffTab(path, changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected())}
           onSelectCompareChange={(path) => {
             const root = changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected();
@@ -354,7 +363,9 @@ export function createWorkspaceGitBridge(input: {
       || (!!historyCtrl() && historyVisible())
     ),
     hasGitChanges: () => (changesState()?.changes().length ?? 0) > 0,
-    liveRepoStatus: () => changesState()?.status() ?? historyCtrl()?.state.status() ?? null,
+    liveRepoStatus: () => historyVisible()
+      ? (historyCtrl()?.state.status() ?? changesState()?.status() ?? null)
+      : (changesState()?.status() ?? historyCtrl()?.state.status() ?? null),
     notifyFilesChanged: () => {
       changesState()?.refresh({ rescan: false });
       gitCtx()?.bumpRefreshTick();

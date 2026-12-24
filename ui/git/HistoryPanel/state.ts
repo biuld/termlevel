@@ -78,6 +78,15 @@ export function createHistoryState(props: HistoryProps) {
   const busy = signal(false);
   const branchDialog = signal(false);
   const deleteDialog = signal(false);
+  const deleteForce = signal(false);
+  const renameDialog = signal(false);
+  const renameTarget = signal("");
+  const renameBranchName = signal("");
+  const tagDialog = signal(false);
+  const newTagName = signal("");
+  const newTagTarget = signal("");
+  const newTagMessage = signal("");
+  const smartCheckoutTarget = signal<string | null>(null);
   const worktreeDialog = signal(false);
   const newBranchName = signal("");
   const newBranchCheckout = signal(true);
@@ -325,7 +334,9 @@ export function createHistoryState(props: HistoryProps) {
     knownAuthors, currentAuthorOptions, pendingRevealOid, activeLogFilter, hasPathFilter, filterCountText,
     refMatches, searchOpen, branchFilterOpen, branchFilterQuery, effectiveBranchExpanded,
     selectedBranch, expanded, loading, logLoading, loadingMore, detailLoading,
-    error, logError, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
+    error, logError, opError, networkAction, busy, branchDialog, deleteDialog, deleteForce,
+    renameDialog, renameTarget, renameBranchName, tagDialog, newTagName, newTagTarget, newTagMessage,
+    smartCheckoutTarget, worktreeDialog,
     newBranchName, newBranchCheckout, branchStart, newWorktreePath,
     newWorktreeBranch, deleteTarget, epoch, failure, repo, hasContentFilter, hasAnyFilter, authorOptions, filtered, visibleGraph,
     commitsByOid, selectedRefs, selectedRefCount, selectedPatch, selectedFileInfo, selectedFileIndex,

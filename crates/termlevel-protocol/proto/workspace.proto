@@ -603,6 +603,18 @@ message RepoCommitDetail {
   optional string error = 8;
 }
 
+message RepoStash {
+  uint32 index = 1;
+  string reference = 2;
+  string message = 3;
+  int64 timestamp = 4;
+}
+
+message RepoStashes {
+  repeated RepoStash stashes = 1;
+  optional string error = 2;
+}
+
 service GitService {
   rpc OpenLease(GitOpenLeaseRequest) returns (U32Value);
   rpc CancelLease(U32Value) returns (Empty);
@@ -629,6 +641,7 @@ service GitService {
   rpc CompareRevisions(GitCompareRevisionsRequest) returns (RepoRevisionCompare);
   rpc CompareFileContent(GitCompareFileRequest) returns (GitDiffContent);
   rpc ReadRevisionText(GitRevisionFileRequest) returns (StringValue);
+  rpc Stashes(GitRootOwnerRequest) returns (RepoStashes);
 }
 
 // ---------- Git Explicit Write Operations ----------
@@ -640,6 +653,7 @@ message GitRootRequest {
 message GitBranchNameRequest {
   string root = 1;
   string name = 2;
+  bool force = 3;
 }
 
 message GitCreateBranchRequest {
@@ -684,12 +698,48 @@ message GitCommitWriteRequest {
   bool amend = 3;
 }
 
+message GitStashPushRequest {
+  string root = 1;
+  string message = 2;
+  bool include_untracked = 3;
+}
+
+message GitStashEntryRequest {
+  string root = 1;
+  uint32 index = 2;
+}
+
+message GitRenameBranchRequest {
+  string root = 1;
+  string old_name = 2;
+  string new_name = 3;
+}
+
+message GitCreateTagRequest {
+  string root = 1;
+  string name = 2;
+  string target = 3;
+  string message = 4;
+}
+
+message GitTagNameRequest {
+  string root = 1;
+  string name = 2;
+}
+
+message GitCommitOidRequest {
+  string root = 1;
+  string oid = 2;
+}
+
 service GitOpsService {
   rpc Fetch(GitRootRequest) returns (StringValue);
   rpc Pull(GitRootRequest) returns (StringValue);
   rpc Push(GitRootRequest) returns (StringValue);
   rpc Checkout(GitBranchNameRequest) returns (StringValue);
+  rpc SmartCheckout(GitBranchNameRequest) returns (StringValue);
   rpc CreateBranch(GitCreateBranchRequest) returns (StringValue);
+  rpc RenameBranch(GitRenameBranchRequest) returns (StringValue);
   rpc DeleteBranch(GitBranchNameRequest) returns (StringValue);
   rpc AddWorktree(GitAddWorktreeRequest) returns (StringValue);
   rpc RemoveWorktree(GitWorktreePathRequest) returns (StringValue);
@@ -701,6 +751,16 @@ service GitOpsService {
   rpc DiscardPaths(GitDiscardPathsRequest) returns (StringValue);
   rpc ApplyPatch(GitApplyPatchRequest) returns (StringValue);
   rpc CommitChanges(GitCommitWriteRequest) returns (StringValue);
+  rpc StashPush(GitStashPushRequest) returns (StringValue);
+  rpc StashApply(GitStashEntryRequest) returns (StringValue);
+  rpc StashPop(GitStashEntryRequest) returns (StringValue);
+  rpc StashDrop(GitStashEntryRequest) returns (StringValue);
+  rpc CreateTag(GitCreateTagRequest) returns (StringValue);
+  rpc DeleteTag(GitTagNameRequest) returns (StringValue);
+  rpc PushTag(GitTagNameRequest) returns (StringValue);
+  rpc CherryPick(GitCommitOidRequest) returns (StringValue);
+  rpc RevertCommit(GitCommitOidRequest) returns (StringValue);
+  rpc AbortOperation(GitRootRequest) returns (StringValue);
 }
 
 // ---------- Git Multi-Repository Discovery ----------

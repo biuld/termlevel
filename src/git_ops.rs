@@ -33,6 +33,15 @@ impl GitOps {
         rpc::checkout(root, branch, host_id).await
     }
 
+    /// Stashes local changes, checks out `branch`, and pops the stashed changes back onto it.
+    pub async fn smart_checkout(
+        root: String,
+        branch: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::smart_checkout(root, branch, host_id).await
+    }
+
     /// Creates a branch from `start` (a commit, ref or `HEAD`) and optionally checks it out.
     pub async fn create_branch(
         root: String,
@@ -44,13 +53,24 @@ impl GitOps {
         rpc::create_branch(root, name, start, checkout, host_id).await
     }
 
-    /// Deletes a local branch that Git considers merged.
+    /// Renames a local branch (`git branch -m`).
+    pub async fn rename_branch(
+        root: String,
+        old_name: String,
+        new_name: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::rename_branch(root, old_name, new_name, host_id).await
+    }
+
+    /// Deletes a local branch (`-d`, or `-D` when `force` is true).
     pub async fn delete_branch(
         root: String,
         name: String,
+        force: Option<bool>,
         host_id: Option<String>,
     ) -> Result<String, String> {
-        rpc::delete_branch(root, name, host_id).await
+        rpc::delete_branch(root, name, force.unwrap_or(false), host_id).await
     }
 
     /// Adds a worktree at `path` for an existing local branch.
@@ -142,5 +162,94 @@ impl GitOps {
         host_id: Option<String>,
     ) -> Result<String, String> {
         rpc::commit_changes(root, message, amend, host_id).await
+    }
+
+    /// Pushes current working-tree changes onto the stash stack.
+    pub async fn stash_push(
+        root: String,
+        message: String,
+        include_untracked: bool,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::stash_push(root, message, include_untracked, host_id).await
+    }
+
+    /// Applies `stash@{index}` without dropping it.
+    pub async fn stash_apply(
+        root: String,
+        index: u32,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::stash_apply(root, index, host_id).await
+    }
+
+    /// Pops `stash@{index}` onto the working tree.
+    pub async fn stash_pop(
+        root: String,
+        index: u32,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::stash_pop(root, index, host_id).await
+    }
+
+    /// Drops `stash@{index}` from the stash stack.
+    pub async fn stash_drop(
+        root: String,
+        index: u32,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::stash_drop(root, index, host_id).await
+    }
+
+    /// Creates a lightweight or annotated tag at `target`.
+    pub async fn create_tag(
+        root: String,
+        name: String,
+        target: String,
+        message: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::create_tag(root, name, target, message, host_id).await
+    }
+
+    /// Deletes a local tag.
+    pub async fn delete_tag(
+        root: String,
+        name: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::delete_tag(root, name, host_id).await
+    }
+
+    /// Pushes `refs/tags/<name>` to the repository's default remote without force.
+    pub async fn push_tag(
+        root: String,
+        name: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::push_tag(root, name, host_id).await
+    }
+
+    /// Cherry-picks `oid` onto `HEAD`.
+    pub async fn cherry_pick(
+        root: String,
+        oid: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::cherry_pick(root, oid, host_id).await
+    }
+
+    /// Reverts `oid` with a new commit (`--no-edit`).
+    pub async fn revert_commit(
+        root: String,
+        oid: String,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::revert_commit(root, oid, host_id).await
+    }
+
+    /// Aborts the currently active merge, rebase, cherry-pick, revert, or bisect operation.
+    pub async fn abort_operation(root: String, host_id: Option<String>) -> Result<String, String> {
+        rpc::abort_operation(root, host_id).await
     }
 }

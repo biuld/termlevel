@@ -56,6 +56,51 @@ test("Changes supports IDEA-style file & hunk stage/unstage, rollback confirmati
     // Switch to History and verify the new commit appears at HEAD.
     await app.press("id:editor-mode-history");
     await app.waitFor("id:history-commit-2222222");
+
+    // Create a tag, rename `feature` -> `feature-next`, and exercise Smart Checkout while `src/app.ts` is dirty.
+    await app.waitFor("id:history-new-tag");
+    await app.press("id:history-new-tag");
+    await app.waitFor("id:history-tag-dialog");
+    await app.type("id:history-new-tag-name", "v1.0.0");
+    await app.press("id:history-create-tag");
+    await app.waitFor("id:history-branch-refs-tags-v1-0-0");
+
+    await app.rightClick("id:history-branch-refs-heads-feature");
+    await app.chooseMenuItem("Rename feature…");
+    await app.waitFor("id:history-rename-dialog");
+    await app.type("id:history-rename-branch-name", "-next");
+    await app.press("id:history-rename-branch-confirm");
+    await app.waitFor("id:history-branch-refs-heads-feature-next");
+
+    await app.rightClick("id:history-branch-refs-heads-feature-next");
+    await app.chooseMenuItem("Checkout feature-next");
+    await app.waitFor("id:history-smart-checkout-dialog");
+    await app.press("id:history-smart-checkout-confirm");
+    await app.waitUntil(() => app.shows("id:editor-status-branch >> text:feature-next"));
+
+    // Revert the latest commit from the History commit context menu, then trigger a conflicting cherry-pick and abort it in Changes.
+    await app.rightClick("id:history-commit-2222222");
+    await app.chooseMenuItem("Revert commit (2222222)");
+    await app.waitFor("id:history-commit-9999999");
+
+    await app.rightClick("id:history-commit-1111111");
+    await app.chooseMenuItem("Cherry-pick commit (1111111)");
+    await app.press("id:editor-mode-changes");
+    await app.waitFor("id:git-operation-banner");
+    await app.waitFor("id:git-operation-abort");
+    await app.press("id:git-operation-abort");
+    await app.waitUntil(() => !app.shows("id:git-operation-banner"));
+
+    // Stash remaining working-tree changes (`src/app.ts`) and pop them back from StashPopover.
+    await app.waitFor("id:changes-stash-trigger");
+    await app.press("id:changes-stash-trigger");
+    await app.waitFor("id:changes-stash-popover");
+    await app.type("id:changes-stash-message", "wip app");
+    await app.press("id:changes-stash-push");
+    await app.waitFor("id:stash-row-0");
+    await app.waitUntil(() => !app.shows("id:change-file-src-app-ts"));
+    await app.press("id:stash-pop-0");
+    await app.waitFor("id:change-file-src-app-ts");
   } finally {
     app.dispose();
   }

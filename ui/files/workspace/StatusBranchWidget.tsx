@@ -36,6 +36,7 @@ export function StatusBranchWidget(props: {
   const loading = signal(false);
   const busy = signal(false);
   const error = signal("");
+  const smartCheckoutTarget = signal<string | null>(null);
   let loadGen = 0;
 
   function loadBranches() {
@@ -69,6 +70,7 @@ export function StatusBranchWidget(props: {
     if (!open()) return;
     untracked(() => {
       query.set("");
+      smartCheckoutTarget.set(null);
       loadBranches();
     });
   });
@@ -88,19 +90,33 @@ export function StatusBranchWidget(props: {
     return !branches().some((b) => b.kind === "local" && b.name.toLowerCase() === name.toLowerCase());
   });
 
-  async function runAction(label: string, fn: (root: string) => Promise<string>) {
+  async function runAction(
+    label: string,
+    fn: (root: string) => Promise<string>,
+    options?: { closeOnSuccess?: boolean; checkoutBranch?: string },
+  ) {
     const root = props.repoRoot();
     if (!git || !root || busy() || props.preview) return;
     busy.set(true);
     error.set("");
+    smartCheckoutTarget.set(null);
     try {
       const msg = await gitOperation(root, () => fn(root));
+      if (options?.closeOnSuccess) open.set(false);
       props.notify("info", label, msg || `${label} succeeded.`);
       props.onMutated();
       loadBranches();
     } catch (err) {
       const msg = errorMessage(err, `${label} failed.`);
       error.set(msg);
+      const lower = msg.toLowerCase();
+      if (
+        options?.checkoutBranch
+        && git.smartCheckout
+        && (lower.includes("overwritten by checkout") || lower.includes("commit your changes or stash"))
+      ) {
+        smartCheckoutTarget.set(options.checkoutBranch);
+      }
       props.notify("error", `${label} failed`, msg);
     } finally {
       busy.set(false);
@@ -176,12 +192,15 @@ export function StatusBranchWidget(props: {
               onSubmit={() => {
                 const first = filtered()[0];
                 if (first && !first.current && !props.preview) {
-                  open.set(false);
-                  void runAction("Checkout", (root) => git!.checkout(root, first.name));
+                  void runAction("Checkout", (root) => git!.checkout(root, first.name), {
+                    closeOnSuccess: true,
+                    checkoutBranch: first.name,
+                  });
                 } else if (canCreateFromQuery()) {
                   const name = query().trim();
-                  open.set(false);
-                  void runAction("Create branch", (root) => git!.createBranch(root, name, "HEAD", true));
+                  void runAction("Create branch", (root) => git!.createBranch(root, name, "HEAD", true), {
+                    closeOnSuccess: true,
+                  });
                 }
               }}
               class="h-full min-w-0 flex-1 bg-transparent text-(length:--text-body) text-foreground"
@@ -190,8 +209,20 @@ export function StatusBranchWidget(props: {
         </View>
 
         <If when={!!error()}>
-          <View class="border-b border-border bg-notification-error-muted px-2.5 py-1">
+          <View class="gap-1.5 border-b border-border bg-notification-error-muted px-2.5 py-1.5">
             <Type role="caption" tone="foreground" lines={2}>{error()}</Type>
+            <If when={!!smartCheckoutTarget() && !!git?.smartCheckout}>
+              <Button testID="status-branch-smart-checkout"
+                disabled={busy()}
+                onPress={() => {
+                  const target = smartCheckoutTarget();
+                  if (!target || !git?.smartCheckout) return;
+                  void runAction("Smart checkout", (root) => git.smartCheckout!(root, target), { closeOnSuccess: true });
+                }}
+                class="h-6 flex-row items-center justify-center rounded-(--radius-control) bg-tab-selected px-2 hover:bg-control-hover">
+                <Type role="caption" tone="foreground">{`Smart Checkout ${smartCheckoutTarget()} (Stash & Switch)`}</Type>
+              </Button>
+            </If>
           </View>
         </If>
 
@@ -232,8 +263,10 @@ export function StatusBranchWidget(props: {
                 selected={item().current}
                 disabled={props.preview || busy() || item().current}
                 onPress={() => {
-                  open.set(false);
-                  void runAction("Checkout", (root) => git!.checkout(root, item().name));
+                  void runAction("Checkout", (root) => git!.checkout(root, item().name), {
+                    closeOnSuccess: true,
+                    checkoutBranch: item().name,
+                  });
                 }}
                 class="h-[28px] w-full flex-row items-center gap-2 rounded-(--radius-tab) px-2 hover:bg-control-hover active:bg-control-pressed">
                 <Icon name="gitBranch" size={12} color={token(item().current ? "primary" : "icon")} />

@@ -2,8 +2,9 @@
 
 use crate::git::{
     BlameCommit, BlameSpan, GraphEdge, GraphRow, RepoBlame, RepoBranch, RepoBranches, RepoCommit,
-    RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog, RepoRevisionCompare, RepoStatus,
-    RepoWorktree, RepoWorktreeCompare, RepoWorktreeOverview, RepoWorktreeSummary, RepoWorktrees,
+    RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog, RepoRevisionCompare, RepoStash,
+    RepoStashes, RepoStatus, RepoWorktree, RepoWorktreeCompare, RepoWorktreeOverview,
+    RepoWorktreeSummary, RepoWorktrees,
 };
 use termlevel_protocol::pb;
 
@@ -261,6 +262,22 @@ pub(super) fn from_pb_blame(pb: pb::RepoBlame) -> RepoBlame {
         oldest_time: pb.oldest_time,
         newest_time: pb.newest_time,
         truncated: pb.truncated,
+        error: pb.error,
+    }
+}
+
+pub(super) fn from_pb_stashes(pb: pb::RepoStashes) -> RepoStashes {
+    RepoStashes {
+        stashes: pb
+            .stashes
+            .into_iter()
+            .map(|s| RepoStash {
+                index: s.index,
+                reference: s.reference,
+                message: s.message,
+                timestamp: s.timestamp,
+            })
+            .collect(),
         error: pb.error,
     }
 }

@@ -1,19 +1,23 @@
 //! History, commit detail, blame, and patch-export `GitService` RPC wrappers.
 
 use super::{
-    convert::{from_pb_blame, from_pb_commit_detail, from_pb_log, from_pb_revision_compare},
+    convert::{
+        from_pb_blame, from_pb_commit_detail, from_pb_log, from_pb_revision_compare,
+        from_pb_stashes,
+    },
     run_git_read,
 };
 use crate::{
     core_client::transport::git_client,
     git::{
         RepoBlame, RepoCommitDetail, RepoDiffContent, RepoLog, RepoLogFilter, RepoRevisionCompare,
+        RepoStashes,
     },
 };
 use termlevel_protocol::pb::{
     GitBlameRequest, GitCommitFileDiffRequest, GitCommitRequest, GitCompareFileRequest,
     GitCompareRevisionsRequest, GitFormatPatchRequest, GitLogFilter, GitLogRequest,
-    GitMatchRefsRequest, GitResumeHistoryRequest, GitRevisionFileRequest,
+    GitMatchRefsRequest, GitResumeHistoryRequest, GitRevisionFileRequest, GitRootOwnerRequest,
 };
 
 fn to_pb_log_filter(filter: Option<RepoLogFilter>) -> Option<GitLogFilter> {
@@ -323,4 +327,22 @@ pub(crate) async fn read_revision_text(
             .map_err(|e| e.message().to_owned())
     })
     .await
+}
+
+pub(crate) async fn stashes(root: String, owner: u32) -> RepoStashes {
+    run_git_read(owner, "stashes", move |ch, remote_owner| async move {
+        match git_client(ch)
+            .stashes(GitRootOwnerRequest {
+                root,
+                owner: remote_owner,
+            })
+            .await
+        {
+            Ok(resp) => Ok(from_pb_stashes(resp.into_inner())),
+            Err(e) if e.code() == tonic::Code::Unimplemented => Ok(RepoStashes::default()),
+            Err(e) => Err(e.message().to_owned()),
+        }
+    })
+    .await
+    .unwrap_or_else(RepoStashes::failed)
 }

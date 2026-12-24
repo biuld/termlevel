@@ -4,8 +4,8 @@ use crate::git;
 use termlevel_protocol::pb::{
     BlameCommit, BlameSpan, GitDiffContent, GitLogFilter, GraphEdge, GraphRow, RepoBlame,
     RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog,
-    RepoRevisionCompare, RepoStatus, RepoWorktree, RepoWorktreeCompare, RepoWorktreeOverview,
-    RepoWorktreeSummary, RepoWorktrees,
+    RepoRevisionCompare, RepoStash, RepoStashes, RepoStatus, RepoWorktree, RepoWorktreeCompare,
+    RepoWorktreeOverview, RepoWorktreeSummary, RepoWorktrees,
 };
 
 pub(super) fn from_pb_log_filter(filter: Option<GitLogFilter>) -> git::LogFilter {
@@ -281,5 +281,21 @@ pub(super) fn to_pb_blame(blame: git::RepoBlame) -> RepoBlame {
         newest_time: blame.newest_time,
         truncated: blame.truncated,
         error: blame.error,
+    }
+}
+
+pub(super) fn to_pb_stashes(stashes: git::RepoStashes) -> RepoStashes {
+    RepoStashes {
+        stashes: stashes
+            .stashes
+            .into_iter()
+            .map(|s| RepoStash {
+                index: s.index,
+                reference: s.reference,
+                message: s.message,
+                timestamp: s.timestamp,
+            })
+            .collect(),
+        error: stashes.error,
     }
 }

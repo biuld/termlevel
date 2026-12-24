@@ -37,7 +37,7 @@ Termlevel brings Firefox-style vertical tabs, colored project groups, split pane
 
 - **Multi-tab project & standalone editing** — Browse your project tree with Material file icons, Git status tinting, in-place tree filter, collapse-all, file duplication, and drag-to-split panes while terminals stay running underneath — or open out-of-group files in a folder-less standalone editor.
 - **Tree-sitter code navigation** — Explore file structure in the **Outline** sidebar or floating symbol picker (`⌘⇧O`), follow clickable breadcrumbs, jump with **Go to Definition** (`⌘Click` / `F12`), and step through cursor **Back / Forward** history (`⌃-` / `⌃⇧-`) across Rust, TypeScript/TSX, JavaScript/JSX, Python, Go, C/C++, Java, and Markdown.
-- **Native GitLens & inline diffs** — Inspect AST-aligned **Git CodeLens** above files and symbol declarations, active-line blame in the status bar, an anchored commit popover (with one-click commit diff and SHA copy), an optional gutter **blame heatmap**, inline uncommitted hunk previews, and Next/Previous Change navigation (`⌥F5` / `⇧⌥F5`).
+- **Native GitLens & inline diffs** — Inspect AST-aligned **Git CodeLens** above files and symbol declarations, end-of-line **inline blame** and status-bar blame, an anchored commit popover (with commit diff, **Reveal in history**, **Blame before** revision stepping, and SHA copy), an optional gutter **blame heatmap**, live unsaved-buffer gutter marks, inline hunk previews with one-click **Stage** and undoable **Rollback**, **Compare with Clipboard / Branch / Tag**, and Next/Previous Change navigation (`⌥F5` / `⇧⌥F5`).
 - **Fast everyday editing & disk safety** — Non-blocking tab switching with sidebar dirty dots, optional **Auto Save** and trim trailing whitespace, proactive external disk-conflict detection with **Compare with disk**, closed-tab reopen (`⌘⇧T`), Find & Replace (`⌘F` / `⌘⌥F`, seeded from active selection), Go to Line (`⌃G`), font zoom (`⌘+`/`⌘-`/`⌘0`), code folding, an interactive status bar (wrap, indent, EOL, cursor), and a paginated **Large File Viewer** with in-chunk find.
 
 ![Side-by-side live Markdown preview with floating Table of Contents](docs/assets/screenshots/03-markdown-preview.png)
@@ -48,9 +48,9 @@ Termlevel brings Firefox-style vertical tabs, colored project groups, split pane
 
 ![Git History with commit lanes, filters, branches, worktrees and commit details](docs/assets/screenshots/05-git-history.png)
 
-- **Changes & diffs** — Inspect working-tree diffs (`HEAD`, Unstaged, Staged) side by side or unified with optional whitespace ignoring, right alongside your open editor tabs.
-- **Visual History** — Explore commit lanes, filter by branch, tag, author, or date, search commits (`⌘F`), inspect per-file commit diffs, and export `.patch` files.
-- **Everyday Git actions** — Fetch, fast-forward pull, push (with automatic branch publish), switch or create branches, and manage Git worktrees across multiple repositories discovered automatically in your workspace.
+- **Changes, staging & commits** — Inspect working-tree diffs (`HEAD`, Unstaged, Staged, and linked-worktree `vs main`) side by side or unified with hunk/file navigation, stage or unstage files, folders, or individual diff hunks, roll back changes with confirmation, stash and pop working-tree drafts, abort in-progress Git operations, and commit, amend, or **Commit & Push** directly from the sidebar.
+- **Visual History & comparisons** — Explore commit lanes, view **File History** (`--follow`) and **Selection History** (`git log -L`), filter server-side by branch, tag, author, date, message, or code pickaxe (`-S`), compare any two selected commits, and export `.patch` files.
+- **Everyday Git actions** — Switch or create branches from the status-bar switcher (with **Smart Checkout** when local changes exist), fetch, fast-forward pull, push, rename or delete branches, create/push/delete tags, cherry-pick or revert commits, and manage Git worktrees across multiple repositories discovered automatically in your workspace.
 
 ### Search Everywhere
 
@@ -187,7 +187,7 @@ Termlevel is early software (`0.2.0`):
 - **macOS desktop app only for now** — Automated acceptance and prebuilt desktop releases cover macOS Apple Silicon (`arm64`); Intel macOS, Windows, and Linux desktop clients are not yet platform-accepted.
 - **Remote hosts** — Standalone `termleveld` supports remote macOS (`arm64`) and Linux (`x86_64` / `aarch64`) hosts via `termleveld service install` and single-use pairing tickets; sustained multi-machine manual GUI acceptance is still in progress (see the [roadmap](docs/roadmap.md)).
 - **Reboot recovery** — Sessions survive window close and app quit while `termleveld` runs, but a full system reboot or daemon shutdown reopens fresh shells in your saved directories.
-- **Git scope** — Git views cover inspection, fetch/pull/push, branches, and worktrees; staging, committing, merge, rebase, stash, and conflict resolution are intentionally out of scope.
+- **Git scope** — Git views cover inspection, staging/hunk actions, commit/amend, stash, Smart Checkout, fetch/pull/push, branches, tags, cherry-pick/revert, operation abort, and worktrees; interactive rebase, GUI merge-commit creation, force-pushing, and 3-way visual conflict resolution editors remain intentionally out of scope.
 - **Ongoing acceptance** — Full Neovim/tmux compatibility, complex IME/emoji edge cases, and Apple Developer ID signing/notarization are still in progress.
 
 ## Design References

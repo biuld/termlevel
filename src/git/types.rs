@@ -343,3 +343,26 @@ impl RepoBlame {
         }
     }
 }
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct RepoStash {
+    pub index: u32,
+    pub reference: String,
+    pub message: String,
+    pub timestamp: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub struct RepoStashes {
+    pub stashes: Vec<RepoStash>,
+    pub error: Option<String>,
+}
+
+impl RepoStashes {
+    pub(crate) fn failed(error: String) -> Self {
+        Self {
+            error: Some(error),
+            ..Default::default()
+        }
+    }
+}

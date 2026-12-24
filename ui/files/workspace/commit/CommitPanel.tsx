@@ -7,6 +7,7 @@ import { errorMessage } from "../../../shared/format";
 import { Icon } from "../../../shared/icons";
 import type { NotifyFn } from "../../../shared/notify";
 import { Type } from "../../../shared/type";
+import { StashPopover } from "./StashPopover";
 
 /** IDEA-style docked Commit / Amend / Commit & Push panel inside `ChangesSidebar`. */
 export function CommitPanel(props: {
@@ -133,6 +134,13 @@ export function CommitPanel(props: {
         class="min-w-0 flex-1" lines={1}>
         {summaryText()}
       </Type>
+      <StashPopover
+        git={props.git}
+        repoRoot={props.repoRoot}
+        hasChanges={() => props.changes().length > 0}
+        notify={props.notify}
+        onMutated={() => props.onCommitted(false)}
+      />
       <Toggle
         testID="changes-commit-amend"
         accessibilityLabel="Amend previous commit"

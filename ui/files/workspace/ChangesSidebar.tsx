@@ -302,6 +302,28 @@ export function ChangesSidebar(props: {
             <Type role="caption" tone="foreground" class="min-w-0 flex-1 font-medium" lines={1}>
               {operationBannerText()}
             </Type>
+            <If when={!props.preview && !!s.status()?.operation && !!props.git?.abortOperation}>
+              <Button testID="git-operation-abort"
+                disabled={mutating()}
+                onPress={() => {
+                  const root = activeRepoRoot(s);
+                  const fn = props.git?.abortOperation;
+                  if (!root || !fn || untracked(mutating)) return;
+                  mutating.set(true);
+                  void fn(root).then((msg) => {
+                    s.refresh({ rescan: false });
+                    props.onMutated?.();
+                    notify("info", "Operation aborted", msg);
+                  }).catch((err) => {
+                    notify("error", "Abort failed", errorMessage(err, "Could not abort Git operation."));
+                  }).finally(() => {
+                    mutating.set(false);
+                  });
+                }}
+                class="h-5 shrink-0 items-center justify-center rounded-(--radius-control) border border-border bg-chrome px-2 hover:bg-control-hover active:bg-control-pressed">
+                <Type role="caption" tone="destructive">Abort</Type>
+              </Button>
+            </If>
           </View>
         </If>
 

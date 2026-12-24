@@ -292,6 +292,7 @@ export type HistoryProps = {
   rescan?: () => void;
   onCommitChosen?: (oid: string) => void;
   onOpenHistoryTab?: () => void;
+  onMutated?: () => void;
   workspace: Workspace;
   git: GitTransport;
   preview: boolean;

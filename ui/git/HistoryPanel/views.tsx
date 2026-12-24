@@ -22,6 +22,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
   const { loadMore } = data;
   const {
     setHistoryScope, checkoutBranch, openBranchDialog, openDeleteDialog, openWorktreeDialog,
+    openRenameBranchDialog, openTagDialog, deleteTag, pushTag, cherryPickCommit, revertCommit,
     selectBranchItem, selectCommit, toggleCommitSelection, clearMultiSelection,
     exportSelectedPatch, copySelectedPatch,
   } = actions;
@@ -86,6 +87,16 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
           disabled: props.preview,
           onSelect: () => openBranchDialog(b.fullName),
         },
+        ...(props.git.createTag ? [{
+          label: `New tag at ${b.name}…`,
+          disabled: props.preview,
+          onSelect: () => openTagDialog(b.fullName),
+        }] : []),
+        ...(b.kind === "local" && props.git.renameBranch ? [{
+          label: `Rename ${b.name}…`,
+          disabled: props.preview,
+          onSelect: () => openRenameBranchDialog(b.name),
+        }] : []),
         ...(b.kind === "local" ? [{
           label: "New worktree from this branch…",
           disabled: props.preview,
@@ -94,6 +105,20 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
             openWorktreeDialog();
           },
         }] : []),
+        ...(b.kind === "tag" && (props.git.pushTag || props.git.deleteTag) ? [
+          { type: "separator" as const },
+          ...(props.git.pushTag ? [{
+            label: `Push tag ${b.name}`,
+            disabled: props.preview,
+            onSelect: () => pushTag(b.name),
+          }] : []),
+          ...(props.git.deleteTag ? [{
+            label: `Delete tag ${b.name}`,
+            destructive: true,
+            disabled: props.preview,
+            onSelect: () => deleteTag(b.name),
+          }] : []),
+        ] : []),
         ...(b.kind === "local" ? [
           { type: "separator" as const },
           {
@@ -163,6 +188,21 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
         disabled: props.preview,
         onSelect: () => openBranchDialog(row.commit.oid),
       },
+      ...(props.git.createTag ? [{
+        label: "New tag at this commit…",
+        disabled: props.preview,
+        onSelect: () => openTagDialog(row.commit.oid),
+      }] : []),
+      ...(props.git.cherryPick ? [{
+        label: `Cherry-pick commit (${row.commit.short})`,
+        disabled: props.preview,
+        onSelect: () => cherryPickCommit(row.commit.oid),
+      }] : []),
+      ...(props.git.revertCommit ? [{
+        label: `Revert commit (${row.commit.short})`,
+        disabled: props.preview,
+        onSelect: () => revertCommit(row.commit.oid),
+      }] : []),
     ], event.pagePosition);
   }
 

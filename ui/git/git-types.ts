@@ -206,6 +206,18 @@ export interface GitBlame {
   error?: string | null;
 }
 
+export interface GitStash {
+  index: number;
+  reference: string;
+  message: string;
+  timestamp: number;
+}
+
+export interface GitStashes {
+  stashes: GitStash[];
+  error?: string | null;
+}
+
 export interface GitRepository {
   id: number; root: string; gitDir: string; commonDir: string; label: string;
   kind: string;
@@ -257,14 +269,17 @@ export interface GitTransport {
   compareRevisions?(root: string, baseRef: string, headRef: string): Promise<GitRevisionCompare>;
   compareFileContent?(root: string, baseRef: string, headRef: string, path: string): Promise<GitDiffContent>;
   readRevisionText?(root: string, revision: string, path: string): Promise<string>;
+  stashes?(root: string): Promise<GitStashes>;
   formatPatch?(root: string, oids: string[]): Promise<string>;
   exportPatch?(root: string, oids: string[], suggestedName: string): Promise<string | null>;
   fetch(root: string): Promise<string>;
   pull(root: string): Promise<string>;
   push(root: string): Promise<string>;
   checkout(root: string, branch: string): Promise<string>;
+  smartCheckout?(root: string, branch: string): Promise<string>;
   createBranch(root: string, name: string, start: string, checkout: boolean): Promise<string>;
-  deleteBranch(root: string, name: string): Promise<string>;
+  renameBranch?(root: string, oldName: string, newName: string): Promise<string>;
+  deleteBranch(root: string, name: string, force?: boolean): Promise<string>;
   addWorktree(root: string, path: string, branch: string): Promise<string>;
   removeWorktree(root: string, path: string): Promise<string>;
   lockWorktree(root: string, path: string): Promise<string>;
@@ -275,4 +290,14 @@ export interface GitTransport {
   discardPaths?(root: string, paths: string[], includeUntracked: boolean): Promise<string>;
   applyPatch?(root: string, patch: string, cached: boolean, reverse: boolean): Promise<string>;
   commitChanges?(root: string, message: string, amend: boolean): Promise<string>;
+  stashPush?(root: string, message: string, includeUntracked: boolean): Promise<string>;
+  stashApply?(root: string, index: number): Promise<string>;
+  stashPop?(root: string, index: number): Promise<string>;
+  stashDrop?(root: string, index: number): Promise<string>;
+  createTag?(root: string, name: string, target: string, message: string): Promise<string>;
+  deleteTag?(root: string, name: string): Promise<string>;
+  pushTag?(root: string, name: string): Promise<string>;
+  cherryPick?(root: string, oid: string): Promise<string>;
+  revertCommit?(root: string, oid: string): Promise<string>;
+  abortOperation?(root: string): Promise<string>;
 }

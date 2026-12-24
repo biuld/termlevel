@@ -236,6 +236,11 @@ impl Git {
         rpc::read_revision_text(root, revision, path, owner).await
     }
 
+    /// Bounded list of `git stash` entries (up to 100, newest first).
+    pub async fn stashes(root: String, owner: u32) -> RepoStashes {
+        rpc::stashes(root, owner).await
+    }
+
     /// Prompt locally for a destination path, fetch the formatted patch from
     /// `termleveld`, and write it to the selected local file.
     pub async fn export_patch(

@@ -45,6 +45,7 @@ mod refs;
 #[cfg(test)]
 mod refs_tests;
 pub mod requests;
+mod stash;
 mod status;
 #[cfg(test)]
 mod tests;
@@ -65,6 +66,8 @@ pub use graph::{GraphEdge, GraphRow};
 use history::*;
 use refs::*;
 pub(crate) use refs::{canonical_path, open_repository, ref_exists, repository_root};
+#[cfg(test)]
+pub(crate) use stash::stashes_sync;
 #[cfg(test)]
 pub(crate) use status::status_sync;
 pub(crate) use status::stderr_message;
@@ -351,5 +354,12 @@ impl Git {
             compare::read_revision_text_sync(&root, &revision, &path)
         })
         .await?
+    }
+
+    /// Bounded list of `git stash` entries (up to 100, newest first).
+    pub async fn stashes(root: String, owner: u32) -> RepoStashes {
+        requests::run(owner, "stashes", move |_| stash::stashes_sync(&root))
+            .await
+            .unwrap_or_else(RepoStashes::failed)
     }
 }

@@ -97,7 +97,7 @@ export function HistorySidebar(props: {
       const { refresh } = data;
       const {
         updateRemote, selectBranchItem, checkoutBranch, checkoutSelected, openBranchDialog,
-        openDeleteDialog, openWorktreeDialog,
+        openTagDialog, openDeleteDialog, openWorktreeDialog,
       } = actions;
       const { renderBranchItem } = views;
       const currentBranchLabel = () =>
@@ -169,6 +169,10 @@ export function HistorySidebar(props: {
                   branchFilterOpen.set(true);
                 }
               }} />
+            <If when={!!state.props.git.createTag}>
+              <IconButton compact icon="gitTag" label="New tag" testID="history-new-tag"
+                disabled={props.preview} onPress={() => openTagDialog()} />
+            </If>
             <IconButton compact icon="plus" label="New branch" testID="history-new-branch"
               disabled={props.preview} onPress={() => openBranchDialog()} />
           </View>

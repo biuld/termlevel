@@ -7,7 +7,7 @@ use super::WorkspaceHost;
 use crate::git::{Git, requests::GitQueries, worktree_watch};
 use convert::{
     from_pb_log_filter, to_pb_blame, to_pb_branches, to_pb_commit_detail, to_pb_diff_content,
-    to_pb_log, to_pb_revision_compare, to_pb_status, to_pb_worktree_compare,
+    to_pb_log, to_pb_revision_compare, to_pb_stashes, to_pb_status, to_pb_worktree_compare,
     to_pb_worktree_overview, to_pb_worktrees,
 };
 use std::{pin::Pin, sync::Arc};
@@ -18,8 +18,8 @@ use termlevel_protocol::pb::{
     GitIgnoredRequest, GitLogRequest, GitMatchRefsRequest, GitOpenLeaseRequest,
     GitResumeHistoryRequest, GitRevisionFileRequest, GitRootOwnerRequest,
     GitWorktreeCompareRequest, RepoBlame, RepoBranches, RepoCommitDetail, RepoLog,
-    RepoRevisionCompare, RepoStatus, RepoWorktreeCompare, RepoWorktreeOverview, RepoWorktrees,
-    StringList, StringValue, U32Value, WorktreeWatchCommand, WorktreeWatchEvent,
+    RepoRevisionCompare, RepoStashes, RepoStatus, RepoWorktreeCompare, RepoWorktreeOverview,
+    RepoWorktrees, StringList, StringValue, U32Value, WorktreeWatchCommand, WorktreeWatchEvent,
     git_service_server::GitService, worktree_watch_event::Payload as WorktreeWatchPayload,
 };
 use tokio::sync::mpsc;
@@ -329,5 +329,15 @@ impl GitService for GitSvc {
             .await
             .map_err(to_status)?;
         Ok(Response::new(StringValue { value }))
+    }
+
+    async fn stashes(
+        &self,
+        req: Request<GitRootOwnerRequest>,
+    ) -> Result<Response<RepoStashes>, Status> {
+        let req = req.into_inner();
+        Ok(Response::new(to_pb_stashes(
+            Git::stashes(req.root, req.owner).await,
+        )))
     }
 }

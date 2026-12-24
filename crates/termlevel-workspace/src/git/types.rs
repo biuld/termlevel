@@ -343,6 +343,31 @@ pub struct RepoBlame {
     pub error: Option<String>,
 }
 
+/// One stash entry from `git stash list`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RepoStash {
+    pub index: u32,
+    pub reference: String,
+    pub message: String,
+    pub timestamp: i64,
+}
+
+/// Stash list snapshot.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RepoStashes {
+    pub stashes: Vec<RepoStash>,
+    pub error: Option<String>,
+}
+
+impl RepoStashes {
+    pub(super) fn failed(error: String) -> Self {
+        Self {
+            error: Some(error),
+            ..Self::default()
+        }
+    }
+}
+
 impl RepoBranches {
     pub(super) fn failed(error: String) -> Self {
         Self {

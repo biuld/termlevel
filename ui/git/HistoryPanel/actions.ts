@@ -4,6 +4,7 @@ import { pathBasename } from "../../shared/format";
 import type { GitCommit } from "../git-types";
 import { openRepoFileInFiles } from "../open-in-files";
 import { errorMessage, suggestedPatchFileName } from "./common";
+import { createHistoryPowerActions } from "./power-actions";
 import type { HistoryState } from "./state";
 import type { HistoryData } from "./data";
 
@@ -13,7 +14,7 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     selectedOid, selectedOids, selectionAnchor, selectedOidsOrdered, exporting, detail, mergeParentIndex, detailLoading,
     scope, query, debouncedServerQuery, pickaxeMode, pathFilter, lineRangeFilter,
     authorFilter, dateFilter, noMerges, pendingRevealOid, searchOpen, loading, selectedBranch,
-    opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
+    opError, networkAction, busy, branchDialog, deleteDialog, deleteForce, smartCheckoutTarget, worktreeDialog,
     newBranchName, newBranchCheckout, branchStart, newWorktreePath,
     newWorktreeBranch, deleteTarget, repo, selectedBranchInfo, canCheckout,
     canDeleteBranch,
@@ -45,6 +46,7 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
       // Refresh status after remote operations, including failures.
       if (groupId() === owner && cwd() === path) {
         await load();
+        props.onMutated?.();
       }
       networkAction.set(null);
       busy.set(false);
@@ -136,14 +138,29 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
 
   function checkoutBranch(fullName: string) {
     const branch = branches().find((item) => item.fullName === fullName);
-    if (!branch || branch.current || branch.kind === "tag" || props.preview) return;
+    if (!branch || branch.current || branch.kind === "tag" || props.preview || busy()) return;
     const holder = branch.kind === "local"
       ? worktrees().find((worktree) => worktree.branch === branch.name)
       : undefined;
     if (holder && !holder.current) return;
-    void runOp(async () => {
-      await props.git.checkout(cwd(), branch.name);
+    busy.set(true);
+    opError.set("");
+    void props.git.checkout(cwd(), branch.name).then(async () => {
       await load();
+      props.onMutated?.();
+    }).catch((next) => {
+      const msg = errorMessage(next);
+      const lower = msg.toLowerCase();
+      if (
+        props.git.smartCheckout
+        && (lower.includes("overwritten by checkout") || lower.includes("commit your changes or stash"))
+      ) {
+        smartCheckoutTarget.set(branch.name);
+        return;
+      }
+      opError.set(msg);
+    }).finally(() => {
+      busy.set(false);
     });
   }
 
@@ -165,6 +182,7 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     const branch = selectedBranchInfo();
     if (!branch || !canDeleteBranch() || props.preview) return;
     deleteTarget.set(branch.name);
+    deleteForce.set(false);
     opError.set("");
     deleteDialog.set(true);
   }
@@ -173,8 +191,9 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     const branch = branches().find((item) => item.kind === "local" && item.name === deleteTarget());
     if (!branch) return;
     void runOp(async () => {
-      await props.git.deleteBranch(cwd(), branch.name);
+      await props.git.deleteBranch(cwd(), branch.name, deleteForce());
       deleteDialog.set(false);
+      deleteForce.set(false);
       if (scope() === branch.fullName) {
         batch(() => {
           scope.set("");
@@ -212,8 +231,11 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     opError.set("");
     try {
       await action();
+      props.onMutated?.();
     } catch (next) {
       opError.set(errorMessage(next));
+      await load();
+      props.onMutated?.();
     } finally {
       busy.set(false);
     }
@@ -376,6 +398,8 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     openRepoFileInFiles(store, path, status()?.root ?? cwd(), undefined, groupId());
   }
 
+  const power = createHistoryPowerActions(state, data, runOp);
+
   return {
     updateRemote, selectBranchItem, setHistoryScope, clearHistoryFilters, filterByPath, clearPathFilter, revealCommit,
     checkoutBranch, checkoutSelected, openBranchDialog,
@@ -383,6 +407,7 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     runOp, createBranch, createWorktree,
     selectCommit, toggleCommitSelection, clearMultiSelection,
     exportSelectedPatch, copySelectedPatch, openHistoryFile,
+    ...power,
   };
 }
 

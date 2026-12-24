@@ -6,7 +6,7 @@ mod lease;
 
 pub(crate) use history::{
     blame, commit, commit_file_content, commit_file_diff, compare_file_content, compare_revisions,
-    format_patch, log, match_refs, read_revision_text, resume_history,
+    format_patch, log, match_refs, read_revision_text, resume_history, stashes,
 };
 pub(crate) use lease::{cancel_lease, cancel_read, close_lease, open_lease};
 

@@ -7,6 +7,7 @@ use std::{path::Path, time::Duration};
 
 use crate::git;
 mod gate;
+mod stash_history;
 mod working_tree;
 mod worktree_ops;
 
@@ -52,6 +53,14 @@ impl GitOps {
         .await
     }
 
+    /// Stashes local changes, checks out `branch`, and pops the stashed changes back onto it.
+    pub async fn smart_checkout(root: String, branch: String) -> Result<String, String> {
+        run_gated(root, "checkout", move |git, repo_root| {
+            stash_history::smart_checkout_in(git, repo_root, &branch)
+        })
+        .await
+    }
+
     /// Creates a branch from `start` (a commit, ref or `HEAD`) and optionally
     /// checks it out.
     pub async fn create_branch(
@@ -66,10 +75,22 @@ impl GitOps {
         .await
     }
 
-    /// Deletes a local branch that Git considers merged.
-    pub async fn delete_branch(root: String, name: String) -> Result<String, String> {
+    /// Renames a local branch (`git branch -m`).
+    pub async fn rename_branch(
+        root: String,
+        old_name: String,
+        new_name: String,
+    ) -> Result<String, String> {
         run_gated(root, "branch", move |git, repo_root| {
-            delete_branch_in(git, repo_root, &name)
+            stash_history::rename_branch_in(git, repo_root, &old_name, &new_name)
+        })
+        .await
+    }
+
+    /// Deletes a local branch (`-d`, or `-D` when `force` is explicitly confirmed).
+    pub async fn delete_branch(root: String, name: String, force: bool) -> Result<String, String> {
+        run_gated(root, "branch", move |git, repo_root| {
+            delete_branch_in(git, repo_root, &name, force)
         })
         .await
     }
@@ -166,6 +187,92 @@ impl GitOps {
             working_tree::commit_changes_in(git, repo_root, &message, amend)
         })
         .await
+    }
+
+    /// Pushes current working-tree changes onto the stash stack.
+    pub async fn stash_push(
+        root: String,
+        message: String,
+        include_untracked: bool,
+    ) -> Result<String, String> {
+        run_gated(root, "stash", move |git, repo_root| {
+            stash_history::stash_push_in(git, repo_root, &message, include_untracked)
+        })
+        .await
+    }
+
+    /// Applies `stash@{index}` without dropping it.
+    pub async fn stash_apply(root: String, index: u32) -> Result<String, String> {
+        run_gated(root, "stash", move |git, repo_root| {
+            stash_history::stash_apply_in(git, repo_root, index)
+        })
+        .await
+    }
+
+    /// Pops `stash@{index}` onto the working tree.
+    pub async fn stash_pop(root: String, index: u32) -> Result<String, String> {
+        run_gated(root, "stash", move |git, repo_root| {
+            stash_history::stash_pop_in(git, repo_root, index)
+        })
+        .await
+    }
+
+    /// Drops `stash@{index}` from the stash stack.
+    pub async fn stash_drop(root: String, index: u32) -> Result<String, String> {
+        run_gated(root, "stash", move |git, repo_root| {
+            stash_history::stash_drop_in(git, repo_root, index)
+        })
+        .await
+    }
+
+    /// Creates a lightweight or annotated tag at `target`.
+    pub async fn create_tag(
+        root: String,
+        name: String,
+        target: String,
+        message: String,
+    ) -> Result<String, String> {
+        run_gated(root, "tag", move |git, repo_root| {
+            stash_history::create_tag_in(git, repo_root, &name, &target, &message)
+        })
+        .await
+    }
+
+    /// Deletes a local tag.
+    pub async fn delete_tag(root: String, name: String) -> Result<String, String> {
+        run_gated(root, "tag", move |git, repo_root| {
+            stash_history::delete_tag_in(git, repo_root, &name)
+        })
+        .await
+    }
+
+    /// Pushes `refs/tags/<name>` to the repository's default remote without force.
+    pub async fn push_tag(root: String, name: String) -> Result<String, String> {
+        run_gated(root, "tag", move |git, repo_root| {
+            stash_history::push_tag_in(git, repo_root, &name)
+        })
+        .await
+    }
+
+    /// Cherry-picks `oid` onto `HEAD`.
+    pub async fn cherry_pick(root: String, oid: String) -> Result<String, String> {
+        run_gated(root, "cherry-pick", move |git, repo_root| {
+            stash_history::cherry_pick_in(git, repo_root, &oid)
+        })
+        .await
+    }
+
+    /// Reverts `oid` with a new commit (`--no-edit`).
+    pub async fn revert_commit(root: String, oid: String) -> Result<String, String> {
+        run_gated(root, "revert", move |git, repo_root| {
+            stash_history::revert_commit_in(git, repo_root, &oid)
+        })
+        .await
+    }
+
+    /// Aborts the currently active merge, rebase, cherry-pick, revert, or bisect operation.
+    pub async fn abort_operation(root: String) -> Result<String, String> {
+        run_gated(root, "abort", stash_history::abort_operation_in).await
     }
 }
 
@@ -351,7 +458,12 @@ fn create_branch_in(
     }
 }
 
-fn delete_branch_in(git: &Path, repo_root: &Path, name: &str) -> Result<String, String> {
+fn delete_branch_in(
+    git: &Path,
+    repo_root: &Path,
+    name: &str,
+    force: bool,
+) -> Result<String, String> {
     let name = name.trim();
     validate_branch(git, repo_root, name)?;
     let branch_ref = format!("refs/heads/{name}");
@@ -366,7 +478,8 @@ fn delete_branch_in(git: &Path, repo_root: &Path, name: &str) -> Result<String, 
     if current.status.success() && String::from_utf8_lossy(&current.stdout).trim() == name {
         return Err("The current branch cannot be deleted.".into());
     }
-    run(git, repo_root, &["branch", "-d", name])?;
+    let flag = if force { "-D" } else { "-d" };
+    run(git, repo_root, &["branch", flag, name])?;
     Ok(format!("Deleted {name}."))
 }
 
