@@ -22,7 +22,7 @@ fn read_admission_yields_at_limit_and_cancelled_waiters_wake() {
     let mut cx = Context::from_waker(&waker);
     let mut permits = Vec::new();
     for _ in 0..READERS {
-        let mut admission = Box::pin(Admission(token()));
+        let mut admission = std::pin::pin!(Admission(token()));
         let Poll::Ready(Ok(permit)) = admission.as_mut().poll(&mut cx) else {
             panic!("capacity available");
         };
@@ -30,15 +30,15 @@ fn read_admission_yields_at_limit_and_cancelled_waiters_wake() {
     }
     // Superseding a queued read cancels it without allocating a blocking worker.
     let owner = GitQueries::open();
-    let mut older = Box::pin(run(owner, "log", |_| 1));
+    let mut older = std::pin::pin!(run(owner, "log", |_| 1));
     assert!(older.as_mut().poll(&mut cx).is_pending());
-    let mut newer = Box::pin(run(owner, "log", |_| 2));
+    let mut newer = std::pin::pin!(run(owner, "log", |_| 2));
     assert!(newer.as_mut().poll(&mut cx).is_pending());
     assert!(matches!(older.as_mut().poll(&mut cx), Poll::Ready(Err(_))));
     GitQueries::close(owner);
     assert!(matches!(newer.as_mut().poll(&mut cx), Poll::Ready(Err(_))));
     let cancelled = token();
-    let mut waiting = Box::pin(Admission(cancelled.clone()));
+    let mut waiting = std::pin::pin!(Admission(cancelled.clone()));
     assert!(waiting.as_mut().poll(&mut cx).is_pending());
     cancelled.cancel();
     assert!(counter.0.load(Ordering::Relaxed) > 0);
@@ -46,7 +46,7 @@ fn read_admission_yields_at_limit_and_cancelled_waiters_wake() {
         waiting.as_mut().poll(&mut cx),
         Poll::Ready(Err(_))
     ));
-    let mut next = Box::pin(Admission(token()));
+    let mut next = std::pin::pin!(Admission(token()));
     assert!(next.as_mut().poll(&mut cx).is_pending());
     drop(permits.pop());
     assert!(matches!(next.as_mut().poll(&mut cx), Poll::Ready(Ok(_))));

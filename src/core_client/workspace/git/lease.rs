@@ -378,7 +378,7 @@ mod tests {
             .build()
             .unwrap();
         rt.block_on(async move {
-            let mut wait = Box::pin(await_barriers(commit_barriers));
+            let mut wait = std::pin::pin!(await_barriers(commit_barriers));
             assert!(
                 tokio::time::timeout(std::time::Duration::from_millis(15), &mut wait)
                     .await

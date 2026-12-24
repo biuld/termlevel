@@ -195,7 +195,7 @@ mod tests {
 
         let (c0, w0) = counting_waker();
         let mut cx0 = Context::from_waker(&w0);
-        let mut f0 = Box::pin(TEST_POOL.acquire());
+        let mut f0 = std::pin::pin!(TEST_POOL.acquire());
         let Poll::Ready(p0) = f0.as_mut().poll(&mut cx0) else {
             panic!("first acquire should succeed immediately");
         };
@@ -213,7 +213,7 @@ mod tests {
 
         let (c3, w3) = counting_waker();
         let mut cx3 = Context::from_waker(&w3);
-        let mut f3 = Box::pin(TEST_POOL.acquire());
+        let mut f3 = std::pin::pin!(TEST_POOL.acquire());
         assert!(matches!(f3.as_mut().poll(&mut cx3), Poll::Pending));
 
         // Releasing p0 wakes f1.
