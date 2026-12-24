@@ -39,18 +39,29 @@ export function buildGitCommandActions(input: {
   }
 
   if (!inHome && groupId) {
-    items.push({
-      id: "git-rescan",
-      title: "Refresh Git Status & History",
-      category: "Git",
-      detail: `Refresh Git views in ${store.groupTitle(groupId)}`,
-      keywords: ["git", "refresh", "rescan", "status"],
-      icon: "refresh",
-      run: () => {
-        store.openGitView("changes", groupId);
-        void store.editorActions.refresh?.();
+    items.push(
+      {
+        id: "git-open-commit",
+        title: "Commit Git Changes…",
+        category: "Git",
+        detail: `Open Changes & Commit panel in ${store.groupTitle(groupId)}`,
+        keywords: ["git", "commit", "amend", "stage", "unstage", "changes"],
+        icon: "gitCommit",
+        run: () => { store.openGitView("changes", groupId); },
       },
-    });
+      {
+        id: "git-rescan",
+        title: "Refresh Git Status & History",
+        category: "Git",
+        detail: `Refresh Git views in ${store.groupTitle(groupId)}`,
+        keywords: ["git", "refresh", "rescan", "status"],
+        icon: "refresh",
+        run: () => {
+          store.openGitView("changes", groupId);
+          void store.editorActions.refresh?.();
+        },
+      },
+    );
   }
 
   const inlineBlame = settings.editorGitInlineBlame();

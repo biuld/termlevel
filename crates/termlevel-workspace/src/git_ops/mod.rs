@@ -1,16 +1,14 @@
-//! Explicit Git operations for the history panel.
+//! Explicit Git operations for Changes and History panels.
 //!
-//! Reads stay in `git`; this module owns explicit branch, remote and worktree
-//! operations. Pull is fast-forward only; push targets the current branch upstream
-//! or publishes it when a single remote is configured.
+//! Reads stay in `git`; this module owns explicit working-tree, branch, remote
+//! and worktree mutations serialized per repository common-dir via `gate`.
 
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 
 use crate::git;
 mod gate;
+mod working_tree;
+mod worktree_ops;
 
 const OP_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_OUTPUT: usize = 512 * 1024;
@@ -26,7 +24,7 @@ async fn run_gated(
     }
 }
 
-/// Explicit branch and worktree operations from the system Git CLI.
+/// Explicit working-tree, branch, remote and worktree operations via the system Git CLI.
 pub struct GitOps;
 
 impl GitOps {
@@ -68,8 +66,7 @@ impl GitOps {
         .await
     }
 
-    /// Deletes a local branch that Git considers merged. Git refuses a branch
-    /// checked out in a worktree or not merged into its upstream/HEAD.
+    /// Deletes a local branch that Git considers merged.
     pub async fn delete_branch(root: String, name: String) -> Result<String, String> {
         run_gated(root, "branch", move |git, repo_root| {
             delete_branch_in(git, repo_root, &name)
@@ -77,23 +74,22 @@ impl GitOps {
         .await
     }
 
-    /// Adds a worktree at `path` for an existing local branch.
+    /// Adds a worktree at `path` for an existing or newly created local branch.
     pub async fn add_worktree(
         root: String,
         path: String,
         branch: String,
     ) -> Result<String, String> {
         run_gated(root, "worktree", move |git, repo_root| {
-            add_worktree_in(git, repo_root, &path, &branch)
+            worktree_ops::add_worktree_in(git, repo_root, &path, &branch)
         })
         .await
     }
 
-    /// Removes a linked worktree without force. Dirty worktrees are refused by
-    /// Git and keep their directory.
+    /// Removes a linked worktree without force.
     pub async fn remove_worktree(root: String, path: String) -> Result<String, String> {
         run_gated(root, "worktree", move |git, repo_root| {
-            remove_worktree_in(git, repo_root, &path)
+            worktree_ops::remove_worktree_in(git, repo_root, &path)
         })
         .await
     }
@@ -101,7 +97,7 @@ impl GitOps {
     /// Prevents Git from pruning or removing a worktree.
     pub async fn lock_worktree(root: String, path: String) -> Result<String, String> {
         run_gated(root, "worktree", move |git, repo_root| {
-            flag_worktree_in(git, repo_root, &path, "lock")
+            worktree_ops::flag_worktree_in(git, repo_root, &path, "lock")
         })
         .await
     }
@@ -109,18 +105,71 @@ impl GitOps {
     /// Allows a worktree to be pruned or removed again.
     pub async fn unlock_worktree(root: String, path: String) -> Result<String, String> {
         run_gated(root, "worktree", move |git, repo_root| {
-            flag_worktree_in(git, repo_root, &path, "unlock")
+            worktree_ops::flag_worktree_in(git, repo_root, &path, "unlock")
         })
         .await
     }
 
     /// Removes worktree administrative records whose folders are gone.
     pub async fn prune_worktrees(root: String) -> Result<String, String> {
-        run_gated(root, "worktree", prune_worktrees_in).await
+        run_gated(root, "worktree", worktree_ops::prune_worktrees_in).await
+    }
+
+    /// Stages `paths` (or all changes when `paths` is empty).
+    pub async fn stage_paths(root: String, paths: Vec<String>) -> Result<String, String> {
+        run_gated(root, "stage", move |git, repo_root| {
+            working_tree::stage_paths_in(git, repo_root, &paths)
+        })
+        .await
+    }
+
+    /// Unstages `paths` (or all staged changes when `paths` is empty).
+    pub async fn unstage_paths(root: String, paths: Vec<String>) -> Result<String, String> {
+        run_gated(root, "unstage", move |git, repo_root| {
+            working_tree::unstage_paths_in(git, repo_root, &paths)
+        })
+        .await
+    }
+
+    /// Discards working-tree/index changes for `paths`, removing untracked entries when `include_untracked` is true.
+    pub async fn discard_paths(
+        root: String,
+        paths: Vec<String>,
+        include_untracked: bool,
+    ) -> Result<String, String> {
+        run_gated(root, "discard", move |git, repo_root| {
+            working_tree::discard_paths_in(git, repo_root, &paths, include_untracked)
+        })
+        .await
+    }
+
+    /// Applies a single unified hunk/file patch to the index (`cached`) or working tree, optionally reversed.
+    pub async fn apply_patch(
+        root: String,
+        patch: String,
+        cached: bool,
+        reverse: bool,
+    ) -> Result<String, String> {
+        run_gated(root, "apply", move |git, repo_root| {
+            working_tree::apply_patch_in(git, repo_root, &patch, cached, reverse)
+        })
+        .await
+    }
+
+    /// Commits staged changes (or amends `HEAD` when `amend` is true) with `message`.
+    pub async fn commit_changes(
+        root: String,
+        message: String,
+        amend: bool,
+    ) -> Result<String, String> {
+        run_gated(root, "commit", move |git, repo_root| {
+            working_tree::commit_changes_in(git, repo_root, &message, amend)
+        })
+        .await
     }
 }
 
-fn run(git: &Path, root: &Path, args: &[&str]) -> Result<(), String> {
+pub(super) fn run(git: &Path, root: &Path, args: &[&str]) -> Result<(), String> {
     let output = git::run_capture_mutating(git, Some(root), args, OP_TIMEOUT, MAX_OUTPUT)?;
     if output.status.success() {
         Ok(())
@@ -129,7 +178,7 @@ fn run(git: &Path, root: &Path, args: &[&str]) -> Result<(), String> {
     }
 }
 
-fn read(git: &Path, root: &Path, args: &[&str]) -> Result<git::Captured, String> {
+pub(super) fn read(git: &Path, root: &Path, args: &[&str]) -> Result<git::Captured, String> {
     git::run_capture(git, Some(root), args, OP_TIMEOUT, MAX_OUTPUT)
 }
 
@@ -224,7 +273,7 @@ fn push_in(git: &Path, repo_root: &Path) -> Result<String, String> {
     Ok("Push complete.".into())
 }
 
-fn validate_branch(git: &Path, root: &Path, name: &str) -> Result<(), String> {
+pub(super) fn validate_branch(git: &Path, root: &Path, name: &str) -> Result<(), String> {
     if name.is_empty() || name.starts_with('-') || name.chars().any(char::is_whitespace) {
         return Err("Enter a valid branch name.".into());
     }
@@ -236,7 +285,7 @@ fn validate_branch(git: &Path, root: &Path, name: &str) -> Result<(), String> {
     }
 }
 
-fn resolve_start(git: &Path, root: &Path, start: &str) -> Result<String, String> {
+pub(super) fn resolve_start(git: &Path, root: &Path, start: &str) -> Result<String, String> {
     let start = start.trim();
     let start = if start.is_empty() { "HEAD" } else { start };
     if start.starts_with('-') || start.chars().any(char::is_whitespace) {
@@ -319,158 +368,6 @@ fn delete_branch_in(git: &Path, repo_root: &Path, name: &str) -> Result<String, 
     }
     run(git, repo_root, &["branch", "-d", name])?;
     Ok(format!("Deleted {name}."))
-}
-
-fn worktree_path(repo_root: &Path, path: &str) -> Result<PathBuf, String> {
-    let path = path.trim();
-    if path.is_empty() {
-        return Err("Enter a folder for the worktree.".into());
-    }
-    let expanded = git::expand_path(path);
-    let absolute = if expanded.is_absolute() {
-        expanded
-    } else {
-        repo_root.join(expanded)
-    };
-    if !absolute.is_absolute() {
-        return Err("The worktree folder must be an absolute path.".into());
-    }
-    Ok(absolute)
-}
-
-fn add_worktree_in(
-    git: &Path,
-    repo_root: &Path,
-    path: &str,
-    branch: &str,
-) -> Result<String, String> {
-    let branch = branch.trim();
-    validate_branch(git, repo_root, branch)?;
-    let path = worktree_path(repo_root, path)?;
-    if path.exists() {
-        return Err(format!("{} already exists.", path.display()));
-    }
-    let path_text = path.to_string_lossy().into_owned();
-    let branch_ref = format!("refs/heads/{branch}");
-    if git::ref_exists(git, repo_root, &branch_ref)? {
-        run(git, repo_root, &["worktree", "add", &path_text, branch])?;
-    } else {
-        run(
-            git,
-            repo_root,
-            &["worktree", "add", "-b", branch, &path_text, "HEAD"],
-        )?;
-    }
-    crate::search::paths::invalidate_cache(Some(repo_root));
-    crate::search::paths::invalidate_cache(Some(&path));
-    crate::symbols::invalidate_cache(Some(repo_root));
-    crate::symbols::invalidate_cache(Some(&path));
-    Ok(path_text)
-}
-
-fn find_worktree(git: &Path, repo_root: &Path, path: &str) -> Result<git::RepoWorktree, String> {
-    let target = git::canonical_path(&worktree_path(repo_root, path)?);
-    let worktrees = git::list_worktrees_in(git, repo_root, repo_root)?;
-    worktrees
-        .into_iter()
-        .find(|worktree| git::canonical_path(Path::new(&worktree.path)) == target)
-        .ok_or_else(|| "That folder is not a worktree of this repository.".to_string())
-}
-
-fn remove_worktree_in(git: &Path, repo_root: &Path, path: &str) -> Result<String, String> {
-    let worktree = find_worktree(git, repo_root, path)?;
-    if worktree.main {
-        return Err("The main worktree cannot be removed.".into());
-    }
-    if worktree.locked.is_some() {
-        return Err("Unlock the worktree before removing it.".into());
-    }
-    run(git, repo_root, &["worktree", "remove", &worktree.path])?;
-    crate::search::paths::invalidate_cache(Some(repo_root));
-    crate::search::paths::invalidate_cache(Some(Path::new(&worktree.path)));
-    crate::symbols::invalidate_cache(Some(repo_root));
-    crate::symbols::invalidate_cache(Some(Path::new(&worktree.path)));
-    Ok(format!("Removed {}.", worktree.path))
-}
-
-fn flag_worktree_in(
-    git: &Path,
-    repo_root: &Path,
-    path: &str,
-    action: &str,
-) -> Result<String, String> {
-    let worktree = find_worktree(git, repo_root, path)?;
-    if action == "lock" && worktree.main {
-        return Err("The main worktree cannot be locked.".into());
-    }
-    run(git, repo_root, &["worktree", action, &worktree.path])?;
-    Ok(format!(
-        "{} {}.",
-        if action == "lock" {
-            "Locked"
-        } else {
-            "Unlocked"
-        },
-        worktree.path
-    ))
-}
-
-fn prune_worktrees_in(git: &Path, repo_root: &Path) -> Result<String, String> {
-    run(git, repo_root, &["worktree", "prune"])?;
-    Ok("Pruned stale worktrees.".into())
-}
-
-#[cfg(test)]
-fn fetch_sync(root: &str) -> Result<String, String> {
-    let (git, repo_root) = git::open_repository(root)?;
-    fetch_in(&git, &repo_root)
-}
-
-#[cfg(test)]
-fn pull_sync(root: &str) -> Result<String, String> {
-    let (git, repo_root) = git::open_repository(root)?;
-    pull_in(&git, &repo_root)
-}
-
-#[cfg(test)]
-fn push_sync(root: &str) -> Result<String, String> {
-    let (git, repo_root) = git::open_repository(root)?;
-    push_in(&git, &repo_root)
-}
-
-#[cfg(test)]
-fn checkout_sync(root: &str, branch: &str) -> Result<String, String> {
-    let (git, repo_root) = git::open_repository(root)?;
-    checkout_in(&git, &repo_root, branch)
-}
-
-#[cfg(test)]
-fn create_branch_sync(
-    root: &str,
-    name: &str,
-    start: &str,
-    checkout: bool,
-) -> Result<String, String> {
-    let (git, repo_root) = git::open_repository(root)?;
-    create_branch_in(&git, &repo_root, name, start, checkout)
-}
-
-#[cfg(test)]
-fn delete_branch_sync(root: &str, name: &str) -> Result<String, String> {
-    let (git, repo_root) = git::open_repository(root)?;
-    delete_branch_in(&git, &repo_root, name)
-}
-
-#[cfg(test)]
-fn add_worktree_sync(root: &str, path: &str, branch: &str) -> Result<String, String> {
-    let (git, repo_root) = git::open_repository(root)?;
-    add_worktree_in(&git, &repo_root, path, branch)
-}
-
-#[cfg(test)]
-fn remove_worktree_sync(root: &str, path: &str) -> Result<String, String> {
-    let (git, repo_root) = git::open_repository(root)?;
-    remove_worktree_in(&git, &repo_root, path)
 }
 
 #[cfg(test)]

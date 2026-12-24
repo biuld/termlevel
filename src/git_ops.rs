@@ -94,4 +94,53 @@ impl GitOps {
     pub async fn prune_worktrees(root: String, host_id: Option<String>) -> Result<String, String> {
         rpc::prune_worktrees(root, host_id).await
     }
+
+    /// Stages `paths` (or all changes when `paths` is empty).
+    pub async fn stage_paths(
+        root: String,
+        paths: Vec<String>,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::stage_paths(root, paths, host_id).await
+    }
+
+    /// Unstages `paths` (or all staged changes when `paths` is empty).
+    pub async fn unstage_paths(
+        root: String,
+        paths: Vec<String>,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::unstage_paths(root, paths, host_id).await
+    }
+
+    /// Discards working-tree/index changes for `paths`, optionally deleting untracked entries.
+    pub async fn discard_paths(
+        root: String,
+        paths: Vec<String>,
+        include_untracked: bool,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::discard_paths(root, paths, include_untracked, host_id).await
+    }
+
+    /// Applies a unified hunk/file patch to the index (`cached`) or working tree, optionally reversed.
+    pub async fn apply_patch(
+        root: String,
+        patch: String,
+        cached: bool,
+        reverse: bool,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::apply_patch(root, patch, cached, reverse, host_id).await
+    }
+
+    /// Commits staged changes (or amends `HEAD` when `amend` is true) with `message`.
+    pub async fn commit_changes(
+        root: String,
+        message: String,
+        amend: bool,
+        host_id: Option<String>,
+    ) -> Result<String, String> {
+        rpc::commit_changes(root, message, amend, host_id).await
+    }
 }

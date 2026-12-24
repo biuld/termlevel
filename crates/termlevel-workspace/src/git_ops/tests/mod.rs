@@ -1,7 +1,12 @@
 use super::*;
-use std::process::Command;
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
-fn temp_repo(name: &str) -> PathBuf {
+mod working_tree;
+
+pub(super) fn temp_repo(name: &str) -> PathBuf {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -33,6 +38,51 @@ fn temp_repo(name: &str) -> PathBuf {
     run(&["add", "tracked.txt"]);
     run(&["commit", "-qm", "init"]);
     dir
+}
+
+fn fetch_sync(root: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    fetch_in(&git, &repo_root)
+}
+
+fn pull_sync(root: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    pull_in(&git, &repo_root)
+}
+
+fn push_sync(root: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    push_in(&git, &repo_root)
+}
+
+fn checkout_sync(root: &str, branch: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    checkout_in(&git, &repo_root, branch)
+}
+
+fn create_branch_sync(
+    root: &str,
+    name: &str,
+    start: &str,
+    checkout: bool,
+) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    create_branch_in(&git, &repo_root, name, start, checkout)
+}
+
+fn delete_branch_sync(root: &str, name: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    delete_branch_in(&git, &repo_root, name)
+}
+
+fn add_worktree_sync(root: &str, path: &str, branch: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    worktree_ops::add_worktree_in(&git, &repo_root, path, branch)
+}
+
+fn remove_worktree_sync(root: &str, path: &str) -> Result<String, String> {
+    let (git, repo_root) = git::open_repository(root)?;
+    worktree_ops::remove_worktree_in(&git, &repo_root, path)
 }
 
 #[test]
@@ -353,7 +403,6 @@ fn push_publishes_new_branch_with_single_remote_and_rejects_multiple_remotes() {
         &dir,
         &["remote", "add", "upstream", remote2.to_str().unwrap()],
     );
-    // Branch with upstream configured still pushes when multiple remotes exist.
     std::fs::write(dir.join("feature2.txt"), "more\n").unwrap();
     invoke(&dir, &["add", "feature2.txt"]);
     invoke(&dir, &["commit", "-m", "second feature commit"]);
@@ -363,7 +412,6 @@ fn push_publishes_new_branch_with_single_remote_and_rejects_multiple_remotes() {
         invoke(&dir, &["rev-parse", "HEAD"])
     );
 
-    // A new branch without upstream fails when multiple remotes are configured.
     invoke(&dir, &["checkout", "-b", "feature/ambiguous"]);
     let err = push_sync(dir.to_str().unwrap()).unwrap_err();
     assert!(

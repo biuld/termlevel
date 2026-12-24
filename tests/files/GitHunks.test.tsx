@@ -1,7 +1,15 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
-import { createBufferStore } from "../../ui/files/editor";
-import { diffHunks, findHunkAtLine, nextHunk, parsePatchHunks, watchGitHunks } from "../../ui/files/git";
+import { buildUnifiedDiff, createBufferStore } from "../../ui/files/editor";
+import {
+  buildDiffHunkPatch,
+  computeHunkRollbackEdit,
+  diffHunks,
+  findHunkAtLine,
+  nextHunk,
+  parsePatchHunks,
+  watchGitHunks,
+} from "../../ui/files/git";
 import { repoPath, type PathGit } from "../../ui/files/git";
 
 test("a replacement, an insertion, and a trailing deletion keep working-tree lines", () => {
@@ -190,4 +198,62 @@ test("watchGitHunks computes live in-memory gutter marks while editing dirty buf
   expect(entry.lineMarks().length).toBeGreaterThan(0);
   expect(entry.hunks().length).toBe(1);
   expect(entry.hunks()[0]!.addedLines).toEqual(["modified2", "extra"]);
+});
+
+function applyTextEdit(text: string, edit: ReturnType<typeof computeHunkRollbackEdit>): string {
+  const lines = text.split("\n");
+  const offsetOf = (line: number, col: number) => {
+    let off = 0;
+    for (let i = 0; i < line && i < lines.length; i++) off += lines[i]!.length + 1;
+    return off + col;
+  };
+  const start = offsetOf(edit.range.start.line, edit.range.start.column);
+  const end = offsetOf(edit.range.end.line, edit.range.end.column);
+  return `${text.slice(0, start)}${edit.text}${text.slice(end)}`;
+}
+
+test("computeHunkRollbackEdit reverts edit, insertion, and deletion hunks back to base text", () => {
+  const base = "alpha\nbeta\ngamma\ndelta\n";
+
+  // 1. Replacement hunk
+  const edited = "alpha\nBETA_1\nBETA_2\ngamma\ndelta\n";
+  const editHunks = parsePatchHunks("f.ts", buildUnifiedDiff("f.ts", base, edited, 1));
+  expect(editHunks.length).toBe(1);
+  expect(applyTextEdit(edited, computeHunkRollbackEdit(edited, editHunks[0]!))).toBe(base);
+
+  // 2. Pure insertion hunk
+  const inserted = "alpha\nbeta\ninserted\ngamma\ndelta\n";
+  const addHunks = parsePatchHunks("f.ts", buildUnifiedDiff("f.ts", base, inserted, 1));
+  expect(addHunks.length).toBe(1);
+  expect(applyTextEdit(inserted, computeHunkRollbackEdit(inserted, addHunks[0]!))).toBe(base);
+
+  // 3. Pure deletion hunk
+  const deleted = "alpha\ngamma\ndelta\n";
+  const delHunks = parsePatchHunks("f.ts", buildUnifiedDiff("f.ts", base, deleted, 1));
+  expect(delHunks.length).toBe(1);
+  expect(applyTextEdit(deleted, computeHunkRollbackEdit(deleted, delHunks[0]!))).toBe(base);
+});
+
+test("buildDiffHunkPatch produces zero-context unified patches for individual DiffView hunks", () => {
+  const oldText = "a\nb\nc\nd\n";
+  const newText = "A\nb\nc\nX\nd\n";
+  const hunk0 = buildDiffHunkPatch("tracked.txt", oldText, newText, {
+    index: 0,
+    oldStart: 0,
+    oldLines: 1,
+    newStart: 0,
+    newLines: 1,
+    file: 0,
+  });
+  expect(hunk0).toContain("@@ -1,1 +1,1 @@\n-a\n+A\n");
+
+  const hunk1 = buildDiffHunkPatch("tracked.txt", oldText, newText, {
+    index: 1,
+    oldStart: 3,
+    oldLines: 0,
+    newStart: 3,
+    newLines: 1,
+    file: 0,
+  });
+  expect(hunk1).toContain("@@ -3,0 +4,1 @@\n+X\n");
 });

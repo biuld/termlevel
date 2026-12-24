@@ -1,14 +1,16 @@
 import { cleanup, effect, signal, token, untracked, View } from "nsh";
-import { Button, DiffView, Toggle, type DiffLayout, type DiffViewRef } from "nsh/base";
+import { Button, DiffView, Toggle, type DiffHunk, type DiffLayout, type DiffViewRef } from "nsh/base";
 import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
 import { errorMessage } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
+import type { NotifyFn } from "../../shared/notify";
 import { Type } from "../../shared/type";
 import type { GitDiffContent, GitDiffMode, GitTransport } from "../../git/git-types";
 import type { PinnedDiffMode } from "../../state";
 import { scopedGit } from "../../git/scoped-git";
+import { buildDiffHunkPatch } from "../git";
 import { createDiffScrollTracker } from "./diff-scroll";
 
 /** Self-contained working-tree diff tab for inspecting a changed file alongside source or other diffs. */
@@ -28,6 +30,11 @@ export function ChangeDiffPane(props: {
   mode?: () => PinnedDiffMode;
   onMode?: (mode: PinnedDiffMode) => void;
   isUntracked?: () => boolean;
+  isStaged?: () => boolean;
+  isUnstaged?: () => boolean;
+  canMutate?: () => boolean;
+  onMutated?: (path: string) => void;
+  notify?: NotifyFn;
   worktreeLabel?: string;
   baseOid?: () => string | null;
   baseLabel?: () => string;
@@ -62,15 +69,53 @@ export function ChangeDiffPane(props: {
   const loading = signal(true);
   const error = signal("");
   const expandAll = signal(false);
+  const hunkBusy = signal(false);
+  const reloadNonce = signal(0);
   let mountedDiff: DiffViewRef | null = null;
   let disposed = false;
   let gen = 0;
   let loadedKey = "";
   cleanup(() => { disposed = true; gen++; scroll.dispose(); });
 
+  const hunkActionCapabilities = () => {
+    if (props.removed?.() || !(props.canMutate?.() ?? false) || !hasFullText() || !git?.applyPatch) {
+      return { stage: false, unstage: false, rollback: false };
+    }
+    const em = effectiveMode();
+    if (em === "unstaged") return { stage: true, unstage: false, rollback: true };
+    if (em === "staged") return { stage: false, unstage: true, rollback: false };
+    if (em === "head" && !untrackedFile()) {
+      const staged = props.isStaged?.() ?? false;
+      const unstaged = props.isUnstaged?.() ?? false;
+      if (!staged && unstaged) return { stage: true, unstage: false, rollback: true };
+      if (staged && !unstaged) return { stage: false, unstage: true, rollback: false };
+      if (staged && unstaged) return { stage: false, unstage: false, rollback: true };
+    }
+    return { stage: false, unstage: false, rollback: false };
+  };
+
+  const applyDiffHunk = (hunk: DiffHunk, cached: boolean, reverse: boolean, title: string) => {
+    const snap = untracked(content);
+    if (!git?.applyPatch || snap.oldText == null || snap.newText == null || untracked(hunkBusy)) return;
+    const hunkPatch = buildDiffHunkPatch(props.path, snap.oldText, snap.newText, hunk);
+    hunkBusy.set(true);
+    void git.applyPatch(props.repoRoot, hunkPatch, cached, reverse).then((msg) => {
+      if (disposed) return;
+      reloadNonce.update((n) => n + 1);
+      props.onMutated?.(props.path);
+      props.notify?.("info", title, msg);
+    }).catch((err) => {
+      if (disposed) return;
+      props.notify?.("error", `${title} failed`, errorMessage(err, "Could not apply hunk."));
+    }).finally(() => {
+      if (!disposed) hunkBusy.set(false);
+    });
+  };
+
   effect(() => {
     const requestMode = effectiveMode();
     const tick = props.refreshTick();
+    const manual = reloadNonce();
     const isActive = props.active();
     const isRemoved = props.removed?.() ?? false;
     if (isRemoved) {
@@ -79,7 +124,7 @@ export function ChangeDiffPane(props: {
     }
     // Skip periodic background refreshes for inactive diff tabs; catch up once activated.
     if (!isActive && loadedKey !== "") return;
-    const nextKey = `${requestMode}:${tick}`;
+    const nextKey = `${requestMode}:${tick}:${manual}`;
     if (nextKey === loadedKey) return;
     loadedKey = nextKey;
     if (!git) {
@@ -219,6 +264,33 @@ export function ChangeDiffPane(props: {
             expandAll={expandAll()}
             ignoreWhitespace={props.ignoreWhitespace?.() ?? false}
             softWrap contextLines={3}
+            renderHunkActions={(() => {
+              const caps = hunkActionCapabilities();
+              if (!caps.stage && !caps.unstage && !caps.rollback) return undefined;
+              return (hunk: DiffHunk) => <View class="flex-row items-center gap-1 rounded-(--radius-control) border border-border bg-popover/95 px-1 py-0.5">
+                <If when={caps.stage}>
+                  <Button testID={`diff-hunk-stage-${hunk.index}`} disabled={hunkBusy()}
+                    onPress={() => applyDiffHunk(hunk, true, false, "Staged hunk")}
+                    class="h-5 items-center justify-center rounded-(--radius-control) px-1.5 hover:bg-control-hover active:bg-control-pressed">
+                    <Type role="caption" tone="git-added">Stage</Type>
+                  </Button>
+                </If>
+                <If when={caps.unstage}>
+                  <Button testID={`diff-hunk-unstage-${hunk.index}`} disabled={hunkBusy()}
+                    onPress={() => applyDiffHunk(hunk, true, true, "Unstaged hunk")}
+                    class="h-5 items-center justify-center rounded-(--radius-control) px-1.5 hover:bg-control-hover active:bg-control-pressed">
+                    <Type role="caption" tone="foreground">Unstage</Type>
+                  </Button>
+                </If>
+                <If when={caps.rollback}>
+                  <Button testID={`diff-hunk-rollback-${hunk.index}`} disabled={hunkBusy()}
+                    onPress={() => applyDiffHunk(hunk, false, true, "Rolled back hunk")}
+                    class="h-5 items-center justify-center rounded-(--radius-control) px-1.5 hover:bg-control-hover active:bg-control-pressed">
+                    <Type role="caption" tone="destructive">Rollback</Type>
+                  </Button>
+                </If>
+              </View>;
+            })()}
             onLineNumberPress={props.onOpenSource ? ({ line }) => { if (line.number > 0) props.onOpenSource?.(line.number); } : undefined}
             onScroll={scroll.onScroll}
             fontFamily={monoFont()} fontSize={token("text-body")} lineHeight={token("leading-body") + 4}

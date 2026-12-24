@@ -1,11 +1,11 @@
-import { cleanup, computed, token, untracked, View, type JSX } from "nsh";
+import { signal, cleanup, computed, token, untracked, View, type JSX } from "nsh";
 import { Clipboard } from "nsh";
 import { Editor, type EditorBlock, type EditorRef } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { splitHostKey } from "../../hosts";
 import { monoFont } from "../../shared/fonts";
 import type { EditorScrollOffset } from "../../state";
-import { findHunkAtLine, nextHunk, type ParsedHunk } from "../git";
+import { computeHunkRollbackEdit, findHunkAtLine, nextHunk, type ParsedHunk } from "../git";
 import {
   InlineHunkBlock,
   inlineHunkBlockHeight,
@@ -127,11 +127,27 @@ export function MountedEditor(props: {
     if (picked) jumpToHunk(picked, keepPreview);
   };
 
+  const hunkBusy = signal(false);
+
+  const rollbackHunkInBuffer = (hunk: ParsedHunk) => {
+    if (!mounted) return;
+    const edit = computeHunkRollbackEdit(untracked(target.text), hunk);
+    target.activeHunkIndex.set(null);
+    mounted.edit([edit]);
+    mounted.focus();
+  };
+
+  const stageHunkFromEditor = (hunk: ParsedHunk) => {
+    if (!lens?.stageHunk || untracked(hunkBusy)) return;
+    hunkBusy.set(true);
+    void lens.stageHunk(hunk).finally(() => hunkBusy.set(false));
+  };
+
   const mergedBlocks = computed<EditorBlock[]>(() => {
     const base = lens ? lens.blocks() : [];
     const activeIdx = target.activeHunkIndex();
     const hunks = target.hunks();
-    if (activeIdx === null || target.dirty() || activeIdx < 0 || activeIdx >= hunks.length) {
+    if (activeIdx === null || activeIdx < 0 || activeIdx >= hunks.length) {
       return base;
     }
     const hunk = hunks[activeIdx];
@@ -155,8 +171,11 @@ export function MountedEditor(props: {
       return <InlineHunkBlock
         hunk={hunk}
         total={hunks.length}
+        busy={hunkBusy()}
         onPrev={() => stepHunk(-1, true)}
         onNext={() => stepHunk(1, true)}
+        onStage={lens?.stageHunk ? () => stageHunkFromEditor(hunk) : undefined}
+        onRollback={() => rollbackHunkInBuffer(hunk)}
         onOpenFullDiff={lens?.openFullDiff ? () => lens.openFullDiff!() : undefined}
         onClose={() => target.activeHunkIndex.set(null)} />;
     }
@@ -265,10 +284,20 @@ export function MountedEditor(props: {
         const hunkItems = allHunks.length > 0
           ? [
             { type: "separator" as const },
-            ...(lineHunk ? [{
-              label: untracked(target.activeHunkIndex) === lineHunk.index ? "Hide Inline Change" : "Preview Inline Change",
-              onSelect: () => target.activeHunkIndex.update((cur) => (cur === lineHunk.index ? null : lineHunk.index)),
-            }] : []),
+            ...(lineHunk ? [
+              {
+                label: untracked(target.activeHunkIndex) === lineHunk.index ? "Hide Inline Change" : "Preview Inline Change",
+                onSelect: () => target.activeHunkIndex.update((cur) => (cur === lineHunk.index ? null : lineHunk.index)),
+              },
+              ...(lens?.stageHunk ? [{
+                label: "Stage Change",
+                onSelect: () => stageHunkFromEditor(lineHunk),
+              }] : []),
+              {
+                label: "Rollback Change",
+                onSelect: () => rollbackHunkInBuffer(lineHunk),
+              },
+            ] : []),
             ...(lens?.openFullDiff ? [{ label: "Open Full Diff", onSelect: () => lens.openFullDiff!() }] : []),
             { label: "Next Change", shortcut: "alt+f5", onSelect: () => stepHunk(1, untracked(target.activeHunkIndex) !== null) },
             { label: "Previous Change", shortcut: "shift+alt+f5", onSelect: () => stepHunk(-1, untracked(target.activeHunkIndex) !== null) },

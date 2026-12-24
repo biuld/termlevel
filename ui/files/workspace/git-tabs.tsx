@@ -1,6 +1,7 @@
 import { token } from "nsh";
 import { IconButton } from "../../shared/controls";
 import { pathBasename, slugifyId } from "../../shared/format";
+import type { NotifyFn } from "../../shared/notify";
 import type { GitTransport } from "../../git/git-types";
 import { openRepoFileInFiles } from "../../git/open-in-files";
 import { isGroupOwnWorktree, sameWorktreePath, type GroupWorktreeOverview } from "../../git/worktrees";
@@ -35,6 +36,8 @@ export function createGitDockAdapter(input: {
   scope: () => string;
   git?: GitTransport;
   preview: boolean;
+  notify?: NotifyFn;
+  onGitMutated?: (repoRoot: string, paths?: readonly string[]) => void;
   homeDir: () => string;
   groupRoot?: () => string;
   worktreeOverview?: () => GroupWorktreeOverview;
@@ -215,6 +218,11 @@ export function createGitDockAdapter(input: {
           mode={() => input.session.pinnedDiffMode(input.scope(), id)}
           onMode={(next) => input.session.setPinnedDiffMode(input.scope(), id, next)}
           isUntracked={() => input.changesState()?.status()?.changes.some((c) => c.path === diff.path && c.untracked) ?? false}
+          isStaged={() => input.changesState()?.status()?.changes.some((c) => c.path === diff.path && c.staged) ?? false}
+          isUnstaged={() => input.changesState()?.status()?.changes.some((c) => c.path === diff.path && c.unstaged) ?? false}
+          canMutate={() => !input.preview && !!input.git?.applyPatch}
+          onMutated={(mutatedPath) => input.onGitMutated?.(diff.repoRoot, [mutatedPath])}
+          notify={input.notify}
           refreshTick={() => input.gitCtx()?.refreshTick() ?? 0}
           active={() => input.activeTabId() === id} />;
       }

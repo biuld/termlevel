@@ -1,4 +1,6 @@
 export {
+  buildDiffHunkPatch,
+  computeHunkRollbackEdit,
   diffDecorations,
   diffHunks,
   findHunkAtLine,

@@ -99,6 +99,11 @@ function createStore(workspace: Workspace) {
       lockWorktree: (root, path) => mutate(() => ops().lockWorktree(root, path)),
       unlockWorktree: (root, path) => mutate(() => ops().unlockWorktree(root, path)),
       pruneWorktrees: root => mutate(() => ops().pruneWorktrees(root)),
+      ...(source.stagePaths ? { stagePaths: (root, paths) => mutate(() => ops().stagePaths!(root, paths)) } : {}),
+      ...(source.unstagePaths ? { unstagePaths: (root, paths) => mutate(() => ops().unstagePaths!(root, paths)) } : {}),
+      ...(source.discardPaths ? { discardPaths: (root, paths, includeUntracked) => mutate(() => ops().discardPaths!(root, paths, includeUntracked)) } : {}),
+      ...(source.applyPatch ? { applyPatch: (root, patch, cached, reverse) => mutate(() => ops().applyPatch!(root, patch, cached, reverse)) } : {}),
+      ...(source.commitChanges ? { commitChanges: (root, message, amend) => mutate(() => ops().commitChanges!(root, message, amend)) } : {}),
     };
     // A view's disposal cancels reads; the group cache retains the Rust traversal lease.
     git.fork = () => {

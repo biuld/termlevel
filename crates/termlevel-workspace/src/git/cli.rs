@@ -108,6 +108,18 @@ pub(crate) fn run_capture_mutating(
     run_capture_with(git, root, args, timeout, max_stdout, false, None)
 }
 
+/// Runs an explicit write operation with piped stdin (e.g. `git apply -` or `git commit -F -`).
+pub(crate) fn run_capture_mutating_input(
+    git: &Path,
+    root: Option<&Path>,
+    args: &[&str],
+    timeout: Duration,
+    max_stdout: usize,
+    input: Vec<u8>,
+) -> Result<Captured, String> {
+    run_capture_with(git, root, args, timeout, max_stdout, false, Some(input))
+}
+
 /// Pinned revision tips go through stdin, avoiding the OS argument-size limit.
 pub(super) fn run_capture_input(
     git: &Path,

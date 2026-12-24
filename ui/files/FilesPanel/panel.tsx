@@ -175,6 +175,17 @@ export function FilesPanel(props: FilesPanelProps) {
         tabOrder.openVirtualTab(id, true);
         triggerWorktreeReveal(id, line);
       },
+      onGitMutated: (_repoRoot, repoPaths) => {
+        if (repoPaths?.length) {
+          const prefix = dirTree?.gitMarks().prefix ?? "";
+          const mapped = repoPaths
+            .filter((p) => !prefix || p === prefix || p.startsWith(`${prefix}/`))
+            .map((p) => (prefix && p.startsWith(`${prefix}/`) ? p.slice(prefix.length + 1) : p));
+          if (mapped.length) buffers.invalidatePaths(mapped);
+        }
+        wt.refreshWorktrees();
+        dirTree?.refresh({ refreshGit: !gitBridge?.ownsLiveStatus() });
+      },
     })
     : null;
 
@@ -270,6 +281,8 @@ export function FilesPanel(props: FilesPanelProps) {
       ? (repoRoot, gitPath) => gitBridge!.openBranchCompareDialog(repoRoot, gitPath)
       : undefined,
     onOpenFullDiff: gitBridge ? (entryPath) => gitBridge!.openDiffForRelativeFile(entryPath) : undefined,
+    onGitMutated: () => { wt.refreshWorktrees(); treeCtrl.refresh({ refreshGit: !gitBridge?.ownsLiveStatus() }); gitBridge?.refreshAll(); },
+    preview: () => !!props.preview,
     notify: props.notify,
   });
 
@@ -454,22 +467,14 @@ export function FilesPanel(props: FilesPanelProps) {
           branchSlot={props.git ? () => {
             const live = gitBridge?.liveRepoStatus();
             const marks = treeCtrl.gitMarks();
-            const root = live?.root ?? marks.repoRoot ?? null;
-            return <StatusBranchWidget
-              git={props.git}
-              preview={!!props.preview}
-              repoRoot={() => root}
+            return <StatusBranchWidget git={props.git} preview={!!props.preview} notify={props.notify}
+              repoRoot={() => live?.root ?? marks.repoRoot ?? null}
               branch={() => live ? (live.branch ?? null) : (marks.branch ?? null)}
               detached={() => live ? live.detached : !!marks.detached}
               ahead={() => live ? live.ahead : (marks.ahead ?? 0)}
               behind={() => live ? live.behind : (marks.behind ?? 0)}
               operation={() => live ? (live.operation ?? null) : (marks.operation ?? null)}
-              notify={props.notify}
-              onMutated={() => {
-                wt.refreshWorktrees();
-                treeCtrl.refresh({ refreshGit: !gitBridge?.ownsLiveStatus() });
-                gitBridge?.refreshAll();
-              }}
+              onMutated={() => { wt.refreshWorktrees(); treeCtrl.refresh({ refreshGit: !gitBridge?.ownsLiveStatus() }); gitBridge?.refreshAll(); }}
               onOpenHistory={gitBridge ? () => { props.onPanelMode?.("history"); gitBridge!.openHistoryTab(); } : undefined} />;
           } : undefined}
           blame={gitLens.statusBlame} onBlamePress={gitLens.onStatusBlamePress}

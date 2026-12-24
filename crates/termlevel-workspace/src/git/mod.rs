@@ -54,13 +54,19 @@ mod worktrees;
 #[cfg(test)]
 use cli::parse_version;
 use cli::run_capture_input;
-pub(crate) use cli::{Captured, git_path, run_capture, run_capture_mutating};
+pub(crate) use cli::{
+    Captured, git_path, run_capture, run_capture_mutating, run_capture_mutating_input,
+};
+#[cfg(test)]
+pub(crate) use diff::diff_sync;
 use diff::*;
-pub(crate) use diff::{expand_path, resolve_root};
+pub(crate) use diff::{expand_path, resolve_root, safe_relative};
 pub use graph::{GraphEdge, GraphRow};
 use history::*;
 use refs::*;
 pub(crate) use refs::{canonical_path, open_repository, ref_exists, repository_root};
+#[cfg(test)]
+pub(crate) use status::status_sync;
 pub(crate) use status::stderr_message;
 use status::*;
 pub use types::*;

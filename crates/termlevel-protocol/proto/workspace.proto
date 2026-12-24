@@ -660,6 +660,30 @@ message GitWorktreePathRequest {
   string path = 2;
 }
 
+message GitPathsRequest {
+  string root = 1;
+  repeated string paths = 2;
+}
+
+message GitDiscardPathsRequest {
+  string root = 1;
+  repeated string paths = 2;
+  bool include_untracked = 3;
+}
+
+message GitApplyPatchRequest {
+  string root = 1;
+  string patch = 2;
+  bool cached = 3;
+  bool reverse = 4;
+}
+
+message GitCommitWriteRequest {
+  string root = 1;
+  string message = 2;
+  bool amend = 3;
+}
+
 service GitOpsService {
   rpc Fetch(GitRootRequest) returns (StringValue);
   rpc Pull(GitRootRequest) returns (StringValue);
@@ -672,6 +696,11 @@ service GitOpsService {
   rpc LockWorktree(GitWorktreePathRequest) returns (StringValue);
   rpc UnlockWorktree(GitWorktreePathRequest) returns (StringValue);
   rpc PruneWorktrees(GitRootRequest) returns (StringValue);
+  rpc StagePaths(GitPathsRequest) returns (StringValue);
+  rpc UnstagePaths(GitPathsRequest) returns (StringValue);
+  rpc DiscardPaths(GitDiscardPathsRequest) returns (StringValue);
+  rpc ApplyPatch(GitApplyPatchRequest) returns (StringValue);
+  rpc CommitChanges(GitCommitWriteRequest) returns (StringValue);
 }
 
 // ---------- Git Multi-Repository Discovery ----------

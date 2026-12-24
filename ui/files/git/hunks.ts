@@ -1,5 +1,5 @@
 import { cleanup, effect, token, untracked } from "nsh";
-import type { EditorDecoration } from "nsh/base";
+import type { DiffHunk, EditorDecoration, EditorEdit } from "nsh/base";
 import type { GitDiffContent, GitDiffMode } from "../../git/git-types";
 import { buildUnifiedDiff, type BufferEntry } from "../editor";
 import { repoPath, type PathGit } from "./status";
@@ -25,6 +25,8 @@ export interface ParsedHunk {
   startLine: number;
   /** 0-based inclusive end line on the working-tree side. */
   endLine: number;
+  /** 1-based start line on the working-tree side (`blockNewStart` from the diff header). */
+  newStart1: number;
   header: string;
   patch: string;
   removedLines: string[];
@@ -66,6 +68,7 @@ export function parsePatchHunks(path: string, patch: string): ParsedHunk[] {
       kind,
       startLine,
       endLine,
+      newStart1: blockNewStart,
       header,
       patch: `${body}\n`,
       removedLines: [...removed],
@@ -111,6 +114,110 @@ export function parsePatchHunks(path: string, patch: string): ParsedHunk[] {
   }
   flush();
   return hunks;
+}
+
+/** Computes a single undoable `EditorRef.edit` replacement that reverts `hunk` in `bufferText`. */
+export function computeHunkRollbackEdit(bufferText: string, hunk: ParsedHunk): EditorEdit {
+  const normalized = bufferText.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  const insertLine0 = Math.max(0, hunk.newStart1 - 1);
+
+  if (hunk.addedLines.length > 0 && hunk.removedLines.length > 0) {
+    const startLine0 = Math.min(insertLine0, Math.max(0, lines.length - 1));
+    const endLine0 = Math.min(startLine0 + hunk.addedLines.length - 1, Math.max(0, lines.length - 1));
+    return {
+      range: {
+        start: { line: startLine0, column: 0 },
+        end: { line: endLine0, column: (lines[endLine0] ?? "").length },
+      },
+      text: hunk.removedLines.join("\n"),
+    };
+  }
+
+  if (hunk.addedLines.length > 0) {
+    const startLine0 = Math.min(insertLine0, Math.max(0, lines.length - 1));
+    const endLine0 = Math.min(startLine0 + hunk.addedLines.length - 1, Math.max(0, lines.length - 1));
+    if (endLine0 + 1 < lines.length) {
+      return {
+        range: {
+          start: { line: startLine0, column: 0 },
+          end: { line: endLine0 + 1, column: 0 },
+        },
+        text: "",
+      };
+    }
+    if (startLine0 > 0) {
+      const prevLen = (lines[startLine0 - 1] ?? "").length;
+      return {
+        range: {
+          start: { line: startLine0 - 1, column: prevLen },
+          end: { line: endLine0, column: (lines[endLine0] ?? "").length },
+        },
+        text: "",
+      };
+    }
+    return {
+      range: {
+        start: { line: 0, column: 0 },
+        end: { line: endLine0, column: (lines[endLine0] ?? "").length },
+      },
+      text: "",
+    };
+  }
+
+  const restored = hunk.removedLines.join("\n");
+  if (insertLine0 < lines.length) {
+    return {
+      range: {
+        start: { line: insertLine0, column: 0 },
+        end: { line: insertLine0, column: 0 },
+      },
+      text: `${restored}\n`,
+    };
+  }
+  const lastLine0 = Math.max(0, lines.length - 1);
+  const lastCol = (lines[lastLine0] ?? "").length;
+  return {
+    range: {
+      start: { line: lastLine0, column: lastCol },
+      end: { line: lastLine0, column: lastCol },
+    },
+    text: normalized.length === 0 ? restored : `\n${restored}`,
+  };
+}
+
+function splitDiffTextLines(text: string): { lines: string[]; trailingNewline: boolean } {
+  if (text.length === 0) return { lines: [], trailingNewline: false };
+  const normalized = text.replace(/\r\n/g, "\n");
+  const trailingNewline = normalized.endsWith("\n");
+  const body = trailingNewline ? normalized.slice(0, -1) : normalized;
+  return { lines: body.split("\n"), trailingNewline };
+}
+
+/** Builds a zero-context unified patch (`git apply --unidiff-zero`) for one `DiffView` hunk. */
+export function buildDiffHunkPatch(path: string, oldText: string, newText: string, hunk: DiffHunk): string {
+  const label = path || "file";
+  const oldParsed = splitDiffTextLines(oldText);
+  const newParsed = splitDiffTextLines(newText);
+  const removed = oldParsed.lines.slice(hunk.oldStart, hunk.oldStart + hunk.oldLines);
+  const added = newParsed.lines.slice(hunk.newStart, hunk.newStart + hunk.newLines);
+  const oldHeaderStart = removed.length === 0 ? hunk.oldStart : hunk.oldStart + 1;
+  const newHeaderStart = added.length === 0 ? hunk.newStart : hunk.newStart + 1;
+  const lines: string[] = [
+    `diff --git a/${label} b/${label}`,
+    `--- a/${label}`,
+    `+++ b/${label}`,
+    `@@ -${oldHeaderStart},${removed.length} +${newHeaderStart},${added.length} @@`,
+  ];
+  for (const r of removed) lines.push(`-${r}`);
+  if (removed.length > 0 && hunk.oldStart + hunk.oldLines >= oldParsed.lines.length && !oldParsed.trailingNewline) {
+    lines.push("\\ No newline at end of file");
+  }
+  for (const a of added) lines.push(`+${a}`);
+  if (added.length > 0 && hunk.newStart + hunk.newLines >= newParsed.lines.length && !newParsed.trailingNewline) {
+    lines.push("\\ No newline at end of file");
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 /** Finds the working-tree hunk covering 0-based `line0`, if any. */
@@ -245,8 +352,8 @@ export function watchGitHunks(input: {
     if (untracked(target.hunks).length > 0) target.hunks.set([]);
     if (untracked(target.activeHunkIndex) !== null) target.activeHunkIndex.set(null);
   };
-  const applyPatch = (target: BufferEntry, patch: string) => {
-    const nextHunks = parsePatchHunks(target.path, patch);
+  const applyPatch = (target: BufferEntry, patch: string, repoRelPath: string) => {
+    const nextHunks = parsePatchHunks(repoRelPath, patch);
     target.lineMarks.set(diffDecorations(patch));
     target.hunks.set(nextHunks);
     const activeIdx = untracked(target.activeHunkIndex);
@@ -288,8 +395,8 @@ export function watchGitHunks(input: {
       dirtyTimer = setTimeout(() => {
         dirtyTimer = null;
         if (disposed || untracked(input.entry) !== target || !target.dirty()) return;
-        const livePatch = buildUnifiedDiff(target.path, baseText, untracked(target.text), 1);
-        applyPatch(target, livePatch);
+        const livePatch = buildUnifiedDiff(gitPath, baseText, untracked(target.text), 1);
+        applyPatch(target, livePatch, gitPath);
       }, 90);
       void currentText;
       return;
@@ -306,8 +413,8 @@ export function watchGitHunks(input: {
       dirtyTimer = setTimeout(() => {
         dirtyTimer = null;
         if (disposed || untracked(input.entry) !== target || !target.dirty()) return;
-        const livePatch = buildUnifiedDiff(target.path, knownBase, untracked(target.text), 1);
-        applyPatch(target, livePatch);
+        const livePatch = buildUnifiedDiff(gitPath, knownBase, untracked(target.text), 1);
+        applyPatch(target, livePatch, gitPath);
       }, 90);
       void currentText;
       return;
@@ -328,12 +435,12 @@ export function watchGitHunks(input: {
         if (target.dirty()) {
           const base = mark.untracked ? "" : (res.oldText ?? null);
           if (base !== null) {
-            applyPatch(target, buildUnifiedDiff(target.path, base, untracked(target.text), 1));
+            applyPatch(target, buildUnifiedDiff(gitPath, base, untracked(target.text), 1), gitPath);
           }
           return;
         }
         cachedKey.set(target, key);
-        applyPatch(target, res.patch);
+        applyPatch(target, res.patch, gitPath);
         target.activeHunkIndex.set(null);
       }).catch(() => {
         if (disposed || tokenId !== generation || target.dirty()) return;
@@ -346,7 +453,7 @@ export function watchGitHunks(input: {
       if (disposed || tokenId !== generation || target.dirty() || untracked(target.diskVersion) !== version) return;
       cachedKey.set(target, key);
       baseTextCache.set(target, mark.untracked ? "" : null);
-      applyPatch(target, patch);
+      applyPatch(target, patch, gitPath);
       target.activeHunkIndex.set(null);
     }).catch(() => {
       if (disposed || tokenId !== generation || target.dirty()) return;

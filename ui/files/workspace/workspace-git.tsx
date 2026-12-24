@@ -47,6 +47,7 @@ export function createWorkspaceGitBridge(input: {
   onClearWorktree?: () => void;
   worktreeOverview?: () => GroupWorktreeOverview;
   openWorktreeFile?: (wtRoot: string, path: string, line?: number) => void;
+  onGitMutated?: (repoRoot: string | null, repoPaths?: readonly string[]) => void;
 }) {
   const session = input.workspace.session;
   const isVisible = () => input.visible ? input.visible() : true;
@@ -250,12 +251,21 @@ export function createWorkspaceGitBridge(input: {
     return base;
   }
 
+  const handleRepoMutated = (repoRoot: string | null, repoPaths?: readonly string[]) => {
+    changesState()?.refresh({ rescan: false });
+    historyCtrl()?.data.refresh({ rescan: false });
+    gitCtx()?.bumpRefreshTick();
+    input.onGitMutated?.(repoRoot, repoPaths);
+  };
+
   const { customTab, statusFor } = createGitDockAdapter({
     workspace: input.workspace,
     session,
     scope: input.scope,
     git: input.git,
     preview: input.preview,
+    notify: input.notify,
+    onGitMutated: (repoRoot, paths) => handleRepoMutated(repoRoot, paths),
     homeDir,
     groupRoot: input.groupRoot,
     worktreeOverview: input.worktreeOverview,
@@ -282,9 +292,11 @@ export function createWorkspaceGitBridge(input: {
     return <View class="min-h-0 flex-1 flex-col">
       <If when={gitCtx()}>{(ctx) =>
         <ChangesSidebar workspace={input.workspace} gitCtx={ctx()} git={input.git} changes={changesState} preview={input.preview}
+          notify={input.notify}
           activeWorktreeRoot={input.activeWorktreeRoot}
           hideBranchHeader={hasWorktreeBar}
           compareBase={() => compareBaseForRoot(changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected())}
+          onMutated={(paths) => handleRepoMutated(changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected(), paths)}
           onSelectChange={(path) => nav.openDiffTab(path, changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected())}
           onSelectCompareChange={(path) => {
             const root = changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected();

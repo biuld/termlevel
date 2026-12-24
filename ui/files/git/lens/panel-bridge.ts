@@ -2,10 +2,12 @@ import { signal } from "nsh";
 import type { DiffLayout } from "nsh/base";
 import type { GitTransport } from "../../../git/git-types";
 import type { FileSymbolSpan } from "../../../search/types";
+import { errorMessage } from "../../../shared/format";
 import type { NotifyFn } from "../../../shared/notify";
 import type { SettingsStore } from "../../../state";
 import { commitTabId, type BufferEntry } from "../../editor";
-import type { PathGit } from "../status";
+import { findHunkAtLine, parsePatchHunks, type ParsedHunk } from "../hunks";
+import { repoPath, type PathGit } from "../status";
 import { createEditorGitLens, type EditorGitLensController } from "./controller";
 import type { GitLensPrefs } from "./types";
 
@@ -57,8 +59,47 @@ export function createPanelGitLens(input: {
   onShowFileHistory?: (repoRoot: string, gitPath: string, lineStart?: number, lineEnd?: number) => void;
   onCompareWithBranch?: (repoRoot: string, gitPath: string) => void;
   onOpenFullDiff?: (entryPath: string) => void;
+  onGitMutated?: () => void;
+  preview?: () => boolean;
   notify: NotifyFn;
 }): EditorGitLensController {
+  async function stageEntryHunk(entry: BufferEntry, hunk: ParsedHunk): Promise<void> {
+    if (input.preview?.()) return;
+    const git = input.git?.();
+    const rRoot = input.repoRoot();
+    const gPath = repoPath(input.repoPrefix(), entry.path);
+    if (!git?.applyPatch || !rRoot || !gPath) return;
+    if (entry.dirty()) {
+      const saved = await entry.save();
+      if (!saved) return;
+    }
+    const mark = input.gitMarkFor(entry.path);
+    try {
+      let msg: string;
+      if (mark?.untracked && git.stagePaths) {
+        msg = await git.stagePaths(rRoot, [gPath]);
+      } else {
+        let patchToStage = hunk.patch;
+        if (mark?.staged) {
+          const unstagedDiff = await git.diff(rRoot, gPath, "unstaged");
+          const unstagedHunks = parsePatchHunks(gPath, unstagedDiff);
+          const matched = findHunkAtLine(unstagedHunks, hunk.startLine);
+          if (!matched) {
+            input.notify("info", "Already staged", "This change is already staged in the index.");
+            return;
+          }
+          patchToStage = matched.patch;
+        }
+        msg = await git.applyPatch(rRoot, patchToStage, true, false);
+      }
+      entry.activeHunkIndex.set(null);
+      input.onGitMutated?.();
+      input.notify("info", "Staged change", msg);
+    } catch (err) {
+      input.notify("error", "Stage failed", errorMessage(err, "Could not stage change."));
+    }
+  }
+
   return createEditorGitLens({
     git: input.git,
     fileSymbols: input.fileSymbols,
@@ -75,6 +116,7 @@ export function createPanelGitLens(input: {
     onShowFileHistory: input.onShowFileHistory,
     onCompareWithBranch: input.onCompareWithBranch,
     onOpenFullDiff: input.onOpenFullDiff,
+    onStageHunk: !input.preview?.() ? stageEntryHunk : undefined,
     notify: input.notify,
   });
 }

@@ -3,7 +3,8 @@
 use super::run_async_on;
 use crate::core_client::transport::git_ops_client;
 use termlevel_protocol::pb::{
-    GitAddWorktreeRequest, GitBranchNameRequest, GitCreateBranchRequest, GitRootRequest,
+    GitAddWorktreeRequest, GitApplyPatchRequest, GitBranchNameRequest, GitCommitWriteRequest,
+    GitCreateBranchRequest, GitDiscardPathsRequest, GitPathsRequest, GitRootRequest,
     GitWorktreePathRequest,
 };
 
@@ -160,6 +161,98 @@ pub(crate) async fn prune_worktrees(
     run_async_on(host_id, move |ch, _| async move {
         git_ops_client(ch)
             .prune_worktrees(GitRootRequest { root })
+            .await
+            .map(|r| r.into_inner().value)
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn stage_paths(
+    root: String,
+    paths: Vec<String>,
+    host_id: Option<String>,
+) -> Result<String, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        git_ops_client(ch)
+            .stage_paths(GitPathsRequest { root, paths })
+            .await
+            .map(|r| r.into_inner().value)
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn unstage_paths(
+    root: String,
+    paths: Vec<String>,
+    host_id: Option<String>,
+) -> Result<String, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        git_ops_client(ch)
+            .unstage_paths(GitPathsRequest { root, paths })
+            .await
+            .map(|r| r.into_inner().value)
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn discard_paths(
+    root: String,
+    paths: Vec<String>,
+    include_untracked: bool,
+    host_id: Option<String>,
+) -> Result<String, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        git_ops_client(ch)
+            .discard_paths(GitDiscardPathsRequest {
+                root,
+                paths,
+                include_untracked,
+            })
+            .await
+            .map(|r| r.into_inner().value)
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn apply_patch(
+    root: String,
+    patch: String,
+    cached: bool,
+    reverse: bool,
+    host_id: Option<String>,
+) -> Result<String, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        git_ops_client(ch)
+            .apply_patch(GitApplyPatchRequest {
+                root,
+                patch,
+                cached,
+                reverse,
+            })
+            .await
+            .map(|r| r.into_inner().value)
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn commit_changes(
+    root: String,
+    message: String,
+    amend: bool,
+    host_id: Option<String>,
+) -> Result<String, String> {
+    run_async_on(host_id, move |ch, _| async move {
+        git_ops_client(ch)
+            .commit_changes(GitCommitWriteRequest {
+                root,
+                message,
+                amend,
+            })
             .await
             .map(|r| r.into_inner().value)
             .map_err(|e| e.message().to_owned())

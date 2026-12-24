@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn diff_sync(root: &str, path: &str, mode: &str) -> Result<String, String> {
+pub(crate) fn diff_sync(root: &str, path: &str, mode: &str) -> Result<String, String> {
     let (git, repo_root) = open_repository(root)?;
     let path = safe_relative(path)?;
     match mode {
@@ -367,7 +367,7 @@ pub(super) fn untracked_patch(repo_root: &Path, path: &str) -> Result<String, St
     Ok(patch)
 }
 
-pub(super) fn safe_relative(path: &str) -> Result<String, String> {
+pub(crate) fn safe_relative(path: &str) -> Result<String, String> {
     if path.is_empty() {
         return Err("Empty path.".into());
     }

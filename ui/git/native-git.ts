@@ -145,6 +145,11 @@ export function createNativeGit(hostId?: string | null): GitTransport {
     lockWorktree: (root, path) => GitOps.lockWorktree(root, path, host),
     unlockWorktree: (root, path) => GitOps.unlockWorktree(root, path, host),
     pruneWorktrees: (root) => GitOps.pruneWorktrees(root, host),
+    stagePaths: (root, paths) => GitOps.stagePaths(root, paths, host),
+    unstagePaths: (root, paths) => GitOps.unstagePaths(root, paths, host),
+    discardPaths: (root, paths, includeUntracked) => GitOps.discardPaths(root, paths, includeUntracked, host),
+    applyPatch: (root, patch, cached, reverse) => GitOps.applyPatch(root, patch, cached, reverse, host),
+    commitChanges: (root, message, amend) => GitOps.commitChanges(root, message, amend, host),
   };
 }
 export const nativeGit = createNativeGit();

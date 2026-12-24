@@ -1,18 +1,20 @@
-import { Clipboard, computed, signal, Text, token, View } from "nsh";
+import { Clipboard, computed, signal, Text, token, untracked, View } from "nsh";
 import { Button, type TreeEntry } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { Hint, IconButton } from "../../shared/controls";
 import { monoFont } from "../../shared/fonts";
-import { gitStatusColor, pathBasename, slugifyId } from "../../shared/format";
+import { errorMessage, gitStatusColor, pathBasename, slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
 import { MaterialFileIcon } from "../../shared/material-icons";
+import type { NotifyFn } from "../../shared/notify";
 import { Type } from "../../shared/type";
 import { VirtualTree } from "../../shared/VirtualTree";
 import type { createChangesState } from "../../git/changes-state";
-import type { GitTransport } from "../../git/git-types";
+import type { GitChange, GitTransport } from "../../git/git-types";
 import { RepositoryPicker } from "../../git/RepositoryPicker";
 import type { Workspace } from "../../workspace/state";
 import { ChangesCompareSection } from "./ChangesCompareSection";
+import { CommitPanel, DiscardDialog, type DiscardConfirmTarget } from "./commit";
 import type { GroupGitContext } from "./git-context";
 
 export type ChangesState = ReturnType<typeof createChangesState>;
@@ -24,6 +26,7 @@ export function ChangesSidebar(props: {
   git?: GitTransport;
   changes: () => ChangesState | null;
   preview: boolean;
+  notify?: NotifyFn;
   activeWorktreeRoot?: () => string | null;
   hideBranchHeader?: () => boolean;
   compareBase?: () => { ref: string; label: string } | null;
@@ -33,12 +36,18 @@ export function ChangesSidebar(props: {
   onOpenSource: (path: string) => void;
   onShowFileHistory?: (path: string) => void;
   onCompareWithBranch?: (path: string) => void;
+  onMutated?: (affectedPaths?: readonly string[]) => void;
 }) {
   const ctx = props.gitCtx;
   const viewMode = signal<"working" | "compare">("working");
+  const mutating = signal(false);
+  const discardTarget = signal<DiscardConfirmTarget | null>(null);
   const canCompare = () => !props.preview && !!props.git?.worktreeCompare && !!props.compareBase?.();
+  const canWrite = () => !props.preview && !!props.git?.stagePaths && !!props.git?.unstagePaths;
   const effectiveViewMode = () => canCompare() ? viewMode() : "working";
   const effectiveSelected = () => props.activeWorktreeRoot?.() ?? ctx.selected();
+  const notify: NotifyFn = (level, title, body) => props.notify?.(level, title, body);
+
   const showPicker = () =>
     ctx.catalog.scanning()
     || ctx.catalog.repositories().length > 1
@@ -46,34 +55,164 @@ export function ChangesSidebar(props: {
     || !!ctx.addError()
     || !!ctx.catalog.error();
 
+  const activeRepoRoot = (s: ChangesState | null) =>
+    s?.status()?.root ?? props.activeWorktreeRoot?.() ?? ctx.selected() ?? null;
+
+  const runStageOp = (s: ChangesState, op: "stage" | "unstage", paths: string[]) => {
+    const git = props.git;
+    const root = activeRepoRoot(s);
+    const fn = op === "stage" ? git?.stagePaths : git?.unstagePaths;
+    if (!fn || !root || untracked(mutating)) return;
+    mutating.set(true);
+    void fn(root, paths).then(() => {
+      s.refresh({ rescan: false });
+      props.onMutated?.(paths);
+    }).catch((err) => {
+      notify("error", op === "stage" ? "Stage failed" : "Unstage failed", errorMessage(err, "Git staging failed."));
+    }).finally(() => {
+      mutating.set(false);
+    });
+  };
+
+  const requestDiscard = (items: readonly GitChange[]) => {
+    const eligible = items.filter((c) => !c.conflicted);
+    if (eligible.length === 0 || !props.git?.discardPaths) return;
+    let trackedCount = 0;
+    let untrackedCount = 0;
+    for (const c of eligible) {
+      if (c.untracked) untrackedCount++;
+      else trackedCount++;
+    }
+    discardTarget.set({
+      paths: eligible.map((c) => c.path),
+      trackedCount,
+      untrackedCount,
+    });
+  };
+
+  const confirmDiscard = () => {
+    const target = untracked(discardTarget);
+    const s = untracked(props.changes);
+    const root = activeRepoRoot(s);
+    const fn = props.git?.discardPaths;
+    if (!target || !s || !root || !fn || untracked(mutating)) return;
+    mutating.set(true);
+    void fn(root, target.paths, target.untrackedCount > 0).then((msg) => {
+      discardTarget.set(null);
+      s.refresh({ rescan: false });
+      props.onMutated?.(target.paths);
+      notify("info", "Rolled back changes", msg);
+    }).catch((err) => {
+      notify("error", "Rollback failed", errorMessage(err, "Could not roll back changes."));
+    }).finally(() => {
+      mutating.set(false);
+    });
+  };
+
   const renderItem = (state: ChangesState, expandedSet: () => ReadonlySet<string>) => (entry: TreeEntry) => {
     const testID = `change-${slugifyId(entry.id)}`;
     const visualDepth = Math.min(entry.depth, 6);
     if (entry.folder) {
       const open = () => expandedSet().has(entry.id);
+      const folderPrefix = entry.id.startsWith("dir:") ? `${entry.id.slice(4)}/` : "";
+      const folderChanges = () => folderPrefix
+        ? state.changes().filter((c) => c.path.startsWith(folderPrefix))
+        : [];
+      const openFolderMenu = (at?: { x: number; y: number }) => {
+        if (!canWrite()) return;
+        const list = folderChanges();
+        if (list.length === 0) return;
+        const paths = list.map((c) => c.path);
+        const anyUnstaged = list.some((c) => (c.unstaged || c.untracked || !c.staged) && !c.conflicted);
+        const anyStaged = list.some((c) => c.staged);
+        const anyDiscardable = list.some((c) => !c.conflicted);
+        void Menu.popup([
+          ...(anyUnstaged ? [{ label: `Stage Folder (${paths.length})`, symbol: "plus.circle", onSelect: () => runStageOp(state, "stage", paths) }] : []),
+          ...(anyStaged ? [{ label: "Unstage Folder", symbol: "minus.circle", onSelect: () => runStageOp(state, "unstage", paths) }] : []),
+          ...(anyDiscardable && props.git?.discardPaths ? [
+            { type: "separator" as const },
+            { label: "Rollback Folder Changes…", symbol: "arrow.uturn.backward", onSelect: () => requestDiscard(list) },
+          ] : []),
+        ], at);
+      };
       return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-        style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}>
+        style={{ paddingLeft: 8 + visualDepth * 12, paddingRight: 8 }}
+        onContextMenu={(event) => openFolderMenu(event.pagePosition)}>
         <Icon name={open() ? "down" : "chevron"} size={10} color={token("subtle-foreground")} />
         <MaterialFileIcon path={pathBasename(entry.label, entry.label)} folder expanded={open()} size={15} />
         <Type role="body" class="min-w-0 flex-1" lines={1} overflow="ellipsis-middle">{entry.label}</Type>
       </View>;
     }
     const item = () => state.tree().changes.get(entry.id);
+    const fullyStaged = () => {
+      const c = item();
+      return !!c && c.staged && !c.unstaged && !c.untracked;
+    };
+    const partiallyStaged = () => {
+      const c = item();
+      return !!c && c.staged && (c.unstaged || c.untracked);
+    };
     const openRowMenu = (at?: { x: number; y: number }) => {
       const target = item();
       if (!target) return;
+      const writeItems = canWrite() && !target.conflicted
+        ? [
+          { type: "separator" as const },
+          ...(!fullyStaged()
+            ? [{ label: "Stage", symbol: "plus.circle", onSelect: () => runStageOp(state, "stage", [target.path]) }]
+            : []),
+          ...(target.staged
+            ? [{ label: "Unstage", symbol: "minus.circle", onSelect: () => runStageOp(state, "unstage", [target.path]) }]
+            : []),
+          ...(props.git?.discardPaths
+            ? [{
+              label: target.untracked ? "Delete Untracked File…" : "Rollback Changes…",
+              symbol: "arrow.uturn.backward",
+              onSelect: () => requestDiscard([target]),
+            }]
+            : []),
+        ]
+        : [];
       void Menu.popup([
         { label: "Open Diff", symbol: "doc.text.magnifyingglass", onSelect: () => { state.select(entry.id); props.onSelectChange(target.path); } },
         { label: "Open Source File", symbol: "doc.text", onSelect: () => props.onOpenSource(target.path) },
         ...(props.onShowFileHistory ? [{ label: "Show File History", symbol: "clock.arrow.circlepath", onSelect: () => props.onShowFileHistory!(target.path) }] : []),
         ...(props.onCompareWithBranch ? [{ label: "Compare with Branch or Tag…", symbol: "arrow.triangle.branch", onSelect: () => props.onCompareWithBranch!(target.path) }] : []),
+        ...writeItems,
         { type: "separator" as const },
         { label: "Copy Relative Path", symbol: "doc.on.doc", onSelect: () => { void Clipboard.writeText(target.path); } },
       ], at);
     };
     return <View testID={testID} class="h-(--height-tree-row) w-full flex-row items-center gap-1.5"
-      style={{ paddingLeft: 8 + visualDepth * 12 + 16, paddingRight: 8 }}
+      style={{ paddingLeft: 8 + visualDepth * 12 + (canWrite() ? 10 : 16), paddingRight: 8 }}
       onContextMenu={(event) => openRowMenu(event.pagePosition)}>
+      <If when={canWrite() && !!item() && !item()!.conflicted}>
+        <Button
+          testID={`change-stage-${slugifyId(entry.id)}`}
+          accessibilityLabel={fullyStaged() ? `Unstage ${entry.label}` : `Stage ${entry.label}`}
+          selected={fullyStaged()}
+          disabled={mutating()}
+          tooltip={<Hint placement="right">{fullyStaged() ? "Staged (click to unstage)" : partiallyStaged() ? "Partially staged (click to stage all)" : "Unstaged (click to stage)"}</Hint>}
+          onPress={() => {
+            const target = item();
+            if (!target) return;
+            runStageOp(state, fullyStaged() ? "unstage" : "stage", [target.path]);
+          }}
+          class="h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border"
+          classList={{
+            "border-primary bg-primary": fullyStaged(),
+            "border-primary/80 bg-primary/25": partiallyStaged(),
+            "border-border hover:border-muted-foreground": !fullyStaged() && !partiallyStaged(),
+          }}
+        >
+          <If when={fullyStaged()}>
+            <Icon name="check" size={10} color={token("background")} />
+          </If>
+          <If when={partiallyStaged()}>
+            <Icon name="minus" size={9} color={token("primary")} />
+          </If>
+        </Button>
+      </If>
       <MaterialFileIcon path={item()?.path ?? entry.label} size={15} />
       <Type role="body" class="min-w-0 flex-1" lines={1} overflow="ellipsis">{entry.label}</Type>
       <If when={!!item()}>
@@ -227,6 +366,27 @@ export function ChangesSidebar(props: {
             </View>
           </If>
           <If when={!s.failure() && !!s.status()?.repo && !s.clean()}>
+            <If when={canWrite()}>
+              <View testID="changes-staging-bar" class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border px-2.5">
+                <Type role="caption" tone="muted-foreground" class="min-w-0 flex-1 tabular-nums" lines={1}>
+                  {`Staged ${s.counts().staged} / ${s.changes().length}`}
+                </Type>
+                <IconButton compact icon="plus" label="Stage all changes" testID="changes-stage-all"
+                  tooltipPlacement="bottom"
+                  disabled={mutating()}
+                  onPress={() => runStageOp(s, "stage", [])} />
+                <IconButton compact icon="minus" label="Unstage all changes" testID="changes-unstage-all"
+                  tooltipPlacement="bottom"
+                  disabled={mutating() || s.counts().staged === 0}
+                  onPress={() => runStageOp(s, "unstage", [])} />
+                <If when={!!props.git?.discardPaths}>
+                  <IconButton compact icon="trash" label="Rollback all changes…" testID="changes-discard-all"
+                    tooltipPlacement="bottom"
+                    disabled={mutating() || s.changes().every((c) => c.conflicted)}
+                    onPress={() => requestDiscard(s.changes())} />
+                </If>
+              </View>
+            </If>
             <VirtualTree class="min-h-0 flex-1" listClass="py-1"
               accessibilityLabel="Changed files"
               items={s.tree().items} expanded={s.expanded()} selected={s.selected()}
@@ -244,8 +404,27 @@ export function ChangesSidebar(props: {
                 if (item) props.onOpenSource(item.path);
               }} />
           </If>
+          <If when={!props.preview && !s.failure() && !!s.status()?.repo && !!props.git?.commitChanges}>
+            <CommitPanel
+              git={props.git}
+              repoRoot={() => activeRepoRoot(s)}
+              changes={s.changes}
+              counts={s.counts}
+              notify={notify}
+              onCommitted={() => {
+                s.refresh({ rescan: false });
+                props.onMutated?.();
+              }}
+            />
+          </If>
         </If>
       </View>;
     }}</Each>
+    <DiscardDialog
+      target={discardTarget}
+      busy={mutating}
+      onConfirm={confirmDiscard}
+      onCancel={() => discardTarget.set(null)}
+    />
   </View>;
 }

@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn status_sync(root: &str) -> RepoStatus {
+pub(crate) fn status_sync(root: &str) -> RepoStatus {
     let git = match git_path() {
         Ok(path) => path,
         Err(error) => return RepoStatus::failed(error),

@@ -1,6 +1,7 @@
 import type { JSX } from "nsh";
 import type { DiffLayout, EditorBlock, EditorDecoration } from "nsh/base";
 import type { GitBlameCommit, GitBlameSpan } from "../../../git/git-types";
+import type { ParsedHunk } from "../hunks";
 
 export interface GitLensPrefs {
   statusBar: () => boolean;
@@ -81,5 +82,6 @@ export interface EditorGitLensPaneAdapter {
   showSelectionHistory?(startLine1: number, endLine1: number): void;
   compareWithBranch?(): void;
   openFullDiff?(): void;
+  stageHunk?(hunk: ParsedHunk): Promise<void>;
   copyCommitSha(commit: GitBlameCommit): void;
 }

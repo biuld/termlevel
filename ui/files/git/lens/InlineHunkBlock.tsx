@@ -14,8 +14,11 @@ export function inlineHunkBlockHeight(hunk: ParsedHunk): number {
 export function InlineHunkBlock(props: {
   hunk: ParsedHunk;
   total: number;
+  busy?: boolean;
   onPrev: () => void;
   onNext: () => void;
+  onStage?: () => void;
+  onRollback?: () => void;
   onOpenFullDiff?: () => void;
   onClose: () => void;
 }) {
@@ -28,7 +31,7 @@ export function InlineHunkBlock(props: {
 
   return <View testID={`git-hunk-inline-${props.hunk.index}`} class="h-full w-full px-2 py-1">
     <View class="h-full w-full flex-col gap-1 overflow-hidden rounded-(--radius-tab) border border-border bg-git-lens-surface px-2.5 py-1.5">
-      <View class="h-6 shrink-0 flex-row items-center gap-2">
+      <View class="h-6 shrink-0 flex-row items-center gap-1.5">
         <Type role="label" tone={kindTone}>{kindLabel}</Type>
         <Type role="caption" tone="muted-foreground" class="tabular-nums">
           {`Change ${props.hunk.index + 1} of ${props.total}`}
@@ -37,6 +40,12 @@ export function InlineHunkBlock(props: {
         <If when={props.total > 1}>
           <IconButton icon="up" label="Previous change" testID="git-hunk-prev" onPress={props.onPrev} />
           <IconButton icon="down" label="Next change" testID="git-hunk-next" onPress={props.onNext} />
+        </If>
+        <If when={!!props.onStage}>
+          <Action testID="git-hunk-stage" disabled={props.busy} onPress={props.onStage!}>Stage</Action>
+        </If>
+        <If when={!!props.onRollback}>
+          <Action testID="git-hunk-rollback" disabled={props.busy} onPress={props.onRollback!}>Rollback</Action>
         </If>
         <If when={!!props.onOpenFullDiff}>
           <Action testID="git-hunk-open-diff" onPress={props.onOpenFullDiff!}>Open full diff</Action>

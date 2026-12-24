@@ -270,4 +270,9 @@ export interface GitTransport {
   lockWorktree(root: string, path: string): Promise<string>;
   unlockWorktree(root: string, path: string): Promise<string>;
   pruneWorktrees(root: string): Promise<string>;
+  stagePaths?(root: string, paths: string[]): Promise<string>;
+  unstagePaths?(root: string, paths: string[]): Promise<string>;
+  discardPaths?(root: string, paths: string[], includeUntracked: boolean): Promise<string>;
+  applyPatch?(root: string, patch: string, cached: boolean, reverse: boolean): Promise<string>;
+  commitChanges?(root: string, message: string, amend: boolean): Promise<string>;
 }

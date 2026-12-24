@@ -4,6 +4,7 @@ import type { GitBlame, GitBlameCommit, GitTransport } from "../../../git/git-ty
 import type { FileSymbolSpan } from "../../../search/types";
 import type { NotifyFn } from "../../../shared/notify";
 import type { BufferEntry } from "../../editor";
+import type { ParsedHunk } from "../hunks";
 import { repoPath, type PathGit } from "../status";
 import {
   buildBlameIndex,
@@ -53,6 +54,7 @@ export function createEditorGitLens(input: {
   onShowFileHistory?: (repoRoot: string, gitPath: string, lineStart?: number, lineEnd?: number) => void;
   onCompareWithBranch?: (repoRoot: string, gitPath: string) => void;
   onOpenFullDiff?: (entryPath: string) => void;
+  onStageHunk?: (entry: BufferEntry, hunk: ParsedHunk) => Promise<void>;
   notify: NotifyFn;
 }): EditorGitLensController {
   const blameByEntry = new WeakMap<BufferEntry, Signal<BlameIndex | null>>();
@@ -448,6 +450,7 @@ export function createEditorGitLens(input: {
         }
         : undefined,
       openFullDiff: input.onOpenFullDiff ? () => input.onOpenFullDiff!(path) : undefined,
+      stageHunk: input.onStageHunk ? (hunk) => input.onStageHunk!(entry, hunk) : undefined,
       copyCommitSha,
     };
   }
