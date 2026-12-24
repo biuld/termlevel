@@ -18,6 +18,7 @@ import {
   isHistoryTab,
   parseWorktreeFileTab,
 } from "../editor";
+import { repoPath } from "../git";
 import { ChangesSidebar, type ChangesState } from "./ChangesSidebar";
 import { createGroupGitContext, type GroupGitContext } from "./git-context";
 import { createGitDockAdapter } from "./git-tabs";
@@ -56,6 +57,11 @@ export function createWorkspaceGitBridge(input: {
   const gitCtx = signal<GroupGitContext | null>(null);
   const changesState = signal<ChangesState | null>(null);
   const historyCtrl = signal<HistoryController | null>(null);
+  const pendingHistoryJump = signal<
+    | { kind: "path"; path: string; lineStart?: number; lineEnd?: number }
+    | { kind: "commit"; oid: string }
+    | null
+  >(null);
   const inspectorOpen = () => session.historyInspectorOpen(input.scope());
   const setInspectorOpen = (open: boolean) => session.setHistoryInspectorOpen(input.scope(), open);
   const inspectorWidth = () => session.historyInspectorWidth(input.scope());
@@ -225,6 +231,46 @@ export function createWorkspaceGitBridge(input: {
 
   const openHistoryTab = () => input.openVirtualTab(HISTORY_TAB);
 
+  effect(() => {
+    const h = historyCtrl();
+    const jump = pendingHistoryJump();
+    if (!h || !jump) return;
+    untracked(() => {
+      pendingHistoryJump.set(null);
+      if (jump.kind === "path") {
+        h.actions.filterByPath(jump.path, jump.lineStart, jump.lineEnd);
+      } else {
+        setInspectorOpen(true);
+        h.actions.revealCommit(jump.oid);
+      }
+    });
+  });
+
+  function openHistoryForPath(gitPath: string, lineStart?: number, lineEnd?: number) {
+    const clean = gitPath.trim().replace(/^\/+/, "");
+    if (!clean || !input.git) return;
+    pendingHistoryJump.set({ kind: "path", path: clean, lineStart, lineEnd });
+    openHistoryTab();
+  }
+
+  function openHistoryForRelativePath(relativePath: string, lineStart?: number, lineEnd?: number) {
+    if (!input.git) return;
+    const wt = parseWorktreeFileTab(relativePath);
+    if (wt) {
+      openHistoryForPath(wt.path, lineStart, lineEnd);
+      return;
+    }
+    const resolved = repoPath(input.gitRepoPrefix(), relativePath);
+    if (resolved) openHistoryForPath(resolved, lineStart, lineEnd);
+  }
+
+  function revealCommitInHistory(oid: string) {
+    const clean = oid.trim();
+    if (!clean || !input.git) return;
+    pendingHistoryJump.set({ kind: "commit", oid: clean });
+    openHistoryTab();
+  }
+
   function openDiffTab(path: string, explicitRoot?: string | null) {
     const root = explicitRoot ?? changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? gitCtx()?.selected() ?? input.gitRepoRoot();
     if (root) input.openVirtualTab(diffTabId(root, path));
@@ -348,6 +394,10 @@ export function createWorkspaceGitBridge(input: {
     renderChangesSidebar,
     renderHistorySidebar,
     openHistoryTab,
+    openHistoryForPath,
+    openHistoryForRelativePath,
+    revealCommitInHistory,
+    openDiffForRelativeFile,
     openDiffTab,
     openCommitDiffTab,
     ownsLiveStatus: () => isVisible() && (

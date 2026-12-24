@@ -1,12 +1,13 @@
 import { computed, List, signal, token, View, type JSX } from "nsh";
-import { Button, Input, Popover } from "nsh/base";
-import { DialogKeys, overlaySurfaceClass } from "../../../shared/controls";
+import { Button, Input } from "nsh/base";
+import { Hint } from "../../../shared/controls";
 import { interfaceFont } from "../../../shared/fonts";
-import { slugifyId } from "../../../shared/format";
-import { Icon, type IconName } from "../../../shared/icons";
+import { pathBasename, slugifyId } from "../../../shared/format";
+import { Icon } from "../../../shared/icons";
 import { Type } from "../../../shared/type";
 import type { GitBranch } from "../../../git/git-types";
 import type { HistoryActions, HistoryDateFilter, HistoryState } from "../../../git/HistoryPanel";
+import { FilterChip, FilterPopover, PopoverRow } from "./FilterPrimitives";
 
 const DATE_OPTIONS: ReadonlyArray<{ id: HistoryDateFilter; label: string; short: string }> = [
   { id: "all", label: "Any time", short: "Date" },
@@ -28,107 +29,10 @@ interface BranchOption {
   current: boolean;
 }
 
-function FilterChip(props: {
-  testID: string;
-  label: string;
-  accessibilityLabel: string;
-  icon?: IconName;
-  primary?: boolean;
-  active: boolean;
-  open?: boolean;
-  chevron?: boolean;
-  disabled?: boolean;
-  onPress?: () => void;
-}) {
-  const highlighted = () => props.active || !!props.open;
-  return <Button testID={props.testID} accessibilityLabel={props.accessibilityLabel}
-    selected={props.active}
-    disabled={props.disabled}
-    onPress={props.onPress}
-    class="h-[22px] max-w-[190px] shrink flex-row items-center gap-1 rounded-(--radius-control) border px-2 focus-visible:ring-1 ring-sidebar-ring"
-    classList={{
-      "border-primary/40 bg-primary/15": props.active,
-      "border-border bg-control-hover": !props.active && !!props.open,
-      "border-transparent hover:border-border/70 hover:bg-control-hover active:bg-control-pressed": !highlighted(),
-      "opacity-40": !!props.disabled,
-    }}>
-    <If when={!!props.icon}>
-      <Icon name={props.icon!} size={11}
-        color={token(props.active ? "primary" : props.primary ? "icon-active" : "icon")} />
-    </If>
-    <Type role="caption"
-      tone={props.active || props.primary || props.open ? "foreground" : "muted-foreground"}
-      class="min-w-0 shrink font-medium" lines={1} overflow="ellipsis-middle">
-      {props.label}
-    </Type>
-    <If when={props.chevron !== false}>
-      <Icon name="down" size={9} color={token(highlighted() ? "foreground" : "subtle-foreground")} />
-    </If>
-  </Button>;
-}
-
-function FilterPopover(props: {
-  open: () => boolean;
-  setOpen: (open: boolean) => void;
-  widthClass: string;
-  trigger: JSX.Element;
-  children: JSX.Element;
-}) {
-  return <Popover open={props.open()} onOpenChange={({ open }) => props.setOpen(open)}
-    placement="bottom" align="start" offset={5} margin={8}
-    popupClass={`${props.widthClass} ${overlaySurfaceClass}`}
-    popupStyle={{ boxShadow: [{ x: 0, y: 10, blur: 28, color: token("panel-shadow") }] }}
-    trigger={props.trigger}>
-    <View class="flex-col">
-      <DialogKeys dismiss={() => props.setOpen(false)} />
-      {props.children}
-    </View>
-  </Popover>;
-}
-
-function PopoverRow(props: {
-  testID: string;
-  label: string;
-  accessibilityLabel?: string;
-  icon?: IconName;
-  badge?: string;
-  badgeMono?: boolean;
-  active: boolean;
-  onPress: () => void;
-}) {
-  return <Button testID={props.testID}
-    accessibilityLabel={props.accessibilityLabel ?? props.label}
-    selected={props.active}
-    onPress={props.onPress}
-    class="h-[28px] w-full flex-row items-center gap-2 rounded-(--radius-tab) border px-2 focus-visible:ring-1 ring-ring"
-    classList={{
-      "bg-control-selected border-search-selection-border": props.active,
-      "border-transparent hover:bg-control-hover active:bg-control-pressed": !props.active,
-    }}>
-    <If when={!!props.icon}>
-      <Icon name={props.icon!} size={12} color={token(props.active ? "primary" : "search-icon")} />
-    </If>
-    <Type role="body" tone={props.active ? "foreground" : "muted-foreground"}
-      class={`min-w-0 flex-1 ${props.active ? "font-medium" : ""}`} lines={1} overflow="ellipsis-middle">
-      {props.label}
-    </Type>
-    <If when={!!props.badge}>
-      <View class="shrink-0 rounded-(--radius-control) border border-border/80 bg-search-surface px-1.5 py-px">
-        <Type role="caption" family={props.badgeMono ? "mono" : "ui"} tone="subtle-foreground">
-          {props.badge!}
-        </Type>
-      </View>
-    </If>
-    <If when={props.active}>
-      <Icon name="check" size={12} color={token("primary")} />
-    </If>
-  </Button>;
-}
-
 /**
  * Compact top filter bar inside the History tab's Commit Graph pane:
- * Branch / ref scope (`All branches` or any branch/tag), Author, Date range,
- * No merges toggle, match count, and Clear filters.
+ * Branch / ref scope (`All branches` or any branch/tag), Path / Selection scope,
+ * Author, Date range, No merges toggle, Code (-S) pickaxe toggle, match count, and Clear filters.
  */
 export function HistoryFilterBar(props: {
   state: HistoryState;
@@ -136,11 +40,12 @@ export function HistoryFilterBar(props: {
   trailing?: () => JSX.Element | null;
 }) {
   const {
-    branches, commits, scope, scopeLabel,
+    branches, scope, scopeLabel,
+    pathFilter, lineRangeFilter, pickaxeMode, searchOpen,
     authorFilter, dateFilter, noMerges,
-    authorOptions, filtered, hasContentFilter, hasAnyFilter,
+    authorOptions, filterCountText, hasContentFilter, hasAnyFilter,
   } = props.state;
-  const { setHistoryScope, clearHistoryFilters } = props.actions;
+  const { setHistoryScope, clearHistoryFilters, clearPathFilter } = props.actions;
 
   const branchOpen = signal(false);
   const authorOpen = signal(false);
@@ -169,7 +74,6 @@ export function HistoryFilterBar(props: {
         current: branch.current,
       });
     }
-    // Pin the checked-out current branch first, then local -> remote -> tag.
     const kindRank: Record<GitBranch["kind"], number> = { local: 0, remote: 1, tag: 2 };
     list.sort((a, b) => {
       if (a.current !== b.current) return a.current ? -1 : 1;
@@ -223,6 +127,22 @@ export function HistoryFilterBar(props: {
   };
 
   const dateShort = () => DATE_OPTIONS.find((item) => item.id === dateFilter())?.short ?? "Date";
+  const pathChipLabel = computed(() => {
+    const p = pathFilter().trim();
+    if (!p) return "";
+    const base = pathBasename(p, p);
+    const range = lineRangeFilter();
+    if (!range) return base;
+    return range.start === range.end ? `${base}:${range.start}` : `${base}:${range.start}-${range.end}`;
+  });
+  const pathChipTooltip = computed(() => {
+    const p = pathFilter().trim();
+    if (!p) return "";
+    const range = lineRangeFilter();
+    return range
+      ? `Selection history: ${p} (lines ${range.start}–${range.end})`
+      : `File history (--follow): ${p}`;
+  });
 
   return <View testID="history-filter-bar"
     class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border bg-sidebar px-2">
@@ -300,6 +220,22 @@ export function HistoryFilterBar(props: {
       </If>
     </FilterPopover>
 
+    <If when={!!pathFilter().trim()}>
+      <View testID="history-filter-path"
+        tooltip={<Hint placement="bottom">{pathChipTooltip()}</Hint>}
+        class="h-[22px] max-w-[200px] shrink flex-row items-center gap-1 rounded-(--radius-control) border border-primary/40 bg-primary/15 pl-2 pr-1">
+        <Icon name="file" size={11} color={token("primary")} />
+        <Type role="caption" family="mono" tone="foreground" class="min-w-0 shrink font-medium"
+          lines={1} overflow="ellipsis-middle">{pathChipLabel()}</Type>
+        <Button testID="history-filter-path-clear"
+          accessibilityLabel="Clear file history filter"
+          onPress={clearPathFilter}
+          class="h-4 w-4 shrink-0 items-center justify-center rounded-(--radius-control) hover:bg-control-hover">
+          <Icon name="close" size={9} color={token("foreground")} />
+        </Button>
+      </View>
+    </If>
+
     <View class="mx-0.5 h-3.5 w-px bg-border/80" />
 
     <FilterPopover
@@ -355,7 +291,7 @@ export function HistoryFilterBar(props: {
             <PopoverRow
               testID={`history-author-${slugifyId(item().name)}`}
               label={item().name}
-              badge={`${item().count}`}
+              badge={item().count > 0 ? `${item().count}` : undefined}
               badgeMono
               active={authorFilter() === item().name}
               onPress={() => pickAuthor(item().name)} />
@@ -397,11 +333,25 @@ export function HistoryFilterBar(props: {
       chevron={false}
       onPress={() => noMerges.update((value) => !value)} />
 
+    <If when={!!props.state.props.git.supportsLogFilter && !lineRangeFilter()}>
+      <FilterChip testID="history-filter-pickaxe"
+        accessibilityLabel="Search added or removed code (-S)"
+        tooltip="Search commits adding or removing code (-S)"
+        label="Code"
+        active={pickaxeMode()}
+        chevron={false}
+        onPress={() => {
+          const next = !pickaxeMode();
+          pickaxeMode.set(next);
+          if (next && !searchOpen()) searchOpen.set(true);
+        }} />
+    </If>
+
     <View class="flex-1" />
 
     <If when={hasContentFilter()}>
       <Type testID="history-filter-count" role="caption" family="mono" tone="subtle-foreground" class="shrink-0 px-1">
-        {`${filtered().length}/${commits().length}`}
+        {filterCountText()}
       </Type>
     </If>
     <If when={hasAnyFilter()}>

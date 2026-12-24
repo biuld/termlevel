@@ -11,7 +11,8 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
   const {
     props, store, groupId, cwd, status, branches, worktrees, commits, commitsByOid, visibleGraph,
     selectedOid, selectedOids, selectionAnchor, selectedOidsOrdered, exporting, detail, mergeParentIndex, detailLoading,
-    scope, query, authorFilter, dateFilter, noMerges, selectedBranch,
+    scope, query, debouncedServerQuery, pickaxeMode, pathFilter, lineRangeFilter,
+    authorFilter, dateFilter, noMerges, pendingRevealOid, searchOpen, loading, selectedBranch,
     opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     newBranchName, newBranchCheckout, branchStart, newWorktreePath,
     newWorktreeBranch, deleteTarget, repo, selectedBranchInfo, canCheckout,
@@ -63,17 +64,74 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
     void reloadLog(nextScope);
   }
 
-  /** Clears all active History tab filters (branch scope, author, date, no-merges, and search text). */
+  /** Clears all active History tab filters (branch scope, path/selection, author, date, no-merges, and search text). */
   function clearHistoryFilters() {
     const scopeChanged = scope() !== "";
     batch(() => {
       authorFilter.set("");
       dateFilter.set("all");
       noMerges.set(false);
+      pickaxeMode.set(false);
+      pathFilter.set("");
+      lineRangeFilter.set(null);
       query.set("");
+      debouncedServerQuery.set("");
       if (scopeChanged) scope.set("");
     });
     if (scopeChanged) void reloadLog("");
+  }
+
+  /** Filters History to one repository-relative file or folder, optionally scoped to 1-based lines (`git log -L`). */
+  function filterByPath(gitPath: string, lineStart?: number, lineEnd?: number) {
+    const clean = gitPath.trim().replace(/^\/+/, "");
+    const range = clean && lineStart && lineStart > 0
+      ? { start: Math.max(1, Math.floor(lineStart)), end: Math.max(Math.floor(lineStart), Math.floor(lineEnd ?? lineStart)) }
+      : null;
+    batch(() => {
+      if (range) pickaxeMode.set(false);
+      pathFilter.set(clean);
+      lineRangeFilter.set(range);
+    });
+  }
+
+  function clearPathFilter() {
+    batch(() => {
+      pathFilter.set("");
+      lineRangeFilter.set(null);
+    });
+  }
+
+  /** Focuses and loads `oid` inside the History graph + Commit Detail inspector (resolving deep SHAs via server search when needed). */
+  function revealCommit(oid: string) {
+    const target = oid.trim();
+    if (!target) return;
+    const hit = commits().find((c) => c.oid === target || c.oid.startsWith(target));
+    if (hit) {
+      batch(() => {
+        pendingRevealOid.set(null);
+        mergeParentIndex.set(0);
+        selectedOid.set(hit.oid);
+        selectedOids.set([hit.oid]);
+        selectionAnchor.set(hit.oid);
+      });
+      props.onCommitChosen?.(hit.oid);
+      return;
+    }
+    batch(() => {
+      pendingRevealOid.set(target);
+      pathFilter.set("");
+      lineRangeFilter.set(null);
+      authorFilter.set("");
+      dateFilter.set("all");
+      noMerges.set(false);
+      pickaxeMode.set(false);
+      if (props.git.supportsLogFilter && !loading()) {
+        const shaNeedle = target.slice(0, 12);
+        searchOpen.set(true);
+        query.set(shaNeedle);
+        debouncedServerQuery.set(shaNeedle);
+      }
+    });
   }
 
   function checkoutBranch(fullName: string) {
@@ -319,7 +377,8 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
   }
 
   return {
-    updateRemote, selectBranchItem, setHistoryScope, clearHistoryFilters, checkoutBranch, checkoutSelected, openBranchDialog,
+    updateRemote, selectBranchItem, setHistoryScope, clearHistoryFilters, filterByPath, clearPathFilter, revealCommit,
+    checkoutBranch, checkoutSelected, openBranchDialog,
     openDeleteDialog, deleteBranch, openWorktreeDialog,
     runOp, createBranch, createWorktree,
     selectCommit, toggleCommitSelection, clearMultiSelection,

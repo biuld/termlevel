@@ -269,6 +269,11 @@ export function FilesPanel(props: FilesPanelProps) {
       return rel ? treeCtrl.gitMarks().files.get(rel) : undefined;
     },
     openVirtualTab: props.workspace ? tabOrder.openVirtualTab : undefined,
+    onRevealCommitInHistory: gitBridge ? (oid) => gitBridge!.revealCommitInHistory(oid) : undefined,
+    onShowFileHistory: gitBridge
+      ? (_repoRoot, gitPath, lineStart, lineEnd) => gitBridge!.openHistoryForPath(gitPath, lineStart, lineEnd)
+      : undefined,
+    onOpenFullDiff: gitBridge ? (entryPath) => gitBridge!.openDiffForRelativeFile(entryPath) : undefined,
     notify: props.notify,
   });
 
@@ -369,6 +374,9 @@ export function FilesPanel(props: FilesPanelProps) {
     onOpenTerminal: props.onOpenTerminal,
     clearActiveVirtual: tabOrder.clearActiveVirtual,
     reloadDirectory: treeCtrl.reloadDirectory,
+    onShowGitHistory: props.git && gitBridge
+      ? (path) => gitBridge!.openHistoryForRelativePath(path)
+      : undefined,
   });
 
   const defaultNewTargetDir = () => {
@@ -452,6 +460,9 @@ export function FilesPanel(props: FilesPanelProps) {
           onDownload={props.transport && isRemote() ? (path) => downloadPath(path, false) : undefined}
           onCopyPath={props.transport ? copyPath : undefined}
           onCopyRelativePath={props.transport ? copyRelativePath : undefined}
+          onShowGitHistory={props.git && gitBridge
+            ? (path) => gitBridge!.openHistoryForRelativePath(path)
+            : undefined}
           getPreviewScroll={layoutHelpers.getPreviewScroll} onPreviewScrollChange={layoutHelpers.setPreviewScroll}
           getEditorScroll={layoutHelpers.getEditorScroll} onEditorScrollChange={layoutHelpers.setEditorScroll} />
         <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} settings={props.workspace?.settings} git={selectedGit}

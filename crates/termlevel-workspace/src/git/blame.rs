@@ -9,19 +9,63 @@ const MAX_BLAME_BYTES: usize = 4 * 1024 * 1024;
 const MAX_BLAME_LINES: u32 = 20_000;
 const ZERO_OID: &str = "0000000000000000000000000000000000000000";
 
-pub(super) fn blame_sync(root: &str, path: &str, ignore_whitespace: bool) -> RepoBlame {
-    match blame_inner(root, path, ignore_whitespace) {
+pub(super) fn blame_sync(
+    root: &str,
+    path: &str,
+    ignore_whitespace: bool,
+    revision: Option<&str>,
+) -> RepoBlame {
+    match blame_inner(root, path, ignore_whitespace, revision) {
         Ok(blame) => blame,
         Err(error) => RepoBlame::failed(error),
     }
 }
 
-fn blame_inner(root: &str, path: &str, ignore_whitespace: bool) -> Result<RepoBlame, String> {
+fn resolve_blame_revision(git: &Path, repo_root: &Path, raw: &str) -> Result<String, String> {
+    let rev = raw.trim();
+    if rev.is_empty()
+        || rev.starts_with('-')
+        || rev.contains('\0')
+        || rev.chars().any(char::is_whitespace)
+    {
+        return Err("Invalid blame revision.".into());
+    }
+    let spec = format!("{rev}^{{commit}}");
+    let out = run_capture(
+        git,
+        Some(repo_root),
+        &["rev-parse", "--verify", "--quiet", &spec],
+        VERSION_TIMEOUT,
+        256,
+    )?;
+    if !out.status.success() {
+        return Err("Blame revision does not exist.".into());
+    }
+    let oid = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    if oid.is_empty() {
+        return Err("Blame revision does not exist.".into());
+    }
+    Ok(oid)
+}
+
+fn blame_inner(
+    root: &str,
+    path: &str,
+    ignore_whitespace: bool,
+    revision: Option<&str>,
+) -> Result<RepoBlame, String> {
     let (git, repo_root) = open_repository(root)?;
     let path = safe_relative(path)?;
+    let resolved_rev = match revision.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(rev) => Some(resolve_blame_revision(&git, &repo_root, rev)?),
+        None => None,
+    };
     let mut args = vec!["blame", "--porcelain"];
     if ignore_whitespace {
         args.push("-w");
+    }
+    if let Some(ref oid) = resolved_rev {
+        args.push(oid.as_str());
     }
     args.push("--");
     args.push(path.as_str());

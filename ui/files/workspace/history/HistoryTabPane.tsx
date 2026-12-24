@@ -36,7 +36,7 @@ export function HistoryTabPane(props: {
       const { state, data, actions, views } = ctrl();
       const {
         cwd, status, commits, detail, mergeParentIndex, selectedFile, detailLoading, exporting,
-        query, searchOpen, loading, logLoading, failure, repo, filtered, opError,
+        query, pickaxeMode, searchOpen, loading, logLoading, failure, repo, filtered, filterCountText, opError,
         selectedRefs, selectedRefCount, refKinds, commitStats,
       } = state;
       const { refresh, loadDetail } = data;
@@ -107,11 +107,11 @@ export function HistoryTabPane(props: {
                     paneWidth={graphWidth()}
                     maxWidth={340}
                     query={query()}
-                    placeholder="Search commits…"
-                    accessibilityLabel="Search loaded commits"
-                    countText={query() ? `${filtered().length}/${commits().length}` : ""}
-                    countTooltip="Matches in loaded commits"
-                    noMatches={!!query() && filtered().length === 0}
+                    placeholder={pickaxeMode() ? "Search added/removed code (-S)…" : "Search commits or SHA…"}
+                    accessibilityLabel="Search commits"
+                    countText={query() ? filterCountText() : ""}
+                    countTooltip="Matching commits"
+                    noMatches={!!query() && filtered().length === 0 && !logLoading()}
                     autoFocus
                     testIDs={{
                       root: "history-search-bar",
@@ -120,7 +120,7 @@ export function HistoryTabPane(props: {
                       close: "history-search-close",
                     }}
                     onQuery={(value) => query.set(value)}
-                    onClose={() => { searchOpen.set(false); query.set(""); }} />
+                    onClose={() => { searchOpen.set(false); query.set(""); pickaxeMode.set(false); }} />
                 </If>
               </View>
             );

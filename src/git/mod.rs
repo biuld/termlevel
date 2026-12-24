@@ -124,13 +124,26 @@ impl Git {
     }
 
     /// A page of commits. `scope` is a full ref, or empty for every ref.
-    pub async fn log(root: String, scope: String, limit: u32, skip: u32, owner: u32) -> RepoLog {
-        rpc::log(root, scope, limit, skip, owner).await
+    pub async fn log(
+        root: String,
+        scope: String,
+        limit: u32,
+        skip: u32,
+        filter: Option<RepoLogFilter>,
+        owner: u32,
+    ) -> RepoLog {
+        rpc::log(root, scope, limit, skip, filter, owner).await
     }
 
     /// Checks a retained history cursor before a remounted view appends another page.
-    pub async fn resume_history(root: String, scope: String, count: u32, owner: u32) -> bool {
-        rpc::resume_history(root, scope, count, owner).await
+    pub async fn resume_history(
+        root: String,
+        scope: String,
+        count: u32,
+        filter: Option<RepoLogFilter>,
+        owner: u32,
+    ) -> bool {
+        rpc::resume_history(root, scope, count, filter, owner).await
     }
 
     /// Loaded commits whose complete ref names match a search query.
@@ -181,14 +194,15 @@ impl Git {
         rpc::format_patch(root, oids, owner).await
     }
 
-    /// Per-line blame for one tracked file.
+    /// Per-line blame for one tracked file, optionally pinned at `revision`.
     pub async fn blame(
         root: String,
         path: String,
         ignore_whitespace: bool,
+        revision: Option<String>,
         owner: u32,
     ) -> RepoBlame {
-        rpc::blame(root, path, ignore_whitespace, owner).await
+        rpc::blame(root, path, ignore_whitespace, revision, owner).await
     }
 
     /// Prompt locally for a destination path, fetch the formatted patch from

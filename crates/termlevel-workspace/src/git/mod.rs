@@ -160,25 +160,41 @@ impl Git {
     }
 
     /// A page of commits. `scope` is a full ref, or empty for every ref.
-    pub async fn log(root: String, scope: String, limit: u32, skip: u32, owner: u32) -> RepoLog {
+    pub async fn log(
+        root: String,
+        scope: String,
+        filter: LogFilter,
+        limit: u32,
+        skip: u32,
+        owner: u32,
+    ) -> RepoLog {
         requests::run(owner, "log", move |owner| {
+            let filtered = !filter.is_empty();
+            let filter_key = filter.cache_key();
             // Copy pinned tips under a short lock so `git log` never blocks
             // `resume_history` or `match_refs` on `owner.graph`.
             let tips = {
                 let mut graph = owner.graph.lock().unwrap();
                 if skip == 0 {
-                    graph.pin(history_tips(owner, &root, &scope));
+                    graph.pin(if filtered {
+                        None
+                    } else {
+                        history_tips(owner, &root, &scope)
+                    });
                 }
                 graph.tips().map(<[String]>::to_vec)
             };
-            let mut log = log_sync_pinned(&root, &scope, limit, skip, tips.as_deref());
+            let mut log = log_sync_pinned(&root, &scope, &filter, limit, skip, tips.as_deref());
             decorations::apply_all(owner, &root, &mut log.commits);
             if log.error.is_none()
-                && let Err(error) = owner
-                    .graph
-                    .lock()
-                    .unwrap()
-                    .apply(&root, &scope, skip, &mut log)
+                && let Err(error) = owner.graph.lock().unwrap().apply(
+                    &root,
+                    &scope,
+                    &filter_key,
+                    filtered,
+                    skip,
+                    &mut log,
+                )
             {
                 log.error = Some(error);
                 log.commits.clear();
@@ -191,9 +207,20 @@ impl Git {
     }
 
     /// Checks a retained history cursor before a remounted view appends another page.
-    pub async fn resume_history(root: String, scope: String, count: u32, owner: u32) -> bool {
+    pub async fn resume_history(
+        root: String,
+        scope: String,
+        filter: LogFilter,
+        count: u32,
+        owner: u32,
+    ) -> bool {
         requests::run(owner, "resume", move |owner| {
-            owner.graph.lock().unwrap().matches(&root, &scope, count)
+            let filter_key = filter.cache_key();
+            owner
+                .graph
+                .lock()
+                .unwrap()
+                .matches(&root, &scope, &filter_key, count)
         })
         .await
         .unwrap_or(false)
@@ -263,15 +290,16 @@ impl Git {
         .await?
     }
 
-    /// Per-line blame for one tracked file.
+    /// Per-line blame for one tracked file, optionally pinned at `revision`.
     pub async fn blame(
         root: String,
         path: String,
         ignore_whitespace: bool,
+        revision: Option<String>,
         owner: u32,
     ) -> RepoBlame {
         requests::run(owner, "blame", move |_| {
-            blame::blame_sync(&root, &path, ignore_whitespace)
+            blame::blame_sync(&root, &path, ignore_whitespace, revision.as_deref())
         })
         .await
         .unwrap_or_else(RepoBlame::failed)

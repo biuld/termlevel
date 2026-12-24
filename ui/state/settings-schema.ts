@@ -172,6 +172,8 @@ export interface SettingsSnapshot {
   editorGitHeatmap: boolean;
   /** Render file and symbol Git CodeLens blocks above declarations. */
   editorGitCodeLens: boolean;
+  /** Render a subtle end-of-line inline Git blame annotation on the active cursor line. */
+  editorGitInlineBlame: boolean;
   /** How local file links open. */
   openLinkEditor: LinkEditor;
   /** Argv template for the custom editor; `{path}`, `{line}`, `{column}`. */
@@ -419,6 +421,7 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     editorGitBlameStatusBar: document.editorGitBlameStatusBar !== false,
     editorGitHeatmap: document.editorGitHeatmap === true,
     editorGitCodeLens: document.editorGitCodeLens !== false,
+    editorGitInlineBlame: document.editorGitInlineBlame !== false,
     openLinkEditor: typeof document.openLinkEditor === "string" && (linkEditors as readonly string[]).includes(document.openLinkEditor)
       ? document.openLinkEditor as LinkEditor
       : "system",

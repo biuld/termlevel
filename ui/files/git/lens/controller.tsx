@@ -12,11 +12,13 @@ import {
   formatCommitDate,
   formatRelativeAge,
   formatStatusBarBlame,
+  lineLengthAt,
 } from "./blame-model";
 import { CODE_LENS_BLOCK_HEIGHT, CodeLensBlock, lineIndentColumns } from "./CodeLensBlock";
 import type { CommitPopoverState } from "./CommitPopover";
 import type {
   BlameIndex,
+  BlameRevisionTarget,
   CodeLensItem,
   EditorGitLensPaneAdapter,
   GitLensPrefs,
@@ -32,10 +34,10 @@ export interface EditorGitLensController {
 }
 
 /**
- * Coordinates per-file `git blame` + tree-sitter `fileSymbols` loading, caching,
- * native `EditorBlock` CodeLens pills, gutter heatmap decorations, status-bar
- * blame, and click-triggered commit popovers for a group `FilesPanel`.
- * Leaves `Editor.onHover` untouched so future LSP hovers never collide with Git.
+ * Coordinates per-file `git blame` (including stepping backward across historical
+ * `previous` revisions) + tree-sitter `fileSymbols` loading, caching, native
+ * `EditorBlock` CodeLens pills, end-of-line inline blame, gutter heatmap
+ * decorations, status-bar blame, and click-triggered commit popovers.
  */
 export function createEditorGitLens(input: {
   git?: () => GitTransport | undefined;
@@ -47,10 +49,14 @@ export function createEditorGitLens(input: {
   gitMarkFor: (path: string) => PathGit | undefined;
   prefs: GitLensPrefs;
   onOpenCommitTab?: (repoRoot: string, oid: string, gitPath: string) => void;
+  onRevealCommitInHistory?: (oid: string) => void;
+  onShowFileHistory?: (repoRoot: string, gitPath: string, lineStart?: number, lineEnd?: number) => void;
+  onOpenFullDiff?: (entryPath: string) => void;
   notify: NotifyFn;
 }): EditorGitLensController {
   const blameByEntry = new WeakMap<BufferEntry, Signal<BlameIndex | null>>();
   const symbolsByEntry = new WeakMap<BufferEntry, Signal<readonly FileSymbolSpan[]>>();
+  const revStackByEntry = new WeakMap<BufferEntry, Signal<readonly BlameRevisionTarget[]>>();
   const blameKeyByEntry = new WeakMap<BufferEntry, string>();
   const symbolKeyByEntry = new WeakMap<BufferEntry, string>();
   const popoverState = signal<CommitPopoverState | null>(null);
@@ -96,6 +102,41 @@ export function createEditorGitLens(input: {
     return sig;
   }
 
+  function revStackSignal(entry: BufferEntry) {
+    let sig = revStackByEntry.get(entry);
+    if (!sig) {
+      sig = signal<readonly BlameRevisionTarget[]>([]);
+      revStackByEntry.set(entry, sig);
+    }
+    return sig;
+  }
+
+  function activeRevisionFor(entry: BufferEntry): BlameRevisionTarget | null {
+    const stack = revStackSignal(entry)();
+    return stack.length > 0 ? stack[stack.length - 1]! : null;
+  }
+
+  function pushBlameBefore(entry: BufferEntry, commit: GitBlameCommit) {
+    if (commit.uncommitted || !commit.previousOid) return;
+    const track = isTrackable(entry);
+    if (!track) return;
+    const currentRev = untracked(() => activeRevisionFor(entry));
+    const nextPath = commit.previousPath || currentRev?.path || track.gitPath;
+    const nextTarget: BlameRevisionTarget = {
+      oid: commit.previousOid,
+      short: commit.previousOid.slice(0, 7),
+      path: nextPath,
+    };
+    blameKeyByEntry.delete(entry);
+    revStackSignal(entry).update((stack) => [...stack, nextTarget]);
+  }
+
+  function resetBlameRevision(entry: BufferEntry) {
+    if (untracked(revStackSignal(entry)).length === 0) return;
+    blameKeyByEntry.delete(entry);
+    revStackSignal(entry).set([]);
+  }
+
   function isTrackable(entry: BufferEntry | undefined): { repoRoot: string; gitPath: string } | null {
     if (!entry) return null;
     if (!entry.isLoaded() || entry.loading() || entry.readOnly() || !!entry.fileNote() || entry.previewMode()) {
@@ -113,7 +154,8 @@ export function createEditorGitLens(input: {
   const anyBlameConsumer = computed(() =>
     input.prefs.statusBar()
     || input.prefs.heatmap()
-    || input.prefs.codeLens(),
+    || input.prefs.codeLens()
+    || input.prefs.inlineBlame(),
   );
 
   // Dismiss any open commit popover when switching files or dirtying the buffer.
@@ -124,7 +166,7 @@ export function createEditorGitLens(input: {
     dismissPopover();
   });
 
-  // Load & cache `git blame --porcelain` for the active clean tracked buffer.
+  // Load & cache `git blame --porcelain` for the active clean tracked buffer (or pinned historical revision).
   effect(() => {
     const git = input.git?.();
     const entry = input.activeEntry();
@@ -137,22 +179,36 @@ export function createEditorGitLens(input: {
       }
       return;
     }
-    if (entry.dirty()) return;
+    const rev = activeRevisionFor(entry);
+    if (entry.dirty() && !rev) return;
     const version = entry.diskVersion();
     const ignoreWs = input.prefs.ignoreWhitespace();
+    const targetPath = rev?.path ?? track.gitPath;
+    const targetRev = rev?.oid ?? null;
     const mark = input.gitMarkFor(entry.path);
     const markKey = mark ? `${mark.status}:${mark.staged ? 1 : 0}:${mark.unstaged ? 1 : 0}` : "clean";
-    const key = `${git.hostId ?? "local"}\0${track.repoRoot}\0${track.gitPath}\0${ignoreWs ? 1 : 0}\0${markKey}\0${version}`;
+    const key = `${git.hostId ?? "local"}\0${track.repoRoot}\0${targetPath}\0${targetRev ?? "WT"}\0${ignoreWs ? 1 : 0}\0${markKey}\0${version}`;
     if (blameKeyByEntry.get(entry) === key) return;
 
     const tokenId = ++blameGen;
     const blameFn = git.blame;
-    void blameFn(track.repoRoot, track.gitPath, ignoreWs).then((result: GitBlame) => {
-      if (disposed || tokenId !== blameGen || entry.dirty() || untracked(entry.diskVersion) !== version) return;
+    void blameFn(track.repoRoot, targetPath, ignoreWs, targetRev).then((result: GitBlame) => {
+      if (disposed || tokenId !== blameGen || (entry.dirty() && !untracked(() => activeRevisionFor(entry)))) return;
+      if (!targetRev && untracked(entry.diskVersion) !== version) return;
+      if (result.error && targetRev) {
+        input.notify("error", "Could not blame previous revision", result.error);
+        resetBlameRevision(entry);
+        return;
+      }
       blameKeyByEntry.set(entry, key);
       blameSignal(entry).set(buildBlameIndex(result));
-    }).catch(() => {
+    }).catch((err) => {
       if (disposed || tokenId !== blameGen) return;
+      if (targetRev) {
+        input.notify("error", "Could not blame previous revision", err instanceof Error ? err.message : String(err));
+        resetBlameRevision(entry);
+        return;
+      }
       blameKeyByEntry.delete(entry);
       blameSignal(entry).set(null);
     });
@@ -201,22 +257,52 @@ export function createEditorGitLens(input: {
     if (commit.uncommitted || !input.onOpenCommitTab) return;
     const track = isTrackable(entry);
     if (!track) return;
-    input.onOpenCommitTab(track.repoRoot, commit.oid, track.gitPath);
+    const rev = untracked(() => activeRevisionFor(entry));
+    input.onOpenCommitTab(track.repoRoot, commit.oid, rev?.path ?? track.gitPath);
+  }
+
+  function buildPopoverState(
+    entry: BufferEntry,
+    id: string,
+    commit: GitBlameCommit,
+    anchor: ViewRef,
+    placement: "top" | "bottom",
+  ): CommitPopoverState {
+    const rev = untracked(() => activeRevisionFor(entry));
+    return {
+      id,
+      commit,
+      anchor,
+      placement,
+      revisionBadge: rev ? `Blame @ ${rev.short} (${rev.path})` : undefined,
+      onOpenCommitDiff: () => openCommitDiffForEntry(entry, commit),
+      onRevealInHistory: input.onRevealCommitInHistory && !commit.uncommitted
+        ? () => input.onRevealCommitInHistory!(commit.oid)
+        : undefined,
+      onBlameBefore: !commit.uncommitted && !!commit.previousOid
+        ? () => pushBlameBefore(entry, commit)
+        : undefined,
+      onResetBlameRevision: rev ? () => resetBlameRevision(entry) : undefined,
+      onCopySha: () => copyCommitSha(commit),
+    };
   }
 
   const statusBlame = computed<StatusBarBlameInfo | null>(() => {
     if (!input.prefs.statusBar()) return null;
     const entry = input.activeEntry();
-    if (!entry || entry.dirty() || entry.previewMode() || entry.readOnly() || !!entry.fileNote()) return null;
+    if (!entry || entry.previewMode() || entry.readOnly() || !!entry.fileNote()) return null;
+    const rev = activeRevisionFor(entry);
+    if (entry.dirty() && !rev) return null;
     const idx = blameSignal(entry)();
     if (!idx) return null;
     const line1 = entry.cursor().line;
-    const commit = idx.commitAtLine(line1);
+    const commit = idx.commitAtLine(line1) ?? idx.fileSummary()?.latest ?? null;
     if (!commit) return null;
-    const text = formatStatusBarBlame(commit);
+    const baseText = formatStatusBarBlame(commit);
+    const text = rev ? `[Blame @ ${rev.short}] ${baseText}` : baseText;
     const tooltip = commit.uncommitted
       ? "Not committed yet"
-      : `${commit.short} · ${commit.summary || "(no message)"}\n${commit.author} · ${formatRelativeAge(commit.authorTime)} (${formatCommitDate(commit.authorTime)})\nClick for commit details`;
+      : `${rev ? `Historical blame @ ${rev.short} (${rev.path})\n` : ""}${commit.short} · ${commit.summary || "(no message)"}\n${commit.author} · ${formatRelativeAge(commit.authorTime)} (${formatCommitDate(commit.authorTime)})\nClick for commit actions`;
     return { commit, line0: Math.max(0, line1 - 1), text, tooltip };
   });
 
@@ -224,23 +310,24 @@ export function createEditorGitLens(input: {
     const entry = untracked(input.activeEntry);
     const info = untracked(statusBlame);
     if (!entry || !info) return;
-    togglePopover({
-      id: `statusbar:${entry.path}:${info.commit.oid}`,
-      commit: info.commit,
+    togglePopover(buildPopoverState(
+      entry,
+      `statusbar:${entry.path}:${info.commit.oid}`,
+      info.commit,
       anchor,
-      placement: "top",
-      onOpenCommitDiff: () => openCommitDiffForEntry(entry, info.commit),
-      onCopySha: () => copyCommitSha(info.commit),
-    });
+      "top",
+    ));
   }
 
-  function paneAdapter(_path: string, entry: BufferEntry): EditorGitLensPaneAdapter {
+  function paneAdapter(path: string, entry: BufferEntry): EditorGitLensPaneAdapter {
     const bSig = blameSignal(entry);
     const sSig = symbolsSignal(entry);
 
     const lenses = computed<CodeLensItem[]>(() => {
-      if (!input.prefs.codeLens() || entry.dirty()) return [];
-      return computeCodeLenses(bSig(), sSig());
+      const rev = activeRevisionFor(entry);
+      if (!input.prefs.codeLens() || (entry.dirty() && !rev)) return [];
+      // Historical blame may have shifted line numbers relative to live AST symbols; keep only the file summary pill.
+      return computeCodeLenses(bSig(), rev ? [] : sSig());
     });
 
     const lensMap = computed(() => {
@@ -251,13 +338,17 @@ export function createEditorGitLens(input: {
 
     const decorations = computed<EditorDecoration[]>(() => {
       const diffMarks = entry.lineMarks();
-      const idx = entry.dirty() ? null : bSig();
+      const rev = activeRevisionFor(entry);
+      const idx = (entry.dirty() && !rev) ? null : bSig();
       const heatmap = input.prefs.heatmap();
+      const inlineEnabled = input.prefs.inlineBlame();
+      const cursorLine1 = entry.cursor().line;
       let highlightOid: string | null = null;
       if (idx && heatmap) {
-        const c = idx.commitAtLine(entry.cursor().line);
+        const c = idx.commitAtLine(cursorLine1);
         if (c && !c.uncommitted) highlightOid = c.oid;
       }
+      const lineLength = idx && inlineEnabled ? lineLengthAt(entry.text(), cursorLine1 - 1) : 0;
       return computeBlameDecorations({
         diffMarks,
         blameIndex: idx,
@@ -272,11 +363,18 @@ export function createEditorGitLens(input: {
         ],
         sameCommitBg: token("git-blame-line"),
         sameCommitRulerColor: token("primary"),
+        inlineBlame: {
+          enabled: inlineEnabled,
+          cursorLine1,
+          lineLength,
+          prefix: rev ? `@${rev.short}` : undefined,
+        },
       });
     });
 
     const blocks = computed<EditorBlock[]>(() => {
-      if (entry.dirty()) return [];
+      const rev = activeRevisionFor(entry);
+      if (entry.dirty() && !rev) return [];
       const out: EditorBlock[] = [];
       for (const item of lenses()) {
         out.push({
@@ -300,14 +398,13 @@ export function createEditorGitLens(input: {
           : lineIndentColumns(entry.text(), item.line, input.prefs.editorTabSize?.() ?? 4)}
         editorFontSize={input.prefs.editorFontSize}
         active={popoverState()?.id === popoverId}
-        onPress={(anchor) => togglePopover({
-          id: popoverId,
-          commit: item.summary.latest,
+        onPress={(anchor) => togglePopover(buildPopoverState(
+          entry,
+          popoverId,
+          item.summary.latest,
           anchor,
-          placement: "bottom",
-          onOpenCommitDiff: () => openCommitDiffForEntry(entry, item.summary.latest),
-          onCopySha: () => copyCommitSha(item.summary.latest),
-        })} />;
+          "bottom",
+        ))} />;
     }
 
     return {
@@ -315,15 +412,35 @@ export function createEditorGitLens(input: {
       blocks,
       renderBlock,
       commitAtLine: (line0) => {
-        if (entry.dirty()) return null;
+        const rev = untracked(() => activeRevisionFor(entry));
+        if (entry.dirty() && !rev) return null;
         return untracked(bSig)?.commitAtLine(line0 + 1) ?? null;
       },
       dismissPopover,
       heatmapEnabled: input.prefs.heatmap,
       codeLensEnabled: input.prefs.codeLens,
+      inlineBlameEnabled: input.prefs.inlineBlame,
       toggleHeatmap: input.prefs.toggleHeatmap,
       toggleCodeLens: input.prefs.toggleCodeLens,
+      toggleInlineBlame: input.prefs.toggleInlineBlame,
+      blameRevision: () => activeRevisionFor(entry),
+      blameBeforeCommit: (commit) => pushBlameBefore(entry, commit),
+      resetBlameRevision: () => resetBlameRevision(entry),
       openCommitDiff: (commit) => openCommitDiffForEntry(entry, commit),
+      revealCommitInHistory: input.onRevealCommitInHistory,
+      showFileHistory: input.onShowFileHistory
+        ? () => {
+          const track = isTrackable(entry);
+          if (track) input.onShowFileHistory!(track.repoRoot, track.gitPath);
+        }
+        : undefined,
+      showSelectionHistory: input.onShowFileHistory
+        ? (startLine1, endLine1) => {
+          const track = isTrackable(entry);
+          if (track) input.onShowFileHistory!(track.repoRoot, track.gitPath, startLine1, endLine1);
+        }
+        : undefined,
+      openFullDiff: input.onOpenFullDiff ? () => input.onOpenFullDiff!(path) : undefined,
       copyCommitSha,
     };
   }

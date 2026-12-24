@@ -86,6 +86,7 @@ export function createNativeGit(hostId?: string | null): GitTransport {
   }
   return {
     hostId: host ?? "local",
+    supportsLogFilter: true,
     fork: () => createNativeGit(host),
     cancel: (channel) => {
       if (channel) { if (owner !== null) GitQueries.cancelRead(owner, channel); return; }
@@ -117,13 +118,14 @@ export function createNativeGit(hostId?: string | null): GitTransport {
     worktreeWatchSet: (id, root) => Git.worktreeWatchSet(id, root),
     worktreeWatchNext: (id) => Git.worktreeWatchNext(id),
     worktreeWatchClose: (id) => Git.worktreeWatchClose(id),
-    log: (root, scope, limit, skip) => readResult((id) => Git.log(root, scope, limit, skip, id)),
-    resumeHistory: async (root, scope, count) => Git.resumeHistory(root, scope, count, lease()),
+    log: (root, scope, limit, skip, filter) => readResult((id) => Git.log(root, scope, limit, skip, filter ?? null, id)),
+    resumeHistory: async (root, scope, count, filter) => Git.resumeHistory(root, scope, count, filter ?? null, lease()),
     matchRefs: (query) => readValue((id) => Git.matchRefs(query, id)),
     commit: (root, oid, parentIndex = 0) => readResult((id) => Git.commit(root, oid, parentIndex, id)),
     commitFileDiff: (root, oid, path, parentIndex = 0) => readValue((id) => Git.commitFileDiff(root, oid, path, parentIndex, id)),
     commitFileContent: (root, oid, path, parentIndex = 0) => readValue((id) => Git.commitFileContent(root, oid, path, parentIndex, id)),
-    blame: (root, path, ignoreWhitespace = false) => readResult((id) => Git.blame(root, path, ignoreWhitespace, id)),
+    blame: (root, path, ignoreWhitespace = false, revision = null) =>
+      readResult((id) => Git.blame(root, path, ignoreWhitespace, revision ?? null, id)),
     formatPatch: (root, oids) => readValue((id) => Git.formatPatch(root, oids, id)),
     exportPatch: (root, oids, suggestedName) => readValue((id) => Git.exportPatch(root, oids, suggestedName, id)),
     fetch: (root) => GitOps.fetch(root, host),

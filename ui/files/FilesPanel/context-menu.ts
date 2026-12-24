@@ -16,6 +16,7 @@ export function openFilesTreeContextMenu(input: {
   onOpenTerminal: (cwd: string) => void;
   onCopyPath: (path: string) => void;
   onCopyRelativePath?: (path: string) => void;
+  onShowGitHistory?: (path: string) => void;
   onUploadFiles?: (targetDir: string) => void;
   onUploadFolder?: (targetDir: string) => void;
   onDownload?: (path: string, isDir: boolean) => void;
@@ -41,6 +42,7 @@ export function openFilesTreeContextMenu(input: {
       ...(input.onUploadFiles ? [{ label: "Upload files…", symbol: "arrow.up.circle", onSelect: () => input.onUploadFiles!(targetDir) }] : []),
       ...(input.onUploadFolder ? [{ label: "Upload folder…", symbol: "folder.badge.plus", onSelect: () => input.onUploadFolder!(targetDir) }] : []),
     ]),
+    ...(input.onShowGitHistory ? [{ label: "Show Git History", symbol: "clock.arrow.circlepath", onSelect: () => input.onShowGitHistory!(path) }] : []),
     {
       label: "Open terminal here",
       symbol: "terminal",

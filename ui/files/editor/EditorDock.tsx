@@ -76,6 +76,7 @@ export interface EditorDockProps {
   hostLabel?: (hostId: string) => string | undefined;
   onCopyPath?: (path: string) => void;
   onCopyRelativePath?: (path: string) => void;
+  onShowGitHistory?: (path: string) => void;
   getPreviewScroll?: (path: string) => number;
   onPreviewScrollChange?: (path: string, y: number) => void;
   getEditorScroll?: (path: string) => EditorScrollOffset | undefined;
@@ -232,6 +233,7 @@ export function EditorDock(props: EditorDockProps) {
       onDownload: props.onDownload, canDownload: props.canDownload,
       onCopyPath: props.onCopyPath,
       onCopyRelativePath: props.onCopyRelativePath,
+      onShowGitHistory: props.onShowGitHistory,
       onRequestReload: requestReload,
     });
   }

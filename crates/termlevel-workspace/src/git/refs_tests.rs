@@ -81,7 +81,7 @@ fn twenty_thousand_long_remote_refs_are_paged_and_unchanged_reads_send_no_rows()
         .graph
         .lock()
         .unwrap()
-        .apply(dir.to_str().unwrap(), "", 0, &mut log)
+        .apply(dir.to_str().unwrap(), "", "", false, 0, &mut log)
         .unwrap();
     assert_eq!(
         match_refs(&owner, "long-name-19999").unwrap(),
@@ -138,7 +138,7 @@ fn pinned_pages_keep_the_original_history_when_a_branch_moves() {
     let owner = requests::Owner::default();
     assert!(branch_snapshot(&owner, root, "").error.is_none());
     let tips = history_tips(&owner, root, "").unwrap();
-    let first = log_sync_pinned(root, "", 2, 0, Some(&tips));
+    let first = log_sync_pinned(root, "", &LogFilter::default(), 2, 0, Some(&tips));
     assert_eq!(
         first
             .commits
@@ -148,7 +148,7 @@ fn pinned_pages_keep_the_original_history_when_a_branch_moves() {
         ["four", "three"]
     );
     run(&["commit", "--allow-empty", "-qm", "five"]);
-    let second = log_sync_pinned(root, "", 2, 2, Some(&tips));
+    let second = log_sync_pinned(root, "", &LogFilter::default(), 2, 2, Some(&tips));
     assert_eq!(
         second
             .commits

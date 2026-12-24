@@ -1,13 +1,16 @@
 import { batch, cleanup, effect, untracked } from "nsh";
 import { pollWhileActive } from "../../shared/async";
-import type { GitBranches, GitLog, GitRepoStatus, GitWorktrees } from "../git-types";
+import type { GitBranches, GitLog, GitLogFilter, GitRepoStatus, GitWorktrees } from "../git-types";
 import { LOG_PAGE, errorMessage } from "./common";
 import type { HistoryState } from "./state";
 
 export function createHistoryData(state: HistoryState) {
   const {
     props, cached, sessionVersion, scrollOffset, searchOpen, expanded, cwd, status, branches, branchTree, worktrees, commits, graphRows, graphMaxLanes, graphClipped,
-    hasMore, logTruncated, selectedOid, selectedOids, selectionAnchor, detail, mergeParentIndex, selectedFile, scope, query, authorFilter, dateFilter, noMerges, refMatches, selectedBranch,
+    hasMore, logTruncated, selectedOid, selectedOids, selectionAnchor, detail, mergeParentIndex, selectedFile, scope, query, debouncedServerQuery,
+    pickaxeMode, pathFilter, lineRangeFilter, authorFilter, dateFilter, noMerges,
+    knownAuthors, currentAuthorOptions, pendingRevealOid, activeLogFilter,
+    refMatches, selectedBranch,
     loading, logLoading, loadingMore, detailLoading, error, logError, busy, epoch,
   } = state;
   let disposed = false;
@@ -23,8 +26,14 @@ export function createHistoryData(state: HistoryState) {
   const knownBranchFolders = new Set<string>(cached?.expanded ?? []);
   let searchGeneration = 0;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let queryDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   const alive = (generation: number) => !disposed && generation === loadGeneration;
-  cleanup(() => { disposed = true; loadGeneration++; logGeneration++; detailGeneration++; searchGeneration++; if (searchTimer !== undefined) clearTimeout(searchTimer); });
+  cleanup(() => {
+    disposed = true;
+    loadGeneration++; logGeneration++; detailGeneration++; searchGeneration++;
+    if (searchTimer !== undefined) clearTimeout(searchTimer);
+    if (queryDebounceTimer !== undefined) clearTimeout(queryDebounceTimer);
+  });
 
   cleanup(() => untracked(() => {
     const currentDetail = detail();
@@ -42,17 +51,43 @@ export function createHistoryData(state: HistoryState) {
   function applyLog(log: GitLog, append: boolean) {
     if (log.error) throw new Error(log.error);
     const previous = untracked(() => selectedOid());
+    const revealTarget = untracked(() => pendingRevealOid());
     const all = append ? [...untracked(() => commits()), ...log.commits] : log.commits;
     const rows = log.graph?.length === log.commits.length
       ? log.commits.map((commit, index) => ({ commit, ...log.graph![index] })) : null;
+    let notifyReveal: string | null = null;
     batch(() => {
       graphRows.set(rows ? append ? [...untracked(() => graphRows()) ?? [], ...rows] : rows : null);
       graphMaxLanes.set(log.graphMaxLanes ?? 0);
       graphClipped.set(log.graphClipped ?? false);
       commits.set(all);
+      if (!untracked(activeLogFilter)) {
+        knownAuthors.set(untracked(currentAuthorOptions));
+      }
       hasMore.set(log.hasMore);
       logTruncated.set(log.truncated);
       logError.set("");
+      if (revealTarget) {
+        const hit = all.find((c) => c.oid === revealTarget || c.oid.startsWith(revealTarget));
+        if (hit) {
+          pendingRevealOid.set(null);
+          mergeParentIndex.set(0);
+          selectedOid.set(hit.oid);
+          selectedOids.set([hit.oid]);
+          selectionAnchor.set(hit.oid);
+          notifyReveal = hit.oid;
+          return;
+        }
+        const shaNeedle = revealTarget.slice(0, 12);
+        if (props.git.supportsLogFilter && untracked(debouncedServerQuery) !== shaNeedle) {
+          pickaxeMode.set(false);
+          searchOpen.set(true);
+          query.set(shaNeedle);
+          debouncedServerQuery.set(shaNeedle);
+          return;
+        }
+        pendingRevealOid.set(null);
+      }
       if (!append) {
         const nextOid = previous && all.some(commit => commit.oid === previous) ? previous : all[0]?.oid ?? null;
         const available = new Set(all.map(commit => commit.oid));
@@ -63,6 +98,7 @@ export function createHistoryData(state: HistoryState) {
         selectionAnchor.set(nextOid);
       }
     });
+    if (notifyReveal) props.onCommitChosen?.(notifyReveal);
   }
 
   function applyRefs(next: GitRepoStatus, refs: GitBranches, trees: GitWorktrees) {
@@ -97,14 +133,14 @@ export function createHistoryData(state: HistoryState) {
     return changed;
   }
 
-  async function reloadLog(nextScope = scope()) {
+  async function reloadLog(nextScope = scope(), nextFilter: GitLogFilter | undefined = untracked(activeLogFilter)) {
     if (disposed) return;
     const generation = ++logGeneration;
     logLoading.set(true);
     loadingMore.set(false);
     logError.set("");
     try {
-      const log = await props.git.log(cwd(), nextScope, LOG_PAGE, 0);
+      const log = await props.git.log(cwd(), nextScope, LOG_PAGE, 0, nextFilter);
       if (disposed || generation !== logGeneration) return;
       applyLog(log, false);
     } catch (next) {
@@ -132,7 +168,10 @@ export function createHistoryData(state: HistoryState) {
         scope.set(""); selectedBranch.set(null);
         expanded.set(["group:local", "group:remote", "group:tags"]);
         selectedOid.set(null); selectedOids.set([]); selectionAnchor.set(null); detail.set(null); mergeParentIndex.set(0); selectedFile.set(null);
-        query.set(""); authorFilter.set(""); dateFilter.set("all"); noMerges.set(false);
+        query.set(""); debouncedServerQuery.set(""); pickaxeMode.set(false);
+        pathFilter.set(""); lineRangeFilter.set(null);
+        authorFilter.set(""); dateFilter.set("all"); noMerges.set(false);
+        knownAuthors.set([]); pendingRevealOid.set(null);
         branches.set([]); worktrees.set([]); commits.set([]); graphRows.set(null); hasMore.set(false);
       });
     }
@@ -160,10 +199,11 @@ export function createHistoryData(state: HistoryState) {
       const valid = current && branches().some(branch => branch.fullName === current) ? current : "";
       if (valid !== current) batch(() => { scope.set(valid); selectedBranch.set(valid || null); });
       const previousOid = untracked(() => selectedOid());
+      const currentFilter = untracked(activeLogFilter);
       const resume = restoring && !changed && valid === current && commits().length > 0
-        && (!props.git.resumeHistory || await props.git.resumeHistory(path, valid, commits().length));
+        && (!props.git.resumeHistory || await props.git.resumeHistory(path, valid, commits().length, currentFilter));
       if (!alive(generation)) return;
-      if (!resume) await reloadLog(valid);
+      if (!resume) await reloadLog(valid, currentFilter);
       // A refresh may retain the selected SHA; explicitly reload its detail as well.
       if (alive(generation) && previousOid === selectedOid()) void loadDetail();
     } catch (next) {
@@ -197,7 +237,7 @@ export function createHistoryData(state: HistoryState) {
     const generation = logGeneration;
     loadingMore.set(true);
     try {
-      const log = await props.git.log(cwd(), scope(), LOG_PAGE, untracked(() => commits().length));
+      const log = await props.git.log(cwd(), scope(), LOG_PAGE, untracked(() => commits().length), untracked(activeLogFilter));
       if (disposed || generation !== logGeneration) return;
       applyLog(log, true);
     } catch (next) {
@@ -232,6 +272,34 @@ export function createHistoryData(state: HistoryState) {
       if (!disposed && generation === detailGeneration) detailLoading.set(false);
     }
   }
+
+  effect(() => {
+    const raw = query().trim();
+    if (queryDebounceTimer !== undefined) {
+      clearTimeout(queryDebounceTimer);
+      queryDebounceTimer = undefined;
+    }
+    if (!raw) {
+      if (untracked(debouncedServerQuery) !== "") debouncedServerQuery.set("");
+      return;
+    }
+    queryDebounceTimer = setTimeout(() => {
+      queryDebounceTimer = undefined;
+      if (!disposed) debouncedServerQuery.set(raw);
+    }, 180);
+  });
+
+  let lastFilterJson = JSON.stringify(untracked(activeLogFilter) ?? null);
+  effect(() => {
+    const nextFilter = activeLogFilter();
+    const nextJson = JSON.stringify(nextFilter ?? null);
+    if (nextJson === lastFilterJson) return;
+    lastFilterJson = nextJson;
+    if (untracked(loading) || firstLoad) return;
+    untracked(() => {
+      void reloadLog(scope(), nextFilter);
+    });
+  });
 
   effect(() => {
     const text = query().trim();

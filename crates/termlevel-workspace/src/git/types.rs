@@ -193,6 +193,45 @@ impl RepoCommit {
     }
 }
 
+/// Server-side `git log` filter parameters.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LogFilter {
+    pub path: String,
+    pub line_start: u32,
+    pub line_end: u32,
+    pub grep: String,
+    pub pickaxe: String,
+    pub author: String,
+    pub since: i64,
+    pub no_merges: bool,
+}
+
+impl LogFilter {
+    pub fn is_empty(&self) -> bool {
+        self.path.trim().is_empty()
+            && self.line_start == 0
+            && self.grep.trim().is_empty()
+            && self.pickaxe.trim().is_empty()
+            && self.author.trim().is_empty()
+            && self.since <= 0
+            && !self.no_merges
+    }
+
+    pub fn cache_key(&self) -> String {
+        format!(
+            "{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
+            self.path.trim(),
+            self.line_start,
+            self.line_end,
+            self.grep.trim(),
+            self.pickaxe.trim(),
+            self.author.trim(),
+            self.since.max(0),
+            u8::from(self.no_merges),
+        )
+    }
+}
+
 /// A page of commits.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RepoLog {

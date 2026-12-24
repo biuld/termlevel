@@ -2,10 +2,27 @@
 
 use crate::git;
 use termlevel_protocol::pb::{
-    BlameCommit, BlameSpan, GitDiffContent, GraphEdge, GraphRow, RepoBlame, RepoBranch,
-    RepoBranches, RepoCommit, RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog, RepoStatus,
-    RepoWorktree, RepoWorktreeCompare, RepoWorktreeOverview, RepoWorktreeSummary, RepoWorktrees,
+    BlameCommit, BlameSpan, GitDiffContent, GitLogFilter, GraphEdge, GraphRow, RepoBlame,
+    RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog,
+    RepoStatus, RepoWorktree, RepoWorktreeCompare, RepoWorktreeOverview, RepoWorktreeSummary,
+    RepoWorktrees,
 };
+
+pub(super) fn from_pb_log_filter(filter: Option<GitLogFilter>) -> git::LogFilter {
+    let Some(f) = filter else {
+        return git::LogFilter::default();
+    };
+    git::LogFilter {
+        path: f.path,
+        line_start: f.line_start,
+        line_end: f.line_end,
+        grep: f.grep,
+        pickaxe: f.pickaxe,
+        author: f.author,
+        since: f.since,
+        no_merges: f.no_merges,
+    }
+}
 
 pub(super) fn to_pb_diff_content(content: git::RepoDiffContent) -> GitDiffContent {
     GitDiffContent {

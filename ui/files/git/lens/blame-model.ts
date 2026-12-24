@@ -49,6 +49,35 @@ export function formatStatusBarBlame(commit: GitBlameCommit, nowSec?: number): s
   return age ? `${author}, ${age} · ${commit.short}` : `${author} · ${commit.short}`;
 }
 
+export function formatInlineBlame(commit: GitBlameCommit, nowSec?: number, prefix?: string): string {
+  const head = prefix ? `[${prefix}] ` : "";
+  if (commit.uncommitted) return `    ${head}You, uncommitted`;
+  const age = formatRelativeAge(commit.authorTime, nowSec);
+  const author = commit.author || "Unknown";
+  const who = age ? `${author}, ${age}` : author;
+  const rawSummary = (commit.summary || "").trim();
+  const summary = rawSummary.length > 64 ? `${rawSummary.slice(0, 61)}…` : rawSummary;
+  return summary ? `    ${head}${who} · ${summary}` : `    ${head}${who} · ${commit.short}`;
+}
+
+/** Returns the UTF-16 column length of 0-based `line0` inside `text` (excluding `\n` / `\r`). */
+export function lineLengthAt(text: string, line0: number): number {
+  if (line0 < 0 || text.length === 0) return 0;
+  let curLine = 0;
+  let start = 0;
+  while (curLine < line0) {
+    const nl = text.indexOf("\n", start);
+    if (nl < 0) return 0;
+    start = nl + 1;
+    curLine++;
+  }
+  const end = text.indexOf("\n", start);
+  const sliceEnd = end < 0 ? text.length : end;
+  return sliceEnd > start && text.charCodeAt(sliceEnd - 1) === 13
+    ? sliceEnd - start - 1
+    : sliceEnd - start;
+}
+
 export function formatCodeLensText(summary: BlameRangeSummary, nowSec?: number): string {
   const { latest, authorCount, commitCount, uncommittedLines } = summary;
   const head = latest.uncommitted
@@ -238,7 +267,7 @@ export function computeCodeLenses(
   return items;
 }
 
-/** Merge working-tree diff marks with optional gutter heatmap and same-commit highlights. */
+/** Merge working-tree diff marks with optional gutter heatmap, same-commit highlights, and active-line inline blame. */
 export function computeBlameDecorations(input: {
   diffMarks: readonly EditorDecoration[];
   blameIndex: BlameIndex | null;
@@ -247,6 +276,12 @@ export function computeBlameDecorations(input: {
   heatmapColors: readonly [string, string, string, string, string];
   sameCommitBg: string;
   sameCommitRulerColor: string;
+  inlineBlame?: {
+    enabled: boolean;
+    cursorLine1: number;
+    lineLength: number;
+    prefix?: string;
+  };
 }): EditorDecoration[] {
   const {
     diffMarks,
@@ -256,9 +291,11 @@ export function computeBlameDecorations(input: {
     heatmapColors,
     sameCommitBg,
     sameCommitRulerColor,
+    inlineBlame,
   } = input;
 
-  if (!blameIndex || (!heatmapEnabled && !highlightOid)) {
+  const wantInline = !!inlineBlame?.enabled && inlineBlame.cursorLine1 >= 1;
+  if (!blameIndex || (!heatmapEnabled && !highlightOid && !wantInline)) {
     return diffMarks as EditorDecoration[];
   }
 
@@ -313,6 +350,18 @@ export function computeBlameDecorations(input: {
         },
         lineStyle: { backgroundColor: sameCommitBg },
         overviewRuler: { lane: "right", style: { backgroundColor: sameCommitRulerColor } },
+      });
+    }
+  }
+
+  if (wantInline && inlineBlame) {
+    const commit = blameIndex.commitAtLine(inlineBlame.cursorLine1);
+    if (commit) {
+      const pos = { line: inlineBlame.cursorLine1 - 1, column: Math.max(0, inlineBlame.lineLength) };
+      out.push({
+        range: { start: pos, end: pos },
+        label: formatInlineBlame(commit, undefined, inlineBlame.prefix),
+        labelClass: "text-subtle-foreground",
       });
     }
   }

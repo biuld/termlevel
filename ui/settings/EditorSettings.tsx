@@ -204,6 +204,12 @@ export function EditorSettings(props: { settings: SettingsStore }) {
         checked={s.editorGitCodeLens()}
         onChange={(checked) => s.editorGitCodeLens.set(checked)} />
       <SwitchRow
+        label="Inline blame on active line"
+        detail="Show a subtle end-of-line author, age, and commit summary on the cursor line."
+        testID="setting-editor-git-inline-blame"
+        checked={s.editorGitInlineBlame()}
+        onChange={(checked) => s.editorGitInlineBlame.set(checked)} />
+      <SwitchRow
         label="Blame in status bar"
         detail="Display the active line's commit author and age in the editor status bar."
         testID="setting-editor-git-blame-statusbar"

@@ -123,6 +123,17 @@ export interface GitCommit {
   subject: string;
 }
 
+export interface GitLogFilter {
+  path?: string | null;
+  lineStart?: number | null;
+  lineEnd?: number | null;
+  grep?: string | null;
+  pickaxe?: string | null;
+  author?: string | null;
+  since?: number | null;
+  noMerges?: boolean | null;
+}
+
 export interface GitLog {
   graph?: GraphGeometry[];
   graphMaxLanes?: number;
@@ -199,6 +210,8 @@ export interface GitDiscoveryPage {
 export interface GitTransport {
   /** Owning host ID ("local" or configured SSH host ID) for cross-host cache isolation. */
   hostId?: string;
+  /** True when `log` executes `GitLogFilter` queries on the daemon rather than ignoring `filter`. */
+  supportsLogFilter?: boolean;
   fork?(): GitTransport;
   cancel?(channel?: string): void;
   dispose?(): void;
@@ -223,14 +236,14 @@ export interface GitTransport {
   worktreeWatchNext?(id: number): Promise<string[]>;
   worktreeWatchClose?(id: number): void;
   /** `scope` is a full ref, or empty for every ref. */
-  log(root: string, scope: string, limit: number, skip: number): Promise<GitLog>;
-  resumeHistory?(root: string, scope: string, count: number): Promise<boolean>;
+  log(root: string, scope: string, limit: number, skip: number, filter?: GitLogFilter): Promise<GitLog>;
+  resumeHistory?(root: string, scope: string, count: number, filter?: GitLogFilter): Promise<boolean>;
   matchRefs?(query: string): Promise<string[]>;
   /** `parentIndex`: `0`/omitted = default (combined conflict-only for merge commits); `1..=N` = 1-based parent diff. */
   commit(root: string, oid: string, parentIndex?: number): Promise<GitCommitDetail>;
   commitFileDiff?(root: string, oid: string, path: string, parentIndex?: number): Promise<string>;
   commitFileContent?(root: string, oid: string, path: string, parentIndex?: number): Promise<GitDiffContent>;
-  blame?(root: string, path: string, ignoreWhitespace?: boolean): Promise<GitBlame>;
+  blame?(root: string, path: string, ignoreWhitespace?: boolean, revision?: string | null): Promise<GitBlame>;
   formatPatch?(root: string, oids: string[]): Promise<string>;
   exportPatch?(root: string, oids: string[], suggestedName: string): Promise<string | null>;
   fetch(root: string): Promise<string>;

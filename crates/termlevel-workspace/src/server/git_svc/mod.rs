@@ -6,8 +6,8 @@ mod convert;
 use super::WorkspaceHost;
 use crate::git::{Git, requests::GitQueries, worktree_watch};
 use convert::{
-    to_pb_blame, to_pb_branches, to_pb_commit_detail, to_pb_diff_content, to_pb_log, to_pb_status,
-    to_pb_worktree_compare, to_pb_worktree_overview, to_pb_worktrees,
+    from_pb_log_filter, to_pb_blame, to_pb_branches, to_pb_commit_detail, to_pb_diff_content,
+    to_pb_log, to_pb_status, to_pb_worktree_compare, to_pb_worktree_overview, to_pb_worktrees,
 };
 use std::{pin::Pin, sync::Arc};
 use termlevel_protocol::pb::{
@@ -211,8 +211,9 @@ impl GitService for GitSvc {
 
     async fn log(&self, req: Request<GitLogRequest>) -> Result<Response<RepoLog>, Status> {
         let req = req.into_inner();
+        let filter = from_pb_log_filter(req.filter);
         Ok(Response::new(to_pb_log(
-            Git::log(req.root, req.scope, req.limit, req.skip, req.owner).await,
+            Git::log(req.root, req.scope, filter, req.limit, req.skip, req.owner).await,
         )))
     }
 
@@ -221,7 +222,8 @@ impl GitService for GitSvc {
         req: Request<GitResumeHistoryRequest>,
     ) -> Result<Response<BoolValue>, Status> {
         let req = req.into_inner();
-        let value = Git::resume_history(req.root, req.scope, req.count, req.owner).await;
+        let filter = from_pb_log_filter(req.filter);
+        let value = Git::resume_history(req.root, req.scope, filter, req.count, req.owner).await;
         Ok(Response::new(BoolValue { value }))
     }
 
@@ -283,7 +285,14 @@ impl GitService for GitSvc {
     async fn blame(&self, req: Request<GitBlameRequest>) -> Result<Response<RepoBlame>, Status> {
         let req = req.into_inner();
         Ok(Response::new(to_pb_blame(
-            Git::blame(req.root, req.path, req.ignore_whitespace, req.owner).await,
+            Git::blame(
+                req.root,
+                req.path,
+                req.ignore_whitespace,
+                req.revision,
+                req.owner,
+            )
+            .await,
         )))
     }
 }

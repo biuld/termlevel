@@ -6,12 +6,21 @@ export interface GitLensPrefs {
   statusBar: () => boolean;
   heatmap: () => boolean;
   codeLens: () => boolean;
+  inlineBlame: () => boolean;
   ignoreWhitespace: () => boolean;
   diffLayout: () => DiffLayout;
   editorFontSize?: () => number | null;
   editorTabSize?: () => number | null;
   toggleHeatmap: () => void;
   toggleCodeLens: () => void;
+  toggleInlineBlame: () => void;
+}
+
+export interface BlameRevisionTarget {
+  oid: string;
+  short: string;
+  path: string;
+  summary?: string;
 }
 
 export interface BlameRangeSummary {
@@ -59,8 +68,17 @@ export interface EditorGitLensPaneAdapter {
   dismissPopover(): void;
   heatmapEnabled(): boolean;
   codeLensEnabled(): boolean;
+  inlineBlameEnabled(): boolean;
   toggleHeatmap(): void;
   toggleCodeLens(): void;
+  toggleInlineBlame(): void;
+  blameRevision(): BlameRevisionTarget | null;
+  blameBeforeCommit(commit: GitBlameCommit): void;
+  resetBlameRevision(): void;
   openCommitDiff(commit: GitBlameCommit): void;
+  revealCommitInHistory?(oid: string): void;
+  showFileHistory?(): void;
+  showSelectionHistory?(startLine1: number, endLine1: number): void;
+  openFullDiff?(): void;
   copyCommitSha(commit: GitBlameCommit): void;
 }

@@ -370,6 +370,7 @@ async fn daemon_hosts_files_watch_search_git_and_cleans_up_on_disconnect() {
             limit: 10,
             skip: 0,
             owner: lease,
+            filter: None,
         })
         .await
         .unwrap()

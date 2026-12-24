@@ -213,6 +213,20 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     expect(app.shows("id:editor-tab-commit-bbbbbbb-README-md")).toBe(true);
     await app.press("id:editor-tab-commit-bbbbbbb-README-md");
     await app.waitFor("id:commit-diff-split");
+
+    // Right-clicking a file in the Files tree ("Show Git History") opens the History tab
+    // filtered to that file path, and clearing the path chip restores full history.
+    await app.waitFor("id:file-README-md");
+    await app.rightClick("id:file-README-md");
+    await app.chooseMenuItem("Show Git History");
+    await app.waitFor("id:history-tab-pane");
+    await app.waitFor("id:history-filter-path");
+    expect(app.shows("id:history-filter-path >> text:README.md")).toBe(true);
+    await app.waitFor("id:history-commit-bbbbbbb");
+    await app.waitUntil(() => !app.shows("id:history-commit-aaaaaaa"));
+    await app.press("id:history-filter-path-clear");
+    await app.waitUntil(() => !app.shows("id:history-filter-path"));
+    await app.waitFor("id:history-commit-aaaaaaa");
   } finally {
     app.dispose();
   }

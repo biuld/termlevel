@@ -209,6 +209,18 @@ pub struct GraphRow {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub struct RepoLogFilter {
+    pub path: Option<String>,
+    pub line_start: Option<u32>,
+    pub line_end: Option<u32>,
+    pub grep: Option<String>,
+    pub pickaxe: Option<String>,
+    pub author: Option<String>,
+    pub since: Option<i64>,
+    pub no_merges: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub struct RepoLog {
     pub graph: Vec<GraphRow>,
     pub graph_max_lanes: u32,

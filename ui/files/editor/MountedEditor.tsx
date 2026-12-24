@@ -97,6 +97,11 @@ export function MountedEditor(props: {
   let reappliedAfterLayout = false;
   let userInteracted = false;
   let lastSaved: EditorScrollOffset | null = pendingRestore ? { ...pendingRestore } : null;
+  let primarySelectionRange: { startLine1: number; endLine1: number; nonEmpty: boolean } = {
+    startLine1: 1,
+    endLine1: 1,
+    nonEmpty: false,
+  };
 
   const findBarScrollbarInset = () => {
     if (!props.isActive() || !props.find.open()) return undefined;
@@ -151,6 +156,7 @@ export function MountedEditor(props: {
         total={hunks.length}
         onPrev={() => stepHunk(-1, true)}
         onNext={() => stepHunk(1, true)}
+        onOpenFullDiff={lens?.openFullDiff ? () => lens.openFullDiff!() : undefined}
         onClose={() => target.activeHunkIndex.set(null)} />;
     }
     return lens ? lens.renderBlock(block) : <View />;
@@ -252,6 +258,7 @@ export function MountedEditor(props: {
         const ref = mounted;
         if (!ref) return;
         const commit = lens?.commitAtLine(position.line) ?? null;
+        const activeRev = lens?.blameRevision() ?? null;
         const allHunks = untracked(target.hunks);
         const lineHunk = findHunkAtLine(allHunks, position.line);
         const hunkItems = allHunks.length > 0
@@ -261,19 +268,41 @@ export function MountedEditor(props: {
               label: untracked(target.activeHunkIndex) === lineHunk.index ? "Hide Inline Change" : "Preview Inline Change",
               onSelect: () => target.activeHunkIndex.update((cur) => (cur === lineHunk.index ? null : lineHunk.index)),
             }] : []),
+            ...(lens?.openFullDiff ? [{ label: "Open Full Diff", onSelect: () => lens.openFullDiff!() }] : []),
             { label: "Next Change", shortcut: "alt+f5", onSelect: () => stepHunk(1, untracked(target.activeHunkIndex) !== null) },
             { label: "Previous Change", shortcut: "shift+alt+f5", onSelect: () => stepHunk(-1, untracked(target.activeHunkIndex) !== null) },
           ]
           : [];
+        const selRange = primarySelectionRange;
+        const selectionHistoryLabel = selRange.startLine1 === selRange.endLine1
+          ? `Show History for Line ${selRange.startLine1}`
+          : `Show History for Selection (Ln ${selRange.startLine1}–${selRange.endLine1})`;
         const gitItems = lens
           ? [
             { type: "separator" as const },
+            ...(lens.showFileHistory ? [{ label: "Show File History", onSelect: () => lens.showFileHistory!() }] : []),
+            ...(lens.showSelectionHistory && selRange.nonEmpty
+              ? [{ label: selectionHistoryLabel, onSelect: () => lens.showSelectionHistory!(selRange.startLine1, selRange.endLine1) }]
+              : []),
             ...(commit && !commit.uncommitted
               ? [
                 { label: `Open Commit Diff (${commit.short})`, onSelect: () => lens.openCommitDiff(commit) },
+                ...(lens.revealCommitInHistory
+                  ? [{ label: `Reveal Commit in History (${commit.short})`, onSelect: () => lens.revealCommitInHistory!(commit.oid) }]
+                  : []),
+                ...(commit.previousOid
+                  ? [{ label: "Blame Before This Commit", onSelect: () => lens.blameBeforeCommit(commit) }]
+                  : []),
                 { label: "Copy Commit SHA", onSelect: () => lens.copyCommitSha(commit) },
               ]
               : []),
+            ...(activeRev
+              ? [{ label: `Back to Live Blame (from @${activeRev.short})`, onSelect: () => lens.resetBlameRevision() }]
+              : []),
+            {
+              label: lens.inlineBlameEnabled() ? "Hide Inline Blame" : "Show Inline Blame",
+              onSelect: () => lens.toggleInlineBlame(),
+            },
             {
               label: lens.codeLensEnabled() ? "Hide Git CodeLens" : "Show Git CodeLens",
               onSelect: () => lens.toggleCodeLens(),
@@ -327,6 +356,18 @@ export function MountedEditor(props: {
       onSelectionChange={({ selections }) => {
         const primary = selections[selections.length - 1];
         if (!primary) return;
+        const nonEmpty = primary.anchor.line !== primary.head.line || primary.anchor.column !== primary.head.column;
+        const minLine0 = Math.min(primary.anchor.line, primary.head.line);
+        let maxLine0 = Math.max(primary.anchor.line, primary.head.line);
+        if (nonEmpty && maxLine0 > minLine0) {
+          const endPos = primary.head.line >= primary.anchor.line ? primary.head : primary.anchor;
+          if (endPos.column === 0) maxLine0 -= 1;
+        }
+        primarySelectionRange = {
+          startLine1: minLine0 + 1,
+          endLine1: Math.max(minLine0 + 1, maxLine0 + 1),
+          nonEmpty,
+        };
         const line = primary.head.line + 1;
         const column = primary.head.column + 1;
         const prev = untracked(target.cursor);

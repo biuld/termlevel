@@ -11,7 +11,11 @@ export interface CommitPopoverState {
   commit: GitBlameCommit;
   anchor: ViewRef;
   placement: "top" | "bottom";
+  revisionBadge?: string;
   onOpenCommitDiff: () => void;
+  onRevealInHistory?: () => void;
+  onBlameBefore?: () => void;
+  onResetBlameRevision?: () => void;
   onCopySha: () => void;
 }
 
@@ -32,8 +36,19 @@ export function CommitPopover(props: {
         onCancel={props.onDismiss} onPressOutside={props.onDismiss}>
         <DialogKeys dismiss={props.onDismiss} />
         <View testID="gitlens-commit-popover"
-          class="w-[320px] flex-col gap-2 rounded-(--radius-dialog) border border-border bg-popover p-2.5"
+          class="w-[348px] flex-col gap-2 rounded-(--radius-dialog) border border-border bg-popover p-2.5"
           style={{ boxShadow: [{ x: 0, y: 6, blur: 18, color: token("panel-shadow") }] }}>
+          <If when={!!current.revisionBadge}>
+            <View class="flex-row items-center justify-between rounded-(--radius-control) border border-primary/30 bg-primary/10 px-2 py-1">
+              <Type role="caption" family="mono" tone="foreground" lines={1}>{current.revisionBadge!}</Type>
+              <If when={!!current.onResetBlameRevision}>
+                <Action testID="gitlens-popover-blame-reset" onPress={() => {
+                  current.onResetBlameRevision!();
+                  props.onDismiss();
+                }}>Live blame</Action>
+              </If>
+            </View>
+          </If>
           <View class="flex-row items-center gap-1.5">
             <Icon name="gitCommit" size={13} color={token("primary")} />
             <Type role="label" tone="foreground" class="min-w-0 shrink" lines={1}>
@@ -65,11 +80,23 @@ export function CommitPopover(props: {
           </If>
 
           <If when={!commit.uncommitted}>
-            <View class="flex-row items-center gap-1.5 border-t border-border pt-2">
+            <View class="flex-row flex-wrap items-center gap-1.5 border-t border-border pt-2">
               <Action testID="gitlens-popover-open-commit" onPress={() => {
                 props.onDismiss();
                 current.onOpenCommitDiff();
               }}>Open commit diff</Action>
+              <If when={!!current.onRevealInHistory}>
+                <Action testID="gitlens-popover-reveal-history" onPress={() => {
+                  props.onDismiss();
+                  current.onRevealInHistory!();
+                }}>Reveal in history</Action>
+              </If>
+              <If when={!!current.onBlameBefore}>
+                <Action testID="gitlens-popover-blame-prev" onPress={() => {
+                  current.onBlameBefore!();
+                  props.onDismiss();
+                }}>Blame before</Action>
+              </If>
               <Action testID="gitlens-popover-copy-sha" onPress={() => {
                 current.onCopySha();
                 props.onDismiss();

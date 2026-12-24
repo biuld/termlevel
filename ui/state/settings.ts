@@ -105,6 +105,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   const editorGitBlameStatusBar = signal(initial?.editorGitBlameStatusBar !== false);
   const editorGitHeatmap = signal(initial?.editorGitHeatmap === true);
   const editorGitCodeLens = signal(initial?.editorGitCodeLens !== false);
+  const editorGitInlineBlame = signal(initial?.editorGitInlineBlame !== false);
 
   const openLinkEditor = signal<LinkEditor>(initial?.openLinkEditor ?? "system");
   const openLinkCommand = signal(initial?.openLinkCommand ?? "");
@@ -202,6 +203,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       editorGitBlameStatusBar: editorGitBlameStatusBar(),
       editorGitHeatmap: editorGitHeatmap(),
       editorGitCodeLens: editorGitCodeLens(),
+      editorGitInlineBlame: editorGitInlineBlame(),
       openLinkEditor: openLinkEditor(),
       openLinkCommand: openLinkCommand() || null,
       linkSchemes: linkSchemes() || null,
@@ -257,6 +259,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     editorGitBlameStatusBar,
     editorGitHeatmap,
     editorGitCodeLens,
+    editorGitInlineBlame,
     openLinkEditor,
     openLinkCommand,
     linkSchemes,

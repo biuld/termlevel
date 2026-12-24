@@ -128,3 +128,149 @@ fn reads_merge_commit_combined_and_per_parent_diffs() {
     assert!(!conflict_combined.patch.contains("side-only.txt"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn filters_log_by_renamed_file_line_range_pickaxe_and_sha_prefix() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "termlevel-git-log-filter-{}-{stamp}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = git_path().expect("git is available");
+    let run = |args: &[&str]| {
+        let output = Command::new(&git)
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    run(&["init", "-q"]);
+    run(&["config", "user.email", "ada@example.com"]);
+    run(&["config", "user.name", "Ada"]);
+    std::fs::write(
+        dir.join("legacy.rs"),
+        "fn alpha() {\n    let magic_token = 1;\n}\nfn beta() {}\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("other.txt"), "noise\n").unwrap();
+    run(&["add", "."]);
+    run(&["commit", "-qm", "create legacy"]);
+    let init_oid = String::from_utf8_lossy(
+        &Command::new(&git)
+            .arg("-C")
+            .arg(&dir)
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .trim()
+    .to_string();
+
+    run(&["mv", "legacy.rs", "modern.rs"]);
+    run(&["commit", "-qm", "rename file"]);
+
+    std::fs::write(
+        dir.join("modern.rs"),
+        "fn alpha() {\n    let magic_token = 1;\n}\nfn beta() {\n    let updated = true;\n}\n",
+    )
+    .unwrap();
+    run(&["add", "modern.rs"]);
+    run(&["commit", "-qm", "update beta"]);
+
+    std::fs::write(dir.join("other.txt"), "more noise\n").unwrap();
+    run(&["add", "other.txt"]);
+    run(&["commit", "-qm", "touch other"]);
+
+    let root = dir.to_str().unwrap();
+
+    // 1. `--follow` file history tracks across `legacy.rs` -> `modern.rs` and skips `other.txt`.
+    let file_log = super::log_sync_filtered(
+        root,
+        "",
+        &LogFilter {
+            path: "modern.rs".into(),
+            ..Default::default()
+        },
+        20,
+        0,
+    );
+    assert!(file_log.error.is_none(), "{:?}", file_log.error);
+    let subjects: Vec<_> = file_log
+        .commits
+        .iter()
+        .map(|c| c.subject.as_str())
+        .collect();
+    assert_eq!(
+        subjects,
+        vec!["update beta", "rename file", "create legacy"]
+    );
+
+    // 2. `-L` selection history on lines 1..3 only includes the commit touching `alpha()`.
+    let line_log = super::log_sync_filtered(
+        root,
+        "",
+        &LogFilter {
+            path: "modern.rs".into(),
+            line_start: 1,
+            line_end: 3,
+            ..Default::default()
+        },
+        20,
+        0,
+    );
+    assert!(line_log.error.is_none(), "{:?}", line_log.error);
+    let line_subjects: Vec<_> = line_log
+        .commits
+        .iter()
+        .map(|c| c.subject.as_str())
+        .collect();
+    assert_eq!(line_subjects, vec!["create legacy"]);
+
+    // 3. `-S` pickaxe code search locates `magic_token`.
+    let pickaxe_log = super::log_sync_filtered(
+        root,
+        "",
+        &LogFilter {
+            pickaxe: "magic_token".into(),
+            ..Default::default()
+        },
+        20,
+        0,
+    );
+    assert_eq!(pickaxe_log.commits.len(), 1);
+    assert_eq!(pickaxe_log.commits[0].subject, "create legacy");
+
+    // 4. Direct SHA prefix lookup via `grep` resolves `init_oid[..7]`.
+    let sha_log = super::log_sync_filtered(
+        root,
+        "",
+        &LogFilter {
+            grep: init_oid[..7].to_string(),
+            ..Default::default()
+        },
+        20,
+        0,
+    );
+    assert_eq!(sha_log.commits.len(), 1);
+    assert_eq!(sha_log.commits[0].oid, init_oid);
+
+    // 5. Historical revision blame works on `init_oid` + `legacy.rs`.
+    let rev_blame = blame::blame_sync(root, "legacy.rs", false, Some(&init_oid));
+    assert!(rev_blame.error.is_none(), "{:?}", rev_blame.error);
+    assert_eq!(rev_blame.commits.len(), 1);
+    assert_eq!(rev_blame.commits[0].oid, init_oid);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

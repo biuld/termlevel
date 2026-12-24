@@ -2,7 +2,7 @@ import { computed, signal } from "nsh";
 
 import { buildBranchTree } from "../branch-tree";
 import { layoutCommits, type GraphRow } from "../commit-graph";
-import type { GitBranch, GitCommit, GitCommitDetail, GitRepoStatus, GitWorktree } from "../git-types";
+import type { GitBranch, GitCommit, GitCommitDetail, GitLogFilter, GitRepoStatus, GitWorktree } from "../git-types";
 import {
   LANE_GAP, GRAPH_LEFT, type HistoryProps, patchForFile,
   commitLineStats, fileLineStats, suggestedPatchFileName,
@@ -48,9 +48,19 @@ export function createHistoryState(props: HistoryProps) {
   const scrollOffset = signal(cached?.scrollOffset ?? saved?.scrollOffset ?? 0);
   const scope = signal(cached?.scope ?? saved?.scope ?? "");
   const query = signal(cached?.query ?? saved?.query ?? "");
+  const debouncedServerQuery = signal(cached?.query ?? saved?.query ?? "");
+  const pickaxeMode = signal(false);
+  const pathFilter = signal("");
+  const lineRangeFilter = signal<{ start: number; end: number } | null>(null);
   const authorFilter = signal("");
   const dateFilter = signal<HistoryDateFilter>("all");
   const noMerges = signal(false);
+  const dateCutoffUnix = computed(() => {
+    const df = dateFilter();
+    return df === "all" ? 0 : Math.floor(Date.now() / 1000) - DATE_FILTER_SECONDS[df];
+  });
+  const knownAuthors = signal<Array<{ name: string; count: number; searchText: string }>>([]);
+  const pendingRevealOid = signal<string | null>(null);
   const refMatches = signal<Set<string>>(new Set());
   const searchOpen = signal(cached?.searchOpen ?? saved?.searchOpen ?? false);
   const selectedBranch = signal<string | null>(cached?.selectedBranch ?? saved?.selectedBranch ?? null);
@@ -75,13 +85,40 @@ export function createHistoryState(props: HistoryProps) {
   const deleteTarget = signal("");
   const epoch = signal(0);
 
+  const serverFiltered = () => !!props.git.supportsLogFilter;
   const failure = () => error() || status()?.error || "";
   const repo = () => !!status()?.repo;
+  const hasPathFilter = computed(() => !!pathFilter().trim());
   const hasContentFilter = computed(() =>
-    !!query().trim() || !!authorFilter() || dateFilter() !== "all" || noMerges(),
+    !!query().trim() || !!authorFilter() || dateFilter() !== "all" || noMerges() || hasPathFilter(),
   );
-  const hasAnyFilter = computed(() => !!scope() || hasContentFilter());
-  const authorOptions = computed(() => {
+  const hasAnyFilter = computed(() => !!scope() || hasContentFilter() || pickaxeMode());
+
+  const activeLogFilter = computed<GitLogFilter | undefined>(() => {
+    const path = pathFilter().trim();
+    const range = path ? lineRangeFilter() : null;
+    const text = debouncedServerQuery().trim();
+    const usePickaxe = pickaxeMode() && !!text && !range;
+    const server = serverFiltered();
+    const grep = server && !pickaxeMode() ? text : "";
+    const author = server ? authorFilter().trim() : "";
+    const since = server && dateFilter() !== "all" ? dateCutoffUnix() : 0;
+    const hideMerges = server && noMerges();
+    if (!path && !range && !usePickaxe && !grep && !author && since <= 0 && !hideMerges) {
+      return undefined;
+    }
+    return {
+      ...(path ? { path } : {}),
+      ...(range ? { lineStart: range.start, lineEnd: range.end } : {}),
+      ...(grep ? { grep } : {}),
+      ...(usePickaxe ? { pickaxe: text } : {}),
+      ...(author ? { author } : {}),
+      ...(since > 0 ? { since } : {}),
+      ...(hideMerges ? { noMerges: true } : {}),
+    };
+  });
+
+  const currentAuthorOptions = computed(() => {
     const map = new Map<string, { count: number; emails: Set<string> }>();
     for (const commit of commits()) {
       const name = commit.author.trim();
@@ -99,32 +136,73 @@ export function createHistoryState(props: HistoryProps) {
       .map(([name, info]) => ({ name, count: info.count, searchText: `${name.toLowerCase()} ${[...info.emails].join(" ")}` }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   });
+
+  const authorOptions = computed(() => {
+    const live = currentAuthorOptions();
+    if (!serverFiltered()) return live;
+    const cachedAuthors = knownAuthors();
+    if (cachedAuthors.length === 0) return live;
+    const merged = new Map<string, { name: string; count: number; searchText: string }>();
+    for (const item of cachedAuthors) merged.set(item.name, item);
+    for (const item of live) {
+      const prev = merged.get(item.name);
+      merged.set(item.name, prev
+        ? { name: item.name, count: Math.max(prev.count, item.count), searchText: `${prev.searchText} ${item.searchText}` }
+        : item);
+    }
+    const chosen = authorFilter().trim();
+    if (chosen && !merged.has(chosen)) {
+      merged.set(chosen, { name: chosen, count: 0, searchText: chosen.toLowerCase() });
+    }
+    return [...merged.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  });
+
   const filtered = computed(() => {
     const text = query().trim().toLowerCase();
+    if (serverFiltered()) {
+      const syncedText = debouncedServerQuery().trim().toLowerCase();
+      if (!text || pickaxeMode() || text === syncedText) return commits();
+      return commits().filter((commit) =>
+        refMatches().has(commit.oid)
+        || commit.oid.toLowerCase().startsWith(text)
+        || commit.subject.toLowerCase().includes(text)
+        || commit.author.toLowerCase().includes(text)
+        || commit.short.toLowerCase().includes(text)
+        || commit.refs.some((ref) => ref.toLowerCase().includes(text)),
+      );
+    }
     const author = authorFilter();
     const date = dateFilter();
     const hideMerges = noMerges();
-    if (!text && !author && date === "all" && !hideMerges) return commits();
+    const isPickaxe = pickaxeMode();
+    if ((!text || isPickaxe) && !author && date === "all" && !hideMerges) return commits();
     const cutoff = date === "all" ? 0 : Math.floor(Date.now() / 1000) - DATE_FILTER_SECONDS[date];
     return commits().filter((commit) => {
       if (hideMerges && commit.parents.length > 1) return false;
       if (author && commit.author !== author) return false;
       if (cutoff > 0 && commit.timestamp < cutoff) return false;
-      if (!text) return true;
+      if (!text || isPickaxe) return true;
       return refMatches().has(commit.oid)
+        || commit.oid.toLowerCase().startsWith(text)
         || commit.subject.toLowerCase().includes(text)
         || commit.author.toLowerCase().includes(text)
         || commit.short.toLowerCase().includes(text)
         || commit.refs.some((ref) => ref.toLowerCase().includes(text));
     });
   });
+
+  const filterCountText = computed(() =>
+    serverFiltered()
+      ? `${filtered().length}${hasMore() ? "+" : ""}`
+      : `${filtered().length}/${commits().length}`,
+  );
   const loadedGraph = computed(() => {
     const rows = graphRows();
     return rows ? { rows, maxLanes: graphMaxLanes(), clipped: graphClipped() } : layoutCommits(commits());
   });
   const visibleGraph = computed(() => {
     const graph = loadedGraph();
-    if (!hasContentFilter()) return graph;
+    if (!hasContentFilter() || serverFiltered()) return graph;
     const matches = new Set(filtered().map(commit => commit.oid));
     return { ...graph, rows: graph.rows.filter(row => matches.has(row.commit.oid)) };
   });
@@ -230,7 +308,10 @@ export function createHistoryState(props: HistoryProps) {
   return {
     props, sessionVersion, cached, scrollOffset, store, groupId, group, cwd, status, branches, worktrees, commits, graphRows, graphMaxLanes, graphClipped, hasMore, logTruncated,
     selectedOid, selectedOids, selectionAnchor, exporting, selectedOidSet, selectedOidsOrdered, suggestedPatchName,
-    detail, mergeParentIndex, selectedFile, commitWidth, scope, query, authorFilter, dateFilter, noMerges, refMatches, searchOpen,
+    detail, mergeParentIndex, selectedFile, commitWidth, scope, query, debouncedServerQuery,
+    pickaxeMode, pathFilter, lineRangeFilter, authorFilter, dateFilter, dateCutoffUnix, noMerges,
+    knownAuthors, currentAuthorOptions, pendingRevealOid, activeLogFilter, hasPathFilter, filterCountText,
+    refMatches, searchOpen,
     selectedBranch, expanded, loading, logLoading, loadingMore, detailLoading,
     error, logError, opError, networkAction, busy, branchDialog, deleteDialog, worktreeDialog,
     newBranchName, newBranchCheckout, branchStart, newWorktreePath,

@@ -4,8 +4,10 @@ export {
   computeCodeLenses,
   formatCodeLensText,
   formatCommitDate,
+  formatInlineBlame,
   formatRelativeAge,
   formatStatusBarBlame,
+  lineLengthAt,
 } from "./blame-model";
 export { CODE_LENS_BLOCK_HEIGHT, CodeLensBlock, lineIndentColumns } from "./CodeLensBlock";
 export { CommitPopover, type CommitPopoverState } from "./CommitPopover";
@@ -15,6 +17,7 @@ export { createPanelGitLens } from "./panel-bridge";
 export type {
   BlameIndex,
   BlameRangeSummary,
+  BlameRevisionTarget,
   CodeLensItem,
   EditorGitLensPaneAdapter,
   GitLensPrefs,

@@ -15,25 +15,30 @@ function buildPrefs(settings?: SettingsStore): GitLensPrefs {
       statusBar: () => settings.editorGitBlameStatusBar(),
       heatmap: () => settings.editorGitHeatmap(),
       codeLens: () => settings.editorGitCodeLens(),
+      inlineBlame: () => settings.editorGitInlineBlame(),
       ignoreWhitespace: () => settings.diffIgnoreWhitespace(),
       diffLayout: () => settings.diffLayout(),
       editorFontSize: () => settings.editorFontSize(),
       editorTabSize: () => settings.editorTabSize(),
       toggleHeatmap: () => settings.editorGitHeatmap.update((v) => !v),
       toggleCodeLens: () => settings.editorGitCodeLens.update((v) => !v),
+      toggleInlineBlame: () => settings.editorGitInlineBlame.update((v) => !v),
     };
   }
   const heatmap = signal(false);
   const codeLens = signal(true);
+  const inlineBlame = signal(true);
   const layout = signal<DiffLayout>("unified");
   return {
     statusBar: () => true,
     heatmap,
     codeLens,
+    inlineBlame,
     ignoreWhitespace: () => false,
     diffLayout: layout,
     toggleHeatmap: () => heatmap.update((v) => !v),
     toggleCodeLens: () => codeLens.update((v) => !v),
+    toggleInlineBlame: () => inlineBlame.update((v) => !v),
   };
 }
 
@@ -48,6 +53,9 @@ export function createPanelGitLens(input: {
   activeEntry: () => BufferEntry | undefined;
   gitMarkFor: (path: string) => PathGit | undefined;
   openVirtualTab?: (id: string) => void;
+  onRevealCommitInHistory?: (oid: string) => void;
+  onShowFileHistory?: (repoRoot: string, gitPath: string, lineStart?: number, lineEnd?: number) => void;
+  onOpenFullDiff?: (entryPath: string) => void;
   notify: NotifyFn;
 }): EditorGitLensController {
   return createEditorGitLens({
@@ -62,6 +70,9 @@ export function createPanelGitLens(input: {
     onOpenCommitTab: input.openVirtualTab
       ? (repoRoot, oid, gitPath) => input.openVirtualTab!(commitTabId(repoRoot, oid, gitPath))
       : undefined,
+    onRevealCommitInHistory: input.onRevealCommitInHistory,
+    onShowFileHistory: input.onShowFileHistory,
+    onOpenFullDiff: input.onOpenFullDiff,
     notify: input.notify,
   });
 }

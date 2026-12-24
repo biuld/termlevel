@@ -28,6 +28,7 @@ export function createFilesPanelActions(input: {
   onOpenTerminal: (cwd: string) => void;
   clearActiveVirtual: () => void;
   reloadDirectory: (dir: string) => void;
+  onShowGitHistory?: (path: string) => void;
 }) {
   async function run(title: string, action: () => Promise<void>) {
     try {
@@ -134,6 +135,7 @@ export function createFilesPanelActions(input: {
       path, at, root: input.root(), transport: t, item: input.tree().entries.get(path),
       fileOps, onRevealInFinder: revealInFinder, onOpenWithDefaultApp: openWithDefaultApp,
       onOpenTerminal: input.onOpenTerminal, onCopyPath: copyPath, onCopyRelativePath: copyRelativePath,
+      onShowGitHistory: input.onShowGitHistory,
       onUploadFiles: remoteHostId() ? uploadFiles : undefined,
       onUploadFolder: remoteHostId() ? uploadFolder : undefined,
       onDownload: remoteHostId() ? downloadPath : undefined,

@@ -81,14 +81,18 @@ impl Layout {
 pub(super) struct HistoryGraph {
     root: String,
     scope: String,
+    filter_key: String,
     next_skip: u32,
     layout: Layout,
     tips: Option<Vec<String>>,
     pub loaded: HashSet<String>,
 }
 impl HistoryGraph {
-    pub fn matches(&self, root: &str, scope: &str, count: u32) -> bool {
-        self.root == root && self.scope == scope && self.next_skip == count
+    pub fn matches(&self, root: &str, scope: &str, filter_key: &str, count: u32) -> bool {
+        self.root == root
+            && self.scope == scope
+            && self.filter_key == filter_key
+            && self.next_skip == count
     }
     pub fn pin(&mut self, tips: Option<Vec<String>>) {
         self.tips = tips;
@@ -100,6 +104,8 @@ impl HistoryGraph {
         &mut self,
         root: &str,
         scope: &str,
+        filter_key: &str,
+        filtered: bool,
         skip: u32,
         log: &mut RepoLog,
     ) -> Result<(), String> {
@@ -108,13 +114,35 @@ impl HistoryGraph {
                 tips: self.tips.take(),
                 root: root.into(),
                 scope: scope.into(),
+                filter_key: filter_key.into(),
                 ..Default::default()
             };
         }
-        if root != self.root || scope != self.scope || skip != self.next_skip {
+        if root != self.root
+            || scope != self.scope
+            || filter_key != self.filter_key
+            || skip != self.next_skip
+        {
             return Err(
                 "History changed while loading. Refresh before loading more commits.".into(),
             );
+        }
+        if filtered {
+            let rows = (0..log.commits.len())
+                .map(|_| GraphRow {
+                    incoming: false,
+                    lane: 0,
+                    through: Vec::new(),
+                    edges: Vec::new(),
+                })
+                .collect();
+            self.loaded
+                .extend(log.commits.iter().map(|commit| commit.oid.clone()));
+            self.next_skip += log.commits.len() as u32;
+            log.graph = rows;
+            log.graph_max_lanes = u32::from(!log.commits.is_empty());
+            log.graph_clipped = false;
+            return Ok(());
         }
         let mut layout = self.layout.clone();
         let mut rows = Vec::with_capacity(log.commits.len());
@@ -188,19 +216,19 @@ mod tests {
             ..Default::default()
         };
         HistoryGraph::default()
-            .apply("repo", "", 0, &mut one)
+            .apply("repo", "", "", false, 0, &mut one)
             .unwrap();
         let mut first = RepoLog {
             commits: commits[..2].to_vec(),
             ..Default::default()
         };
-        paged.apply("repo", "", 0, &mut first).unwrap();
+        paged.apply("repo", "", "", false, 0, &mut first).unwrap();
         let mut second = RepoLog {
             commits: commits[2..].to_vec(),
             ..Default::default()
         };
-        paged.apply("repo", "", 2, &mut second).unwrap();
+        paged.apply("repo", "", "", false, 2, &mut second).unwrap();
         assert_eq!([first.graph, second.graph.clone()].concat(), one.graph);
-        assert!(paged.apply("repo", "", 2, &mut second).is_err());
+        assert!(paged.apply("repo", "", "", false, 2, &mut second).is_err());
     }
 }

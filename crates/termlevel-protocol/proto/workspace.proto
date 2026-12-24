@@ -306,12 +306,24 @@ message GitBranchPageRequest {
   uint32 owner = 3;
 }
 
+message GitLogFilter {
+  string path = 1;
+  uint32 line_start = 2;
+  uint32 line_end = 3;
+  string grep = 4;
+  string pickaxe = 5;
+  string author = 6;
+  int64 since = 7;
+  bool no_merges = 8;
+}
+
 message GitLogRequest {
   string root = 1;
   string scope = 2;
   uint32 limit = 3;
   uint32 skip = 4;
   uint32 owner = 5;
+  optional GitLogFilter filter = 6;
 }
 
 message GitResumeHistoryRequest {
@@ -319,6 +331,7 @@ message GitResumeHistoryRequest {
   string scope = 2;
   uint32 count = 3;
   uint32 owner = 4;
+  optional GitLogFilter filter = 5;
 }
 
 message GitMatchRefsRequest {
@@ -355,6 +368,7 @@ message GitBlameRequest {
   string path = 2;
   uint32 owner = 3;
   bool ignore_whitespace = 4;
+  optional string revision = 5;
 }
 
 message BlameCommit {

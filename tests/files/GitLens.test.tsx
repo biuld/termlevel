@@ -11,9 +11,11 @@ import {
   computeCodeLenses,
   createEditorGitLens,
   formatCodeLensText,
+  formatInlineBlame,
   formatRelativeAge,
   formatStatusBarBlame,
   lineIndentColumns,
+  lineLengthAt,
 } from "../../ui/files/git";
 
 const sampleBlame: GitBlame = {
@@ -35,6 +37,8 @@ const sampleBlame: GitBlame = {
       authorTime: 1_700_200_000,
       summary: "Handle edge case",
       uncommitted: false,
+      previousOid: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      previousPath: "src/legacy_main.rs",
     },
     {
       oid: "0000000000000000000000000000000000000000",
@@ -136,11 +140,14 @@ test("createEditorGitLens caches blame and symbols, tracks cursor status, and op
   const blameCalls: string[] = [];
   const symbolCalls: string[] = [];
   const openedCommits: Array<{ root: string; oid: string; path: string }> = [];
+  const revealedHistoryOids: string[] = [];
+  const fileHistoryCalls: Array<{ root: string; path: string; start?: number; end?: number }> = [];
 
   const active = signal<string | null>("src/main.rs");
   const openTabs = signal(["src/main.rs"]);
   const heatmap = signal(false);
   const codeLens = signal(true);
+  const inlineBlame = signal(true);
 
   const buffers = createBufferStore({
     scopeKey: () => "g",
@@ -169,8 +176,8 @@ test("createEditorGitLens caches blame and symbols, tracks cursor status, and op
   });
 
   const git = {
-    blame: async (_root: string, path: string) => {
-      blameCalls.push(path);
+    blame: async (_root: string, path: string, _ignoreWs?: boolean, rev?: string | null) => {
+      blameCalls.push(rev ? `${path}@${rev.slice(0, 7)}` : path);
       return sampleBlame;
     },
     commit: async (_root: string, oid: string) => ({
@@ -200,12 +207,16 @@ test("createEditorGitLens caches blame and symbols, tracks cursor status, and op
       statusBar: () => true,
       heatmap,
       codeLens,
+      inlineBlame,
       ignoreWhitespace: () => false,
       diffLayout: () => "unified",
       toggleHeatmap: () => heatmap.update((v) => !v),
       toggleCodeLens: () => codeLens.update((v) => !v),
+      toggleInlineBlame: () => inlineBlame.update((v) => !v),
     },
     onOpenCommitTab: (root, oid, path) => openedCommits.push({ root, oid, path }),
+    onRevealCommitInHistory: (oid) => revealedHistoryOids.push(oid),
+    onShowFileHistory: (root, path, start, end) => fileHistoryCalls.push({ root, path, start, end }),
     notify: () => {},
   });
 
@@ -235,13 +246,40 @@ test("createEditorGitLens caches blame and symbols, tracks cursor status, and op
   expect(lens.popover()?.placement).toBe("top");
   expect(adapter.blocks().every((b) => b.placement === "above")).toBe(true);
 
-  // Triggering Open commit diff from the popover delegates cleanly with repoRoot, oid, and gitPath.
+  // Triggering Open commit diff and Reveal in history from the popover delegates cleanly.
   lens.popover()!.onOpenCommitDiff();
   expect(openedCommits).toEqual([{
     root: "/repo",
     oid: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     path: "src/main.rs",
   }]);
+  lens.popover()!.onRevealInHistory?.();
+  expect(revealedHistoryOids).toEqual(["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]);
+
+  // Inline end-of-line blame decoration attaches an empty-range label at the end of line 4 (0-based line 3).
+  expect(lineLengthAt(entry.text(), 3)).toBe("fn helper() {".length);
+  expect(formatInlineBlame(sampleBlame.commits[1]!, 1_700_286_400)).toContain("Bob, 1d ago · Handle edge case");
+  const inlineMarks = adapter.decorations().filter((d) => !!d.label);
+  expect(inlineMarks.length).toBe(1);
+  expect(inlineMarks[0]!.range.start).toEqual({ line: 3, column: "fn helper() {".length });
+  expect(inlineMarks[0]!.label).toContain("Bob");
+
+  // File & selection history callbacks route repo-relative paths and 1-based line ranges.
+  adapter.showFileHistory?.();
+  adapter.showSelectionHistory?.(4, 6);
+  expect(fileHistoryCalls).toEqual([
+    { root: "/repo", path: "src/main.rs", start: undefined, end: undefined },
+    { root: "/repo", path: "src/main.rs", start: 4, end: 6 },
+  ]);
+
+  // Stepping backward via Blame before queries the previous revision & path, then resets cleanly.
+  lens.popover()!.onBlameBefore?.();
+  await new Promise((r) => setTimeout(r, 25));
+  expect(blameCalls).toEqual(["src/main.rs", "src/legacy_main.rs@aaaaaaa"]);
+  expect(lens.statusBlame()?.text).toContain("[Blame @ aaaaaaa]");
+  adapter.resetBlameRevision();
+  await new Promise((r) => setTimeout(r, 25));
+  expect(lens.statusBlame()?.text).not.toContain("[Blame @");
 
   // Clicking the same trigger again toggles the popover closed.
   lens.onStatusBlamePress(fakeAnchor);

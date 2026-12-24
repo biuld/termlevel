@@ -110,7 +110,14 @@ function createLeaseGit(): GitTransport {
       runCancellable("diff", () => `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-before ${path}\n+after ${path} (${mode})\n`),
     branches: () => runCancellable("branches", () => ({ branches, error: null })),
     worktrees: () => runCancellable("worktrees", () => ({ worktrees, error: null })),
-    log: () => runCancellable("log", () => ({ commits, hasMore: false, truncated: false, error: null })),
+    log: (_repoRoot, _scope, _limit, _skip, filter) =>
+      runCancellable("log", () => {
+        const path = filter?.path?.trim();
+        const list = path
+          ? commits.filter((c) => makeDetail(c.oid).files.some((f) => f.path === path || f.path.startsWith(`${path}/`)))
+          : commits;
+        return { commits: list, hasMore: false, truncated: false, error: null };
+      }),
     commit: (_repoRoot, oid) => runCancellable("commit", () => makeDetail(oid)),
     fetch: async () => "Fetched",
     pull: async () => "Pulled",
