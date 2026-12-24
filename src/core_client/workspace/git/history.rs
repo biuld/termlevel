@@ -1,16 +1,19 @@
 //! History, commit detail, blame, and patch-export `GitService` RPC wrappers.
 
 use super::{
-    convert::{from_pb_blame, from_pb_commit_detail, from_pb_log},
+    convert::{from_pb_blame, from_pb_commit_detail, from_pb_log, from_pb_revision_compare},
     run_git_read,
 };
 use crate::{
     core_client::transport::git_client,
-    git::{RepoBlame, RepoCommitDetail, RepoDiffContent, RepoLog, RepoLogFilter},
+    git::{
+        RepoBlame, RepoCommitDetail, RepoDiffContent, RepoLog, RepoLogFilter, RepoRevisionCompare,
+    },
 };
 use termlevel_protocol::pb::{
-    GitBlameRequest, GitCommitFileDiffRequest, GitCommitRequest, GitFormatPatchRequest,
-    GitLogFilter, GitLogRequest, GitMatchRefsRequest, GitResumeHistoryRequest,
+    GitBlameRequest, GitCommitFileDiffRequest, GitCommitRequest, GitCompareFileRequest,
+    GitCompareRevisionsRequest, GitFormatPatchRequest, GitLogFilter, GitLogRequest,
+    GitMatchRefsRequest, GitResumeHistoryRequest, GitRevisionFileRequest,
 };
 
 fn to_pb_log_filter(filter: Option<RepoLogFilter>) -> Option<GitLogFilter> {
@@ -245,4 +248,79 @@ pub(crate) async fn blame(
     })
     .await
     .unwrap_or_else(RepoBlame::failed)
+}
+
+pub(crate) async fn compare_revisions(
+    root: String,
+    base_ref: String,
+    head_ref: String,
+    owner: u32,
+) -> RepoRevisionCompare {
+    run_git_read(
+        owner,
+        "compare-revisions",
+        move |ch, remote_owner| async move {
+            git_client(ch)
+                .compare_revisions(GitCompareRevisionsRequest {
+                    root,
+                    base_ref,
+                    head_ref,
+                    owner: remote_owner,
+                })
+                .await
+                .map(|r| from_pb_revision_compare(r.into_inner()))
+                .map_err(|e| e.message().to_owned())
+        },
+    )
+    .await
+    .unwrap_or_else(RepoRevisionCompare::failed)
+}
+
+pub(crate) async fn compare_file_content(
+    root: String,
+    base_ref: String,
+    head_ref: String,
+    path: String,
+    owner: u32,
+) -> Result<RepoDiffContent, String> {
+    run_git_read(owner, "compare-diff", move |ch, remote_owner| async move {
+        let inner = git_client(ch)
+            .compare_file_content(GitCompareFileRequest {
+                root,
+                base_ref,
+                head_ref,
+                path,
+                owner: remote_owner,
+            })
+            .await
+            .map_err(|e| e.message().to_owned())?
+            .into_inner();
+        Ok(RepoDiffContent {
+            patch: inner.patch,
+            old_text: inner.old_text,
+            new_text: inner.new_text,
+        })
+    })
+    .await
+}
+
+pub(crate) async fn read_revision_text(
+    root: String,
+    revision: String,
+    path: String,
+    owner: u32,
+) -> Result<String, String> {
+    run_git_read(owner, "revision-file", move |ch, remote_owner| async move {
+        git_client(ch)
+            .read_revision_text(GitRevisionFileRequest {
+                root,
+                revision,
+                path,
+                owner: remote_owner,
+            })
+            .await
+            .map(|r| r.into_inner().value)
+            .map_err(|e| e.message().to_owned())
+    })
+    .await
 }

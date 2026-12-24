@@ -31,6 +31,7 @@ export interface EditorTabMenuInput {
   onCopyPath?: (id: string) => void;
   onCopyRelativePath?: (id: string) => void;
   onShowGitHistory?: (id: string) => void;
+  onCompareWithBranch?: (id: string) => void;
   onRequestReload: (id: string) => void;
 }
 
@@ -82,6 +83,7 @@ export function openEditorTabMenu(input: EditorTabMenuInput) {
       { type: "separator" as const },
       ...(input.onRevealInFiles ? [{ label: "Reveal in Files", symbol: "list.bullet.rectangle", onSelect: () => input.onRevealInFiles!(id) }] : []),
       ...(input.onShowGitHistory ? [{ label: "Show Git History", symbol: "clock.arrow.circlepath", onSelect: () => input.onShowGitHistory!(id) }] : []),
+      ...(input.onCompareWithBranch ? [{ label: "Compare with Branch or Tag…", symbol: "arrow.triangle.branch", onSelect: () => input.onCompareWithBranch!(id) }] : []),
       ...(input.onRevealInFinder && (input.canRevealInFinder?.(id) ?? true)
         ? [{ label: "Reveal in Finder", symbol: "folder", onSelect: () => input.onRevealInFinder!(id) }]
         : []),

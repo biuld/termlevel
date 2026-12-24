@@ -149,6 +149,27 @@ pub struct RepoWorktreeOverview {
     pub error: Option<String>,
 }
 
+/// Comparison of two arbitrary revisions (or a revision against the working tree).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RepoRevisionCompare {
+    pub base_oid: String,
+    pub head_oid: String,
+    pub files: Vec<RepoCommitFile>,
+    pub additions: u32,
+    pub deletions: u32,
+    pub truncated: bool,
+    pub error: Option<String>,
+}
+
+impl RepoRevisionCompare {
+    pub(super) fn failed(error: String) -> Self {
+        Self {
+            error: Some(error),
+            ..Self::default()
+        }
+    }
+}
+
 /// Cumulative comparison of a worktree (commits + working tree) against a base ref.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RepoWorktreeCompare {

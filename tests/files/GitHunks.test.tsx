@@ -141,3 +141,53 @@ test("parsePatchHunks extracts navigable working-tree change blocks with standal
   expect(nextHunk(hunks, 10, 1)?.index).toBe(0);
   expect(nextHunk(hunks, 1, -1)?.index).toBe(1);
 });
+
+test("watchGitHunks computes live in-memory gutter marks while editing dirty buffers when HEAD baseline is known", async () => {
+  const active = signal<string | null>("clean.ts");
+  const openTabs = signal(["clean.ts"]);
+  const buffers = createBufferStore({
+    scopeKey: () => "g",
+    openTabs,
+    activePath: active,
+    reveal: () => null,
+    notify: () => {},
+    io: () => ({
+      read: async () => ({
+        text: "line1\nline2\nline3\n",
+        binary: false,
+        truncated: false,
+        lossy: false,
+        bytes: 18,
+        modifiedMs: 1,
+      }),
+      save: async (_path, value) => ({
+        text: value,
+        binary: false,
+        truncated: false,
+        lossy: false,
+        bytes: value.length,
+        modifiedMs: 2,
+      }),
+    }),
+  });
+  watchGitHunks({
+    diffContent: async () => ({ patch: "", oldText: "line1\nline2\nline3\n", newText: "line1\nline2\nline3\n" }),
+    inRepo: () => true,
+    root: () => "/proj",
+    entry: () => buffers.entry(active()),
+    mark: () => undefined,
+    prefix: () => "",
+  });
+
+  await new Promise((r) => setTimeout(r, 20));
+  const entry = buffers.entry("clean.ts")!;
+  expect(entry.lineMarks()).toEqual([]);
+
+  // Editing an initially clean tracked file computes live gutter marks before saving to disk.
+  entry.text.set("line1\nmodified2\nextra\nline3\n");
+  await new Promise((r) => setTimeout(r, 120));
+  expect(entry.dirty()).toBe(true);
+  expect(entry.lineMarks().length).toBeGreaterThan(0);
+  expect(entry.hunks().length).toBe(1);
+  expect(entry.hunks()[0]!.addedLines).toEqual(["modified2", "extra"]);
+});

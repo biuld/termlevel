@@ -126,6 +126,12 @@ export function createNativeGit(hostId?: string | null): GitTransport {
     commitFileContent: (root, oid, path, parentIndex = 0) => readValue((id) => Git.commitFileContent(root, oid, path, parentIndex, id)),
     blame: (root, path, ignoreWhitespace = false, revision = null) =>
       readResult((id) => Git.blame(root, path, ignoreWhitespace, revision ?? null, id)),
+    compareRevisions: (root, baseRef, headRef) =>
+      readResult((id) => Git.compareRevisions(root, baseRef, headRef, id)),
+    compareFileContent: (root, baseRef, headRef, path) =>
+      readValue((id) => Git.compareFileContent(root, baseRef, headRef, path, id)),
+    readRevisionText: (root, revision, path) =>
+      readValue((id) => Git.readRevisionText(root, revision, path, id)),
     formatPatch: (root, oids) => readValue((id) => Git.formatPatch(root, oids, id)),
     exportPatch: (root, oids, suggestedName) => readValue((id) => Git.exportPatch(root, oids, suggestedName, id)),
     fetch: (root) => GitOps.fetch(root, host),

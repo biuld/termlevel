@@ -22,6 +22,10 @@ export function isCommitTab(id: string): boolean {
   return id.startsWith("\0commit\0");
 }
 
+export function isCompareTab(id: string): boolean {
+  return id.startsWith("\0compare\0");
+}
+
 export function isPreviewTab(id: string): boolean {
   return id.startsWith("\0preview\0");
 }
@@ -108,4 +112,28 @@ export function parseCommitTab(id: string): { repoRoot: string; oid: string; pat
   const oid = parentMatch ? parentMatch[1] : rawOid;
   const parentIndex = parentMatch ? Number(parentMatch[2]) : undefined;
   return { repoRoot, oid, ...(path ? { path } : {}), ...(parentIndex ? { parentIndex } : {}) };
+}
+
+export interface CompareTabTarget {
+  repoRoot: string;
+  baseRef: string;
+  /** Empty string means compare `baseRef` against the live working tree. */
+  headRef: string;
+  baseLabel: string;
+  headLabel: string;
+  path: string;
+}
+
+export function compareTabId(input: CompareTabTarget): string {
+  return `\0compare\0${input.repoRoot}\0${input.baseRef}\0${input.headRef}\0${input.baseLabel}\0${input.headLabel}\0${input.path}`;
+}
+
+export function parseCompareTab(id: string): CompareTabTarget | null {
+  if (!id.startsWith("\0compare\0")) return null;
+  const parts = id.slice("\0compare\0".length).split("\0");
+  if (parts.length < 6) return null;
+  const [repoRoot, baseRef, headRef, baseLabel, headLabel, ...pathParts] = parts;
+  const path = pathParts.join("\0");
+  if (!repoRoot || !baseRef || !path) return null;
+  return { repoRoot, baseRef, headRef, baseLabel, headLabel, path };
 }

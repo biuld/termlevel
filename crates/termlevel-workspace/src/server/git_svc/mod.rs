@@ -7,18 +7,20 @@ use super::WorkspaceHost;
 use crate::git::{Git, requests::GitQueries, worktree_watch};
 use convert::{
     from_pb_log_filter, to_pb_blame, to_pb_branches, to_pb_commit_detail, to_pb_diff_content,
-    to_pb_log, to_pb_status, to_pb_worktree_compare, to_pb_worktree_overview, to_pb_worktrees,
+    to_pb_log, to_pb_revision_compare, to_pb_status, to_pb_worktree_compare,
+    to_pb_worktree_overview, to_pb_worktrees,
 };
 use std::{pin::Pin, sync::Arc};
 use termlevel_protocol::pb::{
     BoolValue, Empty, GitBlameRequest, GitBranchPageRequest, GitBranchesRequest,
-    GitCancelReadRequest, GitCommitFileDiffRequest, GitCommitRequest, GitDiffContent,
-    GitDiffRequest, GitFormatPatchRequest, GitIgnoredRequest, GitLogRequest, GitMatchRefsRequest,
-    GitOpenLeaseRequest, GitResumeHistoryRequest, GitRootOwnerRequest, GitWorktreeCompareRequest,
-    RepoBlame, RepoBranches, RepoCommitDetail, RepoLog, RepoStatus, RepoWorktreeCompare,
-    RepoWorktreeOverview, RepoWorktrees, StringList, StringValue, U32Value, WorktreeWatchCommand,
-    WorktreeWatchEvent, git_service_server::GitService,
-    worktree_watch_event::Payload as WorktreeWatchPayload,
+    GitCancelReadRequest, GitCommitFileDiffRequest, GitCommitRequest, GitCompareFileRequest,
+    GitCompareRevisionsRequest, GitDiffContent, GitDiffRequest, GitFormatPatchRequest,
+    GitIgnoredRequest, GitLogRequest, GitMatchRefsRequest, GitOpenLeaseRequest,
+    GitResumeHistoryRequest, GitRevisionFileRequest, GitRootOwnerRequest,
+    GitWorktreeCompareRequest, RepoBlame, RepoBranches, RepoCommitDetail, RepoLog,
+    RepoRevisionCompare, RepoStatus, RepoWorktreeCompare, RepoWorktreeOverview, RepoWorktrees,
+    StringList, StringValue, U32Value, WorktreeWatchCommand, WorktreeWatchEvent,
+    git_service_server::GitService, worktree_watch_event::Payload as WorktreeWatchPayload,
 };
 use tokio::sync::mpsc;
 use tokio_stream::{Stream, StreamExt, wrappers::UnboundedReceiverStream};
@@ -294,5 +296,38 @@ impl GitService for GitSvc {
             )
             .await,
         )))
+    }
+
+    async fn compare_revisions(
+        &self,
+        req: Request<GitCompareRevisionsRequest>,
+    ) -> Result<Response<RepoRevisionCompare>, Status> {
+        let req = req.into_inner();
+        Ok(Response::new(to_pb_revision_compare(
+            Git::compare_revisions(req.root, req.base_ref, req.head_ref, req.owner).await,
+        )))
+    }
+
+    async fn compare_file_content(
+        &self,
+        req: Request<GitCompareFileRequest>,
+    ) -> Result<Response<GitDiffContent>, Status> {
+        let req = req.into_inner();
+        let value =
+            Git::compare_file_content(req.root, req.base_ref, req.head_ref, req.path, req.owner)
+                .await
+                .map_err(to_status)?;
+        Ok(Response::new(to_pb_diff_content(value)))
+    }
+
+    async fn read_revision_text(
+        &self,
+        req: Request<GitRevisionFileRequest>,
+    ) -> Result<Response<StringValue>, Status> {
+        let req = req.into_inner();
+        let value = Git::read_revision_text(req.root, req.revision, req.path, req.owner)
+            .await
+            .map_err(to_status)?;
+        Ok(Response::new(StringValue { value }))
     }
 }

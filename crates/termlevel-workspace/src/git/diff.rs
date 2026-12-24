@@ -257,7 +257,11 @@ pub(super) fn read_git_blob(git: &Path, repo_root: &Path, spec: &str) -> Option<
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn read_worktree_text(repo_root: &Path, path: &str, max_lines: Option<usize>) -> Option<String> {
+pub(super) fn read_worktree_text(
+    repo_root: &Path,
+    path: &str,
+    max_lines: Option<usize>,
+) -> Option<String> {
     let canonical_root = canonical_path(repo_root);
     let file = canonical_root.join(path);
     if let Some(parent) = file.parent() {
@@ -295,7 +299,7 @@ fn is_binary_bytes(bytes: &[u8]) -> bool {
     bytes.iter().take(8192).any(|byte| *byte == 0)
 }
 
-fn is_untracked_file(git: &Path, repo_root: &Path, path: &str) -> bool {
+pub(super) fn is_untracked_file(git: &Path, repo_root: &Path, path: &str) -> bool {
     let args = ["ls-files", "--others", "--exclude-standard", "--", path];
     matches!(
         run_capture(git, Some(repo_root), &args, DIFF_TIMEOUT, 4096),

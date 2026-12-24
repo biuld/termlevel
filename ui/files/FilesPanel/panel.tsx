@@ -1,4 +1,4 @@
-import { batch, cleanup, computed, effect, signal, untracked, View, type Signal } from "nsh";
+import { cleanup, computed, effect, signal, View, type Signal } from "nsh";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import { IconButton } from "../../shared/controls";
 import { createTrailingDebounce } from "../../shared/async";
@@ -24,7 +24,7 @@ import { EditorSidebar } from "./EditorSidebar";
 import { FilesPanelDialogs } from "./FilesPanelDialogs";
 import type { FilesPanelProps } from "./index";
 import { createFilesPanelActions } from "./panel-actions";
-import { createPanelLayoutHelpers } from "./panel-scroll";
+import { createPanelLayoutHelpers, wirePanelRevealAndModeSync } from "./panel-scroll";
 import { createEditorTabOrder } from "./tab-order";
 import { createTreeRevealController } from "./tree-reveal";
 import { createPanelLocationJumper, createPanelMarkdownLinkHandler, createPanelWorktreeWiring } from "./worktree-wiring";
@@ -69,8 +69,24 @@ export function FilesPanel(props: FilesPanelProps) {
     onPersistedExpanded: props.onExpanded,
   });
   const treeScopeKey = () => `${props.groupId ?? ""}\0${wt.effectiveRoot()}`;
-  const wtReveal = signal<{ path: string; line?: number; column?: number; nonce: number } | null>(null);
-  let wtRevealNonce = 0;
+  let treeRevealRef: ReturnType<typeof createTreeRevealController> | null = null;
+  let gitBridge: ReturnType<typeof createWorkspaceGitBridge> | null = null;
+  const { wtReveal, triggerWorktreeReveal, locateActiveFile, revealInFiles } = wirePanelRevealAndModeSync({
+    session,
+    scope: sessionScope,
+    mode,
+    hasGit: () => !!props.git && !!gitBridge,
+    onOpenHistoryTab: () => gitBridge?.openHistoryTab(),
+    reveal: () => props.reveal,
+    onRevealed: props.onRevealed,
+    revealManual: (path) => treeRevealRef?.revealManual(path),
+    activeTreeFilePath: wt.activeTreeFilePath,
+    activeFilePath: tabOrder.activeFilePath,
+    setActiveWorktree: wt.setActiveWorktree,
+    openVirtualTab: tabOrder.openVirtualTab,
+    clearActiveVirtual: tabOrder.clearActiveVirtual,
+    onSelectTab: props.onSelectTab,
+  });
 
   let dirTree: ReturnType<typeof createDirectoryTreeController> | null = null;
   const buffers = createBufferStore({
@@ -97,7 +113,6 @@ export function FilesPanel(props: FilesPanelProps) {
   });
 
   let fileWatch: AsyncWatchHandle | null = null;
-  let gitBridge: ReturnType<typeof createWorkspaceGitBridge> | null = null;
   const debouncedWatchGit = createTrailingDebounce(150, () => {
     if (gitBridge?.ownsLiveStatus()) {
       gitBridge.notifyFilesChanged();
@@ -158,7 +173,7 @@ export function FilesPanel(props: FilesPanelProps) {
       openWorktreeFile: (wtRoot, relPath, line) => {
         const id = wtFileTabId(wtRoot, relPath);
         tabOrder.openVirtualTab(id, true);
-        if (line != null) wtReveal.set({ path: id, line, column: 1, nonce: ++wtRevealNonce });
+        triggerWorktreeReveal(id, line);
       },
     })
     : null;
@@ -203,35 +218,11 @@ export function FilesPanel(props: FilesPanelProps) {
     onShowHidden: props.onShowHidden,
     onLoadDirectory: treeCtrl.ensureDirectory,
   });
-
-  let consumedDirReveal = 0;
-  effect(() => {
-    const req = props.reveal;
-    if (!req || req.kind !== "dir" || req.nonce === consumedDirReveal) return;
-    consumedDirReveal = req.nonce;
-    untracked(() => {
-      treeReveal.revealManual(req.path);
-      props.onRevealed?.();
-    });
-  });
+  treeRevealRef = treeReveal;
 
   const selectedGit = computed(() => {
     const active = wt.activeTreeFilePath(tabOrder.activeFilePath());
     return active ? treeCtrl.gitMarks().files.get(active) : undefined;
-  });
-
-  let localLastMode: EditorPanelMode | null = null;
-  effect(() => {
-    const scope = sessionScope();
-    const currentMode = mode();
-    untracked(() => {
-      const previousMode = session ? session.lastPanelMode(scope) : localLastMode;
-      if (currentMode === "history" && previousMode !== "history" && props.git && gitBridge) {
-        gitBridge.openHistoryTab();
-      }
-      if (session) session.setLastPanelMode(scope, currentMode);
-      else localLastMode = currentMode;
-    });
   });
 
   const guard = createEditorLeaveGuard({
@@ -250,6 +241,8 @@ export function FilesPanel(props: FilesPanelProps) {
 
   watchGitHunks({
     diff: props.git ? (root, path, diffMode) => props.git!.diff(root, path, diffMode) : undefined,
+    diffContent: props.git?.diffContent ? (root, path, diffMode) => props.git!.diffContent!(root, path, diffMode) : undefined,
+    inRepo: () => !!treeCtrl.gitMarks().repoRoot,
     root: wt.effectiveRoot,
     entry: activeEntry,
     mark: () => selectedGit(),
@@ -272,6 +265,9 @@ export function FilesPanel(props: FilesPanelProps) {
     onRevealCommitInHistory: gitBridge ? (oid) => gitBridge!.revealCommitInHistory(oid) : undefined,
     onShowFileHistory: gitBridge
       ? (_repoRoot, gitPath, lineStart, lineEnd) => gitBridge!.openHistoryForPath(gitPath, lineStart, lineEnd)
+      : undefined,
+    onCompareWithBranch: gitBridge && props.git?.compareFileContent
+      ? (repoRoot, gitPath) => gitBridge!.openBranchCompareDialog(repoRoot, gitPath)
       : undefined,
     onOpenFullDiff: gitBridge ? (entryPath) => gitBridge!.openDiffForRelativeFile(entryPath) : undefined,
     notify: props.notify,
@@ -337,23 +333,6 @@ export function FilesPanel(props: FilesPanelProps) {
     else { tabOrder.clearActiveVirtual(); props.onOpenTab(id); }
   }
 
-  const locateActiveFile = () => {
-    const path = wt.activeTreeFilePath(tabOrder.activeFilePath());
-    if (path) treeReveal.revealManual(path);
-  };
-
-  const revealInFiles = (path: string) => {
-    if (!path || !isBufferTab(path)) return;
-    const parsed = parseWorktreeFileTab(path);
-    batch(() => {
-      wt.setActiveWorktree(parsed?.wtRoot ?? null);
-      if (parsed) { tabOrder.openVirtualTab(path, true); treeReveal.revealManual(parsed.path); return; }
-      tabOrder.clearActiveVirtual();
-      if (tabOrder.activeFilePath() !== path) props.onSelectTab(path);
-      treeReveal.revealManual(path);
-    });
-  };
-
   const {
     isRemote, openWithDefaultApp, revealInFinder, copyPath, copyRelativePath,
     uploadFiles, uploadDropped, downloadPath, fileOps, menu, confirmMoveToTrash,
@@ -376,6 +355,9 @@ export function FilesPanel(props: FilesPanelProps) {
     reloadDirectory: treeCtrl.reloadDirectory,
     onShowGitHistory: props.git && gitBridge
       ? (path) => gitBridge!.openHistoryForRelativePath(path)
+      : undefined,
+    onCompareWithBranch: props.git?.compareFileContent && gitBridge
+      ? (path) => gitBridge!.openBranchCompareForRelativePath(path)
       : undefined,
   });
 
@@ -463,6 +445,9 @@ export function FilesPanel(props: FilesPanelProps) {
           onShowGitHistory={props.git && gitBridge
             ? (path) => gitBridge!.openHistoryForRelativePath(path)
             : undefined}
+          onCompareWithBranch={props.git?.compareFileContent && gitBridge
+            ? (path) => gitBridge!.openBranchCompareForRelativePath(path)
+            : undefined}
           getPreviewScroll={layoutHelpers.getPreviewScroll} onPreviewScrollChange={layoutHelpers.setPreviewScroll}
           getEditorScroll={layoutHelpers.getEditorScroll} onEditorScrollChange={layoutHelpers.setEditorScroll} />
         <EditorStatusBar path={tabOrder.activeFilePath} entry={activeEntry} settings={props.workspace?.settings} git={selectedGit}
@@ -475,6 +460,7 @@ export function FilesPanel(props: FilesPanelProps) {
       buffers={buffers} activeEntry={activeEntry} activeFilePath={tabOrder.activeFilePath}
       pendingAnchors={pendingAnchors} guard={guard} confirmTrash={confirmTrash} trashPath={trashPath}
       onConfirmTrash={confirmMoveToTrash} fileOps={fileOps} goToLineOpen={goToLineOpen}
-      nav={nav} commitPopover={gitLens.popover} onDismissCommitPopover={gitLens.dismissPopover} />
+      nav={nav} commitPopover={gitLens.popover} onDismissCommitPopover={gitLens.dismissPopover}
+      extraDialogs={gitBridge ? () => gitBridge!.renderDialogs() : undefined} />
   </View>;
 }

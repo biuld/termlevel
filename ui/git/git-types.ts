@@ -107,6 +107,16 @@ export interface GitWorktreeCompare {
   error?: string | null;
 }
 
+export interface GitRevisionCompare {
+  baseOid: string;
+  headOid: string;
+  files: GitCommitFile[];
+  additions: number;
+  deletions: number;
+  truncated: boolean;
+  error?: string | null;
+}
+
 /** One commit in the history list. */
 export interface GitCommit {
   oid: string;
@@ -244,6 +254,9 @@ export interface GitTransport {
   commitFileDiff?(root: string, oid: string, path: string, parentIndex?: number): Promise<string>;
   commitFileContent?(root: string, oid: string, path: string, parentIndex?: number): Promise<GitDiffContent>;
   blame?(root: string, path: string, ignoreWhitespace?: boolean, revision?: string | null): Promise<GitBlame>;
+  compareRevisions?(root: string, baseRef: string, headRef: string): Promise<GitRevisionCompare>;
+  compareFileContent?(root: string, baseRef: string, headRef: string, path: string): Promise<GitDiffContent>;
+  readRevisionText?(root: string, revision: string, path: string): Promise<string>;
   formatPatch?(root: string, oids: string[]): Promise<string>;
   exportPatch?(root: string, oids: string[], suggestedName: string): Promise<string | null>;
   fetch(root: string): Promise<string>;

@@ -51,6 +51,7 @@ export function createEditorGitLens(input: {
   onOpenCommitTab?: (repoRoot: string, oid: string, gitPath: string) => void;
   onRevealCommitInHistory?: (oid: string) => void;
   onShowFileHistory?: (repoRoot: string, gitPath: string, lineStart?: number, lineEnd?: number) => void;
+  onCompareWithBranch?: (repoRoot: string, gitPath: string) => void;
   onOpenFullDiff?: (entryPath: string) => void;
   notify: NotifyFn;
 }): EditorGitLensController {
@@ -438,6 +439,12 @@ export function createEditorGitLens(input: {
         ? (startLine1, endLine1) => {
           const track = isTrackable(entry);
           if (track) input.onShowFileHistory!(track.repoRoot, track.gitPath, startLine1, endLine1);
+        }
+        : undefined,
+      compareWithBranch: input.onCompareWithBranch
+        ? () => {
+          const track = isTrackable(entry);
+          if (track) input.onCompareWithBranch!(track.repoRoot, track.gitPath);
         }
         : undefined,
       openFullDiff: input.onOpenFullDiff ? () => input.onOpenFullDiff!(path) : undefined,

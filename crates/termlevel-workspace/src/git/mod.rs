@@ -33,6 +33,7 @@ const MAX_ENTRIES: usize = 5000;
 
 mod blame;
 mod cli;
+mod compare;
 mod decorations;
 mod diff;
 #[cfg(test)]
@@ -303,5 +304,46 @@ impl Git {
         })
         .await
         .unwrap_or_else(RepoBlame::failed)
+    }
+
+    /// Changed files and line stats between `base_ref` and `head_ref` (or working tree when `head_ref` is empty).
+    pub async fn compare_revisions(
+        root: String,
+        base_ref: String,
+        head_ref: String,
+        owner: u32,
+    ) -> RepoRevisionCompare {
+        requests::run(owner, "compare-revisions", move |_| {
+            compare::compare_revisions_sync(&root, &base_ref, &head_ref)
+        })
+        .await
+        .unwrap_or_else(RepoRevisionCompare::failed)
+    }
+
+    /// Full before/after text plus unified patch for one file between `base_ref` and `head_ref` (or working tree).
+    pub async fn compare_file_content(
+        root: String,
+        base_ref: String,
+        head_ref: String,
+        path: String,
+        owner: u32,
+    ) -> Result<RepoDiffContent, String> {
+        requests::run(owner, "compare-diff", move |_| {
+            compare::compare_file_content_sync(&root, &base_ref, &head_ref, &path)
+        })
+        .await?
+    }
+
+    /// Bounded UTF-8 text of `path` at `revision`.
+    pub async fn read_revision_text(
+        root: String,
+        revision: String,
+        path: String,
+        owner: u32,
+    ) -> Result<String, String> {
+        requests::run(owner, "revision-file", move |_| {
+            compare::read_revision_text_sync(&root, &revision, &path)
+        })
+        .await?
     }
 }

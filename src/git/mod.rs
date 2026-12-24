@@ -205,6 +205,37 @@ impl Git {
         rpc::blame(root, path, ignore_whitespace, revision, owner).await
     }
 
+    /// Changed files and line stats between `base_ref` and `head_ref` (or working tree when `head_ref` is empty).
+    pub async fn compare_revisions(
+        root: String,
+        base_ref: String,
+        head_ref: String,
+        owner: u32,
+    ) -> RepoRevisionCompare {
+        rpc::compare_revisions(root, base_ref, head_ref, owner).await
+    }
+
+    /// Full before/after text plus unified patch for one file between `base_ref` and `head_ref` (or working tree).
+    pub async fn compare_file_content(
+        root: String,
+        base_ref: String,
+        head_ref: String,
+        path: String,
+        owner: u32,
+    ) -> Result<RepoDiffContent, String> {
+        rpc::compare_file_content(root, base_ref, head_ref, path, owner).await
+    }
+
+    /// Bounded UTF-8 text of `path` at `revision`.
+    pub async fn read_revision_text(
+        root: String,
+        revision: String,
+        path: String,
+        owner: u32,
+    ) -> Result<String, String> {
+        rpc::read_revision_text(root, revision, path, owner).await
+    }
+
     /// Prompt locally for a destination path, fetch the formatted patch from
     /// `termleveld`, and write it to the selected local file.
     pub async fn export_patch(

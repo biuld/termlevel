@@ -1,4 +1,4 @@
-import type { Signal } from "nsh";
+import type { JSX, Signal } from "nsh";
 import { pathBasename } from "../../shared/format";
 import type { BufferEntry, BufferStore, PendingEditorLeave } from "../editor";
 import { GoToLineDialog, jumpEditorToLine, LeaveDialog } from "../editor";
@@ -28,6 +28,7 @@ export function FilesPanelDialogs(props: {
   nav: ReturnType<typeof createEditorNavigation>;
   commitPopover?: () => CommitPopoverState | null;
   onDismissCommitPopover?: () => void;
+  extraDialogs?: () => JSX.Element | null;
 }) {
   return <>
     <LeaveDialog open={props.guard.confirmDiscard} pending={props.guard.pending}
@@ -71,5 +72,6 @@ export function FilesPanelDialogs(props: {
     <If when={!!props.commitPopover && !!props.onDismissCommitPopover}>
       <CommitPopover popover={props.commitPopover!} onDismiss={props.onDismissCommitPopover!} />
     </If>
+    {props.extraDialogs?.()}
   </>;
 }

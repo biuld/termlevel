@@ -77,6 +77,7 @@ export interface EditorDockProps {
   onCopyPath?: (path: string) => void;
   onCopyRelativePath?: (path: string) => void;
   onShowGitHistory?: (path: string) => void;
+  onCompareWithBranch?: (path: string) => void;
   getPreviewScroll?: (path: string) => number;
   onPreviewScrollChange?: (path: string, y: number) => void;
   getEditorScroll?: (path: string) => EditorScrollOffset | undefined;
@@ -234,6 +235,7 @@ export function EditorDock(props: EditorDockProps) {
       onCopyPath: props.onCopyPath,
       onCopyRelativePath: props.onCopyRelativePath,
       onShowGitHistory: props.onShowGitHistory,
+      onCompareWithBranch: props.onCompareWithBranch,
       onRequestReload: requestReload,
     });
   }

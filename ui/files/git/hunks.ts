@@ -1,7 +1,7 @@
 import { cleanup, effect, token, untracked } from "nsh";
 import type { EditorDecoration } from "nsh/base";
-import type { GitDiffMode } from "../../git/git-types";
-import type { BufferEntry } from "../editor";
+import type { GitDiffContent, GitDiffMode } from "../../git/git-types";
+import { buildUnifiedDiff, type BufferEntry } from "../editor";
 import { repoPath, type PathGit } from "./status";
 
 /** Added or replaced lines in the working tree. `end` is exclusive. */
@@ -205,33 +205,61 @@ function mark(start: number, end: number, color: string, removed: boolean): Edit
   };
 }
 
-/** Reload line marks from `git diff HEAD` while the buffer matches disk, caching per entry. */
+/**
+ * Loads working-tree Git gutter marks and inline hunks from `git diff HEAD`,
+ * and continues updating them live in memory against the cached `HEAD` base
+ * text while the user edits an unsaved (`dirty`) buffer.
+ */
 export function watchGitHunks(input: {
   diff?: (root: string, path: string, mode: GitDiffMode) => Promise<string>;
+  diffContent?: (root: string, path: string, mode: GitDiffMode) => Promise<GitDiffContent>;
+  inRepo?: () => boolean;
   root: () => string;
   entry: () => BufferEntry | undefined;
   mark: () => PathGit | undefined;
   prefix: () => string | null;
 }): void {
   const cachedKey = new WeakMap<BufferEntry, string>();
+  const baseTextCache = new WeakMap<BufferEntry, string | null>();
   let generation = 0;
+  let dirtyTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
+  const clearDirtyTimer = () => {
+    if (dirtyTimer !== null) {
+      clearTimeout(dirtyTimer);
+      dirtyTimer = null;
+    }
+  };
   cleanup(() => {
     disposed = true;
     generation++;
+    clearDirtyTimer();
   });
-  const clearEntry = (target: BufferEntry | undefined) => {
+  const clearEntry = (target: BufferEntry | undefined, dropBase = true) => {
     generation++;
+    clearDirtyTimer();
     if (!target) return;
     cachedKey.delete(target);
+    if (dropBase) baseTextCache.delete(target);
     if (untracked(target.lineMarks).length > 0) target.lineMarks.set([]);
     if (untracked(target.hunks).length > 0) target.hunks.set([]);
     if (untracked(target.activeHunkIndex) !== null) target.activeHunkIndex.set(null);
   };
+  const applyPatch = (target: BufferEntry, patch: string) => {
+    const nextHunks = parsePatchHunks(target.path, patch);
+    target.lineMarks.set(diffDecorations(patch));
+    target.hunks.set(nextHunks);
+    const activeIdx = untracked(target.activeHunkIndex);
+    if (activeIdx !== null && (activeIdx < 0 || activeIdx >= nextHunks.length)) {
+      target.activeHunkIndex.set(null);
+    }
+  };
+
   effect(() => {
     const target = input.entry();
     const mark = input.mark();
-    if (!input.diff || !target || !mark || mark.conflicted || mark.deleted) {
+    const inRepo = input.inRepo ? input.inRepo() : !!mark;
+    if ((!input.diff && !input.diffContent) || !target || !inRepo || mark?.conflicted || mark?.deleted) {
       clearEntry(target);
       return;
     }
@@ -240,27 +268,85 @@ export function watchGitHunks(input: {
       clearEntry(target);
       return;
     }
-    if (target.dirty()) {
-      clearEntry(target);
-      return;
-    }
-    const version = target.diskVersion();
     const gitPath = repoPath(input.prefix(), target.path);
     if (!gitPath) {
       clearEntry(target);
       return;
     }
+
+    // Tracked file with no on-disk Git changes yet: its saved text IS the HEAD baseline.
+    if (!mark) {
+      if (!target.dirty()) {
+        baseTextCache.set(target, untracked(target.saved));
+        clearEntry(target, false);
+        return;
+      }
+      const baseText = baseTextCache.get(target) ?? untracked(target.saved);
+      baseTextCache.set(target, baseText);
+      const currentText = target.text();
+      clearDirtyTimer();
+      dirtyTimer = setTimeout(() => {
+        dirtyTimer = null;
+        if (disposed || untracked(input.entry) !== target || !target.dirty()) return;
+        const livePatch = buildUnifiedDiff(target.path, baseText, untracked(target.text), 1);
+        applyPatch(target, livePatch);
+      }, 90);
+      void currentText;
+      return;
+    }
+
+    if (target.dirty()) {
+      const knownBase = mark.untracked ? "" : (baseTextCache.get(target) ?? null);
+      if (knownBase === null) {
+        clearEntry(target, false);
+        return;
+      }
+      const currentText = target.text();
+      clearDirtyTimer();
+      dirtyTimer = setTimeout(() => {
+        dirtyTimer = null;
+        if (disposed || untracked(input.entry) !== target || !target.dirty()) return;
+        const livePatch = buildUnifiedDiff(target.path, knownBase, untracked(target.text), 1);
+        applyPatch(target, livePatch);
+      }, 90);
+      void currentText;
+      return;
+    }
+
+    clearDirtyTimer();
+    const version = target.diskVersion();
     const mode: GitDiffMode = mark.untracked ? "untracked" : "head";
     const root = input.root();
     const key = `${root}\0${gitPath}\0${mode}\0${mark.status}:${mark.staged ? 1 : 0}:${mark.unstaged ? 1 : 0}\0${version}`;
     if (cachedKey.get(target) === key) return;
     const tokenId = ++generation;
-    const diff = input.diff;
+    if (input.diffContent) {
+      const fetchContent = input.diffContent;
+      void fetchContent(root, gitPath, mode).then((res) => {
+        if (disposed || tokenId !== generation || untracked(target.diskVersion) !== version) return;
+        baseTextCache.set(target, mark.untracked ? "" : (res.oldText ?? null));
+        if (target.dirty()) {
+          const base = mark.untracked ? "" : (res.oldText ?? null);
+          if (base !== null) {
+            applyPatch(target, buildUnifiedDiff(target.path, base, untracked(target.text), 1));
+          }
+          return;
+        }
+        cachedKey.set(target, key);
+        applyPatch(target, res.patch);
+        target.activeHunkIndex.set(null);
+      }).catch(() => {
+        if (disposed || tokenId !== generation || target.dirty()) return;
+        clearEntry(target);
+      });
+      return;
+    }
+    const diff = input.diff!;
     void diff(root, gitPath, mode).then((patch) => {
       if (disposed || tokenId !== generation || target.dirty() || untracked(target.diskVersion) !== version) return;
       cachedKey.set(target, key);
-      target.lineMarks.set(diffDecorations(patch));
-      target.hunks.set(parsePatchHunks(target.path, patch));
+      baseTextCache.set(target, mark.untracked ? "" : null);
+      applyPatch(target, patch);
       target.activeHunkIndex.set(null);
     }).catch(() => {
       if (disposed || tokenId !== generation || target.dirty()) return;

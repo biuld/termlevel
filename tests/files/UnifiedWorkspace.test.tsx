@@ -227,6 +227,28 @@ test("unified Editor switches Files, Changes, and History while sharing one Dock
     await app.press("id:history-filter-path-clear");
     await app.waitUntil(() => !app.shows("id:history-filter-path"));
     await app.waitFor("id:history-commit-aaaaaaa");
+
+    // Multi-selecting two commits switches the History inspector into 2-commit Compare mode,
+    // and double-clicking a compared file opens its RevisionComparePane diff tab.
+    await app.press("id:history-commit-bbbbbbb");
+    await app.rightClick("id:history-commit-aaaaaaa");
+    await app.chooseMenuItem("Add to selection");
+    await app.waitFor("id:history-compare-inspector");
+    await app.waitFor("id:history-compare-file-src-util-ts");
+    await app.press("id:history-compare-file-src-util-ts");
+    await app.press("id:history-compare-file-src-util-ts");
+    await app.waitFor("id:revision-compare-pane");
+    await app.waitFor("id:compare-diff-prev-hunk");
+    await app.waitFor("id:compare-diff-next-hunk");
+
+    // Right-clicking a file in the Files tree ("Compare with Branch or Tag…") opens the branch picker
+    // and launches a working-tree comparison tab.
+    await app.rightClick("id:file-README-md");
+    await app.chooseMenuItem("Compare with Branch or Tag…");
+    await app.waitFor("id:branch-compare-search");
+    await app.press("id:branch-compare-item-refs-remotes-origin-main");
+    await app.waitFor("id:editor-tab-compare-origin-main-README-md");
+    await app.waitFor("id:revision-compare-range >> text:Working Tree");
   } finally {
     app.dispose();
   }

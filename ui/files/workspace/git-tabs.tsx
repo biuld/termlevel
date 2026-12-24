@@ -7,12 +7,17 @@ import { isGroupOwnWorktree, sameWorktreePath, type GroupWorktreeOverview } from
 import type { SessionStore } from "../../state";
 import type { Workspace } from "../../workspace/state";
 import {
+  commitTabId,
+  diffTabId,
   HISTORY_TAB,
   isCommitTab,
+  isCompareTab,
   isDiffTab,
   isHistoryTab,
   parseCommitTab,
+  parseCompareTab,
   parseDiffTab,
+  type CompareTabTarget,
   type CustomStatusInfo,
   type CustomTabAdapter,
 } from "../editor";
@@ -21,6 +26,7 @@ import type { ChangesState } from "./ChangesSidebar";
 import { CommitDetailPane } from "./CommitDetailPane";
 import type { GroupGitContext } from "./git-context";
 import { HistoryTabPane, type HistoryController } from "./history";
+import { RevisionComparePane } from "./RevisionComparePane";
 
 /** Builds the `CustomTabAdapter` and `EditorStatusBar` info for Git virtual tabs. */
 export function createGitDockAdapter(input: {
@@ -38,7 +44,9 @@ export function createGitDockAdapter(input: {
   activeTabId: () => string | null;
   fileHasGitChange: (relativePath: string) => boolean;
   openDiffForRelativeFile: (relativePath: string) => void;
+  openVirtualTab: (id: string) => void;
   openCommitDiffTab: (path?: string, parentIndex?: number) => void;
+  openCompareTab: (target: CompareTabTarget) => void;
   openWorktreeFile?: (wtRoot: string, path: string, line?: number) => void;
   compareBaseForRoot: (repoRoot: string | null | undefined) => { ref: string; label: string } | null;
   inspectorOpen: () => boolean;
@@ -110,6 +118,17 @@ export function createGitDockAdapter(input: {
           testID: `editor-tab-commit-${short}-${slugifyId(commit.path ?? "all")}`,
         };
       }
+      const cmp = parseCompareTab(id);
+      if (cmp) {
+        return {
+          title: pathBasename(cmp.path, cmp.path),
+          detail: `${cmp.baseLabel} → ${cmp.headLabel}`,
+          tooltip: `Compare ${cmp.baseLabel} → ${cmp.headLabel} · ${cmp.path}`,
+          icon: "diffUnified",
+          filePath: cmp.path,
+          testID: `editor-tab-compare-${slugifyId(cmp.baseLabel)}-${slugifyId(cmp.path)}`,
+        };
+      }
       return null;
     },
     renderFileToolbarExtra(relativePath) {
@@ -130,13 +149,37 @@ export function createGitDockAdapter(input: {
           inspectorWidth={input.inspectorWidth}
           onInspectorWidth={input.setInspectorWidth}
           onCloseInspector={() => input.setInspectorOpen(false)}
-          onInspectFileDiff={(path, parentIndex) => input.openCommitDiffTab(path, parentIndex)} />;
+          onInspectFileDiff={(path, parentIndex) => input.openCommitDiffTab(path, parentIndex)}
+          onInspectCompareDiff={(baseOid, headOid, path) => {
+            const root = input.historyCtrl()?.state.status()?.root ?? input.gitCtx()?.selected();
+            if (!root) return;
+            input.openCompareTab({
+              repoRoot: root,
+              baseRef: baseOid,
+              headRef: headOid,
+              baseLabel: baseOid.slice(0, 7),
+              headLabel: headOid.slice(0, 7),
+              path,
+            });
+          }} />;
       }
       const diff = parseDiffTab(id);
       if (diff) {
         const wtBadge = worktreeBadgeFor(diff.repoRoot);
         const groupRoot = input.groupRoot?.() ?? "";
         const isLinked = !!groupRoot && !isOwnWorktree(diff.repoRoot);
+        const siblingFiles = () => input.changesState()?.changes().map((c) => c.path) ?? [];
+        const fileIndex = () => siblingFiles().indexOf(diff.path);
+        const stepDiffFile = (delta: -1 | 1) => {
+          const list = siblingFiles();
+          const idx = list.indexOf(diff.path);
+          if (idx < 0 || list.length <= 1) return;
+          const nextPath = list[(idx + delta + list.length) % list.length];
+          if (nextPath) {
+            input.changesState()?.select(`file:${nextPath}`);
+            input.openVirtualTab(diffTabId(diff.repoRoot, nextPath));
+          }
+        };
         return <ChangeDiffPane git={input.git}
           repoRoot={diff.repoRoot} path={diff.path}
           worktreeLabel={wtBadge}
@@ -146,6 +189,8 @@ export function createGitDockAdapter(input: {
           layout={diffLayout}
           ignoreWhitespace={diffIgnoreWhitespace}
           onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
+          onPrevFile={siblingFiles().length > 1 && fileIndex() >= 0 ? () => stepDiffFile(-1) : undefined}
+          onNextFile={siblingFiles().length > 1 && fileIndex() >= 0 ? () => stepDiffFile(1) : undefined}
           onOpenSource={(line) => {
             if (isLinked && input.openWorktreeFile) {
               input.openWorktreeFile(diff.repoRoot, diff.path, line);
@@ -164,17 +209,62 @@ export function createGitDockAdapter(input: {
       const commit = parseCommitTab(id);
       if (commit) {
         const h = () => input.historyCtrl();
+        const commitFiles = () => {
+          const d = h()?.state.detail();
+          return d && d.commit.oid === commit.oid ? d.files.map((f) => f.path) : [];
+        };
+        const hasMultipleCommitFiles = () => !!commit.path && commitFiles().length > 1 && commitFiles().includes(commit.path);
+        const stepCommitFile = (delta: -1 | 1) => {
+          if (!commit.path) return;
+          const list = commitFiles();
+          const idx = list.indexOf(commit.path);
+          if (idx < 0 || list.length <= 1) return;
+          const nextPath = list[(idx + delta + list.length) % list.length];
+          if (nextPath) {
+            h()?.state.selectedFile.set(nextPath);
+            input.openVirtualTab(commitTabId(commit.repoRoot, commit.oid, nextPath, commit.parentIndex));
+          }
+        };
         return <CommitDetailPane git={input.git}
           repoRoot={commit.repoRoot} oid={commit.oid} path={commit.path}
           parentIndex={commit.parentIndex}
           layout={diffLayout}
           ignoreWhitespace={diffIgnoreWhitespace}
           onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
+          onPrevFile={hasMultipleCommitFiles() ? () => stepCommitFile(-1) : undefined}
+          onNextFile={hasMultipleCommitFiles() ? () => stepCommitFile(1) : undefined}
           onOpenFile={commit.path ? (line) => { openRepoFileInFiles(input.workspace, commit.path!, commit.repoRoot, line, input.scope()); } : undefined}
           canExport={() => !input.preview && !h()?.state.exporting() && !!input.git?.exportPatch}
           onExport={() => { void h()?.actions.exportSelectedPatch([commit.oid]); }}
           getScrollY={() => input.session.diffScrollFor(input.scope(), id)}
           onScrollChange={(y) => input.session.setDiffScroll(input.scope(), id, y)} />;
+      }
+      const cmp = parseCompareTab(id);
+      if (cmp) {
+        const groupRoot = input.groupRoot?.() ?? "";
+        const isLinked = !!groupRoot && !isOwnWorktree(cmp.repoRoot);
+        return <RevisionComparePane
+          git={input.git}
+          repoRoot={cmp.repoRoot}
+          baseRef={cmp.baseRef}
+          headRef={cmp.headRef}
+          baseLabel={cmp.baseLabel}
+          headLabel={cmp.headLabel}
+          path={cmp.path}
+          layout={diffLayout}
+          ignoreWhitespace={diffIgnoreWhitespace}
+          onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
+          onOpenSource={(line) => {
+            if (isLinked && input.openWorktreeFile) {
+              input.openWorktreeFile(cmp.repoRoot, cmp.path, line);
+            } else {
+              openRepoFileInFiles(input.workspace, cmp.path, cmp.repoRoot, line, input.scope());
+            }
+          }}
+          getScrollY={() => input.session.diffScrollFor(input.scope(), id)}
+          onScrollChange={(y) => input.session.setDiffScroll(input.scope(), id, y)}
+          refreshTick={() => input.gitCtx()?.refreshTick() ?? 0}
+          active={() => input.activeTabId() === id} />;
       }
       return null;
     },
@@ -199,6 +289,12 @@ export function createGitDockAdapter(input: {
       const commit = parseCommitTab(activeId);
       return commit
         ? { label: commit.path ? `${commit.oid.slice(0, 7)} · ${commit.path}` : commit.oid.slice(0, 7), meta: diffLayout() === "split" ? "Split" : "Unified" }
+        : null;
+    }
+    if (isCompareTab(activeId)) {
+      const cmp = parseCompareTab(activeId);
+      return cmp
+        ? { label: `${cmp.baseLabel} → ${cmp.headLabel} · ${cmp.path}`, meta: diffLayout() === "split" ? "Split" : "Unified" }
         : null;
     }
     return null;

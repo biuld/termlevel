@@ -4,8 +4,8 @@ use crate::git;
 use termlevel_protocol::pb::{
     BlameCommit, BlameSpan, GitDiffContent, GitLogFilter, GraphEdge, GraphRow, RepoBlame,
     RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail, RepoCommitFile, RepoEntry, RepoLog,
-    RepoStatus, RepoWorktree, RepoWorktreeCompare, RepoWorktreeOverview, RepoWorktreeSummary,
-    RepoWorktrees,
+    RepoRevisionCompare, RepoStatus, RepoWorktree, RepoWorktreeCompare, RepoWorktreeOverview,
+    RepoWorktreeSummary, RepoWorktrees,
 };
 
 pub(super) fn from_pb_log_filter(filter: Option<GitLogFilter>) -> git::LogFilter {
@@ -224,6 +224,29 @@ pub(super) fn to_pb_commit_detail(detail: git::RepoCommitDetail) -> RepoCommitDe
         patch: detail.patch,
         truncated: detail.truncated,
         error: detail.error,
+    }
+}
+
+pub(super) fn to_pb_revision_compare(compare: git::RepoRevisionCompare) -> RepoRevisionCompare {
+    RepoRevisionCompare {
+        base_oid: compare.base_oid,
+        head_oid: compare.head_oid,
+        files: compare
+            .files
+            .into_iter()
+            .map(|f| RepoCommitFile {
+                path: f.path,
+                old_path: f.old_path,
+                status: f.status,
+                additions: f.additions,
+                deletions: f.deletions,
+                binary: f.binary,
+            })
+            .collect(),
+        additions: compare.additions,
+        deletions: compare.deletions,
+        truncated: compare.truncated,
+        error: compare.error,
     }
 }
 

@@ -82,6 +82,7 @@ export function MountedEditor(props: {
   gitLens?: EditorGitLensPaneAdapter;
   navigation?: EditorNavigationPaneAdapter;
   onGoToLine?: () => void;
+  onCompareWithClipboard?: (selectionOnly: boolean) => void;
   getScroll?: () => EditorScrollOffset | undefined;
   onScrollChange?: (offset: EditorScrollOffset) => void;
   onSelect: () => void;
@@ -284,6 +285,7 @@ export function MountedEditor(props: {
             ...(lens.showSelectionHistory && selRange.nonEmpty
               ? [{ label: selectionHistoryLabel, onSelect: () => lens.showSelectionHistory!(selRange.startLine1, selRange.endLine1) }]
               : []),
+            ...(lens.compareWithBranch ? [{ label: "Compare with Branch or Tag…", onSelect: () => lens.compareWithBranch!() }] : []),
             ...(commit && !commit.uncommitted
               ? [
                 { label: `Open Commit Diff (${commit.short})`, onSelect: () => lens.openCommitDiff(commit) },
@@ -325,6 +327,10 @@ export function MountedEditor(props: {
             },
           },
           { label: "Paste", shortcut: "mod+v", onSelect: () => ref.run("paste") },
+          ...(props.onCompareWithClipboard ? [{
+            label: selRange.nonEmpty ? "Compare Selection with Clipboard" : "Compare with Clipboard",
+            onSelect: () => props.onCompareWithClipboard!(selRange.nonEmpty),
+          }] : []),
           { label: "Select All", shortcut: "mod+a", onSelect: () => ref.run("selectAll") },
           { type: "separator" as const },
           { label: "Toggle Comment", shortcut: "mod+/", onSelect: () => ref.run("toggleComment") },

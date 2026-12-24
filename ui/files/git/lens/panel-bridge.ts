@@ -55,6 +55,7 @@ export function createPanelGitLens(input: {
   openVirtualTab?: (id: string) => void;
   onRevealCommitInHistory?: (oid: string) => void;
   onShowFileHistory?: (repoRoot: string, gitPath: string, lineStart?: number, lineEnd?: number) => void;
+  onCompareWithBranch?: (repoRoot: string, gitPath: string) => void;
   onOpenFullDiff?: (entryPath: string) => void;
   notify: NotifyFn;
 }): EditorGitLensController {
@@ -72,6 +73,7 @@ export function createPanelGitLens(input: {
       : undefined,
     onRevealCommitInHistory: input.onRevealCommitInHistory,
     onShowFileHistory: input.onShowFileHistory,
+    onCompareWithBranch: input.onCompareWithBranch,
     onOpenFullDiff: input.onOpenFullDiff,
     notify: input.notify,
   });

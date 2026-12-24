@@ -1,7 +1,8 @@
-import { signal, type GestureResponderEvent } from "nsh";
+import { batch, effect, signal, untracked, type GestureResponderEvent } from "nsh";
 import type { EditorScrollOffset, SessionStore } from "../../state";
 import type { Workspace } from "../../workspace/state";
-import type { EditorDisplayPrefs } from "../editor";
+import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
+import { isBufferTab, parseWorktreeFileTab, type EditorDisplayPrefs, type EditorRevealRequest } from "../editor";
 
 /** Session-backed (with local fallback) sidebar width, resize gestures, scroll memory, and editor prefs. */
 export function createPanelLayoutHelpers(input: {
@@ -68,4 +69,76 @@ export function createPanelLayoutHelpers(input: {
     setEditorScroll,
     editorPrefs,
   };
+}
+
+/** Wires external directory reveals, History mode auto-open, and Reveal-in-Files actions for `FilesPanel`. */
+export function wirePanelRevealAndModeSync(input: {
+  session?: SessionStore;
+  scope: () => string;
+  mode: () => EditorPanelMode;
+  hasGit: () => boolean;
+  onOpenHistoryTab?: () => void;
+  reveal: () => ({ kind?: "file" | "dir"; path: string; line?: number; column?: number; nonce: number } | null | undefined);
+  onRevealed?: () => void;
+  revealManual: (path: string) => void;
+  activeTreeFilePath: (active: string | null) => string | null;
+  activeFilePath: () => string | null;
+  setActiveWorktree: (root: string | null) => void;
+  openVirtualTab: (id: string, focus?: boolean) => void;
+  clearActiveVirtual: () => void;
+  onSelectTab: (path: string) => void;
+}) {
+  const wtReveal = signal<EditorRevealRequest | null>(null);
+  let wtRevealNonce = 0;
+  const triggerWorktreeReveal = (tabId: string, line?: number) => {
+    if (line != null) wtReveal.set({ path: tabId, line, column: 1, nonce: ++wtRevealNonce });
+  };
+
+  let consumedDirReveal = 0;
+  effect(() => {
+    const req = input.reveal();
+    if (!req || req.kind !== "dir" || req.nonce === consumedDirReveal) return;
+    consumedDirReveal = req.nonce;
+    untracked(() => {
+      input.revealManual(req.path);
+      input.onRevealed?.();
+    });
+  });
+
+  let localLastMode: EditorPanelMode | null = null;
+  effect(() => {
+    const scope = input.scope();
+    const currentMode = input.mode();
+    untracked(() => {
+      const previousMode = input.session ? input.session.lastPanelMode(scope) : localLastMode;
+      if (currentMode === "history" && previousMode !== "history" && input.hasGit()) {
+        input.onOpenHistoryTab?.();
+      }
+      if (input.session) input.session.setLastPanelMode(scope, currentMode);
+      else localLastMode = currentMode;
+    });
+  });
+
+  const locateActiveFile = () => {
+    const path = input.activeTreeFilePath(input.activeFilePath());
+    if (path) input.revealManual(path);
+  };
+
+  const revealInFiles = (path: string) => {
+    if (!path || !isBufferTab(path)) return;
+    const parsed = parseWorktreeFileTab(path);
+    batch(() => {
+      input.setActiveWorktree(parsed?.wtRoot ?? null);
+      if (parsed) {
+        input.openVirtualTab(path, true);
+        input.revealManual(parsed.path);
+        return;
+      }
+      input.clearActiveVirtual();
+      if (input.activeFilePath() !== path) input.onSelectTab(path);
+      input.revealManual(path);
+    });
+  };
+
+  return { wtReveal, triggerWorktreeReveal, locateActiveFile, revealInFiles };
 }

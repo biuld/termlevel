@@ -1,9 +1,11 @@
-import { Clipboard, Scroll, signal, token, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, Scroll, signal, token, untracked, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
-import { createScrollTooltipHandler, dismissTooltipsOnScroll, IconButton, resizeHandleClass } from "../../../shared/controls";
+import { Action, createScrollTooltipHandler, dismissTooltipsOnScroll, IconButton, resizeHandleClass } from "../../../shared/controls";
 import { FloatingFilterBar } from "../../../shared/FindBar";
+import { errorMessage } from "../../../shared/format";
 import { Icon } from "../../../shared/icons";
 import { Type } from "../../../shared/type";
+import type { GitCommitDetail, GitRevisionCompare } from "../../../git/git-types";
 import { CommitChangedFiles, fullDate, LineDelta, RefChip } from "../../../git/HistoryPanel";
 import { HistoryFilterBar } from "./HistoryFilterBar";
 import type { HistoryController } from "./HistorySidebar";
@@ -22,6 +24,7 @@ export function HistoryTabPane(props: {
   onInspectorWidth: (width: number) => void;
   onCloseInspector: () => void;
   onInspectFileDiff: (path: string, parentIndex?: number) => void;
+  onInspectCompareDiff?: (baseOid: string, headOid: string, path: string) => void;
 }) {
   const graphWidth = signal(0);
 
@@ -37,11 +40,82 @@ export function HistoryTabPane(props: {
       const {
         cwd, status, commits, detail, mergeParentIndex, selectedFile, detailLoading, exporting,
         query, pickaxeMode, searchOpen, loading, logLoading, failure, repo, filtered, filterCountText, opError,
-        selectedRefs, selectedRefCount, refKinds, commitStats,
+        selectedOidsOrdered, selectedRefs, selectedRefCount, refKinds, commitStats,
       } = state;
       const { refresh, loadDetail } = data;
-      const { exportSelectedPatch } = actions;
+      const { exportSelectedPatch, clearMultiSelection } = actions;
       const { CommitPane } = views;
+      const comparePair = computed<[string, string] | null>(() => {
+        if (!state.props.git.compareRevisions) return null;
+        const ordered = selectedOidsOrdered();
+        return ordered.length === 2 ? [ordered[0]!, ordered[1]!] : null;
+      });
+      const compareResult = signal<GitRevisionCompare | null>(null);
+      const compareLoading = signal(false);
+      const compareError = signal("");
+      const compareSelectedFile = signal<string | null>(null);
+      let compareGen = 0;
+      let compareAlive = true;
+      cleanup(() => { compareAlive = false; compareGen++; });
+
+      effect(() => {
+        const pair = comparePair();
+        const root = cwd();
+        if (!pair || !state.props.git.compareRevisions) {
+          untracked(() => {
+            compareResult.set(null);
+            compareError.set("");
+            compareLoading.set(false);
+          });
+          return;
+        }
+        const tokenId = ++compareGen;
+        untracked(() => {
+          compareLoading.set(true);
+          compareError.set("");
+          void state.props.git.compareRevisions!(root, pair[0], pair[1]).then((res) => {
+            if (!compareAlive || tokenId !== compareGen) return;
+            if (res.error) {
+              compareError.set(res.error);
+              compareResult.set(null);
+            } else {
+              compareResult.set(res);
+              compareSelectedFile.set(res.files[0]?.path ?? null);
+            }
+          }).catch((err) => {
+            if (!compareAlive || tokenId !== compareGen) return;
+            compareError.set(errorMessage(err, "Could not compare commits."));
+            compareResult.set(null);
+          }).finally(() => {
+            if (compareAlive && tokenId === compareGen) compareLoading.set(false);
+          });
+        });
+      });
+
+      const compareSyntheticDetail = computed<GitCommitDetail | null>(() => {
+        const pair = comparePair();
+        const res = compareResult();
+        if (!pair || !res) return null;
+        return {
+          commit: {
+            oid: `${pair[0]}..${pair[1]}`,
+            short: `${pair[0].slice(0, 7)}..${pair[1].slice(0, 7)}`,
+            parents: [],
+            author: "",
+            email: "",
+            timestamp: 0,
+            refs: [],
+            subject: "",
+          },
+          body: "",
+          files: res.files,
+          additions: res.additions,
+          deletions: res.deletions,
+          patch: "",
+          truncated: res.truncated,
+          error: null,
+        };
+      });
       const detailFailed = () => {
         const current = detail();
         return !!current && !!current.error && !current.commit.timestamp && current.files.length === 0;
@@ -140,6 +214,53 @@ export function HistoryTabPane(props: {
                   <ResizablePanel size={props.inspectorWidth()} minSize={220} maxSize={460}
                     onResize={({ size }) => props.onInspectorWidth(size)}>
                 <View testID="history-commit-inspector" class="h-full min-h-0 flex-col border-l border-border bg-sidebar">
+                  <If when={!!comparePair()}>
+                    {() => {
+                      const pair = comparePair()!;
+                      return <View testID="history-compare-inspector" class="h-full min-h-0 flex-col">
+                        <View class="h-7 shrink-0 flex-row items-center gap-1.5 border-b border-border px-2.5">
+                          <Icon name="diffUnified" size={12} color={token("primary")} />
+                          <Type role="mono" family="mono" tone="foreground">
+                            {`${pair[0].slice(0, 7)} → ${pair[1].slice(0, 7)}`}
+                          </Type>
+                          <If when={!!compareResult()}>
+                            <LineDelta additions={compareResult()!.additions} deletions={compareResult()!.deletions} />
+                          </If>
+                          <View class="flex-1" />
+                          <Action testID="history-compare-single" onPress={clearMultiSelection}>Single</Action>
+                          <IconButton compact icon="close" label="Close commit inspector" testID="history-close-inspector"
+                            onPress={props.onCloseInspector} />
+                        </View>
+                        <If when={compareLoading() && !compareResult()}>
+                          <View class="flex-1 items-center justify-center">
+                            <Type role="caption" tone="muted-foreground">Comparing commits…</Type>
+                          </View>
+                        </If>
+                        <If when={!!compareError() && !compareLoading()}>
+                          <View class="flex-1 items-center justify-center px-4">
+                            <Type role="caption" tone="muted-foreground" class="text-center">{compareError()}</Type>
+                          </View>
+                        </If>
+                        <If when={!!compareSyntheticDetail()}>
+                          <View class="min-h-0 flex-1 flex-col">
+                            <CommitChangedFiles
+                              testPrefix="history-compare-file"
+                              detail={compareSyntheticDetail}
+                              selectedFile={compareSelectedFile}
+                              commitStats={() => compareResult() ? { additions: compareResult()!.additions, deletions: compareResult()!.deletions } : null}
+                              viewMode={state.props.workspace.settings.changedFilesView}
+                              loading={compareLoading}
+                              onSelectFile={(path) => compareSelectedFile.set(path)}
+                              onOpenDiff={(path) => {
+                                compareSelectedFile.set(path);
+                                props.onInspectCompareDiff?.(pair[0], pair[1], path);
+                              }} />
+                          </View>
+                        </If>
+                      </View>;
+                    }}
+                  </If>
+                  <If when={!comparePair()}>
                   <View class="h-7 shrink-0 flex-row items-center gap-1 border-b border-border px-2.5">
                     <If when={!!detail()}>
                       <Type role="mono" family="mono" tone="muted-foreground">{detail()!.commit.short}</Type>
@@ -223,6 +344,7 @@ export function HistoryTabPane(props: {
                       </View>
                     </View>
                   }</If>
+                  </If>
                 </View>
               </ResizablePanel>
               </ResizablePanelGroup>

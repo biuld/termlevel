@@ -76,6 +76,8 @@ export function CommitDetailPane(props: {
   ignoreWhitespace?: () => boolean;
   onToggleIgnoreWhitespace?: () => void;
   onOpenFile?: (line?: number) => void;
+  onPrevFile?: () => void;
+  onNextFile?: () => void;
   canExport?: () => boolean;
   onExport?: () => void;
   getScrollY?: () => number;
@@ -89,6 +91,8 @@ export function CommitDetailPane(props: {
   const singleContent = signal<GitDiffContent | null>(null);
   const loading = signal(true);
   const error = signal("");
+  const expandAll = signal(false);
+  let mountedDiff: DiffViewRef | null = null;
   let disposed = false;
   cleanup(() => { disposed = true; scroll.dispose(); });
 
@@ -172,6 +176,27 @@ export function CommitDetailPane(props: {
       </If>
       <Type role="caption" family="mono" tone="muted-foreground" class="min-w-0 flex-1" lines={1}
         overflow="ellipsis-middle">{targetPath() ?? detail()?.commit.subject ?? ""}</Type>
+      <If when={!!props.onPrevFile || !!props.onNextFile}>
+        <IconButton compact icon="chevronLeft" label="Previous changed file" testID="commit-diff-prev-file" tooltipPlacement="bottom"
+          disabled={!props.onPrevFile} onPress={() => props.onPrevFile?.()} />
+        <IconButton compact icon="chevron" label="Next changed file" testID="commit-diff-next-file" tooltipPlacement="bottom"
+          disabled={!props.onNextFile} onPress={() => props.onNextFile?.()} />
+        <View class="h-3.5 w-px bg-border/80" />
+      </If>
+      <IconButton compact icon="up" label="Previous change" testID="commit-diff-prev-hunk" tooltipPlacement="bottom"
+        disabled={!patch()} onPress={() => { void mountedDiff?.previousHunk(); }} />
+      <IconButton compact icon="down" label="Next change" testID="commit-diff-next-hunk" tooltipPlacement="bottom"
+        disabled={!patch()} onPress={() => { void mountedDiff?.nextHunk(); }} />
+      <IconButton compact icon={expandAll() ? "restore" : "maximize"}
+        label={expandAll() ? "Collapse unchanged lines" : "Expand all lines"}
+        testID="commit-diff-expand-all" tooltipPlacement="bottom"
+        selected={expandAll()} disabled={!patch()}
+        onPress={() => {
+          const next = !expandAll();
+          expandAll.set(next);
+          if (next) mountedDiff?.expandAll();
+          else mountedDiff?.collapseAll();
+        }} />
       <If when={!!props.onToggleIgnoreWhitespace}>
         <Toggle testID="commit-diff-ignore-whitespace" accessibilityLabel="Ignore whitespace"
           pressed={props.ignoreWhitespace?.() ?? false}
@@ -216,12 +241,13 @@ export function CommitDetailPane(props: {
           <View class="min-h-0 flex-1 flex-col" onWheel={scroll.onWheel}>
             <Each of={[`${props.oid}:${targetPath() ?? ""}:${props.layout()}:${fullTexts() ? "full" : "patch"}`]} key={(v) => v}>{() =>
               <DiffView testID={`commit-diff-${props.layout()}`}
-                ref={(node) => { scroll.attachRef(node); props.diffRef?.(node); }}
+                ref={(node) => { mountedDiff = node; scroll.attachRef(node); props.diffRef?.(node); }}
                 oldValue={fullTexts()?.oldText}
                 newValue={fullTexts()?.newText}
                 language={fullTexts() ? (targetPath() ?? undefined) : undefined}
                 patch={fullTexts() ? undefined : patch()}
                 layout={props.layout()}
+                expandAll={expandAll()}
                 ignoreWhitespace={props.ignoreWhitespace?.() ?? false}
                 softWrap contextLines={3}
                 onLineNumberPress={props.onOpenFile ? ({ line }) => { if (line.number > 0) props.onOpenFile?.(line.number); } : undefined}

@@ -20,6 +20,8 @@ export function ChangeDiffPane(props: {
   ignoreWhitespace?: () => boolean;
   onToggleIgnoreWhitespace?: () => void;
   onOpenSource?: (line?: number) => void;
+  onPrevFile?: () => void;
+  onNextFile?: () => void;
   getScrollY?: () => number;
   onScrollChange?: (y: number) => void;
   diffRef?: (ref: DiffViewRef) => void;
@@ -59,6 +61,8 @@ export function ChangeDiffPane(props: {
   const hasFullText = () => content().oldText != null && content().newText != null;
   const loading = signal(true);
   const error = signal("");
+  const expandAll = signal(false);
+  let mountedDiff: DiffViewRef | null = null;
   let disposed = false;
   let gen = 0;
   let loadedKey = "";
@@ -123,6 +127,27 @@ export function ChangeDiffPane(props: {
       <If when={untrackedFile()}>
         <Type testID="changes-diff-untracked-badge" role="caption" tone="git-added">Untracked</Type>
       </If>
+      <If when={!!props.onPrevFile || !!props.onNextFile}>
+        <IconButton compact icon="chevronLeft" label="Previous changed file" testID="diff-prev-file" tooltipPlacement="bottom"
+          disabled={!props.onPrevFile} onPress={() => props.onPrevFile?.()} />
+        <IconButton compact icon="chevron" label="Next changed file" testID="diff-next-file" tooltipPlacement="bottom"
+          disabled={!props.onNextFile} onPress={() => props.onNextFile?.()} />
+        <View class="h-3.5 w-px bg-border/80" />
+      </If>
+      <IconButton compact icon="up" label="Previous change" testID="diff-prev-hunk" tooltipPlacement="bottom"
+        disabled={!patch()} onPress={() => { void mountedDiff?.previousHunk(); }} />
+      <IconButton compact icon="down" label="Next change" testID="diff-next-hunk" tooltipPlacement="bottom"
+        disabled={!patch()} onPress={() => { void mountedDiff?.nextHunk(); }} />
+      <IconButton compact icon={expandAll() ? "restore" : "maximize"}
+        label={expandAll() ? "Collapse unchanged lines" : "Expand all lines"}
+        testID="diff-expand-all" tooltipPlacement="bottom"
+        selected={expandAll()} disabled={!patch()}
+        onPress={() => {
+          const next = !expandAll();
+          expandAll.set(next);
+          if (next) mountedDiff?.expandAll();
+          else mountedDiff?.collapseAll();
+        }} />
       <If when={!!props.onToggleIgnoreWhitespace}>
         <Toggle testID="diff-ignore-whitespace" accessibilityLabel="Ignore whitespace"
           pressed={props.ignoreWhitespace?.() ?? false}
@@ -185,12 +210,13 @@ export function ChangeDiffPane(props: {
       <View class="min-h-0 flex-1 flex-col" onWheel={scroll.onWheel}>
         <Each of={[`${props.path}:${effectiveMode()}:${props.layout()}:${hasFullText() ? "full" : "patch"}`]} key={(v) => v}>{() =>
           <DiffView testID={`changes-diff-${props.layout()}`}
-            ref={(node) => { scroll.attachRef(node); props.diffRef?.(node); }}
+            ref={(node) => { mountedDiff = node; scroll.attachRef(node); props.diffRef?.(node); }}
             oldValue={hasFullText() ? content().oldText! : undefined}
             newValue={hasFullText() ? content().newText! : undefined}
             language={hasFullText() ? props.path : undefined}
             patch={hasFullText() ? undefined : patch()}
             layout={props.layout()}
+            expandAll={expandAll()}
             ignoreWhitespace={props.ignoreWhitespace?.() ?? false}
             softWrap contextLines={3}
             onLineNumberPress={props.onOpenSource ? ({ line }) => { if (line.number > 0) props.onOpenSource?.(line.number); } : undefined}

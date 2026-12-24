@@ -1,8 +1,8 @@
-import { computed, effect, signal, View, type JSX } from "nsh";
+import { Clipboard, computed, effect, signal, View, type JSX } from "nsh";
 import type { EditorRef } from "nsh/base";
 import { qualifyHostKey, splitHostKey } from "../../hosts";
 import { Action, IconButton } from "../../shared/controls";
-import { slugifyId } from "../../shared/format";
+import { errorMessage, slugifyId } from "../../shared/format";
 import { Type } from "../../shared/type";
 import type { EditorScrollOffset } from "../../state";
 import { FilePreview, previewKind } from "../preview";
@@ -11,7 +11,8 @@ import type { PendingAnchorTracker } from "../preview";
 import type { MarkdownFileOpenRequest } from "../preview";
 import type { EditorGitLensPaneAdapter } from "../git";
 import { EditorBreadcrumbs, type EditorNavigationPaneAdapter } from "../navigation";
-import type { BufferEntry, BufferStore } from "./buffer-store";
+import { normalizeToLf, type BufferEntry, type BufferStore } from "./buffer-store";
+import { ClipboardCompareDialog } from "./ClipboardCompareDialog";
 import { canTogglePreview } from "./dock";
 import { DiskCompareDialog } from "./DiskCompareDialog";
 import { EditorConflictBanner } from "./EditorConflictBanner";
@@ -87,6 +88,41 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
   const closeCompare = () => {
     compareGen++;
     compareOpen.set(false);
+  };
+  const clipOpen = signal(false);
+  const clipSelectionOnly = signal(false);
+  const clipLoading = signal(false);
+  const clipError = signal("");
+  const clipText = signal<string | null>(null);
+  const clipTargetText = signal("");
+  let clipGen = 0;
+  const openCompareWithClipboard = (selectionOnly: boolean) => {
+    const current = entry();
+    if (!current) return;
+    const tokenId = ++clipGen;
+    clipSelectionOnly.set(selectionOnly);
+    clipOpen.set(true);
+    clipLoading.set(true);
+    clipError.set("");
+    clipText.set(null);
+    const edRef = current.editor();
+    const readTarget = selectionOnly && edRef
+      ? edRef.selectedText().then((sel) => sel || current.text())
+      : Promise.resolve(current.text());
+    void Promise.all([Clipboard.readText(), readTarget]).then(([clip, target]) => {
+      if (tokenId !== clipGen) return;
+      clipText.set(normalizeToLf(clip ?? ""));
+      clipTargetText.set(normalizeToLf(target));
+      clipLoading.set(false);
+    }).catch((err) => {
+      if (tokenId !== clipGen) return;
+      clipError.set(errorMessage(err, "Could not read clipboard text."));
+      clipLoading.set(false);
+    });
+  };
+  const closeClipboardCompare = () => {
+    clipGen++;
+    clipOpen.set(false);
   };
   const searchablePreview = () => isSearchablePreviewKind(previewKind(rawPath));
   const isSvg = rawPath.toLowerCase().endsWith(".svg");
@@ -250,6 +286,15 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         onReload={() => { closeCompare(); props.buffers.reload(id, { force: true }); }}
         onOverwrite={() => { closeCompare(); void props.buffers.overwriteDisk(id); }}
         onClose={closeCompare} />
+      <ClipboardCompareDialog
+        open={clipOpen()}
+        path={rawPath}
+        selectionOnly={clipSelectionOnly()}
+        loading={clipLoading()}
+        error={clipError()}
+        clipboardText={clipText()}
+        editorText={clipTargetText()}
+        onClose={closeClipboardCompare} />
       <MountedEditor id={id} entry={entry()!}
         testID={isActive() ? props.editorTestID : `${props.editorTestID}-${slug}`}
         isActive={() => isVisible() && isActive()} find={props.find}
@@ -257,6 +302,7 @@ export function EditorPaneContent(props: EditorPaneContentProps) {
         gitLens={props.gitLensFor?.(id, entry()!)}
         navigation={nav()}
         onGoToLine={props.onGoToLine}
+        onCompareWithClipboard={openCompareWithClipboard}
         getScroll={props.getEditorScroll ? () => props.getEditorScroll!(id) : undefined}
         onScrollChange={props.onEditorScrollChange ? (offset) => props.onEditorScrollChange!(id, offset) : undefined}
         onSelect={() => props.onSelectTab(id)} />

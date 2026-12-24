@@ -119,6 +119,25 @@ function createLeaseGit(): GitTransport {
         return { commits: list, hasMore: false, truncated: false, error: null };
       }),
     commit: (_repoRoot, oid) => runCancellable("commit", () => makeDetail(oid)),
+    compareRevisions: (_repoRoot, baseRef, headRef) =>
+      runCancellable("compare-revisions", () => ({
+        baseOid: baseRef,
+        headOid: headRef,
+        files: [
+          { path: "README.md", status: "M", additions: 2, deletions: 1 },
+          { path: "src/util.ts", status: "M", additions: 1, deletions: 0 },
+        ],
+        additions: 3,
+        deletions: 1,
+        truncated: false,
+        error: null,
+      })),
+    compareFileContent: (_repoRoot, baseRef, headRef, path) =>
+      runCancellable("compare-diff", () => ({
+        patch: `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-from ${baseRef.slice(0, 7)}\n+to ${(headRef || "working").slice(0, 7)}\n`,
+        oldText: `from ${baseRef}\n`,
+        newText: `to ${headRef || "working"}\n`,
+      })),
     fetch: async () => "Fetched",
     pull: async () => "Pulled",
     push: async () => "Pushed",

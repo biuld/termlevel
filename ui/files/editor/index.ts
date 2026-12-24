@@ -13,6 +13,7 @@ export {
   type LineEnding,
 } from "./buffer-store";
 export { buildUnifiedDiff } from "./disk-diff";
+export { ClipboardCompareDialog } from "./ClipboardCompareDialog";
 export { DiskCompareDialog } from "./DiskCompareDialog";
 export { closeGroup, groupOf, groupsOf, languageLabel, orderPinnedPanels, panelsOf, sameLayout, sameStringList, splitPane, syncLayout, tabDisplayNames, topLeftGroup, topRightGroup } from "./dock";
 export { EditorDock, type CustomTabAdapter, type CustomTabInfo, type EditorDockProps } from "./EditorDock";
@@ -25,11 +26,13 @@ export { MountedEditor, type EditorDisplayPrefs } from "./MountedEditor";
 export {
   cloneTabId,
   commitTabId,
+  compareTabId,
   diffTabId,
   HISTORY_TAB,
   isBufferTab,
   isCloneTab,
   isCommitTab,
+  isCompareTab,
   isDiffTab,
   isHistoryTab,
   isPreviewTab,
@@ -37,10 +40,12 @@ export {
   isWorktreeFileTab,
   parseCloneTab,
   parseCommitTab,
+  parseCompareTab,
   parseDiffTab,
   parsePreviewTab,
   parseWorktreeFileTab,
   previewTabId,
   unwrapWorktreePath,
   wtFileTabId,
+  type CompareTabTarget,
 } from "./tabs";

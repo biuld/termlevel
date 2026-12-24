@@ -507,6 +507,38 @@ message GitWorktreeCompareRequest {
   uint32 owner = 3;
 }
 
+message GitCompareRevisionsRequest {
+  string root = 1;
+  string base_ref = 2;
+  string head_ref = 3;
+  uint32 owner = 4;
+}
+
+message GitCompareFileRequest {
+  string root = 1;
+  string base_ref = 2;
+  string head_ref = 3;
+  string path = 4;
+  uint32 owner = 5;
+}
+
+message RepoRevisionCompare {
+  string base_oid = 1;
+  string head_oid = 2;
+  repeated RepoCommitFile files = 3;
+  uint32 additions = 4;
+  uint32 deletions = 5;
+  bool truncated = 6;
+  optional string error = 7;
+}
+
+message GitRevisionFileRequest {
+  string root = 1;
+  string revision = 2;
+  string path = 3;
+  uint32 owner = 4;
+}
+
 message RepoWorktreeCompare {
   string base_oid = 1;
   repeated RepoCommit commits = 2;
@@ -594,6 +626,9 @@ service GitService {
   rpc CommitFileContent(GitCommitFileDiffRequest) returns (GitDiffContent);
   rpc FormatPatch(GitFormatPatchRequest) returns (StringValue);
   rpc Blame(GitBlameRequest) returns (RepoBlame);
+  rpc CompareRevisions(GitCompareRevisionsRequest) returns (RepoRevisionCompare);
+  rpc CompareFileContent(GitCompareFileRequest) returns (GitDiffContent);
+  rpc ReadRevisionText(GitRevisionFileRequest) returns (StringValue);
 }
 
 // ---------- Git Explicit Write Operations ----------

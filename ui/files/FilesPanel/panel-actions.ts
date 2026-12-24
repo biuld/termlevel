@@ -29,6 +29,7 @@ export function createFilesPanelActions(input: {
   clearActiveVirtual: () => void;
   reloadDirectory: (dir: string) => void;
   onShowGitHistory?: (path: string) => void;
+  onCompareWithBranch?: (path: string) => void;
 }) {
   async function run(title: string, action: () => Promise<void>) {
     try {
@@ -136,6 +137,7 @@ export function createFilesPanelActions(input: {
       fileOps, onRevealInFinder: revealInFinder, onOpenWithDefaultApp: openWithDefaultApp,
       onOpenTerminal: input.onOpenTerminal, onCopyPath: copyPath, onCopyRelativePath: copyRelativePath,
       onShowGitHistory: input.onShowGitHistory,
+      onCompareWithBranch: input.onCompareWithBranch,
       onUploadFiles: remoteHostId() ? uploadFiles : undefined,
       onUploadFolder: remoteHostId() ? uploadFolder : undefined,
       onDownload: remoteHostId() ? downloadPath : undefined,
