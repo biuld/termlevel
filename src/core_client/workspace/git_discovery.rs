@@ -47,6 +47,7 @@ impl WatchBuffer for LatestRepoBuffer {
 struct DiscoveryBinding {
     host_id: String,
     remote_id: u32,
+    connect_epoch: u64,
     watch_queue: Arc<WatchQueue<LatestRepoBuffer>>,
     watch_task: Mutex<Option<JoinHandle<()>>>,
 }
@@ -72,12 +73,12 @@ fn discovery_table() -> &'static Mutex<HashMap<u32, Arc<DiscoveryBinding>>> {
     DISCOVERY_HOSTS.get_or_init(Default::default)
 }
 
-fn resolve_discovery(id: u32) -> (Option<String>, u32) {
-    let guard = discovery_table().lock().unwrap_or_else(|e| e.into_inner());
-    match guard.get(&id) {
-        Some(binding) => (Some(binding.host_id.clone()), binding.remote_id),
-        None => (None, id),
-    }
+fn lookup_discovery(id: u32) -> Option<Arc<DiscoveryBinding>> {
+    discovery_table()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&id)
+        .cloned()
 }
 
 fn from_pb(pb: pb::Repositories) -> Repositories {
@@ -118,7 +119,7 @@ pub(crate) fn start(root: String, contexts: Vec<String>, host_id: Option<String>
     let Ok(cli) = host_client(Some(&key)) else {
         return 0;
     };
-    let Ok((ch, client_id)) = cli.workspace_channel() else {
+    let Ok((ch, client_id, connect_epoch)) = cli.workspace_channel_with_epoch() else {
         return 0;
     };
     let start_ch = ch.clone();
@@ -166,6 +167,7 @@ pub(crate) fn start(root: String, contexts: Vec<String>, host_id: Option<String>
             Arc::new(DiscoveryBinding {
                 host_id: key,
                 remote_id,
+                connect_epoch,
                 watch_queue,
                 watch_task: Mutex::new(Some(watch_task)),
             }),
@@ -174,30 +176,50 @@ pub(crate) fn start(root: String, contexts: Vec<String>, host_id: Option<String>
 }
 
 pub(crate) async fn watch_next(id: u32) -> Option<Repositories> {
-    let binding = discovery_table()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&id)
-        .cloned()?;
+    if id == 0 {
+        return None;
+    }
+    let binding = lookup_discovery(id)?;
     binding.watch_queue.next().await
 }
 
 pub(crate) fn poll(id: u32, revision: u32, offset: u32) -> Repositories {
-    let (host_id, remote_id) = resolve_discovery(id);
-    let Ok(cli) = host_client(host_id.as_deref()) else {
+    if id == 0 {
         return Repositories {
             done: true,
-            error: Some("Repository catalog host is unavailable.".into()),
+            error: Some("Repository catalog is unavailable.".into()),
             ..Default::default()
         };
-    };
-    let Ok((ch, _)) = cli.workspace_channel() else {
+    }
+    let Some(binding) = lookup_discovery(id) else {
         return Repositories {
             done: true,
             error: Some("Repository catalog is unavailable.".into()),
             ..Default::default()
         };
     };
+    let Ok(cli) = host_client(Some(&binding.host_id)) else {
+        return Repositories {
+            done: true,
+            error: Some("Repository catalog host is unavailable.".into()),
+            ..Default::default()
+        };
+    };
+    let Ok((ch, _, conn_epoch)) = cli.workspace_channel_with_epoch() else {
+        return Repositories {
+            done: true,
+            error: Some("Repository catalog is unavailable.".into()),
+            ..Default::default()
+        };
+    };
+    if binding.connect_epoch != conn_epoch {
+        return Repositories {
+            done: true,
+            error: Some("Repository catalog reconnected.".into()),
+            ..Default::default()
+        };
+    }
+    let remote_id = binding.remote_id;
     block_on_result(cli.runtime(), CONTROL_RPC_TIMEOUT, async move {
         git_discovery_client(ch)
             .poll(GitDiscoveryPollRequest {
@@ -217,13 +239,25 @@ pub(crate) fn poll(id: u32, revision: u32, offset: u32) -> Repositories {
 }
 
 pub(crate) fn update(id: u32, contexts: Vec<String>) {
-    let (host_id, remote_id) = resolve_discovery(id);
-    let Ok(cli) = host_client(host_id.as_deref()) else {
+    if id == 0 {
+        return;
+    }
+    let Some(binding) = lookup_discovery(id) else {
         return;
     };
-    let Ok((ch, _)) = cli.workspace_channel() else {
+    if binding.watch_queue.is_closed() {
+        return;
+    }
+    let Ok(cli) = host_client(Some(&binding.host_id)) else {
         return;
     };
+    let Ok((ch, _, conn_epoch)) = cli.workspace_channel_with_epoch() else {
+        return;
+    };
+    if binding.connect_epoch != conn_epoch {
+        return;
+    }
+    let remote_id = binding.remote_id;
     cli.runtime().spawn(async move {
         let _ = git_discovery_client(ch)
             .update(GitDiscoveryUpdateRequest {
@@ -235,13 +269,25 @@ pub(crate) fn update(id: u32, contexts: Vec<String>) {
 }
 
 pub(crate) fn refresh(id: u32) {
-    let (host_id, remote_id) = resolve_discovery(id);
-    let Ok(cli) = host_client(host_id.as_deref()) else {
+    if id == 0 {
+        return;
+    }
+    let Some(binding) = lookup_discovery(id) else {
         return;
     };
-    let Ok((ch, _)) = cli.workspace_channel() else {
+    if binding.watch_queue.is_closed() {
+        return;
+    }
+    let Ok(cli) = host_client(Some(&binding.host_id)) else {
         return;
     };
+    let Ok((ch, _, conn_epoch)) = cli.workspace_channel_with_epoch() else {
+        return;
+    };
+    if binding.connect_epoch != conn_epoch {
+        return;
+    }
+    let remote_id = binding.remote_id;
     cli.runtime().spawn(async move {
         let _ = git_discovery_client(ch)
             .refresh(U32Value { value: remote_id })
@@ -250,23 +296,27 @@ pub(crate) fn refresh(id: u32) {
 }
 
 pub(crate) fn cancel(id: u32) {
-    let binding = discovery_table()
+    if id == 0 {
+        return;
+    }
+    let Some(binding) = discovery_table()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .remove(&id);
-    let (host_id, remote_id) = match binding {
-        Some(b) => {
-            b.stop_watch();
-            (Some(b.host_id.clone()), b.remote_id)
-        }
-        None => (None, id),
-    };
-    let Ok(cli) = host_client(host_id.as_deref()) else {
+        .remove(&id)
+    else {
         return;
     };
-    let Ok((ch, _)) = cli.workspace_channel() else {
+    binding.stop_watch();
+    let Ok(cli) = host_client(Some(&binding.host_id)) else {
         return;
     };
+    let Ok((ch, _, conn_epoch)) = cli.workspace_channel_with_epoch() else {
+        return;
+    };
+    if binding.connect_epoch != conn_epoch {
+        return;
+    }
+    let remote_id = binding.remote_id;
     cli.runtime().spawn(async move {
         let _ = git_discovery_client(ch)
             .cancel(U32Value { value: remote_id })

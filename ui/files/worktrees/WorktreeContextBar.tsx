@@ -3,6 +3,7 @@ import { Button, Popover } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import {
   formatWorktreeStatus,
+  isGroupOwnWorktree,
   isWorktreeRecentlyActive,
   sameWorktreePath,
   worktreeDisplayName,
@@ -11,6 +12,7 @@ import {
   type WorktreeEntry,
 } from "../../git/worktrees";
 import type { GitTransport } from "../../git/git-types";
+import { groupHostId, hostHomeDir } from "../../hosts";
 import { DialogKeys, Hint, IconButton, overlaySurfaceClass } from "../../shared/controls";
 import { errorMessage, pathBasename, slugifyId } from "../../shared/format";
 import { Icon } from "../../shared/icons";
@@ -51,23 +53,31 @@ export function WorktreeContextBar(props: {
   const newPath = signal("");
   const removeTarget = signal("");
 
+  const homeDir = () => hostHomeDir(
+    props.groupId && props.workspace ? groupHostId(props.workspace.group(props.groupId)) : props.git?.hostId,
+  ) ?? "";
   const worktrees = computed(() => props.overview().worktrees);
   const selectedRoot = computed(() => props.activeWorktree());
+  const ownEntry = computed<WorktreeEntry | undefined>(() => worktrees().find((w) => w.current));
   const currentEntry = computed<WorktreeEntry | undefined>(() => {
     const active = selectedRoot();
     const list = worktrees();
-    if (active) return list.find((w) => sameWorktreePath(w.path, active));
-    return list.find((w) => w.current) ?? list.find((w) => w.main) ?? list[0];
+    if (active) return list.find((w) => sameWorktreePath(w.path, active, homeDir()));
+    return ownEntry() ?? list.find((w) => w.main) ?? list[0];
   });
   const removedActive = computed(() => {
     const active = selectedRoot();
     if (!active) return false;
     const list = worktrees();
-    return list.length > 0 && !list.some((w) => sameWorktreePath(w.path, active));
+    return list.length > 0 && !list.some((w) => sameWorktreePath(w.path, active, homeDir()));
   });
   const isLinkedActive = computed(() => {
     const active = selectedRoot();
-    return !!active && !sameWorktreePath(active, props.groupRoot);
+    return !!active && !isGroupOwnWorktree(active, props.groupRoot, props.overview(), homeDir());
+  });
+  const backLabel = computed(() => {
+    const own = ownEntry();
+    return own && !own.main ? `Back to ${worktreeDisplayName(own)}` : "Back to main worktree";
   });
   const hasPrunable = computed(() => worktrees().some((w) => !!w.prunable));
 
@@ -87,12 +97,12 @@ export function WorktreeContextBar(props: {
     const target = removeTarget();
     const store = props.workspace;
     if (!target || !store) return "";
-    const matching = store.groups().find((g) => sameWorktreePath(g.cwd, target));
+    const matching = store.groups().find((g) => sameWorktreePath(g.cwd, target, hostHomeDir(groupHostId(g)) ?? ""));
     return matching ? `Group "${store.groupTitle(matching.id)}" currently uses this folder.` : "";
   });
 
   function chooseWorktree(wt: WorktreeEntry) {
-    const next = wt.current || sameWorktreePath(wt.path, props.groupRoot) ? null : wt.path;
+    const next = wt.current || isGroupOwnWorktree(wt.path, props.groupRoot, props.overview(), homeDir()) ? null : wt.path;
     props.onSelectWorktree(next);
     open.set(false);
   }
@@ -149,7 +159,7 @@ export function WorktreeContextBar(props: {
     void runOp(async () => {
       await props.git!.removeWorktree(baseRoot, target);
       removeOpen.set(false);
-      if (sameWorktreePath(selectedRoot(), target)) {
+      if (sameWorktreePath(selectedRoot(), target, homeDir())) {
         props.onSelectWorktree(null);
       }
     });
@@ -175,7 +185,7 @@ export function WorktreeContextBar(props: {
   function openOrSwitchGroup(wt: WorktreeEntry) {
     const store = props.workspace;
     if (!store || props.preview) return;
-    const existing = store.groups().find((g) => sameWorktreePath(g.cwd, wt.path));
+    const existing = store.groups().find((g) => sameWorktreePath(g.cwd, wt.path, hostHomeDir(groupHostId(g)) ?? ""));
     if (existing) {
       store.selectGroup(existing.id);
     } else {
@@ -187,7 +197,7 @@ export function WorktreeContextBar(props: {
 
   function openRowMenu(wt: WorktreeEntry, at?: { x: number; y: number }) {
     const store = props.workspace;
-    const existingGroup = store?.groups().find((g) => sameWorktreePath(g.cwd, wt.path));
+    const existingGroup = store?.groups().find((g) => sameWorktreePath(g.cwd, wt.path, hostHomeDir(groupHostId(g)) ?? ""));
     void Menu.popup([
       { label: "Inspect in Editor", onSelect: () => chooseWorktree(wt) },
       ...(props.onOpenTerminal && !wt.prunable && !wt.bare ? [{
@@ -270,7 +280,7 @@ export function WorktreeContextBar(props: {
           <Each of={worktrees()} key={(wt) => wt.path}>{(wt) => {
             const active = () => {
               const sel = selectedRoot();
-              return sel ? sameWorktreePath(wt().path, sel) : wt().current;
+              return sel ? sameWorktreePath(wt().path, sel, homeDir()) : wt().current;
             };
             const recent = () => isWorktreeRecentlyActive(wt());
             const status = () => formatWorktreeStatus(wt());
@@ -320,7 +330,7 @@ export function WorktreeContextBar(props: {
       </View>
     </Popover>
     <If when={isLinkedActive()}>
-      <IconButton compact icon="close" label="Back to main worktree" testID="worktree-back-to-main"
+      <IconButton compact icon="close" label={backLabel()} testID="worktree-back-to-main"
         tooltipPlacement="bottom" onPress={() => props.onSelectWorktree(null)} />
     </If>
     <WorktreeManageDialogs

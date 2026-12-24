@@ -49,6 +49,12 @@ test("missing selected repositories do not silently select another repository", 
     await app.press("id:remove-beta");
     await app.waitFor("text:Selected repository is unavailable.");
     expect(app.shows("id:history-panel")).toBe(false);
+    const rescanBtn = app.layout("id:git-empty-rescan")!;
+    const rescanText = app.layout("id:git-empty-rescan >> text:Rescan")!;
+    const topPad = rescanText.y - rescanBtn.y;
+    const bottomPad = (rescanBtn.y + rescanBtn.height) - (rescanText.y + rescanText.height);
+    expect(topPad).toBeGreaterThanOrEqual(3);
+    expect(Math.abs(topPad - bottomPad)).toBeLessThanOrEqual(3);
     await app.press("id:remove-beta");
     await app.waitFor("text:beta commit 0");
   } finally { app.dispose(); }

@@ -16,6 +16,7 @@ import { PreviewTerminal } from "../../workspace/fixtures/preview/Terminal";
 const mainRoot = "/Users/demo/Projects/termlevel";
 const wtAuthRoot = "/Users/demo/Projects/termlevel/.claude/worktrees/wt-auth";
 const wtUiRoot = "/Users/demo/Projects/termlevel/.claude/worktrees/wt-ui";
+const singleRoot = "/Users/demo/Projects/single-repo";
 
 const filesByRoot = new Map<string, Map<string, string>>([
   [mainRoot, new Map([
@@ -29,6 +30,9 @@ const filesByRoot = new Map<string, Map<string, string>>([
   ])],
   [wtUiRoot, new Map([
     ["README.md", "# Termlevel\nUI worktree.\n"],
+  ])],
+  [singleRoot, new Map([
+    ["README.md", "# Single Repo\nUpdated line.\n"],
   ])],
 ]);
 
@@ -113,7 +117,29 @@ const summaries: GitWorktreeSummary[] = [
   },
 ];
 
-function statusFor(repoRoot: string): GitRepoStatus {
+function resolveFixtureRoot(raw: string): string {
+  return raw.startsWith("~/") ? `/Users/demo/${raw.slice(2)}` : raw;
+}
+
+function statusFor(rawRoot: string): GitRepoStatus {
+  const repoRoot = resolveFixtureRoot(rawRoot);
+  if (repoRoot === singleRoot) {
+    return {
+      repo: true,
+      root: singleRoot,
+      branch: "master",
+      detached: false,
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      operation: null,
+      changes: [
+        { path: "README.md", status: "M", staged: false, unstaged: true, untracked: false, conflicted: false, kind: "ordinary" },
+      ],
+      truncated: false,
+      error: null,
+    };
+  }
   if (repoRoot === wtAuthRoot) {
     return {
       repo: true,
@@ -165,14 +191,44 @@ function createGit(): GitTransport {
     worktrees: summaries,
     error: null,
   };
+  const singleOverview: GitWorktreeOverview = {
+    repoRoot: singleRoot,
+    commonDir: `${singleRoot}/.git`,
+    worktrees: [{
+      path: singleRoot,
+      branch: "master",
+      head: commits[0].oid,
+      bare: false,
+      detached: false,
+      main: true,
+      current: true,
+      staged: 0,
+      unstaged: 1,
+      untracked: 0,
+      conflicted: 0,
+      operation: null,
+      aheadMain: 0,
+      behindMain: 0,
+      headSubject: "Initial commit",
+      headTimestamp: 1_763_500_800,
+      summaryOmitted: false,
+      summaryError: null,
+    }],
+    error: null,
+  };
   return {
     fork: createGit,
+    discover: async (rawRoot) => ({ paths: [resolveFixtureRoot(rawRoot)] }),
     status: async (repoRoot) => statusFor(repoRoot),
     diff: async (repoRoot, path, mode) =>
-      `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new in ${repoRoot.split("/").pop()} (${mode})\n`,
+      `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new in ${resolveFixtureRoot(repoRoot).split("/").pop()} (${mode})\n`,
     branches: async () => ({ branches, error: null }),
-    worktrees: async () => ({ worktrees: summaries, error: null }),
-    worktreeOverview: async () => overview,
+    worktrees: async (rawRoot) => ({
+      worktrees: resolveFixtureRoot(rawRoot) === singleRoot ? singleOverview.worktrees : summaries,
+      error: null,
+    }),
+    worktreeOverview: async (rawRoot) =>
+      resolveFixtureRoot(rawRoot) === singleRoot ? singleOverview : overview,
     worktreeCompare: async (repoRoot, baseRef) => ({
       baseOid: baseRef,
       commits: repoRoot === wtAuthRoot ? [{
@@ -212,7 +268,7 @@ function createGit(): GitTransport {
 
 const files: FilesTransport = {
   async list(rootPath: string, directory: string): Promise<DirectoryListing> {
-    const map = filesByRoot.get(rootPath) ?? filesByRoot.get(mainRoot)!;
+    const map = filesByRoot.get(resolveFixtureRoot(rootPath)) ?? filesByRoot.get(mainRoot)!;
     if (!directory) {
       const top = new Set<string>();
       const dirs = new Set<string>();
@@ -238,26 +294,32 @@ const files: FilesTransport = {
     return { entries, truncated: false, unreadable: null };
   },
   async read(rootPath: string, path: string): Promise<FileText> {
-    const text = filesByRoot.get(rootPath)?.get(path);
+    const text = filesByRoot.get(resolveFixtureRoot(rootPath))?.get(path);
     if (text === undefined) throw new Error("Missing file");
     return { text, binary: false, truncated: false, lossy: false, bytes: text.length, modifiedMs: 100 };
   },
   async save(rootPath: string, path: string, text: string): Promise<FileText> {
-    filesByRoot.get(rootPath)?.set(path, text);
+    filesByRoot.get(resolveFixtureRoot(rootPath))?.set(path, text);
     return { text, binary: false, truncated: false, lossy: false, bytes: text.length, modifiedMs: 200 };
   },
   async reveal() {},
   async openWithDefaultApp() {},
   async trash() {},
-  async absolute(rootPath: string, path: string) { return path ? `${rootPath}/${path}` : rootPath; },
-  async terminalDirectory(rootPath: string) { return rootPath; },
+  async absolute(rootPath: string, path: string) {
+    const resolved = resolveFixtureRoot(rootPath);
+    return path ? `${resolved}/${path}` : resolved;
+  },
+  async terminalDirectory(rootPath: string) { return resolveFixtureRoot(rootPath); },
 };
 
 mount(() => {
   const workspace = createWorkspace(undefined, {
     snapshot: {
       version: 1,
-      groups: [{ id: "group-1", title: "termlevel", cwd: mainRoot, color: "blue", collapsed: false }],
+      groups: [
+        { id: "group-1", title: "termlevel", cwd: mainRoot, color: "blue", collapsed: false },
+        { id: "group-2", title: "single-repo", cwd: "~/Projects/single-repo", color: "purple", collapsed: false },
+      ],
       tabs: [],
       layouts: {},
       activeTabId: null,

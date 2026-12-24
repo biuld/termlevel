@@ -99,8 +99,12 @@ export function FilesPanel(props: FilesPanelProps) {
   let fileWatch: AsyncWatchHandle | null = null;
   let gitBridge: ReturnType<typeof createWorkspaceGitBridge> | null = null;
   const debouncedWatchGit = createTrailingDebounce(150, () => {
-    if (gitBridge && (gitBridge.changesState() || gitBridge.historyCtrl())) gitBridge.notifyFilesChanged();
-    else dirTree?.refreshGitStatus();
+    if (gitBridge?.ownsLiveStatus()) {
+      gitBridge.notifyFilesChanged();
+    } else {
+      dirTree?.refreshGitStatus();
+      gitBridge?.notifyFilesChanged();
+    }
   });
   cleanup(debouncedWatchGit.cancel);
 
@@ -149,6 +153,7 @@ export function FilesPanel(props: FilesPanelProps) {
       gitRepoRoot: () => dirTree?.gitMarks().repoRoot ?? null,
       groupRoot: () => props.root,
       activeWorktreeRoot: wt.activeWorktree,
+      onClearWorktree: () => wt.setActiveWorktree(null),
       worktreeOverview: wt.overview,
       openWorktreeFile: (wtRoot, relPath, line) => {
         const id = wtFileTabId(wtRoot, relPath);
@@ -167,7 +172,7 @@ export function FilesPanel(props: FilesPanelProps) {
     transport: () => props.transport,
     git: () => props.git,
     watchActive: () => isVisible() && (props.treeOpen || props.openTabs.length > 0 || mode() !== "files"),
-    gitPaused: () => !isVisible() || (!!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl())),
+    gitPaused: () => !isVisible() || !!gitBridge?.ownsLiveStatus(),
     liveRepoStatus: () => gitBridge?.liveRepoStatus() ?? null,
     onRefreshExternalGit: debouncedWatchGit.trigger,
     onInvalidateDirectories: (directories) =>
@@ -309,9 +314,9 @@ export function FilesPanel(props: FilesPanelProps) {
         debouncedWatchGit.cancel();
         fileWatch?.ensureAlive();
         wt.refreshWorktrees();
-        const hasActiveGitBridge = !!gitBridge && (!!gitBridge.changesState() || !!gitBridge.historyCtrl());
-        treeCtrl.refresh({ refreshGit: !hasActiveGitBridge });
-        if (hasActiveGitBridge) gitBridge!.refreshAll();
+        const ownsLive = !!gitBridge?.ownsLiveStatus();
+        treeCtrl.refresh({ refreshGit: !ownsLive });
+        if (gitBridge?.gitCtx()) gitBridge.refreshAll();
       },
     }));
     cleanup(unregister);

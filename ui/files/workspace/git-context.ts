@@ -14,14 +14,18 @@ export function createGroupGitContext(input: {
   workspace: Workspace;
   git: GitTransport;
   preview: boolean;
+  scope?: () => string;
+  shouldPoll?: () => boolean;
+  activeSession?: () => RepositorySession | null;
+  onClearWorktree?: () => void;
 }) {
   const workspace = input.workspace;
-  const catalog = createRepositoryCatalog(workspace, input.git);
+  const groupId = () => input.scope ? input.scope() : workspace.workspaceKey();
+  const catalog = createRepositoryCatalog(workspace, input.git, groupId);
   const refreshTick = signal(0);
   const fetchError = signal("");
   const addError = signal("");
   const pendingRoot = signal<string | null>(null);
-  const groupId = () => workspace.workspaceKey();
   const preference = () => workspace.repositoryPreference(groupId());
   const selected = () => preference().selectedRoot;
   const record = computed(() => catalog.repositories().find((repo) => repo.root === selected()));
@@ -39,6 +43,7 @@ export function createGroupGitContext(input: {
   });
 
   function choose(root: string) {
+    input.onClearWorktree?.();
     workspace.selectRepository(groupId(), root, true);
     fetchError.set("");
     addError.set("");
@@ -76,19 +81,26 @@ export function createGroupGitContext(input: {
   });
 
   if (!input.preview) {
+    const currentTargetRoot = () => (input.activeSession ? input.activeSession()?.root : selected()) ?? null;
     scheduleGitTasks({
-      refresh: () => refreshTick.update((value) => value + 1),
+      scan: () => catalog.ensureAlive(),
+      refresh: () => {
+        if (!input.shouldPoll || input.shouldPoll()) {
+          refreshTick.update((value) => value + 1);
+        }
+      },
       fetch: () => {
-        const current = session();
+        if (input.shouldPoll && !input.shouldPoll()) return;
+        const current = input.activeSession ? input.activeSession() : session();
         if (!current || gitOperationBusy(current.resourceKey)) return;
         const id = groupId();
         void current.git.fetch(current.root).then(() => {
-          if (groupId() === id && selected() === current.root) {
+          if (groupId() === id && currentTargetRoot() === current.root) {
             fetchError.set("");
             refreshTick.update((value) => value + 1);
           }
         }).catch((reason) => {
-          if (groupId() === id && selected() === current.root) fetchError.set(String(reason));
+          if (groupId() === id && currentTargetRoot() === current.root) fetchError.set(String(reason));
         });
       },
     });
@@ -124,7 +136,10 @@ export function createGroupGitContext(input: {
     fetchError,
     addError,
     choose,
-    follow: () => workspace.selectRepository(groupId(), null, false),
+    follow: () => {
+      input.onClearWorktree?.();
+      workspace.selectRepository(groupId(), null, false);
+    },
     rescan,
     rescanThrottled,
     bumpRefreshTick,

@@ -247,12 +247,39 @@ export function createHistoryData(state: HistoryState) {
     }, 100);
   });
 
+  const isActive = () => props.active ? props.active() : true;
+  let lastTick = props.refreshTick ? untracked(props.refreshTick) : 0;
+  let pendingSync = false;
+
   function refresh(options?: { rescan?: boolean }) {
     if (options?.rescan !== false) props.rescan?.();
+    pendingSync = false;
     epoch.update(value => value + 1);
   }
   effect(() => { cwd(); epoch(); untracked(() => { void load(); }); });
-  effect(() => { if (props.refreshTick) { props.refreshTick(); untracked(() => { void syncRefs(); }); } });
+  effect(() => {
+    if (!props.refreshTick) return;
+    const tick = props.refreshTick();
+    if (tick === lastTick) return;
+    lastTick = tick;
+    untracked(() => {
+      if (!isActive()) {
+        pendingSync = true;
+        return;
+      }
+      pendingSync = false;
+      void syncRefs();
+    });
+  });
+  effect(() => {
+    if (!isActive()) return;
+    untracked(() => {
+      if (pendingSync) {
+        pendingSync = false;
+        void syncRefs();
+      }
+    });
+  });
   effect(() => { selectedOid(); cwd(); mergeParentIndex(); untracked(() => { void loadDetail(); }); });
   if (!props.preview && !props.refreshTick) {
     pollWhileActive(5000, () => { void syncRefs(); });

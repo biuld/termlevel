@@ -338,6 +338,7 @@ impl CoreClient {
         ))
     }
 
+    #[cfg(test)]
     pub(crate) fn workspace_channel(&self) -> Result<(RpcChannel, Option<String>), String> {
         let (ch, client_id, _) = self.workspace_channel_with_epoch()?;
         Ok((ch, client_id))

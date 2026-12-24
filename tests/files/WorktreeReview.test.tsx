@@ -1,6 +1,15 @@
 import { expect, open, test } from "nsh/test";
 
-const options = { width: 1280, height: 820, colorScheme: "dark" as const };
+const options = {
+  width: 1280,
+  height: 820,
+  colorScheme: "dark" as const,
+  modules: {
+    "termlevel/native": {
+      "Runtime.home": "/Users/demo",
+    },
+  },
+};
 
 test("editor worktree switcher inspects linked worktree diffs, vs-main review, and source in one shared DockArea", async () => {
   const app = await open("./fixtures/WorktreeReviewFixture.tsx", options);
@@ -24,6 +33,7 @@ test("editor worktree switcher inspects linked worktree diffs, vs-main review, a
     await app.press("id:editor-mode-changes");
     await app.waitFor("id:changes-sidebar");
     await app.waitFor("id:change-file-src-auth-ts");
+    expect(app.texts()).not.toContain("Selected repository is unavailable.");
 
     // Clicking a changed file opens its Diff tab tagged with the linked worktree prefix.
     await app.press("id:change-file-src-auth-ts");
@@ -51,6 +61,39 @@ test("editor worktree switcher inspects linked worktree diffs, vs-main review, a
     await app.press("id:worktree-back-to-main");
     await app.waitFor("id:editor-tab-diff-src-auth-ts");
     await app.waitFor("id:editor-tab-wt-wt-auth-src-auth-ts");
+  } finally {
+    app.dispose();
+  }
+});
+
+test("single-worktree tilde group cwd opens real group file tabs without false linked-worktree mode or unavailable repo state", async () => {
+  const app = await open("./fixtures/WorktreeReviewFixture.tsx", options);
+  try {
+    await app.press("id:group-group-2");
+    await app.press("id:titlebar-editor");
+    await app.waitFor("id:files-panel");
+    expect(app.shows("id:worktree-context-bar")).toBe(false);
+
+    await app.press("id:editor-mode-changes");
+    await app.waitFor("id:changes-sidebar");
+    await app.waitFor("id:change-file-README-md");
+    expect(app.texts()).not.toContain("Selected repository is unavailable.");
+
+    await app.press("id:change-file-README-md");
+    await app.waitFor("id:editor-tab-diff-README-md");
+    expect(app.shows("id:changes-diff-worktree-badge")).toBe(false);
+
+    // Opening source from Diff resolves `~/Projects/single-repo` against canonical `/Users/demo/Projects/single-repo`
+    // as the group's own worktree rather than creating a virtual `\0wt:` tab or showing WorktreeContextBar.
+    await app.press("id:changes-open-file");
+    await app.waitFor("id:files-editor");
+    expect(app.value("id:files-editor")).toContain("# Single Repo");
+    expect(app.shows("id:breadcrumb-worktree")).toBe(false);
+    expect(app.shows("id:worktree-context-bar")).toBe(false);
+
+    await app.press("id:editor-mode-changes");
+    await app.waitFor("id:change-file-README-md");
+    expect(app.texts()).not.toContain("Selected repository is unavailable.");
   } finally {
     app.dispose();
   }

@@ -1,12 +1,12 @@
-import { cleanup, computed, effect, signal, token, untracked, View } from "nsh";
-import { IconButton } from "../../shared/controls";
-import { pathBasename, slugifyId } from "../../shared/format";
+import { cleanup, computed, effect, signal, untracked, View } from "nsh";
+import { hostHomeDir } from "../../hosts";
+import { pathBasename } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
 import { createChangesState } from "../../git/changes-state";
 import type { GitRepository, GitTransport } from "../../git/git-types";
 import { openRepoFileInFiles } from "../../git/open-in-files";
 import { repositorySession } from "../../git/repository-session";
-import { sameWorktreePath, type GroupWorktreeOverview } from "../../git/worktrees";
+import { isGroupOwnWorktree, sameWorktreePath, type GroupWorktreeOverview } from "../../git/worktrees";
 import type { Workspace } from "../../workspace/state";
 import type { EditorPanelMode } from "../../workspace/workspace-snapshot";
 import {
@@ -16,18 +16,12 @@ import {
   isCommitTab,
   isDiffTab,
   isHistoryTab,
-  parseCommitTab,
-  parseDiffTab,
   parseWorktreeFileTab,
-  type CustomStatusInfo,
-  type CustomTabAdapter,
 } from "../editor";
-import { ChangeDiffPane } from "./ChangeDiffPane";
 import { ChangesSidebar, type ChangesState } from "./ChangesSidebar";
-import { CommitDetailPane } from "./CommitDetailPane";
 import { createGroupGitContext, type GroupGitContext } from "./git-context";
+import { createGitDockAdapter } from "./git-tabs";
 import { createHistoryController, HistorySidebar, type HistoryController } from "./history";
-import { HistoryTabPane } from "./history";
 
 /**
  * Coordinates the shared Git repository context, lazily-mounted Changes &
@@ -50,23 +44,35 @@ export function createWorkspaceGitBridge(input: {
   gitRepoRoot: () => string | null;
   groupRoot?: () => string;
   activeWorktreeRoot?: () => string | null;
+  onClearWorktree?: () => void;
   worktreeOverview?: () => GroupWorktreeOverview;
   openWorktreeFile?: (wtRoot: string, path: string, line?: number) => void;
 }) {
   const session = input.workspace.session;
   const isVisible = () => input.visible ? input.visible() : true;
+  const homeDir = () => hostHomeDir(input.git?.hostId) ?? "";
+  const isOwnWorktree = (repoRoot: string | null | undefined) =>
+    isGroupOwnWorktree(repoRoot, input.groupRoot?.(), input.worktreeOverview?.(), homeDir());
   const gitCtx = signal<GroupGitContext | null>(null);
   const changesState = signal<ChangesState | null>(null);
   const historyCtrl = signal<HistoryController | null>(null);
-  const diffLayout = () => input.workspace.settings.diffLayout();
-  const diffIgnoreWhitespace = () => input.workspace.settings.diffIgnoreWhitespace();
-  const toggleDiffIgnoreWhitespace = () => input.workspace.settings.diffIgnoreWhitespace.update((v) => !v);
   const inspectorOpen = () => session.historyInspectorOpen(input.scope());
   const setInspectorOpen = (open: boolean) => session.setHistoryInspectorOpen(input.scope(), open);
   const inspectorWidth = () => session.historyInspectorWidth(input.scope());
   const setInspectorWidth = (width: number) => session.setHistoryInspectorWidth(input.scope(), width);
 
   const historyBusy = computed(() => !!(historyCtrl()?.state.busy() || historyCtrl()?.state.exporting()));
+  const changesVisible = computed(() =>
+    isVisible() && (input.mode() === "changes" || isDiffTab(input.activeTabId() ?? "")),
+  );
+  const historyVisible = computed(() =>
+    isVisible() && (
+      input.mode() === "history"
+      || isHistoryTab(input.activeTabId() ?? "")
+      || isCommitTab(input.activeTabId() ?? "")
+    ),
+  );
+  const shouldPoll = computed(() => changesVisible() || historyVisible());
   const changesNeeded = computed(() =>
     isVisible() && (input.mode() === "changes" || input.virtualTabs().some(isDiffTab)),
   );
@@ -76,28 +82,11 @@ export function createWorkspaceGitBridge(input: {
   );
   const gitNeeded = computed(() => (isVisible() || historyBusy()) && !!input.git && (changesNeeded() || historyNeeded()));
 
-  // Lazily own the repository catalog and background scheduler only while Git UI
-  // or Git virtual tabs are actually open, so pure Files mode runs zero discovery/fetch polls.
-  effect(() => {
-    if (!gitNeeded() || !input.git) {
-      gitCtx.set(null);
-      return;
-    }
-    const git = input.git;
-    untracked(() => {
-      const ctx = createGroupGitContext({ workspace: input.workspace, git, preview: input.preview });
-      gitCtx.set(ctx);
-      cleanup(() => {
-        if (untracked(gitCtx) === ctx) gitCtx.set(null);
-      });
-    });
-  });
-
   const activeSession = computed(() => {
     const wtRoot = input.activeWorktreeRoot?.();
     if (wtRoot && input.git) {
       const overview = input.worktreeOverview?.();
-      const entry = overview?.worktrees.find((w) => sameWorktreePath(w.path, wtRoot));
+      const entry = overview?.worktrees.find((w) => sameWorktreePath(w.path, wtRoot, homeDir()));
       const record: GitRepository = {
         id: 0,
         root: entry?.path ?? wtRoot,
@@ -109,6 +98,31 @@ export function createWorkspaceGitBridge(input: {
       return repositorySession(input.workspace, input.scope(), record, input.git);
     }
     return gitCtx()?.session() ?? null;
+  });
+
+  // Lazily own the repository catalog and background scheduler only while Git UI
+  // or Git virtual tabs are actually open, so pure Files mode runs zero discovery/fetch polls.
+  effect(() => {
+    if (!gitNeeded() || !input.git) {
+      gitCtx.set(null);
+      return;
+    }
+    const git = input.git;
+    untracked(() => {
+      const ctx = createGroupGitContext({
+        workspace: input.workspace,
+        git,
+        preview: input.preview,
+        scope: input.scope,
+        shouldPoll,
+        activeSession,
+        onClearWorktree: input.onClearWorktree,
+      });
+      gitCtx.set(ctx);
+      cleanup(() => {
+        if (untracked(gitCtx) === ctx) gitCtx.set(null);
+      });
+    });
   });
 
   // Bump diff refresh ticks when live worktree overview detects changes.
@@ -131,17 +145,19 @@ export function createWorkspaceGitBridge(input: {
   });
 
   // Changes controller boots only when Changes sidebar or a Diff tab is active.
+  // Track `gitCtx()` outside `untracked` so active-worktree sessions never miss
+  // `gitCtx` initialization or recreation.
   effect(() => {
     const key = changesSessionKey();
-    if (!key || !input.git) {
+    const ctx = gitCtx();
+    if (!key || !ctx || !input.git) {
       changesState.set(null);
       return;
     }
     const git = input.git;
     untracked(() => {
-      const ctx = gitCtx();
-      const session = activeSession();
-      if (!ctx || !session) return;
+      const target = activeSession();
+      if (!target) return;
       const changesBase = git.fork?.() ?? git;
       if (changesBase !== git) cleanup(() => changesBase.dispose?.());
       const changesGit: GitTransport = {
@@ -162,10 +178,11 @@ export function createWorkspaceGitBridge(input: {
       const changes = createChangesState({
         workspace: input.workspace,
         git: changesGit,
-        session,
+        session: target,
         preview: input.preview,
-        root: () => session.root,
+        root: () => target.root,
         refreshTick: ctx.refreshTick,
+        active: changesVisible,
         rescan: ctx.rescan,
       });
       changesState.set(changes);
@@ -178,21 +195,22 @@ export function createWorkspaceGitBridge(input: {
   // History controller boots independently only when History sidebar or a History/Commit tab is active.
   effect(() => {
     const key = historySessionKey();
-    if (!key || !input.git) {
+    const ctx = gitCtx();
+    if (!key || !ctx || !input.git) {
       historyCtrl.set(null);
       return;
     }
     untracked(() => {
-      const ctx = gitCtx();
-      const session = activeSession();
-      if (!ctx || !session) return;
+      const target = activeSession();
+      if (!target) return;
       const history = createHistoryController({
         workspace: input.workspace,
-        git: session.git,
-        session,
+        git: target.git,
+        session: target,
         preview: input.preview,
-        root: () => session.root,
+        root: () => target.root,
         refreshTick: ctx.refreshTick,
+        active: historyVisible,
         rescan: ctx.rescan,
         notify: input.notify,
         onCommitChosen: () => setInspectorOpen(true),
@@ -208,29 +226,17 @@ export function createWorkspaceGitBridge(input: {
   const openHistoryTab = () => input.openVirtualTab(HISTORY_TAB);
 
   function openDiffTab(path: string, explicitRoot?: string | null) {
-    const root = explicitRoot ?? changesState()?.status()?.root ?? gitCtx()?.selected() ?? input.gitRepoRoot();
+    const root = explicitRoot ?? changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? gitCtx()?.selected() ?? input.gitRepoRoot();
     if (root) input.openVirtualTab(diffTabId(root, path));
   }
 
   function openCommitDiffTab(path?: string, parentIndex?: number) {
     const h = historyCtrl();
-    const root = h?.state.status()?.root ?? gitCtx()?.selected();
+    const root = h?.state.status()?.root ?? input.activeWorktreeRoot?.() ?? gitCtx()?.selected();
     const oid = h?.state.selectedOid();
     const targetPath = path ?? h?.state.selectedFile() ?? undefined;
     const parent = parentIndex ?? h?.state.mergeParentIndex() ?? 0;
     if (root && oid) input.openVirtualTab(commitTabId(root, oid, targetPath, parent));
-  }
-
-  function worktreeBadgeFor(repoRoot: string): string | undefined {
-    const overview = input.worktreeOverview?.();
-    const list = overview?.worktrees ?? [];
-    const groupRoot = input.groupRoot?.() ?? "";
-    const matched = list.find((w) => sameWorktreePath(w.path, repoRoot));
-    // Never tag the main / group's own worktree — only linked worktrees need a disambiguation badge.
-    if (matched?.current || matched?.main || (groupRoot && sameWorktreePath(repoRoot, groupRoot))) {
-      return undefined;
-    }
-    return pathBasename(matched?.path ?? repoRoot, repoRoot);
   }
 
   const mainWorktreeBase = computed<{ ref: string; label: string } | null>(() => {
@@ -247,17 +253,8 @@ export function createWorkspaceGitBridge(input: {
     if (!base) return null;
     const overview = input.worktreeOverview?.();
     const mainWt = overview?.worktrees.find((w) => w.main && !w.bare);
-    if (mainWt && sameWorktreePath(mainWt.path, repoRoot)) return null;
+    if (mainWt && sameWorktreePath(mainWt.path, repoRoot, homeDir())) return null;
     return base;
-  }
-
-  function isWorktreeRemoved(repoRoot: string): boolean {
-    const overview = input.worktreeOverview?.();
-    const list = overview?.worktrees ?? [];
-    if (list.length === 0) return false;
-    const groupRoot = input.groupRoot?.() ?? "";
-    if (groupRoot && sameWorktreePath(repoRoot, groupRoot)) return false;
-    return !list.some((w) => sameWorktreePath(w.path, repoRoot));
   }
 
   function openDiffForRelativeFile(relativePath: string) {
@@ -274,145 +271,36 @@ export function createWorkspaceGitBridge(input: {
     openDiffTab(gitPath);
   }
 
-  const customTab: CustomTabAdapter = {
-    describe(id) {
-      if (id === HISTORY_TAB) {
-        const h = historyCtrl();
-        const root = h?.state.status()?.root ?? gitCtx()?.selected();
-        const repoTitle = root ? pathBasename(root, "History") : "History";
-        const scope = h?.state.scope() ? h.state.scopeLabel() : "History";
-        return {
-          title: repoTitle,
-          detail: scope,
-          tooltip: root ? `Git History · ${root}` : "Git History",
-          icon: "gitBranch",
-          testID: "editor-tab-history",
-        };
-      }
-      const diff = parseDiffTab(id);
-      if (diff) {
-        const wtBadge = worktreeBadgeFor(diff.repoRoot);
-        return {
-          title: pathBasename(diff.path, diff.path),
-          detail: wtBadge ? `${wtBadge} · Diff` : "Diff",
-          tooltip: wtBadge ? `${wtBadge} · Diff · ${diff.path}` : `Diff · ${diff.path}`,
-          icon: "diffUnified",
-          filePath: diff.path,
-          testID: `editor-tab-diff-${slugifyId(diff.path)}`,
-        };
-      }
-      const commit = parseCommitTab(id);
-      if (commit) {
-        const short = commit.oid.slice(0, 7);
-        const parentSuffix = commit.parentIndex ? ` · vs P${commit.parentIndex}` : "";
-        return {
-          title: commit.path ? pathBasename(commit.path, commit.path) : short,
-          detail: `${short}${parentSuffix}`,
-          tooltip: commit.path ? `${short}${parentSuffix} · ${commit.path}` : `Commit · ${commit.oid}${parentSuffix}`,
-          icon: "gitCommit",
-          filePath: commit.path,
-          testID: `editor-tab-commit-${short}-${slugifyId(commit.path ?? "all")}`,
-        };
-      }
-      return null;
-    },
-    renderFileToolbarExtra(relativePath) {
-      if (!input.git || !input.fileHasGitChange(relativePath)) return null;
-      const isActive = () => input.activeTabId() === relativePath;
-      return <IconButton compact icon="diffUnified" label="View Git diff"
-        testID={isActive() ? "files-open-diff" : `files-open-diff-${slugifyId(relativePath)}`}
-        tooltipPlacement="bottom"
-        onPress={() => openDiffForRelativeFile(relativePath)} />;
-    },
-    renderPanel(id) {
-      if (id === HISTORY_TAB) {
-        return <HistoryTabPane
-          history={historyCtrl}
-          preview={input.preview}
-          inspectorOpen={inspectorOpen}
-          onToggleInspector={() => setInspectorOpen(!inspectorOpen())}
-          inspectorWidth={inspectorWidth}
-          onInspectorWidth={setInspectorWidth}
-          onCloseInspector={() => setInspectorOpen(false)}
-          onInspectFileDiff={(path, parentIndex) => openCommitDiffTab(path, parentIndex)} />;
-      }
-      const diff = parseDiffTab(id);
-      if (diff) {
-        const wtBadge = worktreeBadgeFor(diff.repoRoot);
-        const groupRoot = input.groupRoot?.() ?? "";
-        const isLinked = !!groupRoot && !sameWorktreePath(diff.repoRoot, groupRoot);
-        return <ChangeDiffPane git={input.git}
-          repoRoot={diff.repoRoot} path={diff.path}
-          worktreeLabel={wtBadge}
-          baseOid={() => compareBaseForRoot(diff.repoRoot)?.ref ?? null}
-          baseLabel={() => compareBaseForRoot(diff.repoRoot)?.label ?? "main"}
-          removed={() => isWorktreeRemoved(diff.repoRoot)}
-          layout={diffLayout}
-          ignoreWhitespace={diffIgnoreWhitespace}
-          onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
-          onOpenSource={(line) => {
-            if (isLinked && input.openWorktreeFile) {
-              input.openWorktreeFile(diff.repoRoot, diff.path, line);
-            } else {
-              openRepoFileInFiles(input.workspace, diff.path, diff.repoRoot, line);
-            }
-          }}
-          getScrollY={() => session.diffScrollFor(input.scope(), id)}
-          onScrollChange={(y) => session.setDiffScroll(input.scope(), id, y)}
-          mode={() => session.pinnedDiffMode(input.scope(), id)}
-          onMode={(next) => session.setPinnedDiffMode(input.scope(), id, next)}
-          isUntracked={() => changesState()?.status()?.changes.some((c) => c.path === diff.path && c.untracked) ?? false}
-          refreshTick={() => gitCtx()?.refreshTick() ?? 0}
-          active={() => input.activeTabId() === id} />;
-      }
-      const commit = parseCommitTab(id);
-      if (commit) {
-        const h = () => historyCtrl();
-        return <CommitDetailPane git={input.git}
-          repoRoot={commit.repoRoot} oid={commit.oid} path={commit.path}
-          parentIndex={commit.parentIndex}
-          layout={diffLayout}
-          ignoreWhitespace={diffIgnoreWhitespace}
-          onToggleIgnoreWhitespace={toggleDiffIgnoreWhitespace}
-          onOpenFile={commit.path ? (line) => { openRepoFileInFiles(input.workspace, commit.path!, commit.repoRoot, line); } : undefined}
-          canExport={() => !input.preview && !h()?.state.exporting() && !!input.git?.exportPatch}
-          onExport={() => { void h()?.actions.exportSelectedPatch([commit.oid]); }}
-          getScrollY={() => session.diffScrollFor(input.scope(), id)}
-          onScrollChange={(y) => session.setDiffScroll(input.scope(), id, y)} />;
-      }
-      return null;
-    },
-  };
-
-  function statusFor(activeId: string | null): CustomStatusInfo | null {
-    if (!activeId) return null;
-    if (isHistoryTab(activeId)) {
-      const h = historyCtrl();
-      if (!h) return { label: "History", meta: "Git" };
-      const count = h.state.commits().length;
-      const scope = h.state.scope() ? h.state.scopeLabel() : (h.state.status()?.branch ?? "All branches");
-      return { label: `History · ${scope}`, meta: `${count} commits loaded` };
-    }
-    if (isDiffTab(activeId)) {
-      const diff = parseDiffTab(activeId);
-      return diff
-        ? { label: diff.path, badge: "Diff", badgeColor: token("muted-foreground"), meta: diffLayout() === "split" ? "Split" : "Unified" }
-        : null;
-    }
-    if (isCommitTab(activeId)) {
-      const commit = parseCommitTab(activeId);
-      return commit
-        ? { label: commit.path ? `${commit.oid.slice(0, 7)} · ${commit.path}` : commit.oid.slice(0, 7), meta: diffLayout() === "split" ? "Split" : "Unified" }
-        : null;
-    }
-    return null;
-  }
+  const { customTab, statusFor } = createGitDockAdapter({
+    workspace: input.workspace,
+    session,
+    scope: input.scope,
+    git: input.git,
+    preview: input.preview,
+    homeDir,
+    groupRoot: input.groupRoot,
+    worktreeOverview: input.worktreeOverview,
+    gitCtx,
+    changesState,
+    historyCtrl,
+    activeTabId: input.activeTabId,
+    fileHasGitChange: input.fileHasGitChange,
+    openDiffForRelativeFile,
+    openCommitDiffTab,
+    openWorktreeFile: input.openWorktreeFile,
+    compareBaseForRoot,
+    inspectorOpen,
+    setInspectorOpen,
+    inspectorWidth,
+    setInspectorWidth,
+  });
 
   function renderChangesSidebar() {
     const hasWorktreeBar = () => (input.worktreeOverview?.().worktrees.length ?? 0) > 1 || !!input.activeWorktreeRoot?.();
     return <View class="min-h-0 flex-1 flex-col">
       <If when={gitCtx()}>{(ctx) =>
         <ChangesSidebar workspace={input.workspace} gitCtx={ctx()} git={input.git} changes={changesState} preview={input.preview}
+          activeWorktreeRoot={input.activeWorktreeRoot}
           hideBranchHeader={hasWorktreeBar}
           compareBase={() => compareBaseForRoot(changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected())}
           onSelectChange={(path) => openDiffTab(path, changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected())}
@@ -431,10 +319,10 @@ export function createWorkspaceGitBridge(input: {
             const root = changesState()?.status()?.root ?? input.activeWorktreeRoot?.() ?? ctx().selected();
             if (!root) return;
             const groupRoot = input.groupRoot?.() ?? "";
-            if (groupRoot && !sameWorktreePath(root, groupRoot) && input.openWorktreeFile) {
+            if (groupRoot && !isOwnWorktree(root) && input.openWorktreeFile) {
               input.openWorktreeFile(root, path);
             } else {
-              openRepoFileInFiles(input.workspace, path, root);
+              openRepoFileInFiles(input.workspace, path, root, undefined, input.scope());
             }
           }} />
       }</If>
@@ -445,6 +333,7 @@ export function createWorkspaceGitBridge(input: {
     return <View class="min-h-0 flex-1 flex-col">
       <If when={gitCtx()}>{(ctx) =>
         <HistorySidebar workspace={input.workspace} gitCtx={ctx()} history={historyCtrl} preview={input.preview}
+          activeWorktreeRoot={input.activeWorktreeRoot}
           onOpenHistoryTab={openHistoryTab} />
       }</If>
     </View>;
@@ -461,6 +350,10 @@ export function createWorkspaceGitBridge(input: {
     openHistoryTab,
     openDiffTab,
     openCommitDiffTab,
+    ownsLiveStatus: () => isVisible() && (
+      (!!changesState() && changesVisible())
+      || (!!historyCtrl() && historyVisible())
+    ),
     hasGitChanges: () => (changesState()?.changes().length ?? 0) > 0,
     liveRepoStatus: () => changesState()?.status() ?? historyCtrl()?.state.status() ?? null,
     notifyFilesChanged: () => {

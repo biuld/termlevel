@@ -325,7 +325,7 @@ export function createHistoryViews(state: HistoryState, data: HistoryData, actio
           </Type>
           <If when={hasContentFilter() && hasMore()}>
             <Button testID="history-load-more-empty" disabled={loadingMore()} onPress={() => { void loadMore(); }}
-              class="h-(--height-control) rounded-(--radius-control) px-3 hover:bg-control-hover focus-visible:ring-2 ring-ring">
+              class="h-(--height-control) items-center justify-center rounded-(--radius-control) border border-border px-3 hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-ring">
               <Type role="label">{loadingMore() ? "Loading…" : "Load more commits"}</Type>
             </Button>
           </If>

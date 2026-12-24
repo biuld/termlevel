@@ -16,6 +16,7 @@ export interface GitPanelProps {
   preview: boolean;
   root?: () => string;
   refreshTick?: () => number;
+  active?: () => boolean;
   rescan?: () => void;
 }
 
@@ -45,7 +46,7 @@ export function createChangesState(props: GitPanelProps) {
   let diffGeneration = 0;
   cleanup(() => { disposed = true; statusGeneration++; diffGeneration++; });
 
-  const groupId = () => store.workspaceKey();
+  const groupId = () => props.session?.group ?? store.workspaceKey();
   const status = signal<GitRepoStatus | null>(null);
   const statusError = signal("");
   const loading = signal(true);
@@ -173,11 +174,33 @@ export function createChangesState(props: GitPanelProps) {
     });
   }
 
+  const isActive = () => props.active ? props.active() : true;
+  let lastTick = props.refreshTick ? untracked(props.refreshTick) : 0;
+  let pendingTick = false;
+
   effect(() => {
-    if (props.refreshTick) {
-      props.refreshTick();
-      untracked(() => { if (!loading()) epoch.update((value) => value + 1); });
-    }
+    if (!props.refreshTick) return;
+    const tick = props.refreshTick();
+    if (tick === lastTick) return;
+    lastTick = tick;
+    untracked(() => {
+      if (!isActive()) {
+        pendingTick = true;
+        return;
+      }
+      pendingTick = false;
+      if (!loading()) epoch.update((value) => value + 1);
+    });
+  });
+
+  effect(() => {
+    if (!isActive()) return;
+    untracked(() => {
+      if (pendingTick) {
+        pendingTick = false;
+        if (!loading()) epoch.update((value) => value + 1);
+      }
+    });
   });
 
   effect(() => {
@@ -240,7 +263,7 @@ export function createChangesState(props: GitPanelProps) {
 
   function openSelected(id = selected()) {
     const item = id ? tree().changes.get(id) : undefined;
-    if (item) openChangeInFiles(store, item.path, status()?.root);
+    if (item) openChangeInFiles(store, item.path, status()?.root, undefined, groupId());
   }
 
   return {

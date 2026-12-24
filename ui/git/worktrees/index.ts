@@ -4,6 +4,7 @@ export {
 export {
   EMPTY_WORKTREE_OVERVIEW,
   formatWorktreeStatus,
+  isGroupOwnWorktree,
   isWorktreeRecentlyActive,
   normalizeWorktreePath,
   sameWorktreePath,

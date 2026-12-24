@@ -89,10 +89,12 @@ export function gitScopeLabel(mark: {
 }
 
 /** Expands leading `~` or `~/` using the provided home directory. */
-function expandHomePath(path: string, home: string): string {
-  const trimmed = path.replace(/\/+$/, "");
-  if (trimmed === "~") return home.replace(/\/+$/, "");
-  if (trimmed.startsWith("~/")) return `${home.replace(/\/+$/, "")}${trimmed.slice(1)}`;
+export function expandHomePath(path: string, home: string): string {
+  const trimmed = path.trim().replace(/\/+$/, "");
+  const cleanHome = home.trim().replace(/\/+$/, "");
+  if (!cleanHome) return trimmed;
+  if (trimmed === "~") return cleanHome || "/";
+  if (trimmed.startsWith("~/")) return `${cleanHome}${trimmed.slice(1)}` || "/";
   return trimmed;
 }
 

@@ -41,9 +41,11 @@ export function HistorySidebar(props: {
   gitCtx?: GroupGitContext;
   history: () => HistoryController | null;
   preview: boolean;
+  activeWorktreeRoot?: () => string | null;
   onOpenHistoryTab: () => void;
 }) {
   const ctx = props.gitCtx;
+  const effectiveSelected = () => props.activeWorktreeRoot?.() ?? ctx?.selected() ?? null;
   const showPicker = () => !!ctx && (
     ctx.catalog.scanning()
     || ctx.catalog.repositories().length > 1
@@ -54,8 +56,8 @@ export function HistorySidebar(props: {
 
   return <View class="min-h-0 flex-1 flex-col">
     <If when={showPicker()}>
-      <RepositoryPicker workspace={props.workspace} repositories={ctx!.catalog.repositories} selected={ctx!.selected}
-        manual={() => ctx!.preference().manual} scanning={ctx!.catalog.scanning}
+      <RepositoryPicker workspace={props.workspace} repositories={ctx!.catalog.repositories} selected={effectiveSelected}
+        manual={() => !props.activeWorktreeRoot?.() && ctx!.preference().manual} scanning={ctx!.catalog.scanning}
         error={() => ctx!.addError() || ctx!.catalog.error()}
         choose={ctx!.choose} follow={ctx!.follow} rescan={ctx!.rescan} add={ctx!.add} />
     </If>
@@ -68,14 +70,16 @@ export function HistorySidebar(props: {
         <Type role="body" tone="muted-foreground" class="text-center">
           {ctx?.catalog.scanning()
             ? "Searching for repositories…"
-            : ctx?.selected()
+            : effectiveSelected()
               ? "Selected repository is unavailable."
               : (ctx?.catalog.repositories().length ?? 0) > 0
                 ? "Select a repository."
                 : "No Git repository found."}
         </Type>
         <If when={!!ctx}>
-          <Button testID="git-empty-rescan" class="h-7 px-3 hover:bg-control-hover" onPress={ctx!.rescan}>
+          <Button testID="git-empty-rescan"
+            class="h-(--height-control) items-center justify-center rounded-(--radius-control) border border-border px-3 hover:bg-control-hover active:bg-control-pressed focus-visible:ring-2 ring-ring"
+            onPress={ctx!.rescan}>
             <Type role="label">Rescan</Type>
           </Button>
         </If>

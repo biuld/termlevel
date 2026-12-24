@@ -23,7 +23,7 @@ export function createHistoryState(props: HistoryProps) {
   const cached = props.session?.history?.version === sessionVersion ? props.session.history : undefined;
   const saved = props.session?.historyPreferences;
 
-  const groupId = () => store.workspaceKey();
+  const groupId = () => props.session?.group ?? store.workspaceKey();
   const group = () => store.group(groupId());
   const cwd = () => props.root?.() ?? group()?.cwd ?? "~";
 

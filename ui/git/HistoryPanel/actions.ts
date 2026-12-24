@@ -315,7 +315,7 @@ export function createHistoryActions(state: HistoryState, data: HistoryData) {
 
   function openHistoryFile(path: string) {
     if (!path) return;
-    openRepoFileInFiles(store, path, status()?.root ?? cwd());
+    openRepoFileInFiles(store, path, status()?.root ?? cwd(), undefined, groupId());
   }
 
   return {

@@ -12,7 +12,7 @@ export function hostHomeDir(hostId?: string | null): string | undefined {
   if (!isRemoteHost(normalized)) {
     try {
       const localHome = Runtime.home();
-      return localHome || undefined;
+      return typeof localHome === "string" && localHome.trim() ? localHome.trim() : undefined;
     } catch {
       return undefined;
     }

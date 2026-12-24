@@ -3,9 +3,11 @@ import type { GitTransport } from "../../git/git-types";
 import {
   createWorktreeOverviewController,
   EMPTY_WORKTREE_OVERVIEW,
+  isGroupOwnWorktree,
   sameWorktreePath,
   type GroupWorktreeOverview,
 } from "../../git/worktrees";
+import { hostHomeDir } from "../../hosts";
 import { pathDirname } from "../../shared/format";
 import type { NotifyFn } from "../../shared/notify";
 import type { SessionStore } from "../../state";
@@ -32,15 +34,24 @@ export function createPanelWorktreeWiring(input: {
   const localActive = signal<string | null>(null);
   const localExpanded = signal<Record<string, string[]>>({});
   const localOverview = signal<GroupWorktreeOverview>(EMPTY_WORKTREE_OVERVIEW);
+  const homeDir = () => hostHomeDir(input.git()?.hostId) ?? "";
+
+  const overview = computed<GroupWorktreeOverview>(() => {
+    if (input.session) {
+      const shared = input.session.worktreeOverviewFor(input.scope());
+      if (shared.worktrees.length > 0 || shared.loading || shared.error) return shared;
+    }
+    return localOverview();
+  });
 
   const activeWorktree = computed<string | null>(() => {
     const raw = input.session ? input.session.activeWorktreeFor(input.scope()) : localActive();
-    if (!raw || sameWorktreePath(raw, input.groupRoot())) return null;
+    if (!raw || isGroupOwnWorktree(raw, input.groupRoot(), overview(), homeDir())) return null;
     return raw;
   });
 
   function setActiveWorktree(root: string | null) {
-    const next = root && !sameWorktreePath(root, input.groupRoot()) ? root : null;
+    const next = root && !isGroupOwnWorktree(root, input.groupRoot(), overview(), homeDir()) ? root : null;
     if (input.session) input.session.setActiveWorktree(input.scope(), next);
     else localActive.set(next);
   }
@@ -71,14 +82,6 @@ export function createPanelWorktreeWiring(input: {
       ownController.refresh();
     }
   }
-
-  const overview = computed<GroupWorktreeOverview>(() => {
-    if (input.session) {
-      const shared = input.session.worktreeOverviewFor(input.scope());
-      if (shared.worktrees.length > 0 || shared.loading || shared.error) return shared;
-    }
-    return localOverview();
-  });
 
   const showWorktreeBar = computed(() =>
     !input.preview() && !!input.git() && (overview().worktrees.length > 1 || activeWorktree() !== null),
@@ -117,7 +120,7 @@ export function createPanelWorktreeWiring(input: {
     const wt = activeWorktree();
     const parsed = parseWorktreeFileTab(activeBufferId);
     if (wt) {
-      return parsed && sameWorktreePath(parsed.wtRoot, wt) ? parsed.path : null;
+      return parsed && sameWorktreePath(parsed.wtRoot, wt, homeDir()) ? parsed.path : null;
     }
     return parsed ? null : activeBufferId;
   }
@@ -165,7 +168,7 @@ export function createPanelWorktreeWiring(input: {
     if (activeWt) {
       const affected = allOpenTabs.filter((id) => {
         const parsed = parseWorktreeFileTab(id);
-        return parsed && parsed.wtRoot === activeWt && directories.includes(pathDirname(parsed.path));
+        return parsed && sameWorktreePath(parsed.wtRoot, activeWt, homeDir()) && directories.includes(pathDirname(parsed.path));
       });
       if (affected.length > 0) buffers.invalidatePaths(affected);
     } else if (!hasFileWatch) {

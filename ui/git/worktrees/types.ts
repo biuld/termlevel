@@ -1,4 +1,4 @@
-import { pathBasename } from "../../shared/format";
+import { expandHomePath, macPathVariants, pathBasename } from "../../shared/format";
 import type { GitWorktreeSummary } from "../git-types";
 
 /** Worktree summary enriched with client-observed activity timestamp. */
@@ -79,12 +79,34 @@ export function isWorktreeRecentlyActive(wt: WorktreeEntry, now = Date.now()): b
   return wt.lastChangedAt > 0 && now - wt.lastChangedAt < 30_000;
 }
 
-/** Normalize a path for reliable cross-comparison (strips trailing slashes). */
-export function normalizeWorktreePath(path: string): string {
-  return path.replace(/\/+$/, "") || "/";
+/** Normalize a path for reliable cross-comparison (expands `~` when `home` is given and strips trailing slashes). */
+export function normalizeWorktreePath(path: string, home = ""): string {
+  const expanded = expandHomePath(path, home);
+  return expanded.replace(/\/+$/, "") || "/";
 }
 
-export function sameWorktreePath(a: string | null | undefined, b: string | null | undefined): boolean {
+export function sameWorktreePath(a: string | null | undefined, b: string | null | undefined, home = ""): boolean {
   if (!a || !b) return false;
-  return normalizeWorktreePath(a) === normalizeWorktreePath(b);
+  const normA = normalizeWorktreePath(a, home);
+  const normB = normalizeWorktreePath(b, home);
+  if (normA === normB) return true;
+  const variantsB = new Set(macPathVariants(normB));
+  return macPathVariants(normA).some((variant) => variantsB.has(variant));
+}
+
+/**
+ * True when `targetRoot` resolves to the group's own worktree (handling `~/...`
+ * group roots, macOS `/private/var` aliases, and subdirectory group roots once
+ * `overview` identifies the owning `current` worktree).
+ */
+export function isGroupOwnWorktree(
+  targetRoot: string | null | undefined,
+  groupRoot: string | null | undefined,
+  overview?: Pick<GroupWorktreeOverview, "worktrees"> | null,
+  home = "",
+): boolean {
+  if (!targetRoot) return false;
+  if (sameWorktreePath(targetRoot, groupRoot, home)) return true;
+  const current = overview?.worktrees.find((wt) => wt.current);
+  return !!current && sameWorktreePath(targetRoot, current.path, home);
 }

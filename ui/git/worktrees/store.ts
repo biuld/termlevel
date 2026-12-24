@@ -240,8 +240,10 @@ export function createWorktreeOverviewController(input: {
     untracked(() => {
       stopTimer();
       if (!enabled || !active) return;
-      if (count <= 1 && !fast) return;
-      const interval = count > 1 || fast ? POLL_MULTI_MS : POLL_IDLE_MS;
+      if (count <= 1) {
+        if (watchHandle || !fast) return;
+      }
+      const interval = count > 1 && fast ? POLL_MULTI_MS : POLL_IDLE_MS;
       timer = setInterval(() => {
         if (!disposed && untracked(input.enabled) && isAppActive()) {
           void fetchNow();

@@ -288,6 +288,7 @@ export type HistoryProps = {
   session?: RepositorySession;
   root?: () => string;
   refreshTick?: () => number;
+  active?: () => boolean;
   rescan?: () => void;
   onCommitChosen?: (oid: string) => void;
   onOpenHistoryTab?: () => void;
