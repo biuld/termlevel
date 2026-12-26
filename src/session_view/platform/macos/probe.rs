@@ -16,8 +16,6 @@ thread_local! {
     static VIEWS: RefCell<Vec<(String, ElementRef, ElementRef)>> = const { RefCell::new(Vec::new()) };
     static PASTEBOARD: RefCell<Vec<objc2::rc::Retained<objc2_app_kit::NSPasteboardItem>>> =
         const { RefCell::new(Vec::new()) };
-    static CAPTURED_TRAY_MENU: RefCell<Option<objc2::rc::Retained<objc2::runtime::AnyObject>>> =
-        const { RefCell::new(None) };
 }
 
 pub(super) fn track(id: String, input: ElementRef, cursor: ElementRef) {
@@ -328,17 +326,22 @@ impl NativeInputProbe {
         .map_err(|e| e.to_string())?
     }
 
-    /// Inspects and triggers items on the app's macOS NSStatusItem menu. Native tests only.
+    /// Opens/inspects/triggers items on the app's macOS NSStatusItem menu (including `onMenuOpen`).
     pub async fn tray_menu(action: String, label: String) -> Result<String, String> {
-        run_on_main_thread(move || {
+        use std::sync::{Arc, Mutex};
+        let (tx, rx) = std::sync::mpsc::channel::<Result<String, String>>();
+        let sender = Arc::new(Mutex::new(Some(tx)));
+        let sender_cb = sender.clone();
+
+        let setup = run_on_main_thread(move || -> Result<(), String> {
+            use block2::RcBlock;
             use objc2::{msg_send, rc::Retained, runtime::AnyObject, sel};
-            use objc2_app_kit::{
-                NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification,
-            };
-            use objc2_foundation::NSNotificationCenter;
+            use objc2_app_kit::NSMenuDidBeginTrackingNotification;
+            use objc2_foundation::{NSNotification, NSNotificationCenter};
+            use std::ptr::NonNull;
 
             let mtm = MainThreadMarker::new().ok_or("not a native AppKit host")?;
-            let current_menu = || -> Result<Retained<AnyObject>, String> {
+            let status_item = (|| -> Option<Retained<AnyObject>> {
                 let app = NSApplication::sharedApplication(mtm);
                 let windows = app.windows();
                 for i in 0..windows.count() {
@@ -346,19 +349,16 @@ impl NativeInputProbe {
                     let responds: bool =
                         unsafe { msg_send![&*window, respondsToSelector: sel!(statusItem)] };
                     if responds {
-                        let status_item: Option<Retained<AnyObject>> =
+                        let item: Option<Retained<AnyObject>> =
                             unsafe { msg_send![&*window, statusItem] };
-                        if let Some(status_item) = status_item {
-                            let menu: Option<Retained<AnyObject>> =
-                                unsafe { msg_send![&*status_item, menu] };
-                            if let Some(menu) = menu {
-                                return Ok(menu);
-                            }
+                        if item.is_some() {
+                            return item;
                         }
                     }
                 }
-                Err("no status item menu found".to_owned())
-            };
+                None
+            })()
+            .ok_or("no status item found")?;
 
             let inspect_and_find =
                 |menu: &AnyObject, wanted: &str| -> (Vec<String>, Option<isize>) {
@@ -380,63 +380,117 @@ impl NativeInputProbe {
                     (entries, found)
                 };
 
-            match action.as_str() {
-                "list" => {
-                    let menu = current_menu()?;
-                    let (entries, _) = inspect_and_find(&menu, "");
-                    Ok(entries.join("\n"))
+            let direct_menu: Option<Retained<AnyObject>> =
+                unsafe { msg_send![&*status_item, menu] };
+            if let Some(menu) = direct_menu {
+                let (entries, idx) = inspect_and_find(&menu, &label);
+                let result = match action.as_str() {
+                    "list" => Ok(entries.join("\n")),
+                    "trigger" => match idx {
+                        Some(i) => {
+                            let _: () =
+                                unsafe { msg_send![&*menu, performActionForItemAtIndex: i] };
+                            Ok(format!("triggered idx={i}"))
+                        }
+                        None => Err(format!(
+                            "item {label:?} not found in:\n{}",
+                            entries.join("\n")
+                        )),
+                    },
+                    _ => Err(format!("unknown action {action:?}")),
+                };
+                if let Some(tx) = sender_cb.lock().unwrap().take() {
+                    let _ = tx.send(result);
                 }
-                "capture" => {
-                    let menu = current_menu()?;
-                    let (entries, _) = inspect_and_find(&menu, "");
-                    CAPTURED_TRAY_MENU.with(|slot| *slot.borrow_mut() = Some(menu));
-                    Ok(entries.join("\n"))
-                }
-                "begin-tracking" => {
-                    let menu = CAPTURED_TRAY_MENU
-                        .with(|slot| slot.borrow().clone())
-                        .ok_or("no captured tray menu")?;
-                    unsafe {
-                        NSNotificationCenter::defaultCenter().postNotificationName_object(
-                            NSMenuDidBeginTrackingNotification,
-                            Some(&menu),
-                        );
-                    }
-                    Ok("tracking-began".to_owned())
-                }
-                "end-tracking" => {
-                    let menu = CAPTURED_TRAY_MENU
-                        .with(|slot| slot.borrow().clone())
-                        .ok_or("no captured tray menu")?;
-                    unsafe {
-                        NSNotificationCenter::defaultCenter().postNotificationName_object(
-                            NSMenuDidEndTrackingNotification,
-                            Some(&menu),
-                        );
-                    }
-                    Ok("tracking-ended".to_owned())
-                }
-                "trigger" | "trigger-captured" => {
-                    let menu = if action == "trigger-captured" {
-                        CAPTURED_TRAY_MENU
-                            .with(|slot| slot.borrow().clone())
-                            .ok_or("no captured tray menu")?
-                    } else {
-                        current_menu()?
-                    };
-                    let (entries, idx) = inspect_and_find(&menu, &label);
-                    let idx = idx.ok_or_else(|| {
-                        format!("item {label:?} not found in:\n{}", entries.join("\n"))
-                    })?;
-                    let _: () = unsafe { msg_send![&*menu, performActionForItemAtIndex: idx] };
-                    Ok(format!("triggered idx={idx}"))
-                }
-                "clear-captured" => {
-                    CAPTURED_TRAY_MENU.with(|slot| *slot.borrow_mut() = None);
-                    Ok("cleared".to_owned())
-                }
-                _ => Err(format!("unknown action {action:?}")),
+                return Ok(());
             }
+
+            // `onMenuOpen` mode: trigger NSH's context-menu delegate and capture the
+            // freshly built menu when AppKit begins tracking it, then dismiss immediately.
+            let button: Option<Retained<AnyObject>> = unsafe { msg_send![&*status_item, button] };
+            let button = button.ok_or("status item has no button")?;
+            let context_menu: Option<Retained<AnyObject>> = unsafe { msg_send![&*button, menu] };
+            let context_menu =
+                context_menu.ok_or("status item has no menu or onMenuOpen context menu")?;
+            let delegate: Option<Retained<AnyObject>> =
+                unsafe { msg_send![&*context_menu, delegate] };
+            let delegate = delegate.ok_or("status item context menu has no delegate")?;
+
+            let center = NSNotificationCenter::defaultCenter();
+            let observer_slot: std::rc::Rc<RefCell<Option<Retained<objc2_foundation::NSObject>>>> =
+                std::rc::Rc::new(RefCell::new(None));
+            let observer_for_block = observer_slot.clone();
+            let block = RcBlock::new(move |notif: NonNull<NSNotification>| {
+                if let Some(obs) = observer_for_block.borrow_mut().take() {
+                    unsafe {
+                        NSNotificationCenter::defaultCenter().removeObserver(&obs);
+                    }
+                }
+                let result = (|| -> Result<String, String> {
+                    let notif = unsafe { notif.as_ref() };
+                    let menu = notif.object().ok_or("tracking notification had no menu")?;
+                    let (entries, idx) = inspect_and_find(&menu, &label);
+                    let out = match action.as_str() {
+                        "list" => Ok(entries.join("\n")),
+                        "trigger" => match idx {
+                            Some(i) => {
+                                let _: () =
+                                    unsafe { msg_send![&*menu, performActionForItemAtIndex: i] };
+                                Ok(format!("triggered idx={i}"))
+                            }
+                            None => Err(format!(
+                                "item {label:?} not found in:\n{}",
+                                entries.join("\n")
+                            )),
+                        },
+                        _ => Err(format!("unknown action {action:?}")),
+                    };
+                    let menu_addr = Retained::into_raw(menu.clone()) as usize;
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        let _ = std::panic::catch_unwind(|| {
+                            let sent = std::sync::atomic::AtomicUsize::new(menu_addr);
+                            let block = RcBlock::new(move || {
+                                let raw = sent.swap(0, std::sync::atomic::Ordering::AcqRel);
+                                if let Some(menu) = unsafe {
+                                    Retained::<AnyObject>::from_raw(raw as *mut AnyObject)
+                                } {
+                                    let _: () = unsafe {
+                                        msg_send![&*menu, cancelTrackingWithoutAnimation]
+                                    };
+                                }
+                            });
+                            unsafe {
+                                objc2_foundation::NSOperationQueue::mainQueue()
+                                    .addOperationWithBlock(&block);
+                            }
+                        });
+                    });
+                    out
+                })();
+                if let Some(tx) = sender_cb.lock().unwrap().take() {
+                    let _ = tx.send(result);
+                }
+            });
+            let observer = unsafe {
+                center.addObserverForName_object_queue_usingBlock(
+                    Some(NSMenuDidBeginTrackingNotification),
+                    None,
+                    None,
+                    &block,
+                )
+            };
+            *observer_slot.borrow_mut() = Some(observer.downcast().expect("NSObject observer"));
+            let _: () = unsafe { msg_send![&*delegate, menuNeedsUpdate: &*context_menu] };
+            Ok(())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        setup?;
+        blocking(move || {
+            rx.recv_timeout(std::time::Duration::from_secs(4))
+                .map_err(|_| "tray menu did not open within 4s".to_owned())?
         })
         .await
         .map_err(|e| e.to_string())?

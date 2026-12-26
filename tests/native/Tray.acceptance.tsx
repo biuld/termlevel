@@ -1,34 +1,28 @@
 import { expect, open, test } from "nsh/test";
 
-test("macOS status bar dropdown clicks still work after terminal churn while menu is open", async () => {
+test("macOS status bar dropdown refreshes immediately via onMenuOpen and dispatches actions", async () => {
   const app = await open("./tests/terminal/fixtures/TrayFixture.tsx", {
     platform: "macos", width: 1000, height: 700, colorScheme: "dark",
   });
   try {
-    await app.waitFor("id:tray-open");
+    await app.waitFor("id:tray-churn");
     await app.waitUntil(() => app.texts().includes("ready"));
 
-    // Capture the live NSStatusItem menu and begin AppKit menu tracking.
-    await app.press("id:tray-open");
-    await app.waitUntil(() => app.texts().some((t) => t.startsWith("open:tracking-began")));
-
-    // Mutate runtime status, spinner title, and session count while the menu is open.
+    // Mutate runtime status, spinner title, and session count in the background.
     await app.press("id:tray-churn");
     await app.waitUntil(() => app.texts().some((t) => t.startsWith("churn:2")));
-    await new Promise((resolve) => setTimeout(resolve, 150));
 
-    // Clicking "Settings…" on the captured open menu must still fire its callback.
-    await app.press("id:tray-click-settings");
-    await app.waitFor("id:appearance-dark");
-    await app.press("label:Close settings");
-
-    // Once the title debounce window finishes, the coalesced tray update flushes.
-    await new Promise((resolve) => setTimeout(resolve, 550));
+    // Opening the tray menu via NSH 0.11's onMenuOpen refreshes immediately with zero debounce wait.
     await app.press("id:tray-list");
     await app.waitUntil(() => app.texts().some((t) => t.startsWith("list:")));
     const listText = app.texts().find((t) => t.startsWith("list:")) ?? "";
     expect(listText).toContain("⠋ Spinning Agent");
     expect(listText).toContain("Terminal 2");
+
+    // Clicking "Settings…" on the freshly opened tray menu opens Settings.
+    await app.press("id:tray-click-settings");
+    await app.waitFor("id:appearance-dark");
+    await app.press("label:Close settings");
   } finally {
     try { await app.window("main").pressClose(); } catch (error) { if (!String(error).includes("the host left")) throw error; }
     app.dispose();

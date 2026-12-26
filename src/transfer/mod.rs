@@ -33,10 +33,7 @@ fn downloads_dir() -> PathBuf {
 impl Transfers {
     /// Pick one or more local files to upload to a remote directory.
     pub async fn pick_upload_files(start: Option<String>) -> Result<Vec<String>, String> {
-        let mut dialog = nsh_core::file_dialog::OpenDialog::files()
-            .multiple(true)
-            .title("Upload Files")
-            .button_label("Upload");
+        let mut dialog = file_dialog().title("Upload Files").button_label("Upload");
         if let Some(dir) = start
             .as_deref()
             .map(str::trim)
@@ -46,21 +43,17 @@ impl Transfers {
         {
             dialog = dialog.directory(dir);
         }
-        match nsh_core::element::pick_paths(dialog).await {
-            Ok(Some(paths)) => Ok(paths
+        dialog.open_files().await.map(|paths| {
+            paths
                 .into_iter()
                 .map(|p| p.to_string_lossy().into_owned())
-                .collect()),
-            Ok(None) => Ok(Vec::new()),
-            Err(err) => Err(err),
-        }
+                .collect()
+        })
     }
 
     /// Pick a local folder to upload to a remote directory.
     pub async fn pick_upload_folder(start: Option<String>) -> Result<Option<String>, String> {
-        let mut dialog = nsh_core::file_dialog::OpenDialog::folders()
-            .title("Upload Folder")
-            .button_label("Upload");
+        let mut dialog = file_dialog().title("Upload Folder").button_label("Upload");
         if let Some(dir) = start
             .as_deref()
             .map(str::trim)
@@ -70,40 +63,36 @@ impl Transfers {
         {
             dialog = dialog.directory(dir);
         }
-        match nsh_core::element::pick_paths(dialog).await {
-            Ok(Some(mut paths)) => Ok(paths.pop().map(|p| p.to_string_lossy().into_owned())),
-            Ok(None) => Ok(None),
-            Err(err) => Err(err),
-        }
+        dialog
+            .open_folder()
+            .await
+            .map(|picked| picked.map(|p| p.to_string_lossy().into_owned()))
     }
 
     /// Pick a local destination path to save a downloaded remote file.
     pub async fn pick_download_file(suggested_name: String) -> Result<Option<String>, String> {
-        let mut dialog = nsh_core::file_dialog::SaveDialog::new()
+        let mut dialog = file_dialog()
             .title("Download File")
             .button_label("Download")
             .directory(downloads_dir());
         if !suggested_name.trim().is_empty() {
             dialog = dialog.file_name(suggested_name.trim());
         }
-        match nsh_core::element::pick_save_path(dialog).await {
-            Ok(Some(path)) => Ok(Some(path.to_string_lossy().into_owned())),
-            Ok(None) => Ok(None),
-            Err(err) => Err(err),
-        }
+        dialog
+            .save_file()
+            .await
+            .map(|picked| picked.map(|p| p.to_string_lossy().into_owned()))
     }
 
     /// Pick a local folder into which a remote folder will be downloaded.
     pub async fn pick_download_folder() -> Result<Option<String>, String> {
-        let dialog = nsh_core::file_dialog::OpenDialog::folders()
+        file_dialog()
             .title("Download Folder To")
             .button_label("Download Here")
-            .directory(downloads_dir());
-        match nsh_core::element::pick_paths(dialog).await {
-            Ok(Some(mut paths)) => Ok(paths.pop().map(|p| p.to_string_lossy().into_owned())),
-            Ok(None) => Ok(None),
-            Err(err) => Err(err),
-        }
+            .directory(downloads_dir())
+            .open_folder()
+            .await
+            .map(|picked| picked.map(|p| p.to_string_lossy().into_owned()))
     }
 
     /// Upload local files/folders into a remote group directory (or `target_dir`).

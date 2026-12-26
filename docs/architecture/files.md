@@ -37,7 +37,7 @@ TSX FilesPanel
   expand / refresh ── list one level (or ListAbsolute / HomeDir / Stat for unified group path matching)
   read / save ─────── gRPC FilesService.{Read,Save,ReadRange} ── bounded UTF-8 text, atomic temp-file rename save (wire omits echoed text), UTF-8-aligned range previews
   create / rename / delete ── gRPC FilesService.{CreateFile,CreateDir,Rename,Delete} ── root-confined mutations
-  previewUrl ──────── local: gRPC ResolveRegularFile ── versioned local temp symlink file:// URL in GUI (src/local_preview.rs)
+  previewUrl ──────── local: gRPC ResolveRegularFile ── direct file:// URL in GUI (src/local_preview.rs; query-fingerprinted for images, backed by NSH 0.11.1's file-stamp image cache)
                       remote: gRPC FilesService.ReadBytesStream (256 KiB chunks, <= 16 MiB) ── bounded local temp cache file:// URL
 
   expanded folders ── watchOpen / watchSet ── gRPC WatchDirs stream ── shared fs_watch multiplexer (kqueue/inotify/Windows, non-recursive)

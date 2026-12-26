@@ -37,3 +37,24 @@ test("MountedEditor persists scroll via native onScroll and restores across remo
     app.dispose();
   }
 });
+
+test("MountedEditor persists folded ranges across remounts via onFoldChange and setFolds", async () => {
+  const app = await open("./fixtures/EditorScrollFixture.tsx", options);
+  try {
+    await app.waitFor("id:scroll-editor");
+    await app.press("id:fold-first");
+    await app.press("id:read-folds");
+    await app.waitUntil(() => app.texts().includes("observed-folds:0-3"));
+
+    // Unmount and remount MountedEditor: saved folds must restore without losing state.
+    await app.press("id:toggle-mount");
+    await app.waitUntil(() => !app.shows("id:scroll-editor"));
+    await app.press("id:toggle-mount");
+    await app.waitFor("id:scroll-editor");
+
+    await app.press("id:read-folds");
+    await app.waitUntil(() => app.texts().includes("observed-folds:0-3"));
+  } finally {
+    app.dispose();
+  }
+});

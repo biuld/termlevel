@@ -249,7 +249,7 @@ impl Git {
         suggested_name: String,
         owner: u32,
     ) -> Result<Option<String>, String> {
-        let mut dialog = nsh_core::file_dialog::SaveDialog::new()
+        let mut dialog = file_dialog()
             .title("Export patch")
             .button_label("Export")
             .filter(nsh_core::file_dialog::FileFilter::new(
@@ -263,7 +263,7 @@ impl Git {
         if start.is_dir() {
             dialog = dialog.directory(start);
         }
-        let Some(destination) = nsh_core::element::pick_save_path(dialog).await? else {
+        let Some(destination) = dialog.save_file().await? else {
             return Ok(None);
         };
         let content = rpc::format_patch(root, oids, owner).await?;

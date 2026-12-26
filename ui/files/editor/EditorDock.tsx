@@ -116,18 +116,6 @@ export function EditorDock(props: EditorDockProps) {
   const displayedPanels = computed(() =>
     new Set(groupsOf(layout().center).map((g) => g.panels[g.activeIndex ?? 0]).filter((id): id is string => !!id)),
   );
-  // NSH 0.10.1 (`longbridge/nsh#7361`): a controlled `layout.center` of type `"tabs"`
-  // gets wrapped in a new root Split NodeId on every update, tearing down the TabGroup,
-  // tab strip scroll view, and panel slots. Always pass a `"split"` center root so
-  // `DockArea`'s `keeping_ids_of` preserves the root split identity across tab switches.
-  const dockLayout = computed<DockAreaLayout>(() => {
-    const current = layout();
-    if (current.center.type === "split") return current;
-    return {
-      ...current,
-      center: { type: "split", axis: "horizontal", children: [current.center], sizes: [null] },
-    };
-  });
 
   effect(() => {
     const scope = props.scopeKey?.() ?? "";
@@ -402,7 +390,7 @@ export function EditorDock(props: EditorDockProps) {
     <If when={props.openTabs().length > 0 && (dockVisible() || props.buffers.hasDirty())}>
       <DockArea testID="editor-dock" class="min-h-0 flex-1 bg-terminal-background"
         compact={false}
-        layout={dockLayout()}
+        layout={layout()}
         onLayoutChange={({ layout: rawNext }) => {
           const next = orderPinnedPanels(rawNext, pinnedSet());
           commitLayout(next);

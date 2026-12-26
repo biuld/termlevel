@@ -1,9 +1,9 @@
-import { cleanup, effect, platform, signal, type Signal } from "nsh";
+import { cleanup, effect, platform, signal, untracked, type Signal } from "nsh";
 import { Application, Menu, Tray, type currentWindow } from "nsh/desktop";
 import { Runtime, Sessions } from "termlevel/native";
 import trayIcon from "../../resources/brand/termlevel-tray.svg";
 import type { Workspace } from "../workspace/state";
-import { buildDockMenuItems, createTraySyncController, readTraySnapshot } from "./tray-sync";
+import { buildDockMenuItems, createTraySyncController, readTrayChrome, readTraySnapshot } from "./tray-sync";
 
 export interface SystemPreferences {
   showInMenuBar: Signal<boolean>;
@@ -154,16 +154,22 @@ export function createSystemIntegration(options: {
   const trayController = createTraySyncController({
     icon: trayIcon,
     actions: trayActions,
+    readSnapshot: () => untracked(() => readTraySnapshot({
+      visible: isMac && !preview && showInMenuBar(),
+      showSessionCountInMenuBar: showSessionCountInMenuBar(),
+      keepSessionsOnQuit: keepSessionsOnQuit(),
+      store,
+    })),
     setTray: (tray) => Tray.set(tray),
   });
 
-  // Reactive macOS menu bar icon and dropdown menu (active while foreground UI runs).
+  // Reactive macOS menu bar icon and session-count badge; dropdown menu items
+  // refresh synchronously on demand via `TrayOptions.onMenuOpen`.
   effect(() => {
     const visible = isMac && !preview && showInMenuBar();
-    trayController.sync(readTraySnapshot({
+    trayController.syncChrome(readTrayChrome({
       visible,
       showSessionCountInMenuBar: showSessionCountInMenuBar(),
-      keepSessionsOnQuit: keepSessionsOnQuit(),
       store,
     }));
   });

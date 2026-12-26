@@ -20,10 +20,6 @@ mount(() => {
   return <View class="flex-1">
     <WorkspaceApp workspace={workspace} />
     <View class="flex-row gap-1">
-      <View testID="tray-open" onPress={() => run("open", async () => {
-        await NativeInputProbe.trayMenu("capture", "");
-        return NativeInputProbe.trayMenu("begin-tracking", "");
-      })}><Text>open</Text></View>
       <View testID="tray-churn" onPress={() => {
         workspace.patchTab(firstId, {
           title: "⠋ Spinning Agent",
@@ -33,11 +29,8 @@ mount(() => {
         workspace.addTab();
         status.set(`churn:${workspace.tabs().length}`);
       }}><Text>churn</Text></View>
-      <View testID="tray-click-settings" onPress={() => run("settings", async () => {
-        await NativeInputProbe.trayMenu("end-tracking", "");
-        return NativeInputProbe.trayMenu("trigger-captured", "Settings…");
-      })}><Text>settings</Text></View>
       <View testID="tray-list" onPress={() => run("list", () => NativeInputProbe.trayMenu("list", ""))}><Text>list</Text></View>
+      <View testID="tray-click-settings" onPress={() => run("settings", () => NativeInputProbe.trayMenu("trigger", "Settings…"))}><Text>settings</Text></View>
       <Text testID="tray-status">{status()}</Text>
     </View>
   </View>;

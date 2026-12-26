@@ -1,5 +1,5 @@
 import type { Signal } from "nsh";
-import type { EditorDecoration, EditorRef } from "nsh/base";
+import type { EditorDecoration, EditorFoldRange, EditorRef } from "nsh/base";
 import type { ParsedHunk } from "../../git";
 import type { FileRangeText, FileText } from "../../types";
 import type { LineEnding } from "./eol";
@@ -45,6 +45,7 @@ export interface BufferEntry {
   hunks: Signal<ParsedHunk[]>;
   activeHunkIndex: Signal<number | null>;
   cursor: Signal<{ line: number; column: number }>;
+  folds: Signal<readonly EditorFoldRange[]>;
   selectionStats: Signal<EditorSelectionStats>;
   selectedText: Signal<string>;
   editor: Signal<EditorRef | null>;

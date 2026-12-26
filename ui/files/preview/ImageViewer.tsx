@@ -189,7 +189,7 @@ export function ZoomableImageView(props: {
       </View>
     </Scroll>
 
-    <View class="absolute bottom-3 left-0 right-0 items-center" style={{ pointerEvents: "box-none" }}>
+    <View class="pointer-events-box-none absolute bottom-3 left-0 right-0 items-center">
       <View testID={`${props.testPrefix}-toolbar`} class={pillSurfaceClass} style={{ boxShadow: pillShadow() }}>
         {props.leadingControls?.()}
         <IconButton icon="minus" label="Zoom out" testID={`${props.testPrefix}-zoom-out`}

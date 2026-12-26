@@ -113,18 +113,15 @@ impl Runtime {
 
     /// The system's folder dialog. `None` when the user cancels.
     pub async fn pick_folder(start: String) -> Result<Option<String>, String> {
-        let mut dialog = nsh_core::file_dialog::OpenDialog::folders()
-            .title("New group")
-            .button_label("Choose");
+        let mut dialog = file_dialog().title("New group").button_label("Choose");
         let start_path = std::path::PathBuf::from(&start);
         if start_path.is_dir() {
             dialog = dialog.directory(start_path);
         }
-        match nsh_core::element::pick_paths(dialog).await {
-            Ok(Some(mut paths)) => Ok(paths.pop().map(|path| path.to_string_lossy().into_owned())),
-            Ok(None) => Ok(None),
-            Err(error) => Err(error),
-        }
+        dialog
+            .open_folder()
+            .await
+            .map(|picked| picked.map(|path| path.to_string_lossy().into_owned()))
     }
 
     /// Bring Termlevel to the foreground on macOS (e.g. from the menu bar status item).

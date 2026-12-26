@@ -1,5 +1,5 @@
 import { signal, untracked, type Signal } from "nsh";
-import type { EditorDecoration, EditorRef } from "nsh/base";
+import type { EditorDecoration, EditorFoldRange, EditorRef } from "nsh/base";
 import { errorMessage } from "../../../shared/format";
 import { previewKind } from "../../preview";
 import type { ParsedHunk } from "../../git";
@@ -53,6 +53,7 @@ export function makeBufferEntry(
   const hunks = signal<ParsedHunk[]>([]);
   const activeHunkIndex = signal<number | null>(null);
   const cursor = signal<{ line: number; column: number }>({ line: 1, column: 1 });
+  const folds = signal<readonly EditorFoldRange[]>([]);
   const selectionStats = signal<EditorSelectionStats>({ selectionCount: 1, selectedChars: 0, selectedLines: 0 });
   const selectedText = signal("");
   const editor = signal<EditorRef | null>(null);
@@ -378,7 +379,7 @@ export function makeBufferEntry(
     get path() { return currentPath; },
     set path(next: string) { currentPath = next; },
     text, saved, eol, dirty, diskConflict, diskVersion, modifiedMs, savedBytes, loading, saving,
-    readOnly, isOversized, fileNote, previewUrl, previewMode, lineMarks, hunks, activeHunkIndex, cursor, selectionStats, selectedText, editor,
+    readOnly, isOversized, fileNote, previewUrl, previewMode, lineMarks, hunks, activeHunkIndex, cursor, folds, selectionStats, selectedText, editor,
     setLineEnding,
     syncFromEditor,
     isLoaded: loaded,

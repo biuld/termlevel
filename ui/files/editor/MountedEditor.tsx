@@ -209,6 +209,8 @@ export function MountedEditor(props: {
           const pos = { line: Math.max(0, cur.line - 1), column: Math.max(0, cur.column - 1) };
           ref.setSelections([{ anchor: pos, head: pos }]);
         }
+        const savedFolds = untracked(target.folds);
+        if (savedFolds.length > 0) ref.setFolds([...savedFolds]);
         if (pendingRestore) ref.setScrollOffset(pendingRestore);
         target.editor.set(ref);
       }}
@@ -387,6 +389,9 @@ export function MountedEditor(props: {
       onChange={({ value }) => {
         lens?.dismissPopover();
         target.syncFromEditor(value);
+      }}
+      onFoldChange={({ folds }) => {
+        target.folds.set(folds);
       }}
       onSelectionChange={({ selections }) => {
         const primary = selections[selections.length - 1];

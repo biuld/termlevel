@@ -219,3 +219,30 @@ Uncommitted changes on `d89e0a4` (macOS arm64, `rustc 1.100.1 (20ddd0171 2026-11
 ### Not covered
 
 Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual macOS GUI acceptance (verifying `fadingEdgeLength` scrolling inside `GroupPathDialog`, `Sidebar`, and `HostsFooter` in a live window) were not run.
+
+## 2026-12-26 · NSH 0.11.1 upgrade, workaround removal and 0.11 feature adoption
+
+Uncommitted changes on `f8c8379` (`v0.3.3`, macOS arm64, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `nsh 0.11.1 (9b9260c)`). Scope covered by this validation run:
+
+- Upgraded NSH CLI (`scripts/bootstrap`, `scripts/nsh`), pinned Rust dependencies (`Cargo.toml` / `Cargo.lock` across `nsh-base`, `nsh-core`, `nsh-engine`, `nsh-macros`, `nsh-platform-apple`, `nsh-platform-macos`, plus `resvg` 0.51 / `taffy` 0.17 / `harfrust` 0.16), and documentation version pins (`AGENTS.md`, `README.md`, `docs/development.md`, `docs/architecture/`, `docs/design/`) from `0.10.1` to `0.11.1`.
+- Migrated all native open/folder/save dialogs (`src/files.rs`, `src/git/mod.rs`, `src/runtime.rs`, `src/transfer/mod.rs`) to NSH 0.11's unified `file_dialog()` builder API (`longbridge/nsh#6426`).
+- Removed obsolete workarounds now fixed upstream:
+  - Removed `EditorDock`'s bare-`"tabs"` root-split wrapper (`ui/files/editor/EditorDock.tsx`), fixed by `DockAreaLayout::keeping_ids_of` (`longbridge/nsh#7361` / `#7363`).
+  - Removed the temp symlink directory and 256-entry LRU filesystem cache in `src/local_preview.rs`, replacing it with direct query-fingerprinted `file://` URLs for local images backed by NSH 0.11.1's `(size, mtime)` unbundled-file image cache invalidation (`longbridge/nsh#8002` / `#8074`), while keeping plain `file://` URLs for video/audio.
+  - Replaced `ui/app/tray-sync.ts`'s 500 ms background title debounce timer with NSH 0.11's `TrayOptions.onMenuOpen` (`longbridge/nsh#7203`), syncing only visible menu-bar chrome reactively and refreshing dropdown menu items synchronously right before macOS opens the menu.
+- Adopted additional NSH 0.11 features and cleanups:
+  - Persisted code folds across editor tab switches and preview toggles via `Editor.onFoldChange` and `EditorRef.setFolds` (`longbridge/nsh#7201`) in `ui/files/editor/MountedEditor.tsx` and `ui/files/editor/buffer-store/`, with headless coverage in `tests/files/EditorScroll.test.tsx`.
+  - Replaced inline `pointerEvents: "box-none"` with Tailwind `pointer-events-box-none` (`longbridge/nsh#6728`) in `ui/files/preview/ImageViewer.tsx`, and removed the unused Figma `<foreignObject>` wrapper from `resources/agents/grok.svg` to clear the new NSH 0.11 SVG build warning.
+
+### Commands and tests
+
+- `./scripts/bootstrap` downloaded `nsh-macos-arm64.tar.gz`, verified its SHA-256 checksum, and reported `nsh 0.11.1 (9b9260c)`.
+- `./scripts/verify-versions` reported `OK: app/crate version=0.3.3, pinned NSH=0.11.1`.
+- `sh -n scripts/nsh scripts/bootstrap`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `./scripts/nsh build` (`App.tsx`: `2.0 MB js, 6.6 MB bytecode, 1293 assets`, 0 warnings), `./scripts/nsh check`, and `git diff --check` all exited 0.
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace` passed (0 failed, 1 expected `#[ignore]` live Iroh network test), including `tests/module_structure/` and rewritten `src/local_preview.rs` unit tests.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/test-native tray` passed **1 test: 1 passed, 0 failed** (7.3s; JUnit `artifacts/tray-native.xml`), verifying macOS `NSStatusItem` `onMenuOpen` refresh and menu action dispatch on real AppKit.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --changed --junit artifacts/nsh-0.11.1-changed.xml` passed **795 tests: 794 passed, 0 failed, 1 skipped** (1m 14s); JUnit `artifacts/nsh-0.11.1-changed.xml`.
+
+### Not covered
+
+The remaining foreground native AppKit categories (`./scripts/test-native` other than `tray`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual macOS GUI acceptance (live file-dialog sheets, menu bar icon click refresh, in-place local image reload, `DockArea` multi-tab switching, and editor fold restore in a live window) were not run.

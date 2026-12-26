@@ -216,8 +216,8 @@ impl Files {
     }
 
     /// File URL for a regular file resolved within the group directory.
-    /// For local hosts, returns a versioned temp symlink `file://` URL so NSH's
-    /// path-keyed image cache reloads when the file is overwritten in place.
+    /// For local hosts, returns a direct `file://` URL (query-fingerprinted for
+    /// images so mounted views reload alongside NSH 0.11.1's file-stamp cache).
     /// For remote hosts, fetches bounded bytes over gRPC into a local temp cache.
     pub async fn preview_url(
         root: String,
@@ -235,8 +235,8 @@ impl Files {
     }
 
     /// File URL for a standalone regular file by absolute path.
-    /// For local hosts, returns a versioned temp symlink `file://` URL so NSH's
-    /// path-keyed image cache reloads when the file is overwritten in place.
+    /// For local hosts, returns a direct `file://` URL (query-fingerprinted for
+    /// images so mounted views reload alongside NSH 0.11.1's file-stamp cache).
     /// For remote hosts, fetches bounded bytes over gRPC into a local temp cache.
     pub async fn preview_url_absolute(
         path: String,
@@ -306,7 +306,7 @@ impl Files {
 
     /// Pick a single file with the system open dialog for the ungrouped editor.
     pub async fn pick_file(start: String) -> Result<Option<String>, String> {
-        let mut dialog = nsh_core::file_dialog::OpenDialog::files()
+        let mut dialog = file_dialog()
             .title("Open file in Editor")
             .button_label("Open");
         if let Ok(Some(start_path)) = blocking(move || {
@@ -317,11 +317,10 @@ impl Files {
         {
             dialog = dialog.directory(start_path);
         }
-        match nsh_core::element::pick_paths(dialog).await {
-            Ok(Some(mut paths)) => Ok(paths.pop().map(|path| path.to_string_lossy().into_owned())),
-            Ok(None) => Ok(None),
-            Err(error) => Err(error),
-        }
+        dialog
+            .open_file()
+            .await
+            .map(|picked| picked.map(|path| path.to_string_lossy().into_owned()))
     }
 
     /// Move one entry to the trash (local host only). The caller confirms first.
