@@ -81,7 +81,7 @@ export interface EditorGitLensPaneAdapter {
   showFileHistory?(): void;
   showSelectionHistory?(startLine1: number, endLine1: number): void;
   compareWithBranch?(): void;
-  openFullDiff?(): void;
+  openFullDiff?(line?: number): void;
   stageHunk?(hunk: ParsedHunk): Promise<void>;
   copyCommitSha(commit: GitBlameCommit): void;
 }

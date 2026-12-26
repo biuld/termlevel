@@ -115,6 +115,7 @@ export function installMenusAndKeys(options: {
   effect(() => {
     const inMenuBar = system.showInMenuBar();
     const keepRunning = system.keepSessionsOnQuit();
+    const hideCapture = system.hideFromScreenCapture();
     const inEditor = editorShowing();
     Menu.setApplicationMenu([
       platform.os === "macos" && { label: "Termlevel", submenu: [
@@ -167,6 +168,8 @@ export function installMenusAndKeys(options: {
         { label: "Maximize / restore pane", symbol: "arrow.up.left.and.arrow.down.right", shortcut: "mod+shift+enter", onSelect: shortcuts["mod+shift+enter"] },
         { label: "Hide pane", symbol: "eye.slash", onSelect: () => store.hidePane() },
         { label: "Equalize layout", symbol: "equal.square", onSelect: store.equalizeLayout },
+        { type: "separator" },
+        { label: "Hide from Screen Capture", symbol: "eye.slash", checked: hideCapture, onSelect: () => system.hideFromScreenCapture.update((value) => !value) },
         { type: "separator" }, { role: "toggleFullScreen" },
       ] },
       { label: "Window", submenu: [

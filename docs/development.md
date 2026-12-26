@@ -105,7 +105,7 @@ unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace
 git diff --check
 ```
 
-A theme change needs `build` before `check` so generated token types update. A documentation-only change needs link and diff checks; a directory move must also verify types, test discovery and the build. Validation should exercise user behavior or an ownership constraint, not restate the implementation.
+For fast local iteration on edits, `./scripts/nsh test --changed` runs only tests affected by git changes (remember to `unset TERMLEVEL_DAEMON_CHILD` inside a Termlevel terminal session); keep the full `./scripts/nsh test` run as the final and CI validation gate. A theme change needs `build` before `check` so generated token types update. A documentation-only change needs link and diff checks; a directory move must also verify types, test discovery and the build. Validation should exercise user behavior or an ownership constraint, not restate the implementation.
 
 ## Native acceptance
 

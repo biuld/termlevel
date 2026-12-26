@@ -104,6 +104,9 @@ mount(() => {
   const useFullPython = signal(false);
   const savedY = signal(0);
   const observedY = signal(-1);
+  const revealRequest = signal<{ line: number; nonce: number } | null>(null);
+  const consumedCount = signal(0);
+  let revealNonce = 0;
   let diffRef: DiffViewRef | null = null;
 
   return <View class="absolute inset-0 flex-col bg-terminal-background">
@@ -113,12 +116,21 @@ mount(() => {
       }}>Scroll diff</Button>
       <Button class="h-7 px-2" testID="diff-toggle-mount" onPress={() => mounted.update((v) => !v)}>Toggle mount</Button>
       <Button class="h-7 px-2" testID="diff-toggle-python" onPress={() => useFullPython.update((v) => !v)}>Toggle python</Button>
+      <Button class="h-7 px-2" testID="diff-reveal-line-0" onPress={() => {
+        revealRequest.set({ line: 0, nonce: ++revealNonce });
+      }}>Reveal line 0</Button>
+      <Button class="h-7 px-2" testID="diff-reveal-line-60" onPress={() => {
+        revealRequest.set({ line: 60, nonce: ++revealNonce });
+      }}>Reveal line 60</Button>
       <Button class="h-7 px-2" testID="diff-read-offset" onPress={() => {
         void diffRef?.scrollOffset().then((offset) => observedY.set(Math.round(offset.y)));
       }}>Read offset</Button>
+    </View>
+    <View class="h-6 shrink-0 flex-row items-center gap-3 px-2">
       <Text testID="diff-ws-state">{`ws:${ignoreWhitespace()}`}</Text>
       <Text testID="diff-saved-y">{`saved-y:${Math.round(savedY())}`}</Text>
       <Text testID="diff-observed-y">{`observed-y:${observedY()}`}</Text>
+      <Text testID="diff-reveal-consumed">{`reveal-consumed:${consumedCount()}`}</Text>
     </View>
     <If when={mounted()}>
       <Each of={[useFullPython() ? "src/views.py" : "src/demo.ts"]} key={(v) => v}>{(filePath) =>
@@ -131,6 +143,13 @@ mount(() => {
           onToggleIgnoreWhitespace={() => ignoreWhitespace.update((v) => !v)}
           getScrollY={() => savedY()}
           onScrollChange={(y) => savedY.set(y)}
+          revealLine={revealRequest}
+          onConsumeRevealLine={(nonce) => {
+            if (revealRequest()?.nonce === nonce) {
+              revealRequest.set(null);
+              consumedCount.update((n) => n + 1);
+            }
+          }}
           diffRef={(ref) => { diffRef = ref; }}
           refreshTick={() => 0}
           active={() => true} />

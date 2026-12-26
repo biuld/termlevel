@@ -6,6 +6,7 @@ export interface SystemSettingsModel {
   showInMenuBar: Signal<boolean>;
   showSessionCountInMenuBar: Signal<boolean>;
   keepSessionsOnQuit: Signal<boolean>;
+  hideFromScreenCapture: Signal<boolean>;
   launchAtLogin: Signal<boolean>;
   launchAtLoginStatus: Signal<string>;
   setLaunchAtLogin: (enabled: boolean) => void;
@@ -54,6 +55,18 @@ export function SystemSettings(props: {
         testID="setting-launch-at-login"
         checked={system.launchAtLogin()}
         onChange={system.setLaunchAtLogin} />
+    </View>
+
+    <View class="h-px bg-sidebar-border" />
+
+    <View class="gap-3">
+      <Type role="label" tone="muted-foreground">Privacy</Type>
+      <SwitchRow
+        label="Hide window from screen capture"
+        detail="Keep Termlevel out of screenshots, screen recordings, and screen sharing."
+        testID="setting-hide-from-screen-capture"
+        checked={system.hideFromScreenCapture()}
+        onChange={(checked) => system.hideFromScreenCapture.set(checked)} />
     </View>
   </View>;
 }

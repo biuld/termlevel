@@ -28,6 +28,7 @@ import { CommitDetailPane } from "./CommitDetailPane";
 import type { GroupGitContext } from "./git-context";
 import { HistoryTabPane, type HistoryController } from "./history";
 import { RevisionComparePane } from "./RevisionComparePane";
+import type { DiffRevealRequest } from "./workspace-navigation";
 
 /** Builds the `CustomTabAdapter` and `EditorStatusBar` info for Git virtual tabs. */
 export function createGitDockAdapter(input: {
@@ -46,7 +47,9 @@ export function createGitDockAdapter(input: {
   historyCtrl: () => HistoryController | null;
   activeTabId: () => string | null;
   fileHasGitChange: (relativePath: string) => boolean;
-  openDiffForRelativeFile: (relativePath: string) => void;
+  openDiffForRelativeFile: (relativePath: string, line?: number) => void;
+  diffRevealFor?: (tabId: string) => DiffRevealRequest | null;
+  consumeDiffReveal?: (tabId: string, nonce: number) => void;
   openVirtualTab: (id: string) => void;
   openCommitDiffTab: (path?: string, parentIndex?: number) => void;
   openCompareTab: (target: CompareTabTarget) => void;
@@ -215,6 +218,8 @@ export function createGitDockAdapter(input: {
           }}
           getScrollY={() => input.session.diffScrollFor(input.scope(), id)}
           onScrollChange={(y) => input.session.setDiffScroll(input.scope(), id, y)}
+          revealLine={input.diffRevealFor ? () => input.diffRevealFor!(id) : undefined}
+          onConsumeRevealLine={input.consumeDiffReveal ? (nonce) => input.consumeDiffReveal!(id, nonce) : undefined}
           mode={() => input.session.pinnedDiffMode(input.scope(), id)}
           onMode={(next) => input.session.setPinnedDiffMode(input.scope(), id, next)}
           isUntracked={() => input.changesState()?.status()?.changes.some((c) => c.path === diff.path && c.untracked) ?? false}

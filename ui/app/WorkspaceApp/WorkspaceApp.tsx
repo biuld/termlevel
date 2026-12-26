@@ -180,6 +180,7 @@ export function WorkspaceApp(props: {
       showInMenuBar: settings.showInMenuBar,
       showSessionCountInMenuBar: settings.showSessionCountInMenuBar,
       keepSessionsOnQuit: settings.keepSessionsOnQuit,
+      hideFromScreenCapture: settings.hideFromScreenCapture,
     },
     prepareShutdown: () => prepareShutdown(),
     confirmShutdownSessions: (onConfirm, onKeep) => { closeGuard.requestShutdown(onConfirm, onKeep); },
@@ -254,7 +255,7 @@ export function WorkspaceApp(props: {
   };
 
   win.set({ title: "Termlevel", titleBar: { style: "hidden", height: token("height-titlebar") }, minSize: { width: 640, height: 420 } });
-  effect(() => win.set(windowBackdropAttributes(settings.windowTranslucency())));
+  effect(() => win.set({ ...windowBackdropAttributes(settings.windowTranslucency()), capture: !settings.hideFromScreenCapture() }));
   const editorTitle = () => pathBasename(splitHostKey(store.standaloneEditor().activePath ?? "").raw) || "Editor";
   effect(() => win.set({
     title: store.searchShowing()

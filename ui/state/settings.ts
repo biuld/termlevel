@@ -74,6 +74,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
   const showInMenuBar = signal(initial?.showInMenuBar ?? true);
   const showSessionCountInMenuBar = signal(initial?.showSessionCountInMenuBar ?? true);
   const keepSessionsOnQuit = signal(initial?.keepSessionsOnQuit ?? true);
+  const hideFromScreenCapture = signal(initial?.hideFromScreenCapture === true);
   const showHiddenFiles = signal(initial?.showHiddenFiles === true);
   const autoFocusActiveFile = signal(initial?.autoFocusActiveFile !== false);
   const diffLayout = signal<DiffLayout>(initial?.diffLayout === "split" ? "split" : "unified");
@@ -185,6 +186,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
       showInMenuBar: showInMenuBar(),
       showSessionCountInMenuBar: showSessionCountInMenuBar(),
       keepSessionsOnQuit: keepSessionsOnQuit(),
+      hideFromScreenCapture: hideFromScreenCapture(),
       showHiddenFiles: showHiddenFiles(),
       autoFocusActiveFile: autoFocusActiveFile(),
       diffLayout: diffLayout(),
@@ -241,6 +243,7 @@ export function createSettingsStore(initial?: SettingsSnapshot | null) {
     showInMenuBar,
     showSessionCountInMenuBar,
     keepSessionsOnQuit,
+    hideFromScreenCapture,
     showHiddenFiles,
     autoFocusActiveFile,
     diffLayout,

@@ -266,6 +266,7 @@ test("macOS system integration settings default safely and round-trip", () => {
   expect(empty.showInMenuBar).toBe(true);
   expect(empty.showSessionCountInMenuBar).toBe(true);
   expect(empty.keepSessionsOnQuit).toBe(true);
+  expect(parseSettingsSnapshot('{"version":1}')!.hideFromScreenCapture).toBe(false);
 
   const custom = parseSnapshot(JSON.stringify({
     version: 1,
@@ -276,6 +277,13 @@ test("macOS system integration settings default safely and round-trip", () => {
   expect(custom.showInMenuBar).toBe(false);
   expect(custom.showSessionCountInMenuBar).toBe(false);
   expect(custom.keepSessionsOnQuit).toBe(false);
+
+  const privateSettings = parseSettingsSnapshot(JSON.stringify({
+    version: 1,
+    hideFromScreenCapture: true,
+  }))!;
+  expect(privateSettings.hideFromScreenCapture).toBe(true);
+  expect(parseSettingsSnapshot(serializeSettingsSnapshot(privateSettings))!.hideFromScreenCapture).toBe(true);
 });
 
 test("standalone settings snapshot parses, round-trips, and migrates legacy workspace settings", () => {

@@ -345,6 +345,7 @@ export function buildWorkspaceActions(ctx: WorkspaceActionContext): SearchAction
   const sidebarSide = settings.sidebarPosition();
   const shellIntegration = settings.shellIntegration();
   const loginShell = settings.loginShell();
+  const hideFromScreenCapture = settings.hideFromScreenCapture();
   items.push(
     {
       id: "open-settings",
@@ -447,6 +448,16 @@ export function buildWorkspaceActions(ctx: WorkspaceActionContext): SearchAction
       icon: "terminal",
       stateLabel: loginShell ? "On" : "Off",
       run: () => settings.loginShell.set(!loginShell),
+    },
+    {
+      id: "toggle-hide-from-screen-capture",
+      title: "Hide Window from Screen Capture",
+      category: "Settings",
+      detail: "Keep Termlevel out of screenshots, screen recordings and screen sharing",
+      keywords: ["privacy", "screen", "share", "recording", "screenshot", "capture", "secret"],
+      icon: "eyeOff",
+      stateLabel: hideFromScreenCapture ? "On" : "Off",
+      run: () => settings.hideFromScreenCapture.set(!hideFromScreenCapture),
     },
     ...(ctx.openPortForwards && settings.hosts().length > 0
       ? [{

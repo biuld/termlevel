@@ -136,6 +136,8 @@ export interface SettingsSnapshot {
   showSessionCountInMenuBar: boolean;
   /** Detach and keep daemon sessions running on window close / Cmd+Q. */
   keepSessionsOnQuit: boolean;
+  /** Exclude the window from screenshots, screen recordings, and screen sharing. */
+  hideFromScreenCapture: boolean;
   /** Show dotfiles and hidden folders in the Files tree. */
   showHiddenFiles: boolean;
   /** Automatically expand folders and center the active editor tab in the Files tree. */
@@ -393,6 +395,7 @@ export function parseSettingsRecord(document: Record<string, unknown>): Settings
     showInMenuBar: document.showInMenuBar !== false,
     showSessionCountInMenuBar: document.showSessionCountInMenuBar !== false,
     keepSessionsOnQuit: document.keepSessionsOnQuit !== false,
+    hideFromScreenCapture: document.hideFromScreenCapture === true,
     showHiddenFiles: document.showHiddenFiles === true,
     autoFocusActiveFile: document.autoFocusActiveFile !== undefined
       ? document.autoFocusActiveFile !== false

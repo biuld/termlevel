@@ -280,6 +280,8 @@ export function createWorkspaceGitBridge(input: {
     activeTabId: input.activeTabId,
     fileHasGitChange: input.fileHasGitChange,
     openDiffForRelativeFile: nav.openDiffForRelativeFile,
+    diffRevealFor: nav.diffRevealFor,
+    consumeDiffReveal: nav.consumeDiffReveal,
     openVirtualTab: input.openVirtualTab,
     openCommitDiffTab: nav.openCommitDiffTab,
     openCompareTab: nav.openCompareTab,

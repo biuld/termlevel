@@ -433,6 +433,8 @@ test("macOS system settings persist through the System page", async () => {
     await app.waitUntil(() => !!app.storage().settings && JSON.parse(app.storage().settings).showSessionCountInMenuBar === false);
     await app.press("id:setting-keep-sessions-on-quit");
     await app.waitUntil(() => JSON.parse(app.storage().settings).keepSessionsOnQuit === false);
+    await app.press("id:setting-hide-from-screen-capture");
+    await app.waitUntil(() => JSON.parse(app.storage().settings).hideFromScreenCapture === true);
     savedWorkspace = app.storage().workspace;
     savedSettings = app.storage().settings;
   } finally { app.dispose(); }
@@ -449,6 +451,7 @@ test("macOS system settings persist through the System page", async () => {
     const doc = JSON.parse(savedSettings);
     expect(doc.showSessionCountInMenuBar).toBe(false);
     expect(doc.keepSessionsOnQuit).toBe(false);
+    expect(doc.hideFromScreenCapture).toBe(true);
   } finally { restored.dispose(); }
 });
 

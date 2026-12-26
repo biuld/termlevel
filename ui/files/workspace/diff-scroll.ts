@@ -28,12 +28,22 @@ export function createDiffScrollTracker(input: {
     ref() {
       return ref;
     },
-    attachRef(node: DiffViewRef) {
+    attachRef(node: DiffViewRef, options?: { skipRestore?: boolean }) {
       ref = node;
+      if (options?.skipRestore) {
+        pendingRestoreY = null;
+        reappliedAfterLayout = false;
+        userInteracted = true;
+        return;
+      }
       primeRestore();
       if (pendingRestoreY !== null) {
         node.setScrollOffset({ x: 0, y: pendingRestoreY });
       }
+    },
+    cancelRestore() {
+      pendingRestoreY = null;
+      userInteracted = true;
     },
     onWheel() {
       userInteracted = true;

@@ -9,6 +9,7 @@ export interface SystemPreferences {
   showInMenuBar: Signal<boolean>;
   showSessionCountInMenuBar: Signal<boolean>;
   keepSessionsOnQuit: Signal<boolean>;
+  hideFromScreenCapture: Signal<boolean>;
 }
 
 export interface SystemIntegration extends SystemPreferences {

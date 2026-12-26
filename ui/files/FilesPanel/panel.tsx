@@ -280,7 +280,7 @@ export function FilesPanel(props: FilesPanelProps) {
     onCompareWithBranch: gitBridge && props.git?.compareFileContent
       ? (repoRoot, gitPath) => gitBridge!.openBranchCompareDialog(repoRoot, gitPath)
       : undefined,
-    onOpenFullDiff: gitBridge ? (entryPath) => gitBridge!.openDiffForRelativeFile(entryPath) : undefined,
+    onOpenFullDiff: gitBridge ? (entryPath, line) => gitBridge!.openDiffForRelativeFile(entryPath, line) : undefined,
     onGitMutated: () => { wt.refreshWorktrees(); treeCtrl.refresh({ refreshGit: !gitBridge?.ownsLiveStatus() }); gitBridge?.refreshAll(); },
     preview: () => !!props.preview,
     notify: props.notify,

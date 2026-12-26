@@ -57,6 +57,28 @@ test("ChangeDiffPane renders full old/new file texts via diffContent with expand
   }
 });
 
+test("ChangeDiffPane reveals a target line via DiffView.revealLine in both full-text and patch-only modes", async () => {
+  const app = await open("./fixtures/DiffViewFixture.tsx", options);
+  try {
+    await app.waitFor("id:changes-diff-unified");
+    // Patch-only mode: revealing line 60 scrolls down to center that line.
+    await app.press("id:diff-reveal-line-60");
+    await app.waitFor("text:reveal-consumed:1");
+    await app.press("id:diff-read-offset");
+    await app.waitUntil(() => metric(app, "observed-y:") >= 200);
+
+    // Full-text mode: revealing line 0 automatically expands collapsed unchanged docstring lines.
+    await app.press("id:diff-toggle-python");
+    await app.waitFor("text:src/views.py");
+    await app.waitFor("text:⋯ 7");
+    await app.press("id:diff-reveal-line-0");
+    await app.waitFor("text:reveal-consumed:2");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("Module docstring opening on line 1.")));
+  } finally {
+    app.dispose();
+  }
+});
+
 test("DiffView.stats reports added, deleted, and hunk counts without mounting", () => {
   const stats = DiffView.stats("one\ntwo\nthree\n", "one\ntwo-edited\nthree\nfour\n");
   expect(stats.added).toBe(2);

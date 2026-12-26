@@ -246,3 +246,22 @@ Uncommitted changes on `f8c8379` (`v0.3.3`, macOS arm64, `rustc 1.100.1 (20ddd01
 ### Not covered
 
 The remaining foreground native AppKit categories (`./scripts/test-native` other than `tray`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual macOS GUI acceptance (live file-dialog sheets, menu bar icon click refresh, in-place local image reload, `DockArea` multi-tab switching, and editor fold restore in a live window) were not run.
+
+## 2026-12-26 · NSH 0.11.1 follow-up (`DiffView.revealLine`, `Window capture`, `nsh test --changed`)
+
+Uncommitted changes on `4c3dda1` (`v0.3.3`, macOS arm64, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `nsh 0.11.1 (9b9260c)`). Scope covered by this validation run:
+
+- Wired `DiffViewRef.revealLine("new", line, { path, vertical: "center" })` (`longbridge/nsh#6443`) from `MountedEditor` (`InlineHunkBlock` and editor context menu **Open Full Diff**) through `createEditorGitLens`, `FilesPanel`, `createWorkspaceGitNavigation`, `createGitDockAdapter`, `createDiffScrollTracker`, and `ChangeDiffPane`, canceling pending saved scroll restoration when an explicit reveal jump is pending.
+- Wired `Window` `capture` (`longbridge/nsh#7161`) as a persistent privacy toggle (`hideFromScreenCapture`, default `false`) across `ui/state/settings-schema.ts`, `ui/state/settings.ts`, `ui/app/system-integration.ts`, `ui/app/WorkspaceApp/WorkspaceApp.tsx` (`win.set({ ...windowBackdropAttributes(...), capture: !settings.hideFromScreenCapture() })`), `ui/settings/SystemSettings.tsx` (`Privacy → Hide window from screen capture`), `ui/app/menus-and-keys.ts` (`View → Hide from Screen Capture`), and `ui/app/WorkspaceApp/command-actions.ts` (Search Everywhere).
+- Documented `./scripts/nsh test --changed` (`longbridge/nsh#6451`) for fast local iteration in `docs/development.md` and updated `docs/architecture/git.md` and `docs/architecture/workspace.md`.
+
+### Commands and tests
+
+- `cargo fmt --all -- --check`, `./scripts/verify-versions` (`OK: app/crate version=0.3.3, pinned NSH=0.11.1`), `./scripts/nsh check`, `./scripts/nsh build` (`App.tsx`: `2.0 MB js, 6.6 MB bytecode, 1293 assets`, 0 warnings), `cargo test --test module_structure` (5/5 passed), and `git diff --check` all exited 0.
+- Initial `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --changed --junit artifacts/nsh-0.11.1-followup.xml` reported **796 tests: 794 passed, 1 failed, 1 skipped** (1m 18s): the newly added test in `tests/files/DiffView.test.tsx` timed out waiting for `text:reveal-consumed:1` because `tests/files/fixtures/DiffViewFixture.tsx` placed all six buttons and four metric labels on one 900 px row, clipping `reveal-consumed` off-screen (while `saved-y:1074` confirmed `revealLine` had scrolled).
+- After moving the metric labels in `tests/files/fixtures/DiffViewFixture.tsx` onto a second header row, `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test tests/files/DiffView.test.tsx` passed **4/4** in 9.5s.
+- Final `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --changed --junit artifacts/nsh-0.11.1-followup.xml` passed **796 tests: 795 passed, 0 failed, 1 skipped** in 59.3s (covering the new `DiffView.revealLine` test in `tests/files/DiffView.test.tsx` and `hideFromScreenCapture` persistence/round-trip assertions in `tests/workspace/Snapshot.test.tsx` and `tests/workspace/Persistence.test.tsx`); JUnit `artifacts/nsh-0.11.1-followup.xml`.
+
+### Not covered
+
+Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual macOS GUI acceptance (verifying **Open Full Diff** jump feel from inline hunks/context menus and verifying `NSWindow.sharingType` exclusion in macOS screenshots/screen recording when **Hide window from screen capture** is toggled on) were not run.

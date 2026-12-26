@@ -58,7 +58,7 @@ export function createPanelGitLens(input: {
   onRevealCommitInHistory?: (oid: string) => void;
   onShowFileHistory?: (repoRoot: string, gitPath: string, lineStart?: number, lineEnd?: number) => void;
   onCompareWithBranch?: (repoRoot: string, gitPath: string) => void;
-  onOpenFullDiff?: (entryPath: string) => void;
+  onOpenFullDiff?: (entryPath: string, line?: number) => void;
   onGitMutated?: () => void;
   preview?: () => boolean;
   notify: NotifyFn;

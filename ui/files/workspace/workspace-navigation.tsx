@@ -14,6 +14,12 @@ import type { ChangesState } from "./ChangesSidebar";
 import type { GroupGitContext } from "./git-context";
 import type { HistoryController } from "./history";
 
+export interface DiffRevealRequest {
+  /** 0-based line on the working-tree (`new`) side. */
+  line: number;
+  nonce: number;
+}
+
 /**
  * Coordinates virtual-tab jumps (`History` path/selection/commit reveals,
  * `Diff`, `Commit`, `Compare`, and `Compare with Branch or Tag…` dialog)
@@ -36,6 +42,8 @@ export function createWorkspaceGitNavigation(input: {
     | null
   >(null);
   const branchCompareTarget = signal<{ repoRoot: string; gitPath: string } | null>(null);
+  const pendingDiffReveal = signal<{ tabId: string; line: number; nonce: number } | null>(null);
+  let diffRevealNonce = 0;
 
   const openHistoryTab = () => input.openVirtualTab(HISTORY_TAB);
 
@@ -87,9 +95,26 @@ export function createWorkspaceGitNavigation(input: {
     openHistoryTab();
   }
 
-  function openDiffTab(path: string, explicitRoot?: string | null) {
+  function openDiffTab(path: string, explicitRoot?: string | null, line?: number) {
     const root = explicitRoot ?? currentRepoRoot();
-    if (root) input.openVirtualTab(diffTabId(root, path));
+    if (!root) return;
+    const tabId = diffTabId(root, path);
+    if (typeof line === "number" && Number.isInteger(line) && line >= 0) {
+      pendingDiffReveal.set({ tabId, line, nonce: ++diffRevealNonce });
+    }
+    input.openVirtualTab(tabId);
+  }
+
+  function diffRevealFor(tabId: string): DiffRevealRequest | null {
+    const current = pendingDiffReveal();
+    return current && current.tabId === tabId ? { line: current.line, nonce: current.nonce } : null;
+  }
+
+  function consumeDiffReveal(tabId: string, nonce: number) {
+    const current = untracked(pendingDiffReveal);
+    if (current && current.tabId === tabId && current.nonce === nonce) {
+      pendingDiffReveal.set(null);
+    }
   }
 
   function openCommitDiffTab(path?: string, parentIndex?: number) {
@@ -123,10 +148,10 @@ export function createWorkspaceGitNavigation(input: {
     if (root && resolved) openBranchCompareDialog(root, resolved);
   }
 
-  function openDiffForRelativeFile(relativePath: string) {
+  function openDiffForRelativeFile(relativePath: string, line?: number) {
     const wtFile = parseWorktreeFileTab(relativePath);
     if (wtFile) {
-      openDiffTab(wtFile.path, wtFile.wtRoot);
+      openDiffTab(wtFile.path, wtFile.wtRoot, line);
       return;
     }
     const s = input.changesState();
@@ -134,7 +159,7 @@ export function createWorkspaceGitNavigation(input: {
     const gitPath = prefix ? `${prefix}/${relativePath}` : relativePath;
     const entryKey = `file:${gitPath}`;
     if (s && s.tree().changes.has(entryKey)) s.select(entryKey);
-    openDiffTab(gitPath);
+    openDiffTab(gitPath, undefined, line);
   }
 
   function renderDialogs() {
@@ -165,6 +190,8 @@ export function createWorkspaceGitNavigation(input: {
     openHistoryForRelativePath,
     revealCommitInHistory,
     openDiffTab,
+    diffRevealFor,
+    consumeDiffReveal,
     openCommitDiffTab,
     openCompareTab,
     openBranchCompareDialog,

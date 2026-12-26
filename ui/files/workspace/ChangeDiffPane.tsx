@@ -26,6 +26,8 @@ export function ChangeDiffPane(props: {
   onNextFile?: () => void;
   getScrollY?: () => number;
   onScrollChange?: (y: number) => void;
+  revealLine?: () => { line: number; nonce: number } | null;
+  onConsumeRevealLine?: (nonce: number) => void;
   diffRef?: (ref: DiffViewRef) => void;
   mode?: () => PinnedDiffMode;
   onMode?: (mode: PinnedDiffMode) => void;
@@ -71,11 +73,12 @@ export function ChangeDiffPane(props: {
   const expandAll = signal(false);
   const hunkBusy = signal(false);
   const reloadNonce = signal(0);
+  const mountedDiffSig = signal<DiffViewRef | null>(null);
   let mountedDiff: DiffViewRef | null = null;
   let disposed = false;
   let gen = 0;
   let loadedKey = "";
-  cleanup(() => { disposed = true; gen++; scroll.dispose(); });
+  cleanup(() => { disposed = true; gen++; mountedDiff = null; mountedDiffSig.set(null); scroll.dispose(); });
 
   const hunkActionCapabilities = () => {
     if (props.removed?.() || !(props.canMutate?.() ?? false) || !hasFullText() || !git?.applyPatch) {
@@ -154,6 +157,17 @@ export function ChangeDiffPane(props: {
       }).finally(() => {
         if (!disposed && tokenId === gen) loading.set(false);
       });
+    });
+  });
+
+  effect(() => {
+    const req = props.revealLine?.();
+    const node = mountedDiffSig();
+    if (!req || !node || loading() || !patch() || !props.active()) return;
+    untracked(() => {
+      scroll.cancelRestore();
+      node.revealLine("new", req.line, { path: props.path, vertical: "center" });
+      props.onConsumeRevealLine?.(req.nonce);
     });
   });
 
@@ -255,7 +269,12 @@ export function ChangeDiffPane(props: {
       <View class="min-h-0 flex-1 flex-col" onWheel={scroll.onWheel}>
         <Each of={[`${props.path}:${effectiveMode()}:${props.layout()}:${hasFullText() ? "full" : "patch"}`]} key={(v) => v}>{() =>
           <DiffView testID={`changes-diff-${props.layout()}`}
-            ref={(node) => { mountedDiff = node; scroll.attachRef(node); props.diffRef?.(node); }}
+            ref={(node) => {
+              mountedDiff = node;
+              scroll.attachRef(node, { skipRestore: !!untracked(() => props.revealLine?.()) });
+              mountedDiffSig.set(node);
+              props.diffRef?.(node);
+            }}
             oldValue={hasFullText() ? content().oldText! : undefined}
             newValue={hasFullText() ? content().newText! : undefined}
             language={hasFullText() ? props.path : undefined}

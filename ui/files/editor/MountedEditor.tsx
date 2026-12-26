@@ -176,7 +176,7 @@ export function MountedEditor(props: {
         onNext={() => stepHunk(1, true)}
         onStage={lens?.stageHunk ? () => stageHunkFromEditor(hunk) : undefined}
         onRollback={() => rollbackHunkInBuffer(hunk)}
-        onOpenFullDiff={lens?.openFullDiff ? () => lens.openFullDiff!() : undefined}
+        onOpenFullDiff={lens?.openFullDiff ? () => lens.openFullDiff!(hunk.startLine) : undefined}
         onClose={() => target.activeHunkIndex.set(null)} />;
     }
     return lens ? lens.renderBlock(block) : <View />;
@@ -300,7 +300,7 @@ export function MountedEditor(props: {
                 onSelect: () => rollbackHunkInBuffer(lineHunk),
               },
             ] : []),
-            ...(lens?.openFullDiff ? [{ label: "Open Full Diff", onSelect: () => lens.openFullDiff!() }] : []),
+            ...(lens?.openFullDiff ? [{ label: "Open Full Diff", onSelect: () => lens.openFullDiff!(position.line) }] : []),
             { label: "Next Change", shortcut: "alt+f5", onSelect: () => stepHunk(1, untracked(target.activeHunkIndex) !== null) },
             { label: "Previous Change", shortcut: "shift+alt+f5", onSelect: () => stepHunk(-1, untracked(target.activeHunkIndex) !== null) },
           ]
