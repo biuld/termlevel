@@ -5280,7 +5280,7 @@ dependencies = [
 
 [[package]]
 name = "termlevel-core"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "base64 0.23.1",
  "libc",
@@ -5296,7 +5296,7 @@ dependencies = [
 
 [[package]]
 name = "termlevel-ghostty-vt"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "base64 0.23.1",
  "png",
@@ -5305,14 +5305,14 @@ dependencies = [
 
 [[package]]
 name = "termlevel-ghostty-vt-sys"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "termlevel-native"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -5348,7 +5348,7 @@ dependencies = [
 
 [[package]]
 name = "termlevel-protocol"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "base64 0.23.1",
  "prost",
@@ -5362,7 +5362,7 @@ dependencies = [
 
 [[package]]
 name = "termlevel-workspace"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "blake3",
  "grep-matcher",
@@ -5391,7 +5391,7 @@ dependencies = [
 
 [[package]]
 name = "termleveld"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "blake3",
  "hyper-util",
