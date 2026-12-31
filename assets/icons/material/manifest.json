@@ -1,12 +1,12 @@
 {
   "project": "Material Icon Theme",
   "package": "material-icon-theme",
-  "version": "5.40.0",
+  "version": "5.41.0",
   "repository": "https://github.com/material-extensions/vscode-material-icon-theme",
   "license": "MIT",
-  "tarballUrl": "https://registry.npmjs.org/material-icon-theme/-/material-icon-theme-5.40.0.tgz",
-  "tarballSha256": "6ea13a2dece7ca953c0315b1e93348660c02bb235706275d215be69f09d98efb",
-  "tarballIntegrity": "sha512-IrvgusbwtqxhUtVgUy0nToJcfN7CYVRdbBxKMfbo0vab9flVBHA5INZ9UiE5SgRj+PM6opCl5nn5TZdpm2UaxA==",
-  "svgCount": 1256,
-  "svgTotalBytes": 1033822
+  "tarballUrl": "https://registry.npmjs.org/material-icon-theme/-/material-icon-theme-5.41.0.tgz",
+  "tarballSha256": "4cea1bd14637a465c01c1dcc11ffdf2b953de73e30d5e3215c3e828e0218bf6f",
+  "tarballIntegrity": "sha512-IRjOqhhqX0ELmXCVMvNcnLmvE/ARlSTfTF7OtiFQWQSMcD9F0uZSZY/5og+CphDZaIbifITHpNIOldiev7/NYw==",
+  "svgCount": 1261,
+  "svgTotalBytes": 1036921
 }

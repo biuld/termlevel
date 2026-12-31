@@ -265,3 +265,29 @@ Uncommitted changes on `4c3dda1` (`v0.3.3`, macOS arm64, `rustc 1.100.1 (20ddd01
 ### Not covered
 
 Foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual macOS GUI acceptance (verifying **Open Full Diff** jump feel from inline hunks/context menus and verifying `NSWindow.sharingType` exclusion in macOS screenshots/screen recording when **Hide window from screen capture** is toggled on) were not run.
+
+
+## 2027-01-01 · Foundational dependency upgrade (NSH 0.12.0, Merman 0.14.0, iroh 1.7.0, notify 9.0.1, OpenMono Nerd 1.002, Material Icon Theme 5.41.0, Zig 0.17.1)
+
+Uncommitted changes on `9d48530` (`v0.3.4`, macOS arm64, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `nsh 0.12.0 (7b4d3a7)`). Scope covered by this validation run:
+
+- Upgraded NSH CLI (`scripts/bootstrap`, `scripts/nsh`), pinned Rust crates (`nsh-base`, `nsh-core`, `nsh-platform-macos` in `Cargo.toml` / `Cargo.lock`), and documentation version pins (`AGENTS.md`, `README.md`, `docs/development.md`, `docs/architecture/`, `docs/design/`) from `0.11.1` to `0.12.0`.
+- Upgraded `merman` from `0.12.3` to `0.14.0` (enabling default `all-diagrams`/`svg`/`layout-shoal`/`native-compact` plus `parity-svg`, `layout-cytoscape`, and `layout-dagre`, keeping zero EPL-2.0 `layout-elk` and eliminating `ttf-parser` / `RUSTSEC-2026-0192`). Initial `cargo test --workspace` without `parity-svg` failed all 3 SVG rendering tests in `src/mermaid.rs` because Termlevel's `studio`-based Theme v2 and `SvgPipeline::resvg_safe()` fall back from `NativeCompact` to Parity SVG; adding `parity-svg` resolved all failures.
+- Upgraded `iroh` from `1.6.0` to `1.7.0` (`Cargo.toml`, `crates/termleveld/Cargo.toml`), `notify` (Linux/Windows target) from `8.2.2` to `9.0.1` (`crates/termlevel-workspace/Cargo.toml`), and semver-compatible Cargo.lock crates (`tokio 1.55.1`, `tonic* 0.14.11`, `hyper-util 0.1.23`, `tree-sitter 0.27.3`, `libc 0.2.192`, `serde_json 1.0.158`, etc.). Confirmed `libghostty-vt` remains latest at `1.1.0` (`vt-1.1.0`).
+- Upgraded bundled `OpenMono Nerd` fonts from `1.001` to `1.002` (`assets/fonts/openmono-nerd/`, `assets/fonts/manifest.json`, `assets/fonts/README.md`), bundled `Material Icon Theme` icons from `5.40.0` to `5.41.0` (`assets/icons/material/` 1,261 SVGs, `manifest.json`, `README.md`, regenerated `ui/shared/material-icons/data.json`), and pinned Linux Zig toolchain from `0.17.0` to `0.17.1` (`scripts/bootstrap-zig`, `.github/workflows/{ci,release}.yml`, `crates/ghostty-vt-sys/README.md`).
+- Added workspace skill `.agents/skills/dependency-upgrade/` (`SKILL.md` + `scripts/check_updates.py`).
+
+### Commands and tests
+
+- `./scripts/bootstrap` downloaded `nsh-macos-arm64.tar.gz`, verified its SHA-256 checksum, and reported `nsh 0.12.0 (7b4d3a7)`.
+- `sh -n scripts/nsh scripts/bootstrap scripts/bootstrap-zig`, `./scripts/verify-versions` (`OK: app/crate version=0.3.4, pinned NSH=0.12.0`), `cargo fmt --all -- --check`, and `git diff --check` all exited 0.
+- `./scripts/nsh build` succeeded (`App.tsx`: `2.0 MB js, 6.6 MB bytecode, 1298 assets`, 263 ms).
+- `./scripts/nsh check` (with TypeScript 7.1.2) exited 0 with no type errors.
+- `cargo clippy --workspace --all-targets -- -D warnings` exited 0 with zero warnings.
+- `unset TERMLEVEL_DAEMON_CHILD && cargo test --workspace` passed across all 7 workspace crates (0 failed, 1 expected `#[ignore]` live Iroh network test), including `mermaid::tests::*`, `bundled_fonts::*` (OpenMono Nerd 1.002 faces + ligatures), `termlevel-core`, `termlevel-ghostty-vt`, `termlevel-workspace`, `termleveld`, and `tests/module_structure/`.
+- `unset TERMLEVEL_DAEMON_CHILD && ./scripts/nsh test --junit artifacts/headless-tests.xml` passed **796 tests: 795 passed, 0 failed, 1 skipped** (4m 39s); JUnit `artifacts/headless-tests.xml`.
+- `python3 .agents/skills/dependency-upgrade/scripts/check_updates.py` confirmed all foundational components and direct Cargo crates report `up-to-date`.
+
+### Not covered
+
+Linux compilation and test execution for `notify 9.0.1` (`crates/termlevel-workspace/src/fs_watch/notify_backend.rs`) and Zig `0.17.1` static `libghostty-vt 1.1.0` builds were not run locally on macOS (pending Linux CI validation); foreground native AppKit automation (`./scripts/test-native`), packaged `.app` verification (`./scripts/nsh package --target macos`), and manual macOS GUI acceptance were not run.

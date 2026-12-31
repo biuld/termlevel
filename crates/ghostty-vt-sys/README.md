@@ -38,7 +38,7 @@ prebuilt Linux binaries. On Linux targets, `build.rs`:
    -Dtarget=<zig-target>` in an isolated `OUT_DIR` cache using Zig 0.17.x
    (`GHOSTTY_VT_ZIG`, `ZIG`, `<repo>/.tools/zig/zig`, or `zig` on `PATH`). Run
    `./scripts/bootstrap-zig` from the repository root to install pinned Zig
-   0.17.0 with SHA-256 verification.
+   0.17.1 with SHA-256 verification.
 3. Caches the resulting static `libghostty-vt.a` (built with Ghostty's bundled
    `simdutf` and `Highway`, requiring no C++ standard library) under `OUT_DIR`
    and links it statically.
@@ -62,7 +62,7 @@ strict offline build:
 GHOSTTY_VT_ARCHIVE=/path/to/ghostty-vt-1.1.0.xcframework.zip \
 GHOSTTY_VT_OFFLINE=1 cargo build -p termlevel-ghostty-vt
 
-# Linux offline build (with Zig 0.17.0 via ./scripts/bootstrap-zig or PATH)
+# Linux offline build (with Zig 0.17.1 via ./scripts/bootstrap-zig or PATH)
 GHOSTTY_VT_ARCHIVE=/path/to/libghostty-vt-1.1.0.tar.gz \
 GHOSTTY_VT_DEPS_ARCHIVE=/path/to/libghostty-vt-1.1.0-deps.tar.gz \
 GHOSTTY_VT_OFFLINE=1 cargo build -p termleveld

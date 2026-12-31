@@ -2,8 +2,8 @@
 
 Default cascade: OpenMono Nerd, ui-monospace.
 
-- OpenMono Nerd 1.001: Regular, Bold, Italic, BoldItalic.
-  Official unmodified TTF files from `OpenMonoNerd-1.001.zip`, with `OFL.txt`,
+- OpenMono Nerd 1.002: Regular, Bold, Italic, BoldItalic.
+  Official unmodified TTF files from `OpenMonoNerd-1.002.zip`, with `OFL.txt`,
   `NERD-FONTS.md` and the per-icon-set `licenses/` notices.
 
 `manifest.json` pins the upstream archive URL, archive hash, file hashes and

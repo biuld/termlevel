@@ -111,7 +111,7 @@ jobs:
           path: .tools/zig
           key: zig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/bootstrap-zig') }}
 
-      - name: Bootstrap Zig 0.17.0
+      - name: Bootstrap Zig 0.17.1
         run: ./scripts/bootstrap-zig
 
       - name: Verify version alignment and Rust formatting

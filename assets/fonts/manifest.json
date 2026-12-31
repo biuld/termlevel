@@ -2,9 +2,9 @@
   "sources": [
     {
       "project": "OpenMono Nerd",
-      "version": "1.001",
-      "url": "https://github.com/anomalyco/openmono/releases/download/v1.001/OpenMonoNerd-1.001.zip",
-      "archive_sha256": "1ce41fc09ec180244ecc1c15d01da2b755fe49128c47964b8a23e7631dc0e667"
+      "version": "1.002",
+      "url": "https://github.com/anomalyco/openmono/releases/download/v1.002/OpenMonoNerd-1.002.zip",
+      "archive_sha256": "77ecbe3fa29248543b679f8a9dbb16707074343dfe06fb42bd233fb5d11549ea"
     }
   ],
   "files": {
@@ -17,20 +17,20 @@
       "bytes": 4464
     },
     "openmono-nerd/OpenMonoNerd-Bold.ttf": {
-      "sha256": "26464e323d4deeec7493db484765a79ecfe450a97ab8bb2cce67cabddb417565",
-      "bytes": 3300172
+      "sha256": "3da8d4404d53b0e69a2b354e9cd27bce459e432ada72381dced523678e260569",
+      "bytes": 3467416
     },
     "openmono-nerd/OpenMonoNerd-BoldItalic.ttf": {
-      "sha256": "f0e6aa10d644544f80bd0116ed6f3f4504486306252f8d4ff136de44d6ddde5e",
-      "bytes": 3332204
+      "sha256": "9c1e0b80874221bc81b01f92c25fd90e67720a6f38f047b2648908a2ed43f05c",
+      "bytes": 3499476
     },
     "openmono-nerd/OpenMonoNerd-Italic.ttf": {
-      "sha256": "db7576c05dccb72b11b5e450e8377edeb02ef6af93f5b86d248837b2732cfaaa",
-      "bytes": 3351468
+      "sha256": "129bc9def7e87ab860092570b034855d9729ebabb26cb4032fb386f405629dde",
+      "bytes": 3518740
     },
     "openmono-nerd/OpenMonoNerd-Regular.ttf": {
-      "sha256": "1e0e5723710fd3d49590c9dce64ec25217df34a41d55c006a887cec87276a035",
-      "bytes": 3316360
+      "sha256": "c5b9ff7e3725304a8356c248e10374bcd42a7e7e82cef45a8ae9aac714b723cd",
+      "bytes": 3483584
     },
     "openmono-nerd/licenses/codicons.txt": {
       "sha256": "9d4c6587ccbcfdc0bed5f6d0dc8faa5a032f0d910e225b440f0ee87bf13c55eb",
